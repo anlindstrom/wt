@@ -16,12 +16,12 @@ func TestInferTypeReadsTheTypeOutOfTheWorkName(t *testing.T) {
 		{"fix_dev-123", "fix", "dev-123", true},
 		{"fix-login-crash", "fix", "login-crash", true},
 		{"chore_cleanup", "chore", "cleanup", true},
-		{"test", "", "", false},            // the whole name, with nothing left over
-		{"fix_", "", "", false},            // ditto, with a separator
-		{"review_queues", "", "", false},   // "review" is not a type
-		{"web-toolkit-4", "", "", false},   // nor is "web"
-		{"apikey", "", "", false},          // no separator at all
-		{"jobpush_scope", "", "", false}, // a real work name that must survive
+		{"test", "", "", false},           // the whole name, with nothing left over
+		{"fix_", "", "", false},           // ditto, with a separator
+		{"review_queues", "", "", false},  // "review" is not a type
+		{"web-toolkit-4", "", "", false},  // nor is "web"
+		{"login", "", "", false},          // no separator at all
+		{"prefetch_scope", "", "", false}, // a work name that must survive whole
 	}
 	for _, c := range cases {
 		t.Run(c.work, func(t *testing.T) {
@@ -90,8 +90,8 @@ func TestBranchName(t *testing.T) {
 }
 
 func TestParseBranch(t *testing.T) {
-	typ, work, ok := ParseBranch("feat_wt/apikey_infra", "_wt")
-	if !ok || typ != "feat" || work != "apikey_infra" {
+	typ, work, ok := ParseBranch("feat_wt/api-tidy", "_wt")
+	if !ok || typ != "feat" || work != "api-tidy" {
 		t.Errorf("got %q %q %v", typ, work, ok)
 	}
 	if _, _, ok := ParseBranch("main", "_wt"); ok {
@@ -114,9 +114,9 @@ func TestStripPrefix(t *testing.T) {
 // The path tail below <repo>_wt/ must equal the branch, character for
 // character. That equality is the whole point of the layout.
 func TestWorktreeDirTailEqualsBranch(t *testing.T) {
-	parent := filepath.Join("/tmp", "work")
-	dir := WorktreeDir(parent, "infra", "feat", "apikey_infra", "_wt")
-	want := filepath.Join(parent, "infra_wt", "feat_wt", "apikey_infra")
+	parent := filepath.Join("/tmp", "code")
+	dir := WorktreeDir(parent, "infra", "feat", "api-tidy", "_wt")
+	want := filepath.Join(parent, "infra_wt", "feat_wt", "api-tidy")
 	if dir != want {
 		t.Fatalf("got %q, want %q", dir, want)
 	}
@@ -124,7 +124,7 @@ func TestWorktreeDirTailEqualsBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if branch := BranchName("feat", "apikey_infra", "_wt"); tail != branch {
+	if branch := BranchName("feat", "api-tidy", "_wt"); tail != branch {
 		t.Errorf("tail %q != branch %q", tail, branch)
 	}
 }
@@ -150,16 +150,16 @@ func TestParseSpec(t *testing.T) {
 // the work it holds: Superset also mints names wt cannot parse, and those are
 // exactly the ones somebody wants to migrate.
 func TestUnderSuperset(t *testing.T) {
-	const parent, repo, suffix = "/p", "server", "_wt"
+	const parent, repo, suffix = "/p", "myrepo", "_wt"
 	cases := []struct {
 		path string
 		want bool
 	}{
-		{"/p/backend_wt/server/feat_wt/apikey", true},
-		{"/p/backend_wt/server/feat_wt/a1b2c3d4/local-otter", true},
-		{"/p/backend_wt/feat_wt/apikey", false},
-		{"/p/server-apikey", false},
-		{"/p/backend_wt/server", false},
+		{"/p/myrepo_wt/myrepo/feat_wt/login", true},
+		{"/p/myrepo_wt/myrepo/feat_wt/5f2c8e10/local-cache", true},
+		{"/p/myrepo_wt/feat_wt/login", false},
+		{"/p/myrepo-login", false},
+		{"/p/myrepo_wt/myrepo", false},
 	}
 	for _, c := range cases {
 		if got := UnderSuperset(c.path, parent, repo, suffix); got != c.want {
