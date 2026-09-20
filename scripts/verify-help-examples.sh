@@ -117,9 +117,34 @@ make_keep() {
     echo "$d"
 }
 
-# check <mode> <cwd-under-case-dir|""> <prereq|""> <example verbatim>
+# make_plain, plus a GitHub remote and a fake `gh` first on the PATH that
+# answers for one open pull request, #12 on portal_fixes, and performs
+# `pr checkout` by creating that branch where it is run — which is the whole
+# of what wt asks of it. Nothing here reaches github.com.
+make_gh() {
+    local d; d=$(make_plain "$1")
+    git -C "$d" remote set-url origin git@github.com:demo/myrepo.git
+    mkdir -p "$1/bin"
+    cat > "$1/bin/gh" <<'GH'
+#!/bin/sh
+pr='{"number":12,"title":"Invoices keep their totals","headRefName":"portal_fixes","isDraft":false,"state":"OPEN","reviewDecision":"","isCrossRepository":false,"author":{"login":"someone"},"headRepositoryOwner":{"login":"demo"},"url":"https://github.com/demo/myrepo/pull/12"}'
+case "$1 $2" in
+  'auth status') exit 0 ;;
+  '--version ') echo 'gh version 2.100.0 (2026-09-03)' ;;
+  'pr list') printf '[%s]\n' "$pr" ;;
+  'pr view') [ "$3" = 12 ] && printf '%s\n' "$pr" || { echo 'no pull requests found' >&2; exit 1; } ;;
+  'pr checkout') [ "$3" = 12 ] && git checkout -q -b portal_fixes || exit 1 ;;
+esac
+GH
+    chmod +x "$1/bin/gh"
+    echo "$d"
+}
+
+# check <mode> <cwd-under-case-dir|""> <prereq|""> <example verbatim> [expect]
+# expect is "ok" by default, or "fail" for an example whose documented answer
+# outside a terminal is a refusal — the picker has nobody to ask.
 check() {
-    local mode=$1 where=$2 prereq=$3 example=$4
+    local mode=$1 where=$2 prereq=$3 example=$4 expect=${5:-ok}
     n=$((n+1))
     RAN+=("$example")
     if [ "$mode" = launchd ] && [ "$(uname)" != Darwin ]; then
@@ -127,6 +152,9 @@ check() {
         return
     fi
     local dir="$BASE/case$n"; mkdir -p "$dir"
+    # The user settings are this case's own: `wt config set` writes a real
+    # file, and the developer's must never be the one an example edits.
+    export XDG_CONFIG_HOME="$dir/xdg"
     local repo
     case $mode in
         plain) repo=$(make_plain "$dir");;
@@ -136,12 +164,16 @@ check() {
         resume) repo=$(make_resume "$dir");;
         sweep) repo=$(make_sweep "$dir");;
         keep|launchd) repo=$(make_keep "$dir"); prereq="export HOME=$dir/home PATH=$dir/bin:\$PATH; $prereq";;
+        gh) repo=$(make_gh "$dir"); prereq="export PATH=$dir/bin:\$PATH; $prereq";;
         branch) repo=$(make_plain "$dir"); git -C "$repo" branch fix_wt/login-crash;;
     esac
     local cwd=$repo
     [ -n "$where" ] && cwd="$dir/$where"
     local out status
     out=$(cd "$cwd" && { [ -n "$prereq" ] && eval "$prereq" >/dev/null 2>&1; eval "$example"; } 2>&1 </dev/null); status=$?
+    if [ "$expect" = fail ]; then
+        [ $status -ne 0 ] && status=0 || status=1
+    fi
     if [ $status -eq 0 ]; then
         pass=$((pass+1)); printf 'ok   %s\n' "$example"
     else
@@ -181,6 +213,7 @@ check worktrees myrepo_wt/fix_wt/login-crash "$SHELL_LAYER" 'wt exec . make test
 
 check worktrees "" "" 'wt ls'
 check worktrees "" "" 'wt list | cat'
+check worktrees "" "" 'wt list --no-pr'
 check worktrees "" "" 'wt status'
 check worktrees "" "" 'wt status | grep dirty'
 check sync      "" "" 'wt status login-crash'
@@ -218,6 +251,16 @@ check sweep "" "" 'wt sweep --yes'
 check noconf "" "" 'wt init'
 check noconf "" "" 'wt init --yes'
 check plain  "" "" 'wt init --force'
+
+check gh "" "" 'wt pr list'
+check gh "" "" 'wt pr ls'
+check gh "" "" 'wt pr list | cat'
+check gh "" "" 'wt pr checkout' fail
+check gh "" "" 'wt pr checkout 12'
+check gh "" "" 'wt pr co 12'
+check gh "" "" 'wt pr checkout 12 --no-setup'
+check gh "" "" 'wt pr checkout 12 --skip-build'
+check gh "" "" 'wt pr checkout 12 --no-superset'
 
 check plain "" "" 'wt config'
 check plain "" "" 'wt config --shell'
