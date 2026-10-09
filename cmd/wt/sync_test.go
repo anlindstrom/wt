@@ -281,3 +281,25 @@ func TestRunOptionsAskNobodyAndRefuseBulkWithoutATerminal(t *testing.T) {
 		t.Error("--no-push keeps the push out, --yes or not")
 	}
 }
+
+// Where a branch that tracks another name pushes is a choice between the two
+// branches, never a default: Enter, a letter, or ^D leave it unpushed.
+func TestChoosePushNamesBothBranchesAndTakesOnlyANumber(t *testing.T) {
+	c := commands.PushChoice{Branch: "feat_wt/own_branch", Upstream: "origin/own_branch", Own: "origin/feat_wt/own_branch"}
+	for in, want := range map[string]string{
+		"1\n": c.Upstream, "2\n": c.Own, "\n": "", "y\n": "", "3\n": "", "origin/own_branch\n": "", "": "",
+	} {
+		var out bytes.Buffer
+		got, err := choosePush(newPrompter(strings.NewReader(in), &out))(c)
+		if err != nil || got != want {
+			t.Errorf("answer %q: got %q, %v; want %q", in, got, err, want)
+		}
+		question := "feat_wt/own_branch tracks origin/own_branch, a branch of another name. Where does it push?\n" +
+			"A push after a rebase is forced: it replaces what that branch has.\n" +
+			"  1  origin/own_branch, the branch it tracks\n  2  origin/feat_wt/own_branch, its own name\n" +
+			"1, 2, or Enter to leave it unpushed: "
+		if out.String() != question {
+			t.Errorf("question %q", out.String())
+		}
+	}
+}
