@@ -5,21 +5,23 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/anders-lindstrom/wt/internal/commands/kit"
 )
 
 func TestBranchAppliesDefaultType(t *testing.T) {
-	ctx, err := Open(fixtureRepo(t, minimalConf))
+	ctx, err := kit.Open(fixtureRepo(t, minimalConf))
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := Branch(ctx, "login-crash")
+	got, err := kit.Branch(ctx, "login-crash")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != "feat_wt/login-crash" {
 		t.Errorf("got %q", got)
 	}
-	if got, _ = Branch(ctx, "fix/login-crash"); got != "fix_wt/login-crash" {
+	if got, _ = kit.Branch(ctx, "fix/login-crash"); got != "fix_wt/login-crash" {
 		t.Errorf("explicit type: got %q", got)
 	}
 }
@@ -27,14 +29,14 @@ func TestBranchAppliesDefaultType(t *testing.T) {
 // Superset offers no type when a workspace is created — every branch it makes
 // takes one fixed prefix — so the type has to be readable from the name.
 func TestBranchReadsTheTypeOutOfABareName(t *testing.T) {
-	ctx, _ := Open(fixtureRepo(t, minimalConf))
-	if got, _ := Branch(ctx, "fix_dev-123"); got != "fix_wt/dev-123" {
+	ctx, _ := kit.Open(fixtureRepo(t, minimalConf))
+	if got, _ := kit.Branch(ctx, "fix_dev-123"); got != "fix_wt/dev-123" {
 		t.Errorf("got %q, want fix_wt/dev-123", got)
 	}
-	if got, _ := Branch(ctx, "review_queues"); got != "feat_wt/review_queues" {
+	if got, _ := kit.Branch(ctx, "review_queues"); got != "feat_wt/review_queues" {
 		t.Errorf("a name whose head is not a type must survive whole: %q", got)
 	}
-	if got, _ := Branch(ctx, "feat/fix_dev-123"); got != "feat_wt/fix_dev-123" {
+	if got, _ := kit.Branch(ctx, "feat/fix_dev-123"); got != "feat_wt/fix_dev-123" {
 		t.Errorf("an explicit type must win: %q", got)
 	}
 }
@@ -44,11 +46,11 @@ func TestBranchReadsTheTypeOutOfABareName(t *testing.T) {
 // worktree the inference is meant to serve.
 func TestPathStillFindsAWorktreeNamedTheWayItWasCreated(t *testing.T) {
 	main := committedRepo(t, minimalConf)
-	ctx, _ := Open(main)
+	ctx, _ := kit.Open(main)
 	superset := filepath.Join(ctx.Repo.Parent, "demo_wt", "demo", "feat_wt", "fix_dev-123")
 	gitIn(t, main, "worktree", "add", "-q", "-b", "feat_wt/fix_dev-123", superset)
 
-	got, err := Path(ctx, "fix_dev-123")
+	got, err := kit.Path(ctx, "fix_dev-123")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,8 +60,8 @@ func TestPathStillFindsAWorktreeNamedTheWayItWasCreated(t *testing.T) {
 }
 
 func TestBranchRejectsUnknownType(t *testing.T) {
-	ctx, _ := Open(fixtureRepo(t, minimalConf))
-	if _, err := Branch(ctx, "wibble/thing"); err == nil {
+	ctx, _ := kit.Open(fixtureRepo(t, minimalConf))
+	if _, err := kit.Branch(ctx, "wibble/thing"); err == nil {
 		t.Error("want error for a type not in WORKTREE_TYPES")
 	}
 }
@@ -69,16 +71,16 @@ func TestBranchRejectsUnknownType(t *testing.T) {
 // that did not exist while the worktree sat under chore_wt/.
 func TestPathAndBranchPreferAnExistingWorktreeOfAnotherType(t *testing.T) {
 	ctx := locatable(t, "chore/wt-migration")
-	want, err := Locate(ctx, "chore/wt-migration")
+	want, err := kit.Locate(ctx, "chore/wt-migration")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for _, arg := range []string{"wt-migration", "chore/wt-migration", "chore_wt/wt-migration", want.Path} {
-		if got, err := Path(ctx, arg); err != nil || got != want.Path {
+		if got, err := kit.Path(ctx, arg); err != nil || got != want.Path {
 			t.Errorf("Path(%q) = %q, %v; want %q", arg, got, err, want.Path)
 		}
-		if got, err := Branch(ctx, arg); err != nil || got != "chore_wt/wt-migration" {
+		if got, err := kit.Branch(ctx, arg); err != nil || got != "chore_wt/wt-migration" {
 			t.Errorf("Branch(%q) = %q, %v; want chore_wt/wt-migration", arg, got, err)
 		}
 	}
@@ -89,7 +91,7 @@ func TestPathAndBranchPreferAnExistingWorktreeOfAnotherType(t *testing.T) {
 func TestPathAndBranchRefuseAnAmbiguousWorkName(t *testing.T) {
 	ctx := locatable(t, "feat/arch", "fix/arch")
 
-	for name, resolve := range map[string]func(*Context, string) (string, error){"Path": Path, "Branch": Branch} {
+	for name, resolve := range map[string]func(*kit.Context, string) (string, error){"Path": kit.Path, "Branch": kit.Branch} {
 		_, err := resolve(ctx, "arch")
 		if err == nil {
 			t.Fatalf("%s: want an error for a work name under two types", name)
@@ -100,7 +102,7 @@ func TestPathAndBranchRefuseAnAmbiguousWorkName(t *testing.T) {
 			}
 		}
 	}
-	if got, err := Path(ctx, "fix/arch"); err != nil || !strings.HasSuffix(got, filepath.Join("fix_wt", "arch")) {
+	if got, err := kit.Path(ctx, "fix/arch"); err != nil || !strings.HasSuffix(got, filepath.Join("fix_wt", "arch")) {
 		t.Errorf("an exact type must still resolve: %q, %v", got, err)
 	}
 }
@@ -110,11 +112,11 @@ func TestPathAndBranchRefuseAnAmbiguousWorkName(t *testing.T) {
 func TestPathAndBranchFallBackToTheDefaultTypeWhenNothingExists(t *testing.T) {
 	ctx := locatable(t, "chore/wt-migration")
 
-	if got, err := Branch(ctx, "login-crash"); err != nil || got != "feat_wt/login-crash" {
+	if got, err := kit.Branch(ctx, "login-crash"); err != nil || got != "feat_wt/login-crash" {
 		t.Errorf("Branch = %q, %v; want feat_wt/login-crash", got, err)
 	}
 	want := filepath.Join(ctx.Repo.Parent, "demo_wt", "feat_wt", "login-crash")
-	if got, err := Path(ctx, "login-crash"); err != nil || got != want {
+	if got, err := kit.Path(ctx, "login-crash"); err != nil || got != want {
 		t.Errorf("Path = %q, %v; want %q", got, err, want)
 	}
 }
@@ -127,13 +129,13 @@ func TestPathAndBranchAnswerForAnExistingWorktreeOfAnUndeclaredType(t *testing.T
 	ctx := locatable(t)
 	foreign := worktreeAt(t, ctx.Repo.MainRoot, "wibble_wt/thing", filepath.Join(ctx.Repo.Parent, "demo-thing"))
 
-	if got, err := Path(ctx, "wibble/thing"); err != nil || got != foreign {
+	if got, err := kit.Path(ctx, "wibble/thing"); err != nil || got != foreign {
 		t.Errorf("Path = %q, %v; want %q", got, err, foreign)
 	}
-	if got, err := Branch(ctx, "thing"); err != nil || got != "wibble_wt/thing" {
+	if got, err := kit.Branch(ctx, "thing"); err != nil || got != "wibble_wt/thing" {
 		t.Errorf("Branch = %q, %v; want wibble_wt/thing", got, err)
 	}
-	if _, err := Path(ctx, "wibble/other"); err == nil || !strings.Contains(err.Error(), "unknown worktree type") {
+	if _, err := kit.Path(ctx, "wibble/other"); err == nil || !strings.Contains(err.Error(), "unknown worktree type") {
 		t.Errorf("a spec naming nothing keeps the type check, got: %v", err)
 	}
 }
@@ -143,7 +145,7 @@ func TestPathAndBranchAnswerForAnExistingWorktreeOfAnUndeclaredType(t *testing.T
 // inside it are the ways to ask for it (see TestPathAndBranchAnswerForRoot).
 func TestPathDoesNotAnswerForTheMainCheckout(t *testing.T) {
 	ctx := locatable(t)
-	if got, err := Path(ctx, ctx.Repo.MainRoot); err == nil {
+	if got, err := kit.Path(ctx, ctx.Repo.MainRoot); err == nil {
 		t.Errorf("want an error for the main checkout's path, got %q", got)
 	}
 }
@@ -152,17 +154,17 @@ func TestPathDoesNotAnswerForTheMainCheckout(t *testing.T) {
 // makes of an empty string.
 func TestPathAndBranchRefuseAnEmptySpec(t *testing.T) {
 	ctx := locatable(t, "fix/login-crash")
-	wt, err := Locate(ctx, "login-crash")
+	wt, err := kit.Locate(ctx, "login-crash")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx.Cwd = wt.Path
 
 	for _, spec := range []string{"", "  ", "\t"} {
-		if got, err := Path(ctx, spec); err == nil || !strings.Contains(err.Error(), "no work name given") {
+		if got, err := kit.Path(ctx, spec); err == nil || !strings.Contains(err.Error(), "no work name given") {
 			t.Errorf("Path(%q) = %q, %v; want no work name given", spec, got, err)
 		}
-		if got, err := Branch(ctx, spec); err == nil || !strings.Contains(err.Error(), "no work name given") {
+		if got, err := kit.Branch(ctx, spec); err == nil || !strings.Contains(err.Error(), "no work name given") {
 			t.Errorf("Branch(%q) = %q, %v; want no work name given", spec, got, err)
 		}
 	}
@@ -172,25 +174,25 @@ func TestPathAndBranchRefuseAnEmptySpec(t *testing.T) {
 // configures it, from wherever the caller stands.
 func TestPathAndBranchAnswerForRoot(t *testing.T) {
 	ctx := locatable(t, "fix/login-crash")
-	wt, err := Locate(ctx, "login-crash")
+	wt, err := kit.Locate(ctx, "login-crash")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, cwd := range []string{ctx.Repo.MainRoot, wt.Path} {
 		ctx.Cwd = cwd
-		if got, err := Path(ctx, "/"); err != nil || got != ctx.Repo.MainRoot {
+		if got, err := kit.Path(ctx, "/"); err != nil || got != ctx.Repo.MainRoot {
 			t.Errorf("Path(/) from %s = %q, %v; want %q", cwd, got, err, ctx.Repo.MainRoot)
 		}
-		if got, err := Branch(ctx, "/"); err != nil || got != "main" {
+		if got, err := kit.Branch(ctx, "/"); err != nil || got != "main" {
 			t.Errorf("Branch(/) from %s = %q, %v; want main", cwd, got, err)
 		}
 	}
 	ctx.Config.MainBranch = "development"
-	if got, err := Branch(ctx, "/"); err != nil || got != "development" {
+	if got, err := kit.Branch(ctx, "/"); err != nil || got != "development" {
 		t.Errorf("Branch(/) = %q, %v; want the configured trunk", got, err)
 	}
 	ctx.Config.MainBranch = ""
-	if _, err := Branch(ctx, "/"); err == nil || !strings.Contains(err.Error(), "MAIN_BRANCH") {
+	if _, err := kit.Branch(ctx, "/"); err == nil || !strings.Contains(err.Error(), "MAIN_BRANCH") {
 		t.Errorf("Branch(/) with no trunk known: want an error naming MAIN_BRANCH, got %v", err)
 	}
 }
@@ -202,11 +204,11 @@ func TestBranchRefusesADetachedWorktree(t *testing.T) {
 	detached := filepath.Join(ctx.Repo.Parent, "demo-detached")
 	gitIn(t, ctx.Repo.MainRoot, "worktree", "add", "-q", "--detach", detached)
 
-	got, err := Branch(ctx, detached)
+	got, err := kit.Branch(ctx, detached)
 	if err == nil || !strings.Contains(err.Error(), "has no branch") {
 		t.Errorf("Branch = %q, %v; want a has-no-branch error", got, err)
 	}
-	if got, err := Path(ctx, detached); err != nil || got != detached {
+	if got, err := kit.Path(ctx, detached); err != nil || got != detached {
 		t.Errorf("Path = %q, %v; want %q", got, err, detached)
 	}
 }
@@ -215,19 +217,19 @@ func TestBranchRefusesADetachedWorktree(t *testing.T) {
 // before reading a type out of that name.
 func TestBranchStillFindsAWorktreeNamedTheWayItWasCreated(t *testing.T) {
 	main := committedRepo(t, minimalConf)
-	ctx, _ := Open(main)
+	ctx, _ := kit.Open(main)
 	superset := filepath.Join(ctx.Repo.Parent, "demo_wt", "demo", "feat_wt", "fix_dev-123")
 	gitIn(t, main, "worktree", "add", "-q", "-b", "feat_wt/fix_dev-123", superset)
 
-	if got, err := Branch(ctx, "fix_dev-123"); err != nil || got != "feat_wt/fix_dev-123" {
+	if got, err := kit.Branch(ctx, "fix_dev-123"); err != nil || got != "feat_wt/fix_dev-123" {
 		t.Errorf("Branch = %q, %v; want feat_wt/fix_dev-123", got, err)
 	}
 }
 
 func TestPathForNonexistentWorkIsCanonical(t *testing.T) {
 	main := fixtureRepo(t, minimalConf)
-	ctx, _ := Open(main)
-	got, err := Path(ctx, "fix/login-crash")
+	ctx, _ := kit.Open(main)
+	got, err := kit.Path(ctx, "fix/login-crash")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,8 +258,8 @@ func TestPathPrefersAnExistingWorktreeInAnyLayout(t *testing.T) {
 	legacy := filepath.Join(filepath.Dir(main), "demo-oldshape")
 	run(main, "worktree", "add", "-q", "-b", "fix_wt/oldshape", legacy)
 
-	ctx, _ := Open(main)
-	got, err := Path(ctx, "fix/oldshape")
+	ctx, _ := kit.Open(main)
+	got, err := kit.Path(ctx, "fix/oldshape")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,8 +285,8 @@ func TestPathResolvesSupersetShape(t *testing.T) {
 	superset := filepath.Join(filepath.Dir(main), "demo_wt", "demo", "feat_wt", "arch")
 	run(main, "worktree", "add", "-q", "-b", "feat_wt/arch", superset)
 
-	ctx, _ := Open(main)
-	got, err := Path(ctx, "feat/arch")
+	ctx, _ := kit.Open(main)
+	got, err := kit.Path(ctx, "feat/arch")
 	if err != nil {
 		t.Fatal(err)
 	}
