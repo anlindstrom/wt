@@ -1,0 +1,6 @@
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
+rootProject.name = 'server'
+include 'app', 'tags', 'core', 'database', 'jobs', 'http-client', 'gui', 'relay', 'public-api', 'users', 'events', 'worker', 'web', 'common', 'tests-e2e', 'api-cli'
