@@ -9,18 +9,18 @@ import (
 func TestParseURL(t *testing.T) {
 	t.Parallel()
 	for url, want := range map[string]struct{ host, slug string }{
-		"git@github.com:acme/tooling.git":        {"github.com", "acme/tooling"},
-		"git@github.com:acme/tooling":            {"github.com", "acme/tooling"},
-		"https://github.com/acme/tooling.git":    {"github.com", "acme/tooling"},
-		"https://morgan@github.com/acme/tooling": {"github.com", "acme/tooling"},
-		"ssh://git@github.com/acme/tooling.git":  {"github.com", "acme/tooling"},
-		"ssh://git@github.com:2222/acme/tooling": {"github.com", "acme/tooling"},
-		"git@github.acme.example:Team/thing.git":       {"github.acme.example", "Team/thing"},
-		"https://GitHub.com/acme/tooling":        {"github.com", "acme/tooling"},
-		"https://gitlab.com/acme/tooling":        {"gitlab.com", "acme/tooling"},
-		"/srv/git/mirror.git":                          {"", ""},
-		"https://github.com/acme":                   {"", ""},
-		"git@github.com:":                              {"", ""},
+		"git@github.com:acme/tooling.git":         {"github.com", "acme/tooling"},
+		"git@github.com:acme/tooling":             {"github.com", "acme/tooling"},
+		"https://github.com/acme/tooling.git":     {"github.com", "acme/tooling"},
+		"https://someone@github.com/acme/tooling": {"github.com", "acme/tooling"},
+		"ssh://git@github.com/acme/tooling.git":   {"github.com", "acme/tooling"},
+		"ssh://git@github.com:2222/acme/tooling":  {"github.com", "acme/tooling"},
+		"git@github.acme.example:Team/thing.git":  {"github.acme.example", "Team/thing"},
+		"https://GitHub.com/acme/tooling":         {"github.com", "acme/tooling"},
+		"https://gitlab.com/acme/tooling":         {"gitlab.com", "acme/tooling"},
+		"/srv/git/mirror.git":                     {"", ""},
+		"https://github.com/acme":                 {"", ""},
+		"git@github.com:":                         {"", ""},
 	} {
 		t.Run(url, func(t *testing.T) {
 			host, slug, ok := parseURL(url)

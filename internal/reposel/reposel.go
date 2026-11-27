@@ -15,7 +15,7 @@ import (
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
-// defaultRoots is where repositories live on this machine when WT_ROOTS says
+// defaultRoots is where repositories commonly live when WT_ROOTS says
 // nothing. Colon-separated, so a path containing spaces survives.
 const defaultRoots = "src:code:Git"
 
