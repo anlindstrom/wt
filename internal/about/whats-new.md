@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-11-27 12:30 — Default repository roots no longer name one person's folders
+
+- With no `WT_ROOTS` and no `[roots]` in the user config, commands across
+  repositories now look in `~/src`, `~/code` and `~/Git`. Set `[roots]` (`wt
+  config`) to name your own.
+
 ## 2026-11-27 12:20 — `wt sync` says what it is doing while it looks
 
 A look prints a line on stderr for each phase, from the fetch to the `each_commit` checks,
