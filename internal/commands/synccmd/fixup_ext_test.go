@@ -3,7 +3,9 @@ package synccmd_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -47,15 +49,48 @@ func fixupOf(t *testing.T, ctx *kit.Context, rev string, dryRun bool) (fixupJSON
 }
 
 // snapshot is everything a fixup that writes nothing leaves as it was: HEAD,
-// every ref, the index and the worktree of dir.
+// every ref, the index to the byte and every file of the worktree dir.
 func snapshot(t *testing.T, dir string) string {
 	t.Helper()
+	// Read before any git below, and "" for a worktree with none.
+	index, err := os.ReadFile(testkit.GitOut(t, dir, "rev-parse", "--path-format=absolute", "--git-path", "index"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	var files strings.Builder
+	err = filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case e.Name() == ".git" && e.IsDir():
+			return filepath.SkipDir
+		case e.Name() == ".git" || e.IsDir():
+			return nil
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		content := ""
+		if info.Mode()&fs.ModeSymlink != 0 {
+			content, err = os.Readlink(path)
+		} else {
+			content = read(t, path)
+		}
+		fmt.Fprintf(&files, "%s %v %q\n", path, info.Mode(), content)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return strings.Join([]string{
 		testkit.GitOut(t, dir, "rev-parse", "--symbolic-full-name", "HEAD"),
 		testkit.GitOut(t, dir, "for-each-ref"),
 		testkit.GitOut(t, dir, "ls-files", "--stage"),
-		testkit.GitOut(t, dir, "diff"),
-		testkit.GitOut(t, dir, "status", "--porcelain"),
+		testkit.GitOut(t, dir, "--no-optional-locks", "diff"),
+		testkit.GitOut(t, dir, "--no-optional-locks", "status", "--porcelain"),
+		fmt.Sprintf("%x", index),
+		files.String(),
 	}, "\n--\n")
 }
 

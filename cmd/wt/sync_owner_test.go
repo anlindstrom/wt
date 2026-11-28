@@ -56,3 +56,24 @@ func TestSyncOwnerIntoAWholeFile(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 }
+
+// --by-owner takes paths, not the commit fixup takes without it.
+func TestSyncFixupByOwnerTakesPaths(t *testing.T) {
+	_, s := synccmdtest.StackLine(t, "")
+	t.Chdir(s.Paths[gittest.StackTmp])
+	// The text of a search is a pattern: only what follows the subject's scope.
+	_, text, _ := strings.Cut(testkit.GitOut(t, ".", "log", "-1", "--format=%s", "HEAD~1"), ": ")
+	search := ":/" + text
+	for _, rev := range []string{"HEAD~1", search} {
+		out, err := runStreams("sync", "fixup", "--by-owner", rev, "--json")
+		var u usageError
+		if !errors.As(err, &u) || !strings.Contains(err.Error(), rev) || strings.HasPrefix(out, "{") {
+			t.Errorf("err %v, stdout %q, want a usage mistake naming %s", err, out, rev)
+		}
+	}
+	out, err := runStreams("sync", "fixup", "--by-owner", "--dry-run", "--json")
+	if err == nil || errorStatus(err) != 1 || !strings.Contains(err.Error(), "nothing to commit") {
+		t.Errorf("a clean worktree: %v", err)
+	}
+	testkit.ValidateJSON(t, "sync-fixup", []byte(out))
+}

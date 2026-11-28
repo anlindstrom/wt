@@ -281,3 +281,48 @@ func TestReleaseAfterTheGitDirIsGoneIsANoOp(t *testing.T) {
 		t.Fatalf("Release: %v", err)
 	}
 }
+
+// A fresh lock is taken over only when a fixup on this host wrote it and its
+// process is gone: any other may be a run this process cannot see.
+func TestAcquireFixupTakesOverOnlyADeadFixupOfThisHost(t *testing.T) {
+	t.Parallel()
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	const dead = 999_999_999
+	for _, tc := range []struct {
+		name, record string
+		pid          int
+		taken        bool
+	}{
+		{"a sync run's", "", dead, false},
+		{"a fixup's of another host", "by=fixup\nhost=elsewhere\n", dead, false},
+		{"a running fixup's", "by=fixup\nhost=" + host + "\n", os.Getpid(), false},
+		{"a dead fixup's", "by=fixup\nhost=" + host + "\n", dead, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			body := fmt.Sprintf("pid=%d\nstart=%d\nowner=x\n%s", tc.pid, now.Unix(), tc.record)
+			if err := os.WriteFile(filepath.Join(dir, LockName), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			look, err := LockedForFixup(dir, now)
+			if err != nil || (look == "") != tc.taken {
+				t.Errorf("the look: %q %v", look, err)
+			}
+			lock, err := AcquireFixup(dir, now)
+			var busy *LockHeld
+			if tc.taken != (err == nil) || !tc.taken && !errors.As(err, &busy) {
+				t.Fatalf("%v", err)
+			}
+			if lock != nil {
+				if err := lock.Release(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
