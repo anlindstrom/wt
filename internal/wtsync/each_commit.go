@@ -166,16 +166,17 @@ func checksDue(wtPath string, cfg *Config, t Target, branch string) ([]Commit, [
 	return out, steps, nil
 }
 
-// checksFor is the each_commit steps a commit changing paths runs.
-func (c *Config) checksFor(paths []string) []EachCommit {
+// declared is the each_commit steps decls names, in that order.
+func (c *Config) declared(decls []int) []EachCommit {
 	var steps []EachCommit
-	for _, s := range c.EachCommit {
-		if len(s.Paths) == 0 || touchesAny(s.Paths, paths) {
-			steps = append(steps, s)
-		}
+	for _, j := range decls {
+		steps = append(steps, c.EachCommit[j])
 	}
 	return steps
 }
+
+// checksFor is the each_commit steps a commit changing paths runs.
+func (c *Config) checksFor(paths []string) []EachCommit { return c.declared(c.calledBy(paths)) }
 
 // planChecks fills in the driver's list of commits to check, and under
 // --each-commit=tips or targets the steps due at each of them.
@@ -713,30 +714,28 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 			changed = append(changed, p)
 		}
 	}
-	steps := d.cfg.checksFor(changed)
-	if !d.tipStop && slices.Contains(d.moveSources, sha) {
-		// A move's source no longer changes the paths it moved, but is
-		// checked for them: the steps it called for as planned run too.
-		called := d.callSteps[sha]
-		steps = nil
+	// decls is which each_commit declarations steps are.
+	decls := d.cfg.calledBy(changed)
+	// At a layer's end the steps due are those any commit of it called for,
+	// and at a move's source, which no longer changes the paths it moved,
+	// those it called for as planned. HEAD's own paths count too, as under
+	// all: a fix a person amended in may touch what another check lists.
+	var called []int
+	switch {
+	case d.tipStop:
+		called = d.calledFor(d.layerIDs)
+	case slices.Contains(d.moveSources, sha):
+		called = d.callSteps[sha]
+	}
+	if len(called) > 0 {
+		decls = nil
 		for j, s := range d.cfg.EachCommit {
 			if slices.Contains(called, j) || len(s.Paths) == 0 || touchesAny(s.Paths, changed) {
-				steps = append(steps, s)
+				decls = append(decls, j)
 			}
 		}
 	}
-	if d.tipStop {
-		// At a layer's end the steps due are those any commit of it called for.
-		// HEAD's own paths count too, as under all: a fix a person amended in
-		// may touch what another check lists.
-		called := d.calledFor(d.layerIDs)
-		steps = nil
-		for j, s := range d.cfg.EachCommit {
-			if slices.Contains(called, j) || len(s.Paths) == 0 || touchesAny(s.Paths, changed) {
-				steps = append(steps, s)
-			}
-		}
-	}
+	steps := d.cfg.declared(decls)
 	subject, err := d.git("log", "-1", "--format=%s", "HEAD")
 	if err != nil {
 		return nil, err
@@ -747,12 +746,18 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 			return nil, err
 		}
 	}
+	note := func(i int, result, why string) error {
+		return d.noteCheck(FoldCheck{At: head, Decl: decls[i], Step: steps[i].Run, Result: result, Why: why, Tip: d.tipStop})
+	}
 	var run []EachCommit
 	var at []int // run's places in steps
 	for i, s := range steps {
 		if why := d.unavailable(s.Needs); why != "" {
 			d.uncheck(s.Run, why)
 			d.lookOwed(visit, i, why)
+			if err := note(i, CheckOwed, why); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		run, at = append(run, s), append(at, i)
@@ -767,6 +772,9 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 		if why := d.scriptMissing(s.Run, head); why != "" {
 			d.uncheck(s.Run, why)
 			d.lookOwed(visit, at[j], why)
+			if err := note(at[j], CheckOwed, why); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if !started {
@@ -799,7 +807,13 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 			continue
 		}
 		if why == "" {
+			if err := note(at[j], CheckPassed, ""); err != nil {
+				return nil, err
+			}
 			continue
+		}
+		if err := note(at[j], CheckFailed, why); err != nil {
+			return nil, err
 		}
 		f := &CheckFailure{Step: s.Run, Commit: head, Subject: subject, Index: p.Index, Total: p.Total, Err: why, Output: output, Retried: retried}
 		if d.log != nil {

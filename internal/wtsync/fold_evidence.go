@@ -39,6 +39,8 @@ type foldWatch struct {
 	// evidence: wt saw them and could not confirm them, or a person moved
 	// the rebase through them by hand.
 	floor int
+	// parted is ReplayPlan.Parted.
+	parted []string
 }
 
 // seqCommand is one command of a sequencer list that names a commit.
@@ -91,6 +93,82 @@ func readSequencerList(wtPath, file string) ([]seqCommand, error) {
 		out = append(out, c)
 	}
 	return out, nil
+}
+
+// partedFolds is the folds of the lists done and todo that a command other
+// than a fold sits ahead of, behind the pick they follow: an exec, a break, a
+// reset or anything else that can leave HEAD elsewhere. wt puts none there.
+func partedFolds(wtPath string) []string {
+	dir, err := rebaseDir(wtPath)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	parted := false
+	for _, file := range []string{"done", "git-rebase-todo"} {
+		data, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil {
+			continue
+		}
+		for _, l := range strings.Split(string(data), "\n") {
+			f := strings.Fields(l)
+			if len(f) == 0 || strings.HasPrefix(f[0], "#") {
+				continue
+			}
+			c := seqCommand{name: f[0]}
+			switch {
+			case c.isPick():
+				parted = false
+			case c.isFold() && len(f) > 1:
+				id := f[1]
+				if len(f) > 2 && strings.HasPrefix(id, "-") {
+					id = f[2]
+				}
+				if sha, err := gitEnv(wtPath, nil, nil, "rev-parse", "--verify", "--quiet", id+"^{commit}"); parted && err == nil {
+					out = append(out, sha)
+				}
+			case !slices.Contains([]string{"update-ref", "u", "label", "l", "drop", "d", "noop"}, c.name):
+				parted = true
+			}
+		}
+	}
+	return out
+}
+
+// part keeps the folds of ids as ones a command was listed ahead of.
+func (w *foldWatch) part(ids ...string) {
+	for _, id := range ids {
+		if !slices.Contains(w.parted, id) {
+			w.parted = append(w.parted, id)
+		}
+	}
+}
+
+// partCommittedAt parts the fold the sequencer is stopped at, and the ones of
+// its target still to come, where a commit was made by hand on handed, the
+// head the stop was handed over at: it takes what the fold brings.
+func (d *driver) partCommittedAt(p Progress, handed string) error {
+	if !(seqCommand{name: p.Command}).isFold() || p.Commit == "" {
+		return nil
+	}
+	head, err := d.git("rev-parse", "HEAD")
+	if err != nil || head == handed {
+		return err
+	}
+	parent, err := d.git("rev-parse", "HEAD^")
+	if err != nil || parent != handed {
+		return err
+	}
+	stopped, err := d.git("rev-parse", "--verify", p.Commit+"^{commit}")
+	if err != nil {
+		return err
+	}
+	for _, id := range append([]string{stopped}, d.watch.inFlight...) {
+		if d.watch.targets[id] == d.watch.targets[stopped] {
+			d.watch.part(id)
+		}
+	}
+	return nil
 }
 
 // rawDone is how many lines the done list holds, break and exec lines
@@ -152,6 +230,7 @@ func (w *foldWatch) look(wtPath string) {
 		return
 	}
 	w.seen, w.seenLast = rawDone(wtPath)
+	w.part(partedFolds(wtPath)...)
 	list := slices.Concat(done, todo)
 	stopped := -1
 	if n := len(done); n > 0 && done[n-1].isFold() && conflictedPick(wtPath) {
@@ -189,7 +268,7 @@ func (w *foldWatch) settle() {
 func startAt(wtPath string, plan *ReplayPlan) *foldWatch {
 	w := newFoldWatch(plan)
 	w.executed = slices.Clone(plan.Folded)
-	w.floor = plan.Floor
+	w.floor, w.parted = plan.Floor, slices.Clone(plan.Parted)
 	done, err := readSequencerList(wtPath, "done")
 	if err != nil {
 		return w
@@ -214,4 +293,5 @@ func newFoldWatch(plan *ReplayPlan) *foldWatch {
 // record puts what the watch saw into plan, which a stop saves for the resume.
 func (w *foldWatch) record(plan *ReplayPlan) {
 	plan.Folded, plan.Seen, plan.SeenLast, plan.Floor = slices.Clone(w.executed), w.seen, w.seenLast, w.floor
+	plan.Parted = slices.Clone(w.parted)
 }

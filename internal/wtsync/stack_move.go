@@ -235,6 +235,9 @@ type StackRecord struct {
 	// is not the same commit once the rebase moves HEAD. nil for a run that
 	// folds none, and in a record that predates it.
 	Context *RunContext `json:"context,omitempty"`
+	// Noted is the fixups the run could not say apply, which its end closes;
+	// nil where there are none, and in a record that predates it.
+	Noted *NotedFixups `json:"noted,omitempty"`
 	// Pushes is where each layer and the line's own branch push and the
 	// commit each push is leased on, as read before anything moved.
 	Pushes []BranchPush `json:"pushes,omitempty"`
