@@ -10,6 +10,12 @@ A run or resume of `--stack --autosquash` ends with one line per fixup that was 
 ahead of its context: where git folded it and whether the checks passed there (or only at the layer
 tip), or `still unverified:` and why.
 
+## 2026-11-28 16:21 — `wt sync fixup --by-owner` commits each change to the commit that owns it
+
+It makes one `fixup!` for each commit of the line whose lines the worktree changed, says whether
+each folds, and lists what it leaves and why. All of them are committed or none; `--dry-run`
+shows it first.
+
 ## 2026-11-28 13:51 — `log.showSignature` no longer confuses wt
 
 With it set in your git config, wt read signature checks as part of what `git log` told it. wt's

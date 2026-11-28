@@ -33,6 +33,10 @@ type Lock struct {
 	PID     int
 	Started time.Time
 	Owner   string
+	// Fixup is that wt sync fixup took the lock, and Host the machine it ran
+	// on: what lets another fixup there take over a dead one's (AcquireFixup).
+	Fixup bool
+	Host  string
 	// kept is set by Keep and read by Release, both under held's mutex. A
 	// kept lock is the run's deliberate leftover, so Release must leave the
 	// file alone however the caller reaches it — a deferred release two
@@ -193,6 +197,11 @@ var afterExpiredRead func()
 // half-written lock. An existing lock younger than LockExpiry is respected;
 // an older one is broken (see breakLock) and the link tried again.
 func Acquire(gitDir string, now time.Time) (*Lock, error) {
+	return acquire(gitDir, now, "")
+}
+
+// acquire is Acquire with record, more lines of the lock's content.
+func acquire(gitDir string, now time.Time, record string) (*Lock, error) {
 	path := filepath.Join(gitDir, LockName)
 	owner := "?"
 	if u, err := user.Current(); err == nil {
@@ -204,7 +213,7 @@ func Acquire(gitDir string, now time.Time) (*Lock, error) {
 	// the lock behind for LockExpiry.
 	l := &Lock{Path: path, PID: os.Getpid(), Started: time.Unix(now.Unix(), 0), Owner: owner}
 	tmp := fmt.Sprintf("%s.%d", path, l.PID)
-	body := fmt.Sprintf("pid=%d\nstart=%d\nowner=%s\n", l.PID, now.Unix(), owner)
+	body := fmt.Sprintf("pid=%d\nstart=%d\nowner=%s\n%s", l.PID, now.Unix(), owner, record)
 	if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
 		return nil, err
 	}
@@ -242,6 +251,47 @@ func Acquire(gitDir string, now time.Time) (*Lock, error) {
 		}
 	}
 	return nil, fmt.Errorf("could not acquire %s", path)
+}
+
+// fixupRecord is what a lock says wt sync fixup took it with.
+const fixupRecord = "fixup"
+
+// AcquireFixup takes the worktree's lock as Acquire does, for wt sync fixup,
+// and takes over one a fixup on this host left when its process died
+// (deadFixup), so a fixup that was killed can be run again at once.
+func AcquireFixup(gitDir string, now time.Time) (*Lock, error) {
+	host, err := os.Hostname()
+	if err != nil {
+		return nil, err
+	}
+	record := fmt.Sprintf("by=%s\nhost=%s\n", fixupRecord, host)
+	lock, err := acquire(gitDir, now, record)
+	var busy *LockHeld
+	if !errors.As(err, &busy) || !deadFixup(&busy.Lock) {
+		return lock, err
+	}
+	if _, err := breakLock(gitDir, deadFixup); err != nil {
+		return nil, err
+	}
+	return acquire(gitDir, now, record)
+}
+
+// deadFixup is whether l is a lock a fixup took on this host whose process is
+// gone. Any other lock may be held by a run whose process cannot be seen from
+// here, as one in a container over the same checkout.
+func deadFixup(l *Lock) bool {
+	host, err := os.Hostname()
+	return err == nil && l.Fixup && l.Host == host && l.PID > 0 && !ProcessRunning(l.PID, l.Started)
+}
+
+// LockedForFixup is why AcquireFixup would refuse the worktree whose git dir
+// is gitDir, "" when it would not, read without writing anything.
+func LockedForFixup(gitDir string, now time.Time) (string, error) {
+	l, ok, err := ReadLock(gitDir)
+	if err != nil || !ok || !LockLive(l, now) || deadFixup(l) {
+		return "", err
+	}
+	return lockHeld(l, now).Error(), nil
 }
 
 // Keep detaches the lock from this process without removing the file: a run
@@ -388,6 +438,10 @@ func ReadLock(gitDir string) (*Lock, bool, error) {
 			l.Started = time.Unix(sec, 0)
 		case "owner":
 			l.Owner = v
+		case "by":
+			l.Fixup = v == fixupRecord
+		case "host":
+			l.Host = v
 		}
 	}
 	return l, true, nil

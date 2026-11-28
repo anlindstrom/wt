@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-fixup.v1.json",
-  "x-version": "1.0.0",
+  "x-version": "1.1.0",
   "title": "wt sync fixup --json",
-  "description": "What `wt sync fixup <rev> --json` prints on stdout: one object, for a fixup committed, one a --dry-run would commit, or a refusal. A refusal exits non-zero; a command line wt cannot read prints no object and exits non-zero. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
+  "description": "What `wt sync fixup <rev> --json` and `wt sync fixup --by-owner [<path>...] --json` print on stdout: one object, for what was committed, what a --dry-run would commit, or a refusal. A refusal exits non-zero; a command line wt cannot read prints no object and exits non-zero. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
-  "required": ["schema", "schemaVersion", "command", "dryRun", "branch", "target", "commit", "files", "refusal"],
+  "required": ["schema", "schemaVersion", "command", "dryRun", "branch", "target", "commit", "files", "byOwner", "tip", "head", "commits", "unassigned", "refusal"],
   "properties": {
     "schema": { "const": 1, "description": "The major version: a new one only for a change that breaks readers." },
     "schemaVersion": { "type": "string", "pattern": "^1\\.[0-9]+\\.[0-9]+$", "description": "The full semantic version of this schema that the output follows." },
@@ -25,7 +25,7 @@
           }
         }
       ],
-      "description": "The commit of the line the fixup is for; null when the refusal came before it was found."
+      "description": "The commit of the line the fixup is for; null when the refusal came before it was found, and with --by-owner."
     },
     "commit": {
       "oneOf": [
@@ -39,11 +39,11 @@
           }
         }
       ],
-      "description": "The fixup committed, or that a dry run would commit; null when none is. Set with a refusal only when the branch took the commit although git reported a failure moving it."
+      "description": "The fixup of <rev> committed, or that a dry run would commit; null when none is, and with --by-owner. Set with a refusal only when the branch took the commit although git reported a failure moving it."
     },
     "files": {
       "type": "array",
-      "description": "What is staged, which the commit holds; empty when the refusal came before it was read.",
+      "description": "What is staged, which the commit of <rev> holds; empty when the refusal came before it was read, and with --by-owner.",
       "items": {
         "type": "object",
         "required": ["status", "path"],
@@ -53,9 +53,88 @@
         }
       }
     },
-    "refusal": { "type": ["string", "null"], "description": "Why nothing was committed, or what git reported although the branch took the commit, in the words printed on stderr; null otherwise." }
+    "byOwner": { "type": "boolean", "description": "Since 1.1.0: whether --by-owner asked for fixups of the commits that own the changed lines." },
+    "tip": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha" }], "description": "Since 1.1.0: the line's tip as read; null when the line was not read." },
+    "head": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha" }], "description": "Since 1.1.0: the branch's tip after the commits; null for a dry run and when nothing is committed." },
+    "commits": {
+      "type": "array",
+      "description": "Since 1.1.0: with --by-owner, the fixups committed, or that a dry run would commit, in the order they are on the branch, one for each owner; empty when none is, and without --by-owner.",
+      "items": {
+        "type": "object",
+        "required": ["sha", "subject", "target", "hunks", "fold"],
+        "properties": {
+          "sha": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/sha" }], "description": "The commit made; null for a dry run." },
+          "subject": { "type": "string", "description": "The fixup! subject, naming the target by its subject, or by an id where that names no one commit." },
+          "target": { "$ref": "#/$defs/commit", "description": "The commit of the line that owns the hunks." },
+          "hunks": {
+            "type": "array",
+            "description": "The changes the commit holds.",
+            "items": {
+              "type": "object",
+              "required": ["path", "old", "new"],
+              "properties": {
+                "path": { "type": "string", "description": "From the worktree's root." },
+                "old": { "$ref": "#/$defs/span", "description": "The lines of the tip it takes out; null for an insertion." },
+                "new": { "$ref": "#/$defs/span", "description": "The lines of the worktree's version it puts in; null for a removal." }
+              }
+            }
+          },
+          "fold": {
+            "type": "object",
+            "required": ["verdict", "why"],
+            "properties": {
+              "verdict": { "enum": ["folds", "cannot-tell"], "description": "folds: the fold in place applies this fixup at its target and replays the rest of the line, with every fixup of this run, clean; cannot-tell: no promise either way, as where the fold stops for checks, which are not run." },
+              "why": { "type": ["string", "null"], "description": "For cannot-tell, the reason; null for folds." }
+            },
+            "description": "What a fold of the line in place (--stack --autosquash) makes of the fixup, with what is left in the worktree set aside."
+          }
+        }
+      }
+    },
+    "unassigned": {
+      "type": "array",
+      "description": "Since 1.1.0: with --by-owner, the changes left in the worktree, by path; empty when there is none, when the refusal came before they were read, and without --by-owner.",
+      "items": {
+        "type": "object",
+        "required": ["path", "old", "new", "reason", "owners", "why"],
+        "properties": {
+          "path": { "type": "string", "description": "From the worktree's root." },
+          "old": { "$ref": "#/$defs/span", "description": "The lines of the tip it takes out; null for an insertion and for a change of a whole file." },
+          "new": { "$ref": "#/$defs/span", "description": "The lines of the worktree's version it puts in; null for a removal and for a change of a whole file." },
+          "reason": {
+            "enum": ["mixed", "unowned", "no-lines", "new-file", "deleted-file", "binary", "mode", "type", "no-subject", "does-not-fold", "moving-fold"],
+            "description": "Why: mixed, the deciding lines have several owners; unowned, one is a line the base already has; no-lines, an empty file; new-file, a file the tip lacks; deleted-file; binary; mode, a change of mode; type, a symbolic link or submodule; no-subject, no fixup subject selects the owner; does-not-fold, a later commit carries the change's context; moving-fold, a fixup that owns the lines names its target by a revision from the line's tip, such as HEAD~2, which the new commits may re-aim."
+          },
+          "owners": { "type": "array", "items": { "$ref": "#/$defs/commit" }, "description": "The commits of the line that own the deciding lines, oldest first; empty for a change of a whole file and when none does." },
+          "why": { "type": ["string", "null"], "description": "More about the reason; null when the reason says it all." }
+        }
+      }
+    },
+    "refusal": { "type": ["string", "null"], "description": "Why nothing was committed, or what git reported although the branch took the commits, in the words printed on stderr; null otherwise." }
   },
   "$defs": {
-    "sha": { "type": "string", "pattern": "^[0-9a-f]{40,64}$" }
+    "sha": { "type": "string", "pattern": "^[0-9a-f]{40,64}$" },
+    "commit": {
+      "type": "object",
+      "required": ["sha", "subject", "layer"],
+      "properties": {
+        "sha": { "$ref": "#/$defs/sha" },
+        "subject": { "type": "string" },
+        "layer": { "type": "string", "description": "The layer branch the commit is in; the line's own branch above the top layer." }
+      }
+    },
+    "span": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["from", "to"],
+          "properties": {
+            "from": { "type": "integer", "minimum": 1 },
+            "to": { "type": "integer", "minimum": 1 }
+          }
+        }
+      ]
+    }
   }
 }

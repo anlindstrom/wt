@@ -42,7 +42,7 @@
             "sha": { "$ref": "#/$defs/sha" },
             "subject": { "type": "string" },
             "layer": { "$ref": "#/$defs/layer" },
-            "verdict": { "enum": ["folds", "does-not-fold", "cannot-tell", "refused"], "description": "What a fold of the line in place makes of a change to exactly those lines, committed as a fixup of this commit: folds, when it applies there and the rest of the line replays clean; does-not-fold, when a later commit has its context; cannot-tell; refused, when the run would not make the fold." },
+            "verdict": { "enum": ["folds", "does-not-fold", "cannot-tell", "refused"], "description": "What a fold of the line in place makes of a change to exactly those lines, committed as a fixup of this commit: folds, when it applies there and the rest of the line replays clean; does-not-fold, when a later commit has its context; cannot-tell, among other reasons where the fold stops for checks, which are not run; refused, when the run would not make the fold." },
             "needs": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/commit" }], "description": "For does-not-fold, the later commit that carries the context; null otherwise." },
             "why": { "type": ["string", "null"], "description": "For cannot-tell and refused, the reason; null otherwise." }
           }

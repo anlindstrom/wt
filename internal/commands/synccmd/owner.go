@@ -238,42 +238,12 @@ func probeInto(ctx *kit.Context, opts OwnerOptions, wt repo.Worktree, line wtsyn
 	refused := func(why string) (wtsync.Probe, error) {
 		return wtsync.Probe{Verdict: wtsync.ProbeRefused, Needs: -1, Why: why}, nil
 	}
-	if wt.IsMain {
-		return refused(kit.ErrMainCheckout.Error())
-	}
-	onto, _, cfg, err := SyncDeclaration(ctx)
-	if err != nil {
-		return refused(err.Error())
-	}
-	if cfg == nil {
-		return refused(fmt.Sprintf("%s declares no %s: wt sync rebase rebases nothing here", onto, wtsync.ConfigFile))
-	}
-	listed, err := syncrun.VerbOptions{}.SessionsNow(ctx, syncrun.RebasedNothing)
-	if err != nil {
-		return refused(err.Error())
-	}
-	main, work := ctx.Repo.MainRoot, kit.WorktreeName(ctx, wt.Branch, wt.Path)
-	gitDir, err := wtsync.GitDir(wt.Path)
+	run, err := newFoldRun(ctx, opts.Probes, wt, line, false)
 	if err != nil {
 		return none, err
 	}
-	if held, err := wtsync.Locked(gitDir, time.Now()); err != nil {
-		return none, err
-	} else if held != "" {
-		return refused(work + ": locked: " + held)
-	}
-	if moves, err := wtsync.HasMoves(main, line.Commits); err != nil {
-		return none, err
-	} else if moves {
-		return refused(wtsync.MoveRunRefusal(false, wtsync.EachAll))
-	}
-	own := wtsync.ReadOwnOrUnknown(main, ctx.Config.MainBranch)
-	a := wtsync.AssessTo(main, wtsync.Target{Onto: onto, InPlace: true}, cfg, wt, listed, syncrun.OwnStateOf(own, wt.Branch))
-	// The change asked about is yet to be committed: that the worktree holds
-	// uncommitted changes now is no refusal of it.
-	a.Dirty = false
-	if why := stackRefusal(cfg, syncrun.StackOf(line, true, nil, wt.Path), work, a); why != "" {
-		return refused(why)
+	if run.standing != "" {
+		return refused(run.standing)
 	}
 	prospect, answer, err := wtsync.Propose(wt.Path, line, into, path, span)
 	if err != nil || answer != nil {
@@ -282,22 +252,98 @@ func probeInto(ctx *kit.Context, opts OwnerOptions, wt repo.Worktree, line wtsyn
 		}
 		return none, err
 	}
-	stack := syncrun.StackOf(prospect.Line, true, nil, wt.Path)
-	fl, err := foldLookOf(main, cfg, stack, nil, false)
+	why, unrun, err := run.verdict(prospect)
 	if err != nil {
 		return none, err
-	}
-	if fl.Refusal != nil {
-		return refused(*fl.Refusal)
-	}
-	due, _, _, err := foldDue(main, wt.Path, cfg, stack, nil, fl)
-	if err != nil {
-		return none, err
-	}
-	if why := needRefusal(syncrun.StepOptions{Probes: opts.Probes}.Prober(), due); why != "" {
+	} else if why != "" {
 		return refused(why)
 	}
-	return wtsync.ProbeFold(wt.Path, cfg, prospect)
+	probe, err := wtsync.ProbeFold(wt.Path, run.cfg, prospect)
+	if err == nil && unrun != "" && probe.Verdict == wtsync.ProbeFolds {
+		probe = wtsync.Probe{Verdict: wtsync.ProbeCannotTell, Needs: -1, Why: unrun}
+	}
+	return probe, err
+}
+
+// foldRun is what the look and the run make of a fold of one worktree's line.
+type foldRun struct {
+	main, path string
+	cfg        *wtsync.Config
+	probes     map[string]func() error
+	// standing is why a run refuses the fold of the line as it is, "" when it
+	// does not.
+	standing string
+}
+
+// newFoldRun reads what a fold of wt's line is refused for before any change
+// is put on it. locked is that the caller has judged the run's lock itself.
+func newFoldRun(ctx *kit.Context, probes map[string]func() error, wt repo.Worktree, line wtsync.Line, locked bool) (foldRun, error) {
+	run := foldRun{main: ctx.Repo.MainRoot, path: wt.Path, probes: probes}
+	refused := func(why string) (foldRun, error) {
+		run.standing = why
+		return run, nil
+	}
+	onto, _, cfg, err := SyncDeclaration(ctx)
+	run.cfg = cfg
+	switch {
+	case wt.IsMain:
+		return refused(kit.ErrMainCheckout.Error())
+	case err != nil:
+		return refused(err.Error())
+	case cfg == nil:
+		return refused(fmt.Sprintf("%s declares no %s: wt sync rebase rebases nothing here", onto, wtsync.ConfigFile))
+	}
+	listed, err := syncrun.VerbOptions{}.SessionsNow(ctx, syncrun.RebasedNothing)
+	if err != nil {
+		return refused(err.Error())
+	}
+	work := kit.WorktreeName(ctx, wt.Branch, wt.Path)
+	if !locked {
+		gitDir, err := wtsync.GitDir(wt.Path)
+		if err != nil {
+			return run, err
+		}
+		if held, err := wtsync.Locked(gitDir, time.Now()); err != nil {
+			return run, err
+		} else if held != "" {
+			return refused(work + ": locked: " + held)
+		}
+	}
+	if moves, err := wtsync.HasMoves(run.main, line.Commits); err != nil {
+		return run, err
+	} else if moves {
+		return refused(wtsync.MoveRunRefusal(false, wtsync.EachAll))
+	}
+	own := wtsync.ReadOwnOrUnknown(run.main, ctx.Config.MainBranch)
+	a := wtsync.AssessTo(run.main, wtsync.Target{Onto: onto, InPlace: true}, cfg, wt, listed, syncrun.OwnStateOf(own, wt.Branch))
+	// The change asked about is yet to be committed: that the worktree holds
+	// uncommitted changes now is no refusal of it.
+	a.Dirty = false
+	return refused(stackRefusal(cfg, syncrun.StackOf(line, true, nil, wt.Path), work, a))
+}
+
+// verdict is what keeps a fold of p's line, the one read with a change on top
+// of it, from being promised: refused is why a run refuses it, and unrun the
+// checks the run stops for, which may stop it and are not run here. "" for
+// neither.
+func (r foldRun) verdict(p wtsync.Prospect) (refused, unrun string, err error) {
+	stack := syncrun.StackOf(p.Line, true, nil, r.path)
+	fl, err := foldLookOf(r.main, r.cfg, stack, nil, false)
+	if err != nil {
+		return "", "", err
+	}
+	if fl.Refusal != nil {
+		return *fl.Refusal, "", nil
+	}
+	due, _, _, err := foldDue(r.main, r.path, r.cfg, stack, nil, fl)
+	if err != nil {
+		return "", "", err
+	}
+	if len(due.Checks) > 0 && len(due.CheckCommits) > 0 {
+		c := due.CheckCommits[0]
+		unrun = fmt.Sprintf("checks due at %s %q were not run", git.ShortID(c.SHA, 7), kit.OneLine(c.Subject))
+	}
+	return needRefusal(syncrun.StepOptions{Probes: r.probes}.Prober(), due), unrun, nil
 }
 
 // standingWorktree is the worktree the caller stands in, the main checkout
@@ -327,13 +373,8 @@ func heldLine(ctx *kit.Context, wt repo.Worktree) (wtsync.Line, error) {
 // onLine is the place in line of the commit rev names, as git reads it in the
 // line's worktree.
 func onLine(wtPath string, line wtsync.Line, rev string) (int, error) {
-	// Resolved, then peeled: a suffix on rev itself would become part of a
-	// :/<text> search.
-	sha, err := git.Run(wtPath, "rev-parse", "--verify", "--quiet", "--end-of-options", rev)
-	if err == nil && sha != "" {
-		sha, err = git.Run(wtPath, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
-	}
-	if err != nil || sha == "" {
+	sha, ok := commitNamed(wtPath, rev)
+	if !ok {
 		return 0, fmt.Errorf("%s is not a commit here, or names more than one", rev)
 	}
 	for i, c := range line.Commits {
@@ -343,6 +384,17 @@ func onLine(wtPath string, line wtsync.Line, rev string) (int, error) {
 	}
 	return 0, fmt.Errorf("%s (%s) is not a commit of the line of %s, from its base %s to its tip",
 		rev, git.ShortID(sha, 7), line.Branch, git.ShortID(line.Base, 7))
+}
+
+// commitNamed is the commit rev names, as git reads it in dir.
+func commitNamed(dir, rev string) (string, bool) {
+	// Resolved, then peeled: a suffix on rev itself would become part of a
+	// :/<text> search.
+	sha, err := git.Run(dir, "rev-parse", "--verify", "--quiet", "--end-of-options", rev)
+	if err == nil && sha != "" {
+		sha, err = git.Run(dir, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	}
+	return sha, err == nil && sha != ""
 }
 
 // pathInWorktree is p, relative to the directory from unless absolute, as a
