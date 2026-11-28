@@ -158,6 +158,9 @@ type Stack struct {
 	// Fold is what a fold's tree guard compared, for the run's own
 	// `fold` field; it is not part of the look, so it is not serialized here.
 	Fold *StackFold `json:"-"`
+	// ends is where the rebase left the end of each layer, bottom first;
+	// none where that was not read.
+	ends []string
 	// Fixups is, for a fold, what ContextGaps read of each fixup, which the
 	// look sums up in its `fold`; nil when no analysis ran.
 	Fixups *FixupsRead `json:"-"`
@@ -715,6 +718,11 @@ func FinishStack(ctx *kit.Context, w io.Writer, in StackFinish) (s *Stack, failu
 	}
 	forks := f.followDrops(rec.Forks)
 	if IsAlone(main, rec.Epoch) {
+		// Read for the report of the fixups only: no layer is checked or moved.
+		if plans, why := f.followPlans(); why == "" {
+			tips, _ := f.verifyTips(plans)
+			s.noteEnds(tips)
+		}
 		return f.alone(forks)
 	}
 	plans, why := f.followPlans()
@@ -725,9 +733,17 @@ func FinishStack(ctx *kit.Context, w io.Writer, in StackFinish) (s *Stack, failu
 	if why != "" {
 		return f.refuse(why)
 	}
+	s.noteEnds(tips)
 	merr := f.moveLayers(tips)
 	held, moved := f.reportLayers(tips)
 	return f.moveSides(forks, merr, held, moved)
+}
+
+// noteEnds keeps where the rebase left the end of each layer of tips.
+func (s *Stack) noteEnds(tips []wtsync.LayerTip) {
+	for _, t := range tips {
+		s.ends = append(s.ends, t.New)
+	}
 }
 
 // stackFinisher is what FinishStack's phases share: the run's record and

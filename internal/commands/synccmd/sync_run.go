@@ -244,6 +244,12 @@ type RunPlan struct {
 	// behind their targets, named before the rebase.
 	gaps          []wtsync.ContextGap
 	gapsUnchecked []string
+	// noted is the fixups of a fold the run has still to close with what
+	// became of them, and unverified why one it ends without closing is.
+	noted      []wtsync.NotedFixup
+	unverified string
+	// doubt is why a finished run cannot verify any of noted.
+	doubt string
 	// gapsRead is whether the analysis of gaps ran, and folds what each
 	// fixup named when it did.
 	gapsRead bool
@@ -387,6 +393,11 @@ func (r *RunPlan) run(works []string) error {
 		before, _, _ := r.ctx.Repo.ResolveRef("refs/heads/" + b)
 		opts.Journal.Join(p.work, b, p.wt.Path, before, syncrun.OwnRemoteSyncOf(syncrun.OwnStateOf(r.own, b)))
 	}
+	// Whatever ends the run once the fixups are read, without closing them,
+	// leaves them unverified.
+	defer func() {
+		syncrun.PrintUnverified(w, r.noted, cmp.Or(r.unverified, "nothing was rebased"))
+	}()
 	if err := r.readStack(); err != nil {
 		return err
 	}
@@ -1200,6 +1211,7 @@ func (r *RunPlan) rebaseOne(b string) {
 			return
 		}
 	}
+	req.Closes = len(r.noted) > 0 && r.doubt == ""
 	timed := wtsync.NewTimings()
 	req.Timings = timed
 	r.opts.Journal.TrackTimings(b, timed)
@@ -1245,7 +1257,7 @@ func (r *RunPlan) rebaseOne(b string) {
 	case res.Restored:
 		r.settleRestored(b, p, res)
 	default:
-		r.finishRebase(b, p, res, ontoLabel)
+		r.finishRebase(b, p, res, req.Onto, ontoLabel)
 	}
 }
 
@@ -1318,6 +1330,7 @@ func (r *RunPlan) settleStepsMode(owed *wtsync.Owed) {
 func (r *RunPlan) passOver(b string, p *participant) bool {
 	w, j := r.w, r.opts.Journal
 	if p.refused != "" {
+		r.unverified = "the run was refused: " + p.refused
 		fmt.Fprintf(w, "  ✗ refused: %s\n", p.refused)
 		r.settle("refused", "✗ "+p.work+"  refused: "+p.refused, p.work)
 		j.Set(b, func(jp *syncrun.UpParticipant) {
@@ -1484,6 +1497,7 @@ func (p *participant) foundTip(res wtsync.Result) string { return cmp.Or(p.found
 
 // rebaseFailed settles a rebase that failed outright.
 func (r *RunPlan) rebaseFailed(b string, p *participant, res wtsync.Result, rerr error) {
+	r.unverified = "the rebase failed"
 	fmt.Fprintf(r.w, "  ✗ failed: %v\n", rerr)
 	syncrun.ClearHandover(r.w, p.wt.Path)
 	r.recordFailed(b, p, rerr.Error(), p.foundTip(res), res.Safety.Ref)
@@ -1509,6 +1523,7 @@ func (r *RunPlan) handOver(b string, p *participant, req wtsync.Request, res wts
 		// nothing acts on what is left, and a stale markdown would
 		// describe a stop that is not this one.
 		syncrun.ClearHandover(w, p.wt.Path)
+		r.unverified = "the rebase stopped and could not be handed over"
 		// Not wt sync undo: it refuses a mid-rebase worktree, and
 		// there is no handover here for it to abort. The branch ref
 		// never moved, so the abort is the whole of putting it back.
@@ -1522,6 +1537,7 @@ func (r *RunPlan) handOver(b string, p *participant, req wtsync.Request, res wts
 		r.refuseAbove(b, p.work+" failed")
 		return
 	}
+	r.unverified = syncrun.StoppedWhy(p.work, res.Left)
 	// The lock is left behind on purpose; dropping the handle here
 	// keeps the deferred releases from removing the file.
 	p.lock = nil
@@ -1559,6 +1575,7 @@ func (r *RunPlan) settleRestored(b string, p *participant, res wtsync.Result) {
 		}
 		restored = fmt.Sprintf("restored: %s at %d/%d not resolved; rebase by hand", strings.Join(files, ", "), last.Index, last.Total)
 	}
+	r.unverified = "the rebase was put back"
 	fmt.Fprintf(r.w, "  ✗ %s\n", restored)
 	syncrun.ClearHandover(r.w, p.wt.Path)
 	r.dropFastForward(b, p)
@@ -1573,7 +1590,7 @@ func (r *RunPlan) settleRestored(b string, p *participant, res wtsync.Result) {
 // finishRebase runs what follows a finished rebase: the deferred steps and
 // the result ref. It settles the worktree, as pushable when nothing is
 // owed.
-func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, ontoLabel string) {
+func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto, ontoLabel string) {
 	ctx, w, j := r.ctx, r.w, r.opts.Journal
 	// What a --stack run may leave unpushed is kept before the lock goes
 	// (the caller's deferred release), from the tip the run left, and only
@@ -1618,6 +1635,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 	// lose their footing, so the rest of the run carries on.
 	r.failures = append(r.failures, out.OwedFailures...)
 	if derr != nil {
+		r.unverified = "the run did not finish"
 		fmt.Fprintf(w, "  ✗ failed: %v\n", derr)
 		j.Set(b, func(jp *syncrun.UpParticipant) {
 			jp.Result, jp.After = syncrun.ResultRebasedStepFailed, jsonout.Strp(after)
@@ -1627,6 +1645,9 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		r.refuseAbove(b, p.work+" failed")
 		return
 	}
+	syncrun.CloseFold(w, syncrun.Closing{Main: ctx.Repo.MainRoot, Noted: r.noted, Line: r.line, Onto: onto, Res: res,
+		Stack: r.stack, Unverified: cmp.Or(r.unverified, r.doubt)})
+	r.noted = nil
 	r.Rebased = append(r.Rebased, p.work)
 	if len(owed) > 0 {
 		r.settle("rebased", "✗ "+p.work+"  owed: "+strings.Join(owed, ", ")+"; run it by hand, then push", "")

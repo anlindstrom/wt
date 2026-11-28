@@ -77,6 +77,7 @@ func (r *RunPlan) readStack() error {
 		}
 		r.gaps, r.gapsRead = syncrun.ContextGaps(dir, line, s, r.cfg, r.target == nil)
 		r.gapsUnchecked = s.ContextUnchecked
+		r.noted = wtsync.Noted(s.Fixups.Outcomes)
 	}
 	syncrun.PrintLayers(r.w, s)
 	if r.opts.Alone {
@@ -216,8 +217,16 @@ func (r *RunPlan) stackRecord(b string, p *participant, req wtsync.Request) (*wt
 		// waited for the lock: what was read is then not this run's, and a
 		// resume reads its own.
 		folds, err := wtsync.FoldPairs(p.wt.Path, r.line.Commits)
-		if err == nil && slices.Equal(folds, r.folds) {
+		switch {
+		case err != nil:
+			r.doubt = "what its fixups name could not be read again: " + err.Error()
+		case !slices.Equal(folds, r.folds):
+			r.doubt = "what a fixup names changed after it was analysed"
+		default:
 			rec.Context = &wtsync.RunContext{Gaps: r.gaps, Unchecked: r.gapsUnchecked}
+		}
+		if len(r.noted) > 0 {
+			rec.Noted = &wtsync.NotedFixups{Fixups: r.noted, Doubt: r.doubt}
 		}
 	}
 	if err := wtsync.WriteStackRecord(r.ctx.Repo.MainRoot, rec); err != nil {
@@ -241,6 +250,7 @@ func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result) (rest
 		return
 	}
 	if r.stackBroken != "" {
+		r.unverified = "no layer moved"
 		fmt.Fprintf(r.w, "  ✗ no layer moved: %s; the line is rebased, wt sync undo %s puts it back\n", r.stackBroken, p.work)
 		if err := wtsync.DropStackMap(r.ctx.Repo.MainRoot, res.Layers); err != nil {
 			fmt.Fprintf(r.w, "  note: %v\n", err)
@@ -258,6 +268,7 @@ func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result) (rest
 			why = err.Error()
 		}
 		fmt.Fprintf(r.w, "  ✗ no layer moved: %s\n", why)
+		r.unverified = "no layer moved"
 		r.failures = append(r.failures, p.work+" (no layer moved)")
 		return
 	}
@@ -278,6 +289,7 @@ func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result) (rest
 	r.stack = s
 	restored = s != nil && s.Restored
 	if ferr != nil {
+		r.unverified = "the layer moves stopped"
 		fmt.Fprintf(r.w, "  ✗ the layer moves stopped: %v; wt sync undo %s puts back the line and every layer moved\n", ferr, p.work)
 		r.failures = append(r.failures, p.work+" (layer moves stopped)")
 		return
