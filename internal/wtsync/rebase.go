@@ -204,6 +204,9 @@ type Request struct {
 	// treats every commit it cannot match as unmatched.
 	ReportLine *Line
 	ReportPlan *ReplayPlan
+	// Closes says the run closes fixups with what its checks came to: they
+	// are then recorded, and a record that cannot be saved stops it.
+	Closes bool
 	// look records the checks instead of stopping at one that fails; set only
 	// by LookAtChecks.
 	look *checkLook
@@ -870,13 +873,13 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 		// The run's record of the folds it saw run goes on, so what this
 		// resume sees is added to it.
 		plan := *rp
-		plan.Folded = slices.Clone(rp.Folded)
+		plan.Folded, plan.Checks = slices.Clone(rp.Folded), slices.Clone(rp.Checks)
 		d.res.Replay = &plan
 		if busy {
 			d.watch = startAt(req.Path, &plan)
 		} else {
 			d.watch = newFoldWatch(&plan)
-			d.watch.executed = slices.Clone(rp.Folded)
+			d.watch.executed, d.watch.parted = slices.Clone(rp.Folded), slices.Clone(rp.Parted)
 		}
 	}
 	if !busy {
@@ -897,6 +900,11 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 	p, err := RebaseProgress(req.Path)
 	if err != nil {
 		return d.fail(err)
+	}
+	if d.watch != nil && req.HandedHead != "" {
+		if err := d.partCommittedAt(p, req.HandedHead); err != nil {
+			return d.fail(err)
+		}
 	}
 	atPick, atEdit := false, false
 	if e := req.Edit; e != nil {
@@ -1523,8 +1531,13 @@ func (d *driver) drive(err error) (Result, error) {
 			if err := StripMarks(d.req.Path); err != nil {
 				return d.fail(err)
 			}
+			if !d.req.Closes {
+				// Unrecorded folds are left unconfirmed, which warns.
+				_ = d.saveFolds()
+			} else if err := d.saveChecks(); err != nil {
+				return d.fail(err)
+			}
 			d.res.Left = h
-			d.saveFolds()
 			return d.res, nil
 		}
 		_, err = d.git("rebase", "--continue")
@@ -1641,7 +1654,7 @@ func (d *driver) finish() (Result, error) {
 		d.res.Replay.Folded = slices.Clone(d.watch.executed)
 		// Before anything after the rebase runs: an interrupt there must
 		// leave the record with them.
-		d.saveFolds()
+		_ = d.saveFolds()
 	}
 	if d.res.Replay != nil && !d.keep {
 		// A rebase wt drove from its start to its end carried out its plan.
@@ -1879,25 +1892,29 @@ func (d *driver) seeFolds() {
 		d.watch.look(d.req.Path)
 	}
 	d.watch.record(d.res.Replay)
-	if len(d.watch.executed) != before || d.res.Replay.Seen != was.Seen || d.res.Replay.SeenLast != was.SeenLast || d.res.Replay.Floor != was.Floor {
+	if len(d.watch.executed) != before || len(d.res.Replay.Parted) != len(was.Parted) || d.res.Replay.Seen != was.Seen || d.res.Replay.SeenLast != was.SeenLast || d.res.Replay.Floor != was.Floor {
 		// Recorded as they are seen, so a handover or an interrupt at any
 		// point leaves the record with them.
-		d.saveFolds()
+		_ = d.saveFolds()
 	}
 }
 
-// saveFolds keeps what a resume saw of the folds in the stack's record, so
-// the resume after the stop it hands over at goes on from it. A run's first
-// stop is recorded by its caller, with the whole plan; a record that cannot
-// be written leaves the folds unconfirmed, which only warns.
-func (d *driver) saveFolds() {
+// saveFolds keeps what a resume saw of the folds and their checks in the
+// stack's record, so the resume after the stop it hands over at goes on from
+// it. A run's first stop is recorded by its caller, with the whole plan. Only a
+// run that closes fixups stops over an error.
+func (d *driver) saveFolds() error {
 	if d.watch == nil || !d.keep || d.req.Epoch == 0 {
-		return
+		return nil
 	}
 	rec, ok, err := ReadStackRecord(d.mainRoot, d.req.Epoch)
-	if err != nil || !ok || rec.Replay == nil || !rec.Replay.Observed {
-		return
+	switch {
+	case err != nil:
+		return err
+	case !ok || rec.Replay == nil || !rec.Replay.Observed:
+		return errors.New("the stack's record is gone")
 	}
 	d.watch.record(rec.Replay)
-	_ = WriteStackRecord(d.mainRoot, rec)
+	rec.Replay.Checks = d.res.Replay.Checks
+	return WriteStackRecord(d.mainRoot, rec)
 }

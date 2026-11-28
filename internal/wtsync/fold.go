@@ -264,6 +264,12 @@ func (d *driver) atLayerEnd(n int) error {
 				snap = l.before(d)
 			}
 			if err := d.runLayerStep(&r, now, touched); err != nil {
+				if errors.Is(err, errUnsaved) {
+					// The steps of this layer, and their checks, are run
+					// again from where it started.
+					_, rerr := d.git("reset", "-q", "--hard", head)
+					return errors.Join(err, rerr)
+				}
 				// A look records a step that failed whatever cleaning
 				// up after it came to, and puts the checkout back itself.
 				if d.req.look == nil || r.Result != LayerFailed {
@@ -465,10 +471,16 @@ func (d *driver) runLayerStep(r *LayerStep, commits []string, touched map[string
 		if err != nil {
 			return err
 		}
-		if f, err := d.recheckFold([]string{sha}, files); err != nil {
+		ran, f, err := d.recheckFold([]string{sha}, files)
+		if err != nil {
 			return err
 		} else if f != nil {
 			return refuse(fmt.Sprintf("the check %q failed at the step's commit: %s", f.Step, f.Err))
+		}
+		for _, c := range ran {
+			if err := d.noteCheck(c); err != nil {
+				return err
+			}
 		}
 		d.made[sha] = true
 		r.Result, r.Commit = LayerCommitted, sha
@@ -643,10 +655,17 @@ func (d *driver) foldInto(r *LayerStep, run, files []string, head string) error 
 			return err
 		}
 	}
-	if f, err := d.recheckFold(rewritten, files); err != nil {
+	ran, f, err := d.recheckFold(rewritten, files)
+	if err != nil {
 		return err
 	} else if f != nil {
 		return refuse(fmt.Sprintf("the check %q failed at the folded %s: %s", f.Step, git.ShortID(f.Commit, 7), f.Err))
+	}
+	if d.recordsChecks() {
+		d.res.Replay.recommitted(run, rewritten, ran)
+		if err := d.saveChecks(); err != nil {
+			return err
+		}
 	}
 	subject, err := d.git("log", "-1", "--format=%s", rewritten[0])
 	if err != nil {
@@ -691,11 +710,13 @@ func recommit(dir, c, tree, parent string) (string, error) {
 
 // recheckFold runs again, at every rewritten commit, the each_commit checks
 // that read what the fold changed: one with no paths, or with one of files
-// among them. HEAD is the folded tip before and after.
-func (d *driver) recheckFold(rewritten, files []string) (*CheckFailure, error) {
-	steps := d.cfg.checksFor(files)
+// among them. HEAD is the folded tip before and after. ran is what passed or
+// is owed, for the caller to record once it keeps the rewrite.
+func (d *driver) recheckFold(rewritten, files []string) (ran []FoldCheck, failed *CheckFailure, err error) {
+	decls := d.cfg.calledBy(files)
+	steps := d.cfg.declared(decls)
 	if len(steps) == 0 || d.req.EachCommit == EachOff {
-		return nil, nil
+		return nil, nil, nil
 	}
 	switch d.req.EachCommit {
 	case EachTips:
@@ -711,20 +732,23 @@ func (d *driver) recheckFold(rewritten, files []string) (*CheckFailure, error) {
 	defer func() { _, _ = d.git("reset", "-q", "--hard", tip) }()
 	for _, c := range rewritten {
 		if _, err := d.git("reset", "-q", "--hard", c); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var visit *LookVisit
 		if l := d.req.look; l != nil {
 			v, err := l.rechecked(d, c, steps)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			visit = v
 		}
 		announced := false
 		for i, s := range steps {
+			note := FoldCheck{At: c, Decl: decls[i], Step: s.Run, Result: CheckPassed, Tip: atTips(d.req.EachCommit) && c == tip}
 			if why := d.unavailable(s.Needs); why != "" {
 				d.lookOwed(visit, i, why)
+				note.Result, note.Why = CheckOwed, why
+				ran = append(ran, note)
 				continue
 			}
 			if !announced && d.log != nil {
@@ -753,12 +777,13 @@ func (d *driver) recheckFold(rewritten, files []string) (*CheckFailure, error) {
 						fmt.Fprintf(d.log, "    %s\n", line)
 					}
 				}
-				return &CheckFailure{Step: s.Run, Commit: c, Err: why, Output: output, Retried: retried}, nil
+				return nil, &CheckFailure{Step: s.Run, Commit: c, Err: why, Output: output, Retried: retried}, nil
 			}
+			ran = append(ran, note)
 		}
 		d.res.Rechecked++
 	}
-	return nil, nil
+	return ran, nil, nil
 }
 
 // pathsOfCommit is the paths commit c changes against its parent.
