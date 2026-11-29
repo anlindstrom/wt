@@ -161,7 +161,7 @@ generating types from it:
 | `wt sweep --yes --json` | [`schema/sweep.v1.json`](../schema/sweep.v1.json) | 1.5.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep.v1.json` |
 | `wt sweep --dry-run --json` | [`schema/sweep-plan.v1.json`](../schema/sweep-plan.v1.json) | 1.7.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep-plan.v1.json` |
 | `wt sync --json` | [`schema/sync.v1.json`](../schema/sync.v1.json) | 1.21.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync.v1.json` |
-| `wt sync fixup --json` | [`schema/sync-fixup.v1.json`](../schema/sync-fixup.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-fixup.v1.json` |
+| `wt sync fixup --json` | [`schema/sync-fixup.v1.json`](../schema/sync-fixup.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-fixup.v1.json` |
 | `wt sync move --json` | [`schema/sync-move.v1.json`](../schema/sync-move.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-move.v1.json` |
 | `wt sync owner --json` | [`schema/sync-owner.v1.json`](../schema/sync-owner.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-owner.v1.json` |
 | `wt sync rebase\|resume\|undo\|steps\|push --json` | [`schema/sync-run.v2.json`](../schema/sync-run.v2.json) | 2.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json` |
@@ -2741,19 +2741,41 @@ and exits 2. Nothing but objects in git's store is written.
 | `into.sha` | string, matching `^[0-9a-f]{40,64}$` | yes |  |
 | `into.subject` | string | yes |  |
 | `into.layer` | string | yes | The layer branch the commit is in; the line's own branch above the top layer. |
-| `into.verdict` | `"folds"` \| `"does-not-fold"` \| `"cannot-tell"` \| `"refused"` | yes | What a fold of the line in place makes of a change to exactly those lines, committed as a fixup of this commit: folds, when it applies there and the rest of the line replays clean; does-not-fold, when a later commit has its context; cannot-tell; refused, when the run would not make the fold. |
+| `into.verdict` | `"folds"` \| `"does-not-fold"` \| `"cannot-tell"` \| `"refused"` | yes | What a fold of the line in place makes of a change to exactly those lines, committed as a fixup of this commit: folds, when it applies there and the rest of the line replays clean; does-not-fold, when a later commit has its context; cannot-tell, among other reasons where the fold stops for checks, which are not run; refused, when the run would not make the fold. |
 | `into.needs` | object \| null | yes | For does-not-fold, the later commit that carries the context; null otherwise. Fields as at `owners[].foldsInto`. |
 | `into.why` | string \| null | yes | For cannot-tell and refused, the reason; null otherwise. |
 | `refusal` | string \| null | yes | Why there is no answer, in the words printed on stderr; null when there is one. |
 <!-- json-docs:end -->
 
-## `wt sync fixup <rev> [--dry-run] --json` — the fixup committed
+## `wt sync fixup (<rev> | --by-owner [<path>...]) [--dry-run] --json` — the fixups committed
 
-One object for the commit made, for the one `--dry-run` would make
-(`commit.sha` null, nothing written), or for why none was. A refusal has the
-reason in `refusal`, which stderr carries too, and exits 1. No commit hook
-runs. Both `commit` and `refusal` are set only when the branch took the commit
-although git reported a failure moving it.
+One object for what was committed, for what `--dry-run` would commit (null
+shas, nothing written but objects in git's store), or for why nothing was. A
+refusal has the reason in `refusal`, which stderr carries too, and exits 1. No
+commit hook runs.
+
+With `<rev>`, `target`, `commit` and `files` answer, and `commits` and
+`unassigned` are empty. Both `commit` and `refusal` are set only when the
+branch took the commit although git reported a failure moving it.
+
+With `--by-owner`, `commits` and `unassigned` answer, `target` and `commit` are
+null and `files` is empty. The branch takes every fixup of `commits` or none.
+It exits 0 when anything is committed, whatever stays in `unassigned`. Nothing
+committed exits 1: `refusal` says `nothing to commit` when the worktree has no
+change under the paths, and `no change has an owner on the line: nothing is
+committed` when every change is in `unassigned`. Only a `fold.verdict` of
+`folds` is a promise; it is for the fold of the line with every fixup of the run
+and with what is left set aside. A `--by-owner` argument that names no file but
+a commit prints no object and exits 2.
+
+The index is written before the branch moves, with git's `index.lock` held
+until the branch has moved, or the index is put back. A run killed between the
+two leaves the branch where it was, the committed changes staged, the worktree
+as it was and `index.lock`: remove that file, then `git reset` unstages them.
+A `wt-sync.lock` that a fixup on this host took, and whose process is gone, is
+taken over in both forms; any other lock keeps its 30 minutes. A Ctrl-C or SIGTERM that comes while the
+two are written waits until both are, and the run then reports what it
+committed.
 
 <!-- json-docs:begin sync-fixup -->
 | Field | Type | Required | Description |
@@ -2763,17 +2785,44 @@ although git reported a failure moving it.
 | `command` | `"sync fixup"` | yes |  |
 | `dryRun` | boolean | yes | Whether --dry-run asked for the look, which writes nothing. |
 | `branch` | string \| null | yes | The branch the commit goes on; null when the line was not read. |
-| `target` | object \| null | yes | The commit of the line the fixup is for; null when the refusal came before it was found. |
+| `target` | object \| null | yes | The commit of the line the fixup is for; null when the refusal came before it was found, and with --by-owner. |
 | `target.sha` | string, matching `^[0-9a-f]{40,64}$` | yes |  |
 | `target.subject` | string | yes |  |
 | `target.layer` | string | yes | The layer branch the commit is in; the line's own branch above the top layer. |
-| `commit` | object \| null | yes | The fixup committed, or that a dry run would commit; null when none is. Set with a refusal only when the branch took the commit although git reported a failure moving it. |
+| `commit` | object \| null | yes | The fixup of <rev> committed, or that a dry run would commit; null when none is, and with --by-owner. Set with a refusal only when the branch took the commit although git reported a failure moving it. |
 | `commit.sha` | string \| null, matching `^[0-9a-f]{40,64}$` | yes | The commit made; null for a dry run. |
 | `commit.subject` | string | yes | The fixup! subject asked for, naming the target by its subject, or by an id where that names no one commit. |
-| `files` | array of object | yes | What is staged, which the commit holds; empty when the refusal came before it was read. |
+| `files` | array of object | yes | What is staged, which the commit of <rev> holds; empty when the refusal came before it was read, and with --by-owner. |
 | `files[].status` | string | yes | git's letter for the change: A, M, D or T. |
 | `files[].path` | string | yes | From the worktree's root. |
-| `refusal` | string \| null | yes | Why nothing was committed, or what git reported although the branch took the commit, in the words printed on stderr; null otherwise. |
+| `byOwner` | boolean | yes | Since 1.1.0: whether --by-owner asked for fixups of the commits that own the changed lines. |
+| `tip` | string \| null, matching `^[0-9a-f]{40,64}$` | yes | Since 1.1.0: the line's tip as read; null when the line was not read. |
+| `head` | string \| null, matching `^[0-9a-f]{40,64}$` | yes | Since 1.1.0: the branch's tip after the commits; null for a dry run and when nothing is committed. |
+| `commits` | array of object | yes | Since 1.1.0: with --by-owner, the fixups committed, or that a dry run would commit, in the order they are on the branch, one for each owner; empty when none is, and without --by-owner. |
+| `commits[].sha` | string \| null, matching `^[0-9a-f]{40,64}$` | yes | The commit made; null for a dry run. |
+| `commits[].subject` | string | yes | The fixup! subject, naming the target by its subject, or by an id where that names no one commit. |
+| `commits[].target` | object | yes | The commit of the line that owns the hunks. |
+| `commits[].target.sha` | string, matching `^[0-9a-f]{40,64}$` | yes |  |
+| `commits[].target.subject` | string | yes |  |
+| `commits[].target.layer` | string | yes | The layer branch the commit is in; the line's own branch above the top layer. |
+| `commits[].hunks` | array of object | yes | The changes the commit holds. |
+| `commits[].hunks[].path` | string | yes | From the worktree's root. |
+| `commits[].hunks[].old` | object \| null | yes | The lines of the tip it takes out; null for an insertion. |
+| `commits[].hunks[].old.from` | integer, at least 1 | yes |  |
+| `commits[].hunks[].old.to` | integer, at least 1 | yes |  |
+| `commits[].hunks[].new` | object \| null | yes | The lines of the worktree's version it puts in; null for a removal. Fields as at `commits[].hunks[].old`. |
+| `commits[].fold` | object | yes | What a fold of the line in place (--stack --autosquash) makes of the fixup, with what is left in the worktree set aside. |
+| `commits[].fold.verdict` | `"folds"` \| `"cannot-tell"` | yes | folds: the fold in place applies this fixup at its target and replays the rest of the line, with every fixup of this run, clean; cannot-tell: no promise either way, as where the fold stops for checks, which are not run. |
+| `commits[].fold.why` | string \| null | yes | For cannot-tell, the reason; null for folds. |
+| `unassigned` | array of object | yes | Since 1.1.0: with --by-owner, the changes left in the worktree, by path; empty when there is none, when the refusal came before they were read, and without --by-owner. |
+| `unassigned[].path` | string | yes | From the worktree's root. |
+| `unassigned[].old` | object \| null | yes | The lines of the tip it takes out; null for an insertion and for a change of a whole file. Fields as at `commits[].hunks[].old`. |
+| `unassigned[].new` | object \| null | yes | The lines of the worktree's version it puts in; null for a removal and for a change of a whole file. Fields as at `commits[].hunks[].old`. |
+| `unassigned[].reason` | `"mixed"` \| `"unowned"` \| `"no-lines"` \| `"new-file"` \| `"deleted-file"` \| `"binary"` \| `"mode"` \| `"type"` \| `"no-subject"` \| `"does-not-fold"` \| `"moving-fold"` | yes | Why: mixed, the deciding lines have several owners; unowned, one is a line the base already has; no-lines, an empty file; new-file, a file the tip lacks; deleted-file; binary; mode, a change of mode; type, a symbolic link or submodule; no-subject, no fixup subject selects the owner; does-not-fold, a later commit carries the change's context; moving-fold, a fixup that owns the lines names its target by a revision from the line's tip, such as HEAD~2, which the new commits may re-aim. |
+| `unassigned[].owners` | array of object | yes | The commits of the line that own the deciding lines, oldest first; empty for a change of a whole file and when none does. |
+| `unassigned[].owners[]` | object | yes | Fields as at `commits[].target`. |
+| `unassigned[].why` | string \| null | yes | More about the reason; null when the reason says it all. |
+| `refusal` | string \| null | yes | Why nothing was committed, or what git reported although the branch took the commits, in the words printed on stderr; null otherwise. |
 <!-- json-docs:end -->
 
 ## `wt new <type>/<work> [--base <ref>] --dry-run --json` — the plan
@@ -3555,3 +3604,4 @@ change made it.
 | `sync-owner` 1.0.0 | `wt sync owner --json`, the commits of the line that own some lines, and whether a change there folds into one |
 | `sync-fixup` 1.0.0 | `wt sync fixup <rev> --json`, the fixup committed, the one `--dry-run` would commit, or why none was |
 | `sync` 1.21.0 | `checks` and `hooksNotRun` on the look's `fold`: for `--each-commit=targets`, what each stop's steps come to on a scratch copy of the repository; null without the flag |
+| `sync-fixup` 1.1.0 | `wt sync fixup --by-owner --json`: `byOwner`, the fixups of the commits that own the changed lines (`commits`, each with its `hunks` and `fold` verdict) and the changes left (`unassigned`); `tip` and `head` in both forms |

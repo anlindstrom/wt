@@ -273,6 +273,7 @@ func TestSyncOwnerIntoSaysRefusedAndCannotTell(t *testing.T) {
 		{"a layer step over the file", synccmdtest.StackYAML + step + "    each: layer\n", "cannot-tell", "layer step"},
 		{"a layer step over a file a commit above changes", synccmdtest.StackYAML +
 			strings.Replace(step, "pkg/**", "other.txt", 1) + "    each: layer\n", "cannot-tell", "a commit above"},
+		{"a check due in the fold", synccmdtest.StackYAML + "each_commit:\n  - run: 'false'\n    paths: [pkg/**]\n", "cannot-tell", "were not run"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

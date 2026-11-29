@@ -3,6 +3,7 @@ package wtsync
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -168,6 +169,9 @@ type Probe struct {
 	Verdict ProbeVerdict
 	Needs   int
 	Why     string
+	// Ahead is that the change lacks its context at the target, which a later
+	// commit of the line carries.
+	Ahead bool
 }
 
 // probeMark stands in for each line a probe changes, followed by the id of the
@@ -201,7 +205,7 @@ func Propose(dir string, line Line, target int, path string, span LineSpan) (Pro
 	if why != "" {
 		return answer(ProbeRefused, why)
 	}
-	if why, err := revisionFold(dir, line.Commits); err != nil || why != "" {
+	if why, err := revisionFold(dir, line.Branch, line.Commits); err != nil || why != "" {
 		if err != nil {
 			return none, nil, err
 		}
@@ -216,38 +220,94 @@ func Propose(dir string, line Line, target int, path string, span LineSpan) (Pro
 	} else if was == tree {
 		return answer(ProbeCannotTell, "the change tried on those lines changes nothing")
 	}
-	line.Head, line.Commits = commit, append(slices.Clone(line.Commits), commit)
-	return Prospect{Line: line, target: target, commit: commit, tree: tree}, nil, nil
+	return prospect(line, target, commit, tree), nil, nil
 }
 
-// revisionFold is why commits cannot be read with a commit on top of them: a
-// fold among them names its target by a revision, such as HEAD~1, which that
-// commit may move. An id and a tag name the same commit either way.
-func revisionFold(dir string, commits []string) (string, error) {
-	all, err := readMoveCommits(dir, commits)
+func prospect(line Line, target int, commit, tree string) Prospect {
+	line.Head, line.Commits = commit, append(slices.Clone(line.Commits), commit)
+	return Prospect{Line: line, target: target, commit: commit, tree: tree}
+}
+
+// prospectOn is line with tree committed on its tip, in the object store only,
+// as a fixup of line.Commits[target] named subject.
+func prospectOn(dir string, line Line, target int, tree, subject string) (Prospect, error) {
+	commit, err := lookCommit(dir, tree, line.Head, subject)
 	if err != nil {
+		return Prospect{}, err
+	}
+	return prospect(line, target, commit, tree), nil
+}
+
+// revisionFold is why commits cannot be read with a commit on top of them: the
+// first of movingFolds, "" when there is none.
+func revisionFold(dir, branch string, commits []string) (string, error) {
+	moving, err := movingFolds(dir, branch, commits)
+	if err != nil || len(moving) == 0 {
 		return "", err
 	}
-	subjects := map[string]bool{}
-	for _, c := range all {
+	return moving[slices.Min(slices.Collect(maps.Keys(moving)))], nil
+}
+
+// movingFolds is, by their place in commits, the folds that name their target
+// by a revision, such as HEAD~1, which a commit on top of branch, the line's
+// own, moves, each with why. An id, a tag and another branch name the same
+// commit either way.
+func movingFolds(dir, branch string, commits []string) (map[int]string, error) {
+	all, err := readMoveCommits(dir, commits)
+	if err != nil {
+		return nil, err
+	}
+	subjects, moving := map[string]bool{}, map[int]string{}
+	for i, c := range all {
 		name, ok := foldName(c.subject)
 		if ok && !subjects[name] && !strings.Contains(name, " ") {
 			sha, code, err := gitEnvAllow(dir, nil, nil, 1, "rev-parse", "--verify", "--quiet", "--end-of-options", name+"^{commit}")
 			if err != nil {
-				return "", err
+				return nil, err
 			}
 			_, tag, err := gitEnvAllow(dir, nil, nil, 1, "show-ref", "--verify", "--quiet", "refs/tags/"+name)
 			if err != nil {
-				return "", err
+				return nil, err
 			}
 			if code == 0 && tag != 0 && !strings.HasPrefix(sha, strings.ToLower(name)) {
-				return fmt.Sprintf("%s %q names its target by a revision, which a commit on top of the line may change",
-					git.ShortID(c.sha, 7), oneLinePlan(c.subject)), nil
+				follows, err := followsTip(dir, branch, name)
+				if err != nil {
+					return nil, err
+				}
+				if follows {
+					moving[i] = fmt.Sprintf("%s %q names its target by a revision, which a commit on top of the line may change",
+						git.ShortID(c.sha, 7), oneLinePlan(c.subject))
+				}
 			}
 		}
 		subjects[c.subject] = true
 	}
-	return "", nil
+	return moving, nil
+}
+
+// followsTip is whether the revision name starts from what moves when branch
+// takes a commit: HEAD, @, the branch itself or a ref that points to it, or a
+// search of every ref.
+func followsTip(dir, branch, name string) (bool, error) {
+	base := name
+	for _, suffix := range []string{"~", "^", "@{", ":"} {
+		base, _, _ = strings.Cut(base, suffix)
+	}
+	if base == "" || base == "@" || base == "HEAD" {
+		return true, nil
+	}
+	full, err := gitEnv(dir, nil, nil, "rev-parse", "--symbolic-full-name", "--end-of-options", base)
+	if err != nil || full == "" {
+		return false, err
+	}
+	// rev-parse prints --end-of-options back ahead of the name.
+	full = full[strings.LastIndex(full, "\n")+1:]
+	if to, code, err := gitEnvAllow(dir, nil, nil, 1, "symbolic-ref", "--quiet", full); err != nil {
+		return false, err
+	} else if code == 0 {
+		full = to
+	}
+	return full == "refs/heads/"+branch, nil
 }
 
 // ProbeFold is whether p's change folds into its target: the line is analysed
@@ -259,13 +319,15 @@ func ProbeFold(dir string, cfg *Config, p Prospect) (Probe, error) {
 	if err != nil {
 		return Probe{Needs: -1}, err
 	}
+	ahead := false
 	cannot := func(format string, args ...any) (Probe, error) {
-		return Probe{Verdict: ProbeCannotTell, Needs: -1, Why: fmt.Sprintf(format, args...)}, nil
+		return Probe{Verdict: ProbeCannotTell, Needs: -1, Why: fmt.Sprintf(format, args...), Ahead: ahead}, nil
 	}
 	i := slices.IndexFunc(a.Fixups, func(f FixupOutcome) bool { return f.Fixup == p.commit })
 	if i < 0 || a.Fixups[i].Target != commits[p.target] {
 		return cannot("the analysis of the line does not place the change at its target")
 	}
+	ahead = a.Fixups[i].State != FixupApplies && slices.ContainsFunc(a.Gaps, func(g ContextGap) bool { return g.Fixup == p.commit })
 	switch a.Fixups[i].State {
 	case FixupApplies:
 	case FixupAheadOfContext:
@@ -282,7 +344,7 @@ func ProbeFold(dir string, cfg *Config, p Prospect) (Probe, error) {
 		if needs < 0 {
 			return cannot("the change lacks its context at the target, and no commit is found to have it")
 		}
-		return Probe{Verdict: ProbeDoesNotFold, Needs: needs}, nil
+		return Probe{Verdict: ProbeDoesNotFold, Needs: needs, Ahead: true}, nil
 	case FixupConflicts:
 		return cannot("the fold in place conflicts at this change, and no later commit alone has its context (.wt-sync.yaml may resolve the file)")
 	default:
@@ -341,8 +403,13 @@ func probeCommit(dir, head, path string, span LineSpan, subject string) (commit,
 	if tree, err = gitEnv(dir, env, nil, "write-tree"); err != nil {
 		return "", "", err
 	}
-	// Nobody's commit: a look needs no identity of the user's.
-	who := []string{"GIT_AUTHOR_NAME=wt", "GIT_AUTHOR_EMAIL=wt@localhost", "GIT_COMMITTER_NAME=wt", "GIT_COMMITTER_EMAIL=wt@localhost"}
-	commit, err = gitEnv(dir, who, strings.NewReader(subject+"\n"), "commit-tree", tree, "-p", head, "-F", "-")
+	commit, err = lookCommit(dir, tree, head, subject)
 	return commit, tree, err
+}
+
+// lookCommit commits tree on parent for a look: nobody's commit, which needs
+// no identity of the user's and is never signed.
+func lookCommit(dir, tree, parent, subject string) (string, error) {
+	who := []string{"GIT_AUTHOR_NAME=wt", "GIT_AUTHOR_EMAIL=wt@localhost", "GIT_COMMITTER_NAME=wt", "GIT_COMMITTER_EMAIL=wt@localhost"}
+	return gitEnv(dir, who, strings.NewReader(subject+"\n"), "commit-tree", tree, "-p", parent, "-F", "-")
 }
