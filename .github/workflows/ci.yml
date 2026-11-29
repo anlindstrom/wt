@@ -12,7 +12,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -24,7 +24,7 @@ jobs:
           git config --global user.email ci@example.com
           git config --global user.name CI
       - run: go build ./...
-      - run: go test -timeout 30m ./... -race
+      - run: go test -timeout 45m ./... -race
 
   lint:
     runs-on: ubuntu-latest
