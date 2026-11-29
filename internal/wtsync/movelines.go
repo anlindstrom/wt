@@ -67,8 +67,15 @@ var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@
 // with the context and hunk boundaries git's defaults give, whatever the
 // user's settings say.
 func diffOfPath(dir, from, to, path string) (fileDiff, error) {
-	out, err := runGit(dir, nil, nil, "-c", "diff.suppressBlankEmpty=false", "--literal-pathspecs", "diff-tree", "-p", "--binary", "--full-index", "--no-renames", "--no-color",
-		"--no-ext-diff", "--no-textconv", "-U3", "--inter-hunk-context=0", "--diff-algorithm=myers", "--indent-heuristic", "--src-prefix=a/", "--dst-prefix=b/",
+	return diffContext(dir, from, to, path, 3)
+}
+
+// diffContext is diffOfPath with context lines around each change.
+func diffContext(dir, from, to, path string, context int) (fileDiff, error) {
+	// A patch may read a file of the worktree in place of a blob the index has
+	// for it, which a filesystem monitor can call unchanged when it is not.
+	out, err := runGit(dir, nil, nil, "-c", noMonitor, "-c", "diff.suppressBlankEmpty=false", "--literal-pathspecs", "diff-tree", "-p", "--binary", "--full-index", "--no-renames", "--no-color",
+		"--no-ext-diff", "--no-textconv", "-U"+strconv.Itoa(context), "--inter-hunk-context=0", "--diff-algorithm=myers", "--indent-heuristic", "--src-prefix=a/", "--dst-prefix=b/",
 		from, to, "--", path)
 	if err != nil {
 		return fileDiff{}, err

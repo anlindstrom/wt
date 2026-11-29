@@ -44,7 +44,8 @@ func newSyncOwnerCmd() *cobra.Command {
 			"                 the line, which needs --each-commit=targets, or a <rev>\n" +
 			"                 no fixup can name\n" +
 			"Uncommitted changes do not count, as the change is yet to be committed;\n" +
-			"commit or set them aside before the run. The run's checks are not run.\n\n" +
+			"commit or set them aside before the run. The run's checks are not run, so\n" +
+			"with one due in the fold the answer is cannot tell.\n\n" +
 			"Every answer exits 0. A refusal, such as a path the tip does not have or\n" +
 			"an <rev> that is not on the line, exits 1. --json prints one object on\n" +
 			"stdout for either (wt schema sync-owner).",
