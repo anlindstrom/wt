@@ -67,6 +67,12 @@ type ReplayPlan struct {
 	SeenLast string `json:"seenLast,omitempty"`
 	// Floor is how many entries of the done list can never be new evidence.
 	Floor int `json:"floor,omitempty"`
+	// Parted is the folds a command that can move HEAD was listed ahead of,
+	// behind their target's pick: where git folded them is not known.
+	Parted []string `json:"parted,omitempty"`
+	// Checks is what the each_commit checks of a fold came to, at the commit
+	// each is about, recorded as they ran.
+	Checks []FoldCheck `json:"checks,omitempty"`
 }
 
 // replayPlanOf reads the plan from the list a rebase of the line started
@@ -164,24 +170,16 @@ func ReportReplay(dir string, in ReplayInput) (ReplayReport, error) {
 		return rep, err
 	}
 	folded := map[string]bool{}
-	var subjects map[string]string
 	if in.Plan != nil {
 		for _, f := range in.Plan.Folds {
 			folded[f] = true
 		}
-		subjects = in.Plan.Subjects
 	}
 	skip := map[string]bool{}
 	for _, s := range in.Skip {
 		skip[s] = true
 	}
-	// An original's key is what its replay carries.
-	for i := range orig {
-		if subject, ok := subjects[orig[i].sha]; ok {
-			orig[i].replayed = subject
-			orig[i].key = orig[i].identity + "\x00" + subject
-		}
-	}
+	asReplayed(orig, in.Plan)
 	wentIn := map[string]int{}
 	for _, c := range orig {
 		wentIn[c.key]++
@@ -257,6 +255,66 @@ func ReportReplay(dir string, in ReplayInput) (ReplayReport, error) {
 		}
 	}
 	return rep, nil
+}
+
+// Landings is, for each commit of line that one commit of onto..tip is
+// certainly the replay of, that commit. It is matched as ReportReplay matches
+// a commit to its replay, under the subjects plan says an amend! gave, and
+// that alone does not show the commit survived: the one below an emptied
+// commit takes its key where an amend! of it folds there. So each commit the
+// rebase picks must also be found, above the ones before it: from the first
+// that is not, nothing is certain.
+func Landings(dir string, line []string, onto, tip string, plan *ReplayPlan) (map[string]string, error) {
+	orig, err := readReplayLog(dir, append([]string{"--no-walk=unsorted"}, line...)...)
+	if err != nil {
+		return nil, err
+	}
+	repl, err := readReplayLog(dir, "--topo-order", "--no-merges", onto+".."+tip)
+	if err != nil {
+		return nil, err
+	}
+	landed := map[string]string{}
+	// A tip that left onto behind amended it: nothing above it is a pick's.
+	if _, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", onto, tip); err != nil || code != 0 {
+		return landed, err
+	}
+	picked := slices.DeleteFunc(slices.Clone(orig), func(c loggedCommit) bool {
+		return isFold(c.subject) || isMove(c.subject) || plan != nil && slices.Contains(plan.Folds, c.sha)
+	})
+	asReplayed(orig, plan)
+	asReplayed(picked, plan)
+	wentIn, cameOut := map[string]int{}, map[string][]int{}
+	for _, c := range orig {
+		wentIn[c.key]++
+	}
+	for i, c := range repl {
+		cameOut[c.key] = append(cameOut[c.key], i)
+	}
+	// repl is newest first: each pick is found before the one below it.
+	below := len(repl)
+	for _, c := range picked {
+		out := cameOut[c.key]
+		if wentIn[c.key] != 1 || len(out) != 1 || out[0] >= below {
+			break
+		}
+		below = out[0]
+		landed[c.sha] = repl[below].sha
+	}
+	return landed, nil
+}
+
+// asReplayed gives each original the key its replay carries: under the
+// subject plan says an amend! gave it.
+func asReplayed(orig []loggedCommit, plan *ReplayPlan) {
+	if plan == nil {
+		return
+	}
+	for i := range orig {
+		if subject, ok := plan.Subjects[orig[i].sha]; ok {
+			orig[i].replayed = subject
+			orig[i].key = orig[i].identity + "\x00" + subject
+		}
+	}
 }
 
 // testsOnly is whether a replay that changed replayed kept only the paths

@@ -96,6 +96,32 @@ type FixupOutcome struct {
 	Why string
 }
 
+// NotedFixup is a fixup the analysis found not analysed, or ahead of its
+// context: one a fold's run closes with what became of it.
+type NotedFixup struct {
+	Fixup string     `json:"fixup"`
+	State FixupState `json:"state"`
+}
+
+// NotedFixups is the fixups of a fold its run closes.
+type NotedFixups struct {
+	Fixups []NotedFixup `json:"fixups"`
+	// Doubt is why none of them can be verified: what the analysis read could
+	// not be held to what the run rebases.
+	Doubt string `json:"doubt,omitempty"`
+}
+
+// Noted is the fixups of outcomes a run closes, in line order.
+func Noted(outcomes []FixupOutcome) []NotedFixup {
+	var out []NotedFixup
+	for _, o := range outcomes {
+		if o.State == FixupNotAnalysed || o.State == FixupAheadOfContext {
+			out = append(out, NotedFixup{Fixup: o.Fixup, State: o.State})
+		}
+	}
+	return out
+}
+
 // FixupAnalysis is what AnalyseFixups found of a line.
 type FixupAnalysis struct {
 	// Gaps is every hunk of a fixup that lacks its context at its target.

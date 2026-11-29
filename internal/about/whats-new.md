@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-11-28 16:37 — a fold closes each fixup it could not analyse
+
+A run or resume of `--stack --autosquash` ends with one line per fixup that was `not analysed` or
+ahead of its context: where git folded it and whether the checks passed there (or only at the layer
+tip), or `still unverified:` and why.
+
 ## 2026-11-28 13:51 — `log.showSignature` no longer confuses wt
 
 With it set in your git config, wt read signature checks as part of what `git log` told it. wt's
