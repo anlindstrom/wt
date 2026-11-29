@@ -86,6 +86,11 @@ func syncResume(ctx *kit.Context, work string, opts ResumeOptions, w io.Writer) 
 		return err
 	}
 	r.joinJournal()
+	// A resume that ends without closing the fold's fixups leaves them
+	// unverified.
+	defer func() {
+		syncrun.PrintUnverified(w, r.noted, cmp.Or(r.unverified, "the resume did not finish the run"))
+	}()
 	// Whatever returns an error before the rebase is touched refused it;
 	// every other end says what it came to on the way out.
 	defer func() { r.recordEnd(err) }()
@@ -208,6 +213,15 @@ type resume struct {
 	gaps []wtsync.ContextGap
 	// unchecked is what of the fold's fixups could not be analysed.
 	unchecked []string
+	// noted is the fixups of the fold still to close with what became of
+	// them, unverified why one the resume ends without closing is, and line
+	// and onto what the run folded and rebased onto.
+	noted      []wtsync.NotedFixup
+	unverified string
+	line       wtsync.Line
+	onto       string
+	// doubt is why a finished resume cannot verify any of noted.
+	doubt string
 	// keptNoPush says the run's --no-push turned a yes to the push (--yes,
 	// or a person to ask) into none.
 	keptNoPush bool
@@ -234,6 +248,9 @@ func (r *resume) joinJournal() {
 	var fold *syncrun.StackFold
 	if rec, ok, err := wtsync.ReadStackRecord(r.ctx.Repo.MainRoot, st.Epoch); err == nil && ok {
 		fold = syncrun.FoldOf(rec)
+		if n := rec.Noted; n != nil {
+			r.noted, r.doubt, r.line, r.onto = n.Fixups, n.Doubt, rec.Line, rec.Onto
+		}
 	}
 	r.j.SetSync(st.Branch, func(p *syncrun.SyncParticipant) {
 		p.Fold = fold
@@ -560,6 +577,7 @@ func (r *resume) rebase() (wtsync.Result, error) {
 		}
 		req.Gaps = r.gaps
 	}
+	req.Closes = len(r.noted) > 0 && r.doubt == ""
 	// A run with per-layer steps goes on as it was: the same layers, the
 	// same steps, and what its stops did before the handover.
 	if l := st.Layers; l != nil {
@@ -636,6 +654,7 @@ func (r *resume) handOverAgain(res wtsync.Result) error {
 		return fmt.Errorf("not completed: %s (failed)", name)
 	}
 	r.lock = nil // kept on purpose
+	r.unverified = syncrun.StoppedWhy(name, res.Left)
 	r.j.SetSync(st.Branch, func(p *syncrun.SyncParticipant) {
 		p.Result, p.Reason = syncrun.ResultHandedOver, jsonout.Strp("stopped again at a conflict that is yours")
 		if c := res.Left.Check; c != nil {
@@ -708,6 +727,11 @@ func (r *resume) complete(res wtsync.Result) error {
 		Settle: func(head string, cerr error, _ bool) []string { return r.checkAdoptedTips(res, head, cerr) },
 	})
 	cerr, owed := out.Err, out.Owed
+	if cerr == nil {
+		syncrun.CloseFold(r.w, syncrun.Closing{Main: r.ctx.Repo.MainRoot, Noted: r.noted, Line: r.line, Onto: r.onto, Res: res,
+			Stack: r.stack, Unverified: cmp.Or(r.unverified, r.doubt)})
+		r.noted = nil
+	}
 	r.j.SetSync(st.Branch, func(p *syncrun.SyncParticipant) {
 		p.Result, p.PlanFile = syncrun.ResultRebased, nil
 		p.Adopted = syncrun.AdoptedOf(res.Adopted)
@@ -976,6 +1000,7 @@ func (r *resume) finishStack(res wtsync.Result) string {
 	rec, ok, err := wtsync.ReadStackRecord(main, r.st.Epoch)
 	switch {
 	case err != nil:
+		r.unverified = "no layer moved"
 		fmt.Fprintf(r.w, "  ✗ no layer moved: the stack's record: %v\n", err)
 		return "no layer moved"
 	case !ok:
@@ -992,6 +1017,7 @@ func (r *resume) finishStack(res wtsync.Result) string {
 	}
 	stopped := append(append(slices.Clone(r.st.Stopped), wtsync.StopPaths(res.Stops)...), res.ByHand...)
 	if err := r.keepStopped(stopped); err != nil {
+		r.unverified = "no layer moved"
 		fmt.Fprintf(r.w, "  ✗ no layer moved: %v\n", err)
 		return "no layer moved"
 	}
@@ -1011,6 +1037,7 @@ func (r *resume) finishStack(res wtsync.Result) string {
 	r.restored = s != nil && s.Restored
 	r.stack = s
 	if ferr != nil {
+		r.unverified = "the layer moves stopped"
 		fmt.Fprintf(r.w, "  ✗ the layer moves stopped: %v; wt sync undo %s puts back the line and every layer moved\n", ferr, r.name)
 		return "layer moves stopped"
 	}
