@@ -517,6 +517,13 @@ and a fold listed after another commit, behind another target or elsewhere
 among the folds of its own, stops the rebase before it replays anything.
 Nothing moves either way.
 
+The run records the targets before it moves anything. A resume of a run that
+recorded no analysis, one that failed, reads the fixups again from those
+targets, never from the name, which another checkout or a moved `HEAD` reads
+otherwise. A record an older wt wrote may name no targets: the resume says so,
+and a later stop is then not checked for dropped lines. The stop already handed
+over is checked all the same.
+
 #### A fixup moved ahead of its context
 
 A fixup written against the top of the line and folded into a commit low on

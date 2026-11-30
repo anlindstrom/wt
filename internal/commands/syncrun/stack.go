@@ -450,9 +450,10 @@ type FixupsRead struct {
 // AnalyseFixupsOf is wtsync.AnalyseFolds, replaced in a test.
 var AnalyseFixupsOf = wtsync.AnalyseFolds
 
-// ContextGapsOf is the gaps AnalyseFixupsOf finds, and its notes.
-func ContextGapsOf(dir string, commits []string, cfg *wtsync.Config) ([]wtsync.ContextGap, []string, error) {
-	a, err := AnalyseFixupsOf(dir, commits, nil, cfg)
+// ContextGapsOf is the gaps AnalyseFixupsOf finds of commits, whose fixups
+// name targets, and its notes.
+func ContextGapsOf(dir string, commits []string, targets wtsync.FoldTargets, cfg *wtsync.Config) ([]wtsync.ContextGap, []string, error) {
+	a, err := AnalyseFixupsOf(dir, commits, targets, cfg)
 	return a.Gaps, a.Unchecked, err
 }
 
