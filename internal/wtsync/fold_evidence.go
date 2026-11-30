@@ -72,6 +72,7 @@ func readSequencerList(wtPath, file string) ([]seqCommand, error) {
 		return nil, err
 	}
 	var out []seqCommand
+	var ids []string
 	for _, l := range strings.Split(string(data), "\n") {
 		f := strings.Fields(l)
 		if len(f) < 2 || strings.HasPrefix(f[0], "#") {
@@ -85,12 +86,38 @@ func readSequencerList(wtPath, file string) ([]seqCommand, error) {
 		if len(id) > 1 && strings.HasPrefix(id[0], "-") { // fixup -C <id>
 			id = id[1:]
 		}
-		sha, err := gitEnv(wtPath, nil, nil, "rev-parse", "--verify", "--quiet", id[0]+"^{commit}")
-		if err != nil || sha == "" {
-			continue
+		out, ids = append(out, c), append(ids, id[0])
+	}
+	shas, err := commitIDs(wtPath, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].sha = shas[i]
+	}
+	// A command whose id names no commit is left out.
+	return slices.DeleteFunc(out, func(c seqCommand) bool { return c.sha == "" }), nil
+}
+
+// commitIDs is the full id of the commit each of ids names, "" where it names
+// none, read with one git call: a list is read at every stop.
+func commitIDs(wtPath string, ids []string) ([]string, error) {
+	out := make([]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var in strings.Builder
+	for _, id := range ids {
+		in.WriteString(id + "^{commit}\n")
+	}
+	answers, err := gitEnv(wtPath, nil, strings.NewReader(in.String()), "cat-file", "--batch-check=%(objectname) %(objecttype)")
+	if err != nil {
+		return nil, err
+	}
+	for i, line := range strings.Split(answers, "\n") {
+		if sha, kind, _ := strings.Cut(line, " "); i < len(out) && kind == "commit" {
+			out[i] = sha
 		}
-		c.sha = sha
-		out = append(out, c)
 	}
 	return out, nil
 }
@@ -103,7 +130,7 @@ func partedFolds(wtPath string) []string {
 	if err != nil {
 		return nil
 	}
-	var out []string
+	var ids []string
 	parted := false
 	for _, file := range []string{"done", "git-rebase-todo"} {
 		data, err := os.ReadFile(filepath.Join(dir, file))
@@ -124,15 +151,19 @@ func partedFolds(wtPath string) []string {
 				if len(f) > 2 && strings.HasPrefix(id, "-") {
 					id = f[2]
 				}
-				if sha, err := gitEnv(wtPath, nil, nil, "rev-parse", "--verify", "--quiet", id+"^{commit}"); parted && err == nil {
-					out = append(out, sha)
+				if parted {
+					ids = append(ids, id)
 				}
 			case !slices.Contains([]string{"update-ref", "u", "label", "l", "drop", "d", "noop"}, c.name):
 				parted = true
 			}
 		}
 	}
-	return out
+	shas, err := commitIDs(wtPath, ids)
+	if err != nil {
+		return nil
+	}
+	return slices.DeleteFunc(shas, func(sha string) bool { return sha == "" })
 }
 
 // part keeps the folds of ids as ones a command was listed ahead of.

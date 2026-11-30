@@ -9,7 +9,8 @@ would want read out to them; the full story is in git history.
 A fold no longer runs each_commit checks at a commit it leaves as the very
 commit it was, also below the first fixup in a layer it changes, and says how
 many it passed over. Where a step owed from an earlier run runs at a layer, that
-layer's tip is now checked in the default mode too.
+layer's tip is now checked in the default mode too. A run over a long line also
+spends far less time at each of its stops.
 
 ## 2026-11-30 08:04 — a fold holds its fixups to the commits they were read to name
 
