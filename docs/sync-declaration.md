@@ -607,6 +607,34 @@ each_commit:
     paths: ["**/*.java"]
 ```
 
+### `wt sync rebase --stack --edit` — a stop at one commit
+
+`--stack --edit <rev>` replays the line in place and stops at `<rev>` for you.
+Amend the commit (`git commit --amend`), or commit on top of it
+(`git commit`, `git cherry-pick`, any number), or both, leave nothing
+uncommitted, and run `wt sync resume <work>`. What you commit on top belongs to
+the stopped commit's layer, or to the line's own branch above every layer; every
+layer above moves by its own tip, and the end names the commits and where they
+went. Before the line or any layer moves, its content must be the old line's
+with that whole change merged in. What you leave at the stop has to sit on the
+stopped commit's parent as one line of commits: a reset below it, a merge or a
+rewrite of the commits below is refused when the run ends.
+
+A refused run moves nothing and puts the rebase back, or says why it could not.
+It keeps the line as rebased under `refs/wt-sync-kept/<branch>/<epoch>`, and
+each layer's end on it under `<that ref>-layers/<layer>`. It prints, for every
+layer and the line's own branch, its old tip and its end on the kept line, or
+`unresolved:` and why where an end cannot be shown to be that layer's own. It
+moves no branch there and prints no command that would: check the line
+(`git range-diff`) and move the branches yourself. `wt sync undo` removes
+neither the kept ref nor the layer map; the one command the refusal prints
+removes both.
+
+Once the rebase and the steps after it have finished, the handover stays until
+the layers are settled. If a resume is cut short there, or the kept ref or the
+layer map cannot be written, `wt sync resume <work>` goes straight on to the
+layers without running the steps again.
+
 ### `wt sync resume --drop` — a commit trunk already carries, reworked
 
 A stack commit that was lifted into a pull request and reworked a little before

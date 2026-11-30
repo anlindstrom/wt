@@ -100,7 +100,9 @@ func newSyncResumeCmd() *cobra.Command {
 			"the line onto what HEAD is then. Before the line moves its content is\n" +
 			"held to the old line with your change merged in; a difference outside\n" +
 			"it refuses, puts the rebase back and keeps what it came to under\n" +
-			"refs/wt-sync-kept/<branch>/<epoch>.\n\n" +
+			"refs/wt-sync-kept/<branch>/<epoch>, printing where each layer ends\n" +
+			"there. A resume cut short after the rebase and its steps goes straight\n" +
+			"on to the layers.\n\n" +
 			"--json prints one result object on stdout and the rest on stderr, as\n" +
 			"wt sync rebase --json does: a summary, or every row with --full.",
 		Example: "  wt sync resume login-crash            # continue what the run handed you\n" +

@@ -286,20 +286,22 @@ func newSyncRebaseCmd() *cobra.Command {
 			"run is refused if the part does not apply at the target, a commit in\n" +
 			"between conflicts with it, or the tip's tree would not be that one; the part is\n" +
 			"kept under refs/wt-sync-kept/<branch>/<epoch>-move-<n>.\n\n" +
-			"--stack --edit <rev> moves a change down the line to an earlier commit:\n" +
-			"the fix a review asks of a low commit that a later one already carries.\n" +
-			"The line is replayed in place, onto its own base, and stops at <rev>,\n" +
-			"which must name one commit of the line, or nothing moves. Amend it\n" +
-			"(git commit --amend) and wt sync resume replays the rest onto what you\n" +
-			"made of it: a commit that already carried the change shrinks to what is\n" +
-			"still its own, one that carried nothing else is dropped and reported, and\n" +
-			"a conflict with the change is a stop like any other. Before the line or\n" +
-			"any layer moves, its content must be what it was with your change merged\n" +
-			"in, outside a stop's resolved files and the per-layer steps' paths, or\n" +
-			"the rebase is put back and what it came to kept under\n" +
-			"refs/wt-sync-kept/<branch>/<epoch>. The end names the commit and the\n" +
-			"paths its amend changed. wt sync undo <work> from the edit stop or any\n" +
-			"later one puts everything back and keeps the amend under a safety ref.\n" +
+			"--stack --edit <rev> moves a change down the line to an earlier commit: the\n" +
+			"fix a review asks of a low commit that a later one already carries. The line\n" +
+			"is replayed in place, onto its own base, and stops at <rev>, which must name\n" +
+			"one commit of the line, or nothing moves. Amend it (git commit --amend), or\n" +
+			"commit on top of it, which joins its layer, and wt sync resume replays the\n" +
+			"rest onto what you made of it: a commit that already carried the change\n" +
+			"shrinks to what is still its own, one that carried nothing else is dropped\n" +
+			"and reported, and a conflict with the change is a stop like any other.\n" +
+			"Before the line or any layer moves, its content must be what it was with\n" +
+			"your change merged in, outside a stop's resolved files and the per-layer\n" +
+			"steps' paths, or the rebase is put back and what it came to kept under\n" +
+			"refs/wt-sync-kept/<branch>/<epoch>, with each layer's end on it, which is\n" +
+			"printed; moving the layers there is yours. The end names the commit, the\n" +
+			"paths changed at the stop and the commits added. wt sync undo <work> from\n" +
+			"the edit stop or any later one puts everything back and keeps what you made\n" +
+			"under a safety ref.\n" +
 			"One --edit per run; to fold or move the line too, run that after.",
 		Example: "  wt sync rebase login-crash api-tidy --yes --json --expect 1:0123abcd # a tool\n" +
 			"  wt sync rebase tmp/stack --stack --no-push --json --full  # every row of the result\n" +
