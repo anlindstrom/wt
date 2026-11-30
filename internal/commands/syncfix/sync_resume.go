@@ -449,7 +449,7 @@ func (r *resume) verify() error {
 		}
 		return nil
 	}
-	if err := wtsync.VerifyFinished(r.target.Path, st.Branch, name, st.Onto, st.OldTip, st.Total); err != nil {
+	if err := wtsync.VerifyFinished(r.target.Path, st.Branch, name, st.Onto, st.OldTip, st.Total, st.Edit); err != nil {
 		if _, _, perr := r.proveAdopt(); perr == nil {
 			// The one shape --adopt can prove: said, and still refused
 			// here, since a plain resume cannot tell whose the commits are.

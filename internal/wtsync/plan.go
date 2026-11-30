@@ -358,7 +358,7 @@ func renderEditPlan(in PlanInput) string {
 
 // EditStopLine is what a person is told at the stop --edit asked for.
 func EditStopLine(work, commit, subject string) string {
-	return fmt.Sprintf("%s needs you. stopped at %s %q to edit · amend it (git commit --amend), then wt sync resume %s (or wt sync undo %s)",
+	return fmt.Sprintf("%s needs you. stopped at %s %q to edit · amend it (git commit --amend) or commit on top of it, then wt sync resume %s (or wt sync undo %s)",
 		work, git.ShortID(commit, 7), oneLinePlan(subject), work, work)
 }
 

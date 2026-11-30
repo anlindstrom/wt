@@ -584,11 +584,11 @@ func SamePatch(dir, oldBase, old, newBase, tip string) (bool, error) {
 // commits wt itself changes, may be read so). The edited commit is
 // known on the rebased line as what it was amended to, and a layer whose
 // marker follows it takes that commit's subject.
-func ReconcileEdit(dir, onto string, plans []LayerPlan, edit EditStop) ([]LayerPlan, error) {
+func ReconcileEdit(dir, onto, newTip string, plans []LayerPlan, edit EditStop) ([]LayerPlan, error) {
 	if edit.Amended == "" {
 		return plans, nil
 	}
-	got, err := reconcileDropped(dir, onto, plans, &edit)
+	got, err := reconcileDropped(dir, onto, newTip, plans, &edit)
 	if err != nil {
 		return nil, err
 	}
@@ -597,7 +597,7 @@ func ReconcileEdit(dir, onto string, plans []LayerPlan, edit EditStop) ([]LayerP
 		return nil, err
 	}
 	for i := range got {
-		if got[i].After == edit.Commit {
+		if got[i].After == edit.Commit && !got[i].StepEnd {
 			got[i].Subject = subject
 		}
 	}
@@ -608,8 +608,9 @@ func ReconcileEdit(dir, onto string, plans []LayerPlan, edit EditStop) ([]LayerP
 // oldTip, that the rebased line from base to newTip no longer has: the ones
 // the amend emptied, which the rebase dropped. A commit is known on the
 // rebased line by its author, author date and subject, as ReconcileDropped
-// knows it.
-func Emptied(dir, edited, oldTip, base, newTip string) ([]Commit, error) {
+// knows it, among the commits not made at the edit stop: one taken over there
+// from higher up is not the pick it was taken from.
+func Emptied(dir string, edit EditStop, oldTip, base, newTip string) ([]Commit, error) {
 	keys := func(rng string) ([]string, []Commit, error) {
 		out, err := gitEnv(dir, nil, nil, "log", "--reverse", "--format=%H %ae %at %s", rng, "--")
 		if err != nil {
@@ -631,17 +632,27 @@ func Emptied(dir, edited, oldTip, base, newTip string) ([]Commit, error) {
 		}
 		return ks, cs, nil
 	}
-	oldKeys, old, err := keys(edited + ".." + oldTip)
+	oldKeys, old, err := keys(edit.Commit + ".." + oldTip)
 	if err != nil {
 		return nil, err
 	}
-	newKeys, _, err := keys(base + ".." + newTip)
+	newKeys, onNew, err := keys(base + ".." + newTip)
 	if err != nil {
 		return nil, err
+	}
+	_, made, err := edit.MadeOn(dir, base, newTip)
+	if err != nil {
+		return nil, err
+	}
+	var replayed []string
+	for i, k := range newKeys {
+		if !slices.Contains(made, onNew[i].SHA) {
+			replayed = append(replayed, k)
+		}
 	}
 	var out []Commit
 	for i, k := range oldKeys {
-		if !slices.Contains(newKeys, k) {
+		if !slices.Contains(replayed, k) {
 			out = append(out, old[i])
 		}
 	}
@@ -653,7 +664,7 @@ func Emptied(dir, edited, oldTip, base, newTip string) ([]Commit, error) {
 // own, against the layer's planned picks in order. A pick with no commit was
 // dropped; anything that will not line up leaves the plans as they were, for
 // CheckLayers to refuse.
-func reconcileDropped(dir, onto string, plans []LayerPlan, edit *EditStop) ([]LayerPlan, error) {
+func reconcileDropped(dir, onto, newTip string, plans []LayerPlan, edit *EditStop) ([]LayerPlan, error) {
 	var picks []string
 	for _, p := range plans {
 		picks = append(picks, p.Picks...)
@@ -675,20 +686,34 @@ func reconcileDropped(dir, onto string, plans []LayerPlan, edit *EditStop) ([]La
 			keyOf[sha] = key
 		}
 	}
+	// What was made at the edit stop is known by where it is on the line,
+	// before any pick is matched: a commit taken over there from higher up
+	// has that pick's author, date and subject. The last of it stands for the
+	// edited pick.
+	made, edited := map[string]bool{}, ""
 	if edit != nil {
-		// The edited pick is on the rebased line as what it was amended to.
-		key, err := gitEnv(dir, nil, nil, "log", "-1", "--format=%ae %at %s", edit.Amended)
+		_, at, err := edit.MadeOn(dir, onto, newTip)
 		if err != nil {
 			return nil, err
 		}
-		if _, ok := keyOf[edit.Commit]; ok {
-			keyOf[edit.Commit] = key
+		for _, sha := range at {
+			made[sha], edited = true, sha
 		}
+		delete(keyOf, edit.Commit)
 	}
 	for i, p := range plans {
 		for _, c := range p.Picks {
-			owner[keyOf[c]] = i + 1
+			if key, ok := keyOf[c]; ok {
+				owner[key] = i + 1
+			}
 		}
+	}
+	// What was made at the edit stop lies inside the edited commit's layer,
+	// above every layer when no layer has that commit: a marker that says
+	// otherwise is CheckLayers' to refuse, never a drop.
+	onLine := len(made)
+	if made[""] {
+		onLine--
 	}
 	got := slices.Clone(plans)
 	from, droppedBelow, addedBelow := onto, 0, 0
@@ -697,27 +722,44 @@ func reconcileDropped(dir, onto string, plans []LayerPlan, edit *EditStop) ([]La
 		if err != nil || !ok {
 			return plans, err
 		}
-		stretch, err := gitEnv(dir, nil, nil, "log", "--reverse", "--format=%ae %at %s", from+".."+tip, "--")
+		stretch, err := gitEnv(dir, nil, nil, "log", "--reverse", "--format=%H %ae %at %s", from+".."+tip, "--")
 		if err != nil {
 			return plans, nil //nolint:nilerr // a stretch git cannot read is CheckLayers' to refuse
 		}
 		j, kept, added, lastKept := 0, 0, 0, -1
-		for _, key := range strings.Split(stretch, "\n") {
-			if key == "" {
+		owns, madeHere := edit != nil && slices.Contains(p.Picks, edit.Commit), 0
+		for _, l := range strings.Split(stretch, "\n") {
+			sha, key, ok := strings.Cut(l, " ")
+			if !ok {
 				continue
 			}
+			if made[sha] {
+				madeHere++
+			}
 			k := j
-			for k < len(p.Picks) && keyOf[p.Picks[k]] != key {
-				k++
+			switch {
+			case sha == edited:
+				for k < len(p.Picks) && p.Picks[k] != edit.Commit {
+					k++
+				}
+			case made[sha]:
+				k = len(p.Picks)
+			default:
+				for k < len(p.Picks) && (keyOf[p.Picks[k]] == "" || keyOf[p.Picks[k]] != key) {
+					k++
+				}
 			}
 			switch {
 			case k < len(p.Picks):
 				kept, lastKept, j = kept+1, k, k+1
-			case owner[key] != 0:
+			case !made[sha] && owner[key] != 0:
 				return plans, nil
 			default:
 				added++
 			}
+		}
+		if owns && madeHere != onLine || !owns && madeHere > 0 {
+			return plans, nil
 		}
 		dropped := len(p.Picks) - kept
 		droppedBelow += dropped

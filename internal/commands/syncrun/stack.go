@@ -281,6 +281,10 @@ type StackEdit struct {
 	Amended string        `json:"amended"`
 	Paths   []string      `json:"paths"`
 	Emptied []StackCommit `json:"emptied"`
+	// added is the commits made on top of the stopped one, or of what
+	// replaced it, and addedTo the layer they joined.
+	added   []addedCommit
+	addedTo string
 }
 
 // StackCommit is one commit of the line: its id and its subject.
@@ -848,7 +852,7 @@ func (f *stackFinisher) followDrops(plans []wtsync.LayerPlan) []wtsync.LayerPlan
 func (f *stackFinisher) follow(plans []wtsync.LayerPlan) ([]wtsync.LayerPlan, error) {
 	rec, main, in := f.rec, f.main, f.in
 	if rec.Edit != nil {
-		return wtsync.ReconcileEdit(main, in.Onto, plans, *rec.Edit)
+		return wtsync.ReconcileEdit(main, in.Onto, in.NewTip, plans, *rec.Edit)
 	}
 	got, err := wtsync.ApplyDrops(main, in.Onto, plans, in.Dropped, in.Confirmed)
 	if err != nil {

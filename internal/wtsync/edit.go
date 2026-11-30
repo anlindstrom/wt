@@ -15,9 +15,126 @@ type EditStop struct {
 	// Commit is the commit as the line had it, full id.
 	Commit  string `json:"commit"`
 	Subject string `json:"subject"`
+	// Parent is the commit below the one the run stopped at, once it has:
+	// what is made at the stop has to sit on it.
+	Parent string `json:"parent,omitempty"`
 	// Amended is HEAD when the run went on from the edit stop: the amended
 	// commit, or the last of the commits that replace it. Empty until then.
 	Amended string `json:"amended,omitempty"`
+}
+
+// Added reads what the run went on from at the edit stop, which has to be a
+// single line of commits on the stopped commit's parent: the commit or what
+// replaced it, and whatever was committed on top, which it returns oldest
+// first. why is why it is not that.
+func (e EditStop) Added(dir string) (added []Commit, why string, err error) {
+	parent := e.Parent
+	if parent == "" {
+		if parent, err = commitOf(dir, e.Commit+"^"); err != nil {
+			return nil, "", err
+		}
+	}
+	below := fmt.Sprintf("%s, the commit below the stop", git.ShortID(parent, 7))
+	_, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", parent, e.Amended)
+	if err != nil {
+		return nil, "", err
+	}
+	if code != 0 {
+		return nil, fmt.Sprintf("%s is not on top of %s", git.ShortID(e.Amended, 7), below), nil
+	}
+	merges, err := gitEnv(dir, nil, nil, "rev-list", "--merges", parent+".."+e.Amended)
+	if err != nil {
+		return nil, "", err
+	}
+	if merges != "" {
+		return nil, "a merge commit is on top of " + below, nil
+	}
+	commits, err := commitsIn(dir, parent+".."+e.Amended)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(commits) == 0 {
+		return nil, "nothing is left on top of " + below, nil
+	}
+	return commits[1:], "", nil
+}
+
+// made is every commit made or taken over at the edit stop, oldest first:
+// those from the commit below the stop to what the run went on from, whether
+// or not Added accepts them. None before the run went on.
+func (e EditStop) made(dir string) (parent string, commits []Commit, err error) {
+	if parent = e.Parent; parent == "" {
+		if parent, err = commitOf(dir, e.Commit+"^"); err != nil {
+			return "", nil, err
+		}
+	}
+	if e.Amended == "" {
+		return parent, nil, nil
+	}
+	commits, err = commitsIn(dir, parent+".."+e.Amended)
+	return parent, commits, err
+}
+
+// MadeOn is where each commit made at the edit stop is on the line from onto
+// to head, oldest first: the commit itself, or what a later fold rewrote it
+// to, known by its author, author date and subject, looked for in order from
+// the commit below the stop, so that another commit of the line with the same
+// ones is not taken for it. "" for one the line does not have.
+func (e EditStop) MadeOn(dir, onto, head string) (made []Commit, at []string, err error) {
+	parent, made, err := e.made(dir)
+	if err != nil || len(made) == 0 {
+		return nil, nil, err
+	}
+	const format = "--format=%H %ae %at %s"
+	out, err := gitEnv(dir, nil, nil, "log", "--reverse", "--topo-order", format, onto+".."+head, "--")
+	if err != nil {
+		return nil, nil, err
+	}
+	line := strings.Split(out, "\n")
+	after := func(from int, sha string) (int, error) {
+		for i := from; i < len(line); i++ {
+			if strings.HasPrefix(line[i], sha+" ") {
+				return i, nil
+			}
+		}
+		key, err := gitEnv(dir, nil, nil, "log", "-1", "--format=%ae %at %s", sha)
+		if err != nil {
+			return -1, err
+		}
+		for i := from; i < len(line); i++ {
+			if _, k, _ := strings.Cut(line[i], " "); k == key {
+				return i, nil
+			}
+		}
+		return -1, nil
+	}
+	// A parent that is onto itself is below the range: nothing of the range
+	// is taken for it.
+	below, err := commitOf(dir, onto)
+	if err != nil {
+		return nil, nil, err
+	}
+	from := 0
+	if parent != below {
+		i, err := after(0, parent)
+		if err != nil {
+			return nil, nil, err
+		}
+		from = i + 1
+	}
+	for _, c := range made {
+		i, err := after(from, c.SHA)
+		if err != nil {
+			return nil, nil, err
+		}
+		if i < 0 {
+			at = append(at, "")
+			continue
+		}
+		sha, _, _ := strings.Cut(line[i], " ")
+		at, from = append(at, sha), i+1
+	}
+	return made, at, nil
 }
 
 // passed says the run has gone on from the edit stop.
@@ -58,13 +175,16 @@ func readEditMarker(wtPath string) (string, error) {
 
 // isEdit says whether the stop p is the run's edit stop, not yet passed:
 // git stopped after applying the commit the edit names.
-func (d *driver) isEdit(p Progress) bool {
+func (d *driver) isEdit(p Progress) (bool, error) {
 	e := d.req.Edit
-	if e == nil || e.passed() || p.Command != "edit" || !p.Applied || p.Commit == "" {
-		return false
+	if e == nil || e.passed() || p.Command != "edit" || !p.Applied {
+		return false, nil
 	}
-	full, err := commitOf(d.req.Path, p.Commit)
-	return err == nil && full == e.Commit
+	full, err := commitOf(d.req.Path, p.done)
+	if err != nil {
+		return false, fmt.Errorf("the commit of the edit the rebase stopped at, %q, could not be read: %w", p.done, err)
+	}
+	return full == e.Commit, nil
 }
 
 // liftMarked says whether a lifting rule marked sha, so its pick has the
@@ -89,6 +209,13 @@ func (d *driver) editStop(p Progress) (Result, error) {
 			return d.fail(fmt.Errorf("amending the lift into %q: %w", p.Subject, err))
 		}
 	}
+	parent, err := d.git("rev-parse", "HEAD^")
+	if err != nil {
+		return d.fail(err)
+	}
+	stop := *d.req.Edit
+	stop.Parent = parent
+	d.req.Edit, d.res.Edit = &stop, &stop
 	h := &Handover{Index: p.Index, Total: p.Total, Commit: d.req.Edit.Commit, Subject: d.req.Edit.Subject,
 		Staged: map[string]string{}, Edit: true}
 	d.res.LayerState = d.layerState()
@@ -235,7 +362,23 @@ func noteAmended(wtPath, head string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(head+"\n"), 0o644)
+	if err := os.WriteFile(path, []byte(head+"\n"), 0o644); err != nil {
+		return err
+	}
+	// The handover too: git removes the sequencer's directory when the
+	// rebase finishes, and a resume cut short after that still has to know.
+	gitDir, err := GitDir(wtPath)
+	if err != nil {
+		return err
+	}
+	st, ok, err := ReadState(gitDir)
+	if err != nil || !ok || st.Edit == nil {
+		return err
+	}
+	edit := *st.Edit
+	edit.Amended = head
+	st.Edit = &edit
+	return WriteState(gitDir, st)
 }
 
 func readAmended(wtPath string) (string, error) {

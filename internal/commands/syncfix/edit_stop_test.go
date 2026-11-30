@@ -2,6 +2,7 @@ package syncfix
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -636,6 +637,259 @@ func TestSyncRebaseStackEditTakesCommitsAddedAtTheStop(t *testing.T) {
 	if got := testkit.GitOut(t, c.main, "log", "-1", "--format=%s", "e2"); got != "feat(e2): two" {
 		t.Errorf("e2's tip is %q", got)
 	}
+}
+
+// Commits cherry-picked onto the stopped commit in one command, which drops
+// git's note of the commit it stopped at, are the edit too: the resumes go on
+// through a conflict and end with both in the stopped commit's layer, every
+// layer above on top of them, and the run names them.
+func TestSyncRebaseStackEditCarriesCommitsPickedAtTheStop(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	c := newEditCase(t, false)
+	picks := c.extra(t, map[string]string{"note.txt": "note\n"}, map[string]string{"four.txt": "mine\n"})
+	_, stopped, err := c.run(t, c.s.A)
+	if err == nil {
+		t.Fatalf("the run did not stop:\n%s", stopped)
+	}
+	testkit.GitIn(t, c.tmp, append([]string{"cherry-pick", "--no-gpg-sign"}, picks...)...)
+	if _, human, err := c.resume(t); err == nil || !slices.Contains(c.state(t).Left, "four.txt") {
+		t.Fatalf("resume did not stop at four.txt: %v\n%s", err, human)
+	}
+	testkit.WriteFile(t, c.tmp, "four.txt", "four\n")
+	testkit.GitIn(t, c.tmp, "add", "four.txt")
+	_, human, err := c.resume(t)
+	if err != nil {
+		t.Fatalf("resume at four.txt: %v\n%s", err, human)
+	}
+	if !strings.Contains(stopped, "amend it (git commit --amend) or commit on top of it") {
+		t.Errorf("the stop does not say commits can be added:\n%s", stopped)
+	}
+	for i, back := range []string{"e2~2", "e2~1"} {
+		line := fmt.Sprintf("added at the edit stop, in e2: %s %q", testkit.GitOut(t, c.main, "rev-parse", "--short=7", back), fmt.Sprintf("extra: %d", i+1))
+		if !strings.Contains(human, line) {
+			t.Errorf("the run does not say %s:\n%s", line, human)
+		}
+	}
+	if got := testkit.GitOut(t, c.main, "rev-parse", "e1"); got != c.tips["e1"] {
+		t.Errorf("e1 moved to %s", got)
+	}
+	want := []string{"feat(e1): one", "feat(e2): add the lib", "extra: 1", "extra: 2", "feat(e2): two"}
+	if got, _ := lineOf(t, c.main, c.s.Base, "e2"); !slices.Equal(got, want) {
+		t.Errorf("e2 holds %q, want %q", got, want)
+	}
+	for _, pair := range [][2]string{{"e2", "e3"}, {"e3", "e4"}, {"e4", gittest.EditTmp}} {
+		testkit.GitIn(t, c.main, "merge-base", "--is-ancestor", pair[0], pair[1])
+	}
+	for l, n := range map[string]string{"e3": "6", "e4": "8", gittest.EditTmp: "9"} {
+		if got := testkit.GitOut(t, c.main, "rev-list", "--count", c.s.Base+".."+l); got != n {
+			t.Errorf("%s has %s commits, want %s", l, got, n)
+		}
+	}
+}
+
+// extra commits each set of files on a branch off the line, one commit per
+// set, and returns the commits, oldest first.
+func (c *editCase) extra(t *testing.T, sets ...map[string]string) []string {
+	t.Helper()
+	testkit.GitIn(t, c.main, "checkout", "-q", "-b", "extra", c.s.Base)
+	var out []string
+	for i, files := range sets {
+		for f, content := range files {
+			testkit.WriteFile(t, c.main, f, content)
+			testkit.GitIn(t, c.main, "add", f)
+		}
+		testkit.GitIn(t, c.main, "commit", "-q", "--no-verify", "-m", fmt.Sprintf("extra: %d", i+1))
+		out = append(out, testkit.GitOut(t, c.main, "rev-parse", "HEAD"))
+	}
+	testkit.GitIn(t, c.main, "checkout", "-q", "main")
+	return out
+}
+
+// Commits added at a stop above every named layer are the line's branch's:
+// every layer stays where it is.
+func TestSyncRebaseStackEditAddsCommitsAboveEveryLayerToTheLine(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	c := newEditCase(t, false)
+	picks := c.extra(t, map[string]string{"note.txt": "note\n"}, map[string]string{"more.txt": "more\n"})
+	top := c.commits[len(c.commits)-1]
+	if _, human, err := c.run(t, top); err == nil {
+		t.Fatalf("the run did not stop:\n%s", human)
+	}
+	testkit.GitIn(t, c.tmp, append([]string{"cherry-pick", "--no-gpg-sign"}, picks...)...)
+	_, human, err := c.resume(t)
+	if err != nil {
+		t.Fatalf("resume: %v\n%s", err, human)
+	}
+	for _, l := range c.s.Layers {
+		if got := testkit.GitOut(t, c.main, "rev-parse", l); got != c.tips[l] {
+			t.Errorf("%s moved to %s", l, got)
+		}
+	}
+	if got := testkit.GitOut(t, c.main, "rev-parse", gittest.EditTmp+"~2"); got != top {
+		t.Errorf("the line holds %s below the added commits, want %s", got, top)
+	}
+	if !strings.Contains(human, "added at the edit stop, in "+gittest.EditTmp+": ") {
+		t.Errorf("the run does not name the line:\n%s", human)
+	}
+}
+
+// A commit taken over at the stop from a higher layer, with another added
+// after it, joins the stopped commit's layer, and the layer it came from
+// ends on what is left of it.
+func TestSyncRebaseStackEditTakesACommitPickedFromAHigherLayer(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	c := newEditCase(t, false)
+	picks := c.extra(t, map[string]string{"note.txt": "note\n"})
+	four := testkit.GitOut(t, c.main, "rev-parse", "e4")
+	if _, human, err := c.run(t, c.s.A); err == nil {
+		t.Fatalf("the run did not stop:\n%s", human)
+	}
+	testkit.GitIn(t, c.tmp, "cherry-pick", "--no-gpg-sign", four, picks[0])
+	res, human, err := c.resume(t)
+	if err != nil {
+		t.Fatalf("resume: %v\n%s", err, human)
+	}
+	// The original of the commit taken over is dropped, and said so.
+	if line := fmt.Sprintf("emptied and dropped: %s %q", git7(four), "feat(e4): four"); !strings.Contains(human, line) {
+		t.Errorf("the run does not say %s:\n%s", line, human)
+	}
+	if e := synccmdtest.Participant(t, res, gittest.EditTmp).Stack.Edit; e == nil || len(e.Emptied) != 1 || e.Emptied[0].SHA != four {
+		t.Errorf("edit %+v, want %s emptied", e, four)
+	}
+	want := []string{"feat(e1): one", "feat(e2): add the lib", "feat(e4): four", "extra: 1", "feat(e2): two"}
+	if got, _ := lineOf(t, c.main, c.s.Base, "e2"); !slices.Equal(got, want) {
+		t.Errorf("e2 holds %q, want %q", got, want)
+	}
+	if got := testkit.GitOut(t, c.main, "log", "-1", "--format=%s", "e4"); got != "feat(e4): rename and fix" {
+		t.Errorf("e4 ends at %q", got)
+	}
+	testkit.GitIn(t, c.main, "merge-base", "--is-ancestor", "e4", gittest.EditTmp)
+}
+
+// A later conflict finished with git rebase --continue: the resume counts the
+// commits added at the edit stop and finishes.
+func TestSyncResumeCountsAddedCommitsOfARebaseFinishedByHand(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	c := newEditCase(t, false)
+	picks := c.extra(t, map[string]string{"note.txt": "note\n"}, map[string]string{"four.txt": "mine\n"})
+	if _, human, err := c.run(t, c.s.A); err == nil {
+		t.Fatalf("the run did not stop:\n%s", human)
+	}
+	testkit.GitIn(t, c.tmp, append([]string{"cherry-pick", "--no-gpg-sign"}, picks...)...)
+	if _, human, err := c.resume(t); err == nil {
+		t.Fatalf("resume did not stop at four.txt:\n%s", human)
+	}
+	testkit.WriteFile(t, c.tmp, "four.txt", "four\n")
+	testkit.GitIn(t, c.tmp, "add", "four.txt")
+	testkit.GitIn(t, c.tmp, "-c", "core.editor=true", "rebase", "--continue")
+	if _, human, err := c.resume(t); err != nil {
+		t.Fatalf("resume of the finished rebase: %v\n%s", err, human)
+	}
+	if got := testkit.GitOut(t, c.main, "rev-list", "--count", c.s.Base+"..e2"); got != "5" {
+		t.Errorf("e2 has %s commits, want 5", got)
+	}
+}
+
+// A step's fold at the layer's end rewrites the commits added at the stop: the
+// run names them as the finished layer has them.
+func TestSyncRebaseStackEditNamesAddedCommitsAsAFoldLeftThem(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	c := newEditCaseWith(t, false, "defer:\n  - run: 'test ! -f gen/a.txt || ls gen/a.txt > gen/list.txt'\n    paths: [gen/**]\n    each: layer\n    fold: owner\n    commit: \"chore: regenerate\"\n")
+	picks := c.extra(t, map[string]string{"gen/a.txt": "a\n"}, map[string]string{"note.txt": "note\n"})
+	if _, human, err := c.run(t, c.s.A); err == nil {
+		t.Fatalf("the run did not stop:\n%s", human)
+	}
+	testkit.GitIn(t, c.tmp, append([]string{"cherry-pick", "--no-gpg-sign"}, picks...)...)
+	made := strings.Fields(testkit.GitOut(t, c.tmp, "rev-list", "--reverse", "HEAD~2..HEAD"))
+	_, human, err := c.resume(t)
+	if err != nil {
+		t.Fatalf("resume: %v\n%s", err, human)
+	}
+	for i, back := range []string{"e2~2", "e2~1"} {
+		now := testkit.GitOut(t, c.main, "rev-parse", "--short=7", back)
+		line := fmt.Sprintf("added at the edit stop, in e2: %s %q (committed as %s)", now, fmt.Sprintf("extra: %d", i+1), git7(made[i]))
+		if !strings.Contains(human, line) {
+			t.Errorf("the run does not say %s:\n%s", line, human)
+		}
+	}
+}
+
+// A stop whose commit cannot be read is an error, not a stop that is not the
+// edit's.
+func TestSyncResumeReportsAnEditStopItCannotRead(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	c := newEditCase(t, false)
+	if _, human, err := c.run(t, c.s.A); err == nil {
+		t.Fatalf("the run did not stop:\n%s", human)
+	}
+	path := filepath.Join(c.gitDir, "rebase-merge", "done")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	lines[len(lines)-1] = "edit 0123456789012345678901234567890123456789 # gone"
+	testkit.WriteFile(t, c.gitDir, "rebase-merge/done", strings.Join(lines, "\n")+"\n")
+	_, human, err := c.resume(t)
+	if err == nil || !strings.Contains(err.Error()+human, "could not be read") {
+		t.Fatalf("resume: %v\n%s", err, human)
+	}
+	if busy, _ := wtsync.RebaseInProgress(c.tmp); !busy {
+		t.Error("the rebase went on")
+	}
+}
+
+// What the run went on from at the edit stop is in the handover by the time
+// the rebase moves the branch, so a resume cut short there still counts it.
+func TestSyncResumeRecordsTheEditBeforeTheBranchMoves(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	c := newEditCase(t, false)
+	picks := c.extra(t, map[string]string{"note.txt": "note\n"})
+	if _, human, err := c.run(t, c.s.A); err == nil {
+		t.Fatalf("the run did not stop:\n%s", human)
+	}
+	testkit.GitIn(t, c.tmp, "cherry-pick", "--no-gpg-sign", picks[0])
+	head := testkit.GitOut(t, c.tmp, "rev-parse", "HEAD")
+	saved := c.saveStateAt(t, "refs/heads/"+gittest.EditTmp+"$")
+	if _, human, err := c.resume(t); err != nil {
+		t.Fatalf("resume: %v\n%s", err, human)
+	}
+	if b, err := os.ReadFile(saved); err != nil || !strings.Contains(strings.ReplaceAll(string(b), " ", ""), `"amended":"`+head+`"`) {
+		t.Errorf("the handover as the branch moved: %s %v", b, err)
+	}
+}
+
+// saveStateAt copies the handover aside whenever a ref matching pattern is
+// about to be written, and returns where.
+func (c *editCase) saveStateAt(t *testing.T, pattern string) string {
+	t.Helper()
+	saved := filepath.Join(t.TempDir(), "state.json")
+	script := "#!/bin/sh\nif [ \"$1\" = prepared ] && grep -q -- '" + pattern + "'; then cp '" + filepath.Join(c.gitDir, "wt-sync-state.json") + "' '" + saved + "' 2>/dev/null; fi\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(c.main, ".git", "hooks", "reference-transaction"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return saved
 }
 
 // A check that fails at the edited commit is fixed by amending it again: the
