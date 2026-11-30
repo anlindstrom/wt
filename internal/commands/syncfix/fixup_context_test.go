@@ -257,7 +257,7 @@ func handedAtFixup(t *testing.T, nanos int64, state string) (*kit.Context, *gitt
 // on; the next stop is an ordinary conflict, resumed as ever; the fold
 // finishes with the line's content what it was, and undo puts it back.
 func TestResumeRefusesAResolutionThatDropsAFixupsHunk(t *testing.T) {
-	t.Parallel()
+	// Not parallel: probeUnchecked swaps syncrun.AnalyseFixupsOf for every test.
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
