@@ -129,10 +129,12 @@ func checksLine(n int) string {
 }
 
 // checkView is the detail view's each_commit section: how many commits a run
-// checks, what decides which, and the commits listed.
+// checks, what decides which, the commits listed, and foot, how many it does
+// not check as it leaves them unchanged.
 type checkView struct {
 	head string
 	rows []checkRow
+	foot string
 }
 
 // checkRow is a listed commit; note says why the run does not check it.
@@ -151,14 +153,31 @@ func replayedChecks(due wtsync.Due) checkView {
 }
 
 // foldedChecks is the section for a fold that checks at stops under mode:
-// the commits it checks, then those in a layer it leaves unchanged.
-func foldedChecks(stops []wtsync.FoldStop, mode string, atMost bool) checkView {
+// the commits it checks, then those it leaves unchanged. answered and missing
+// are the needs probed that did and did not.
+func foldedChecks(stops []wtsync.FoldStop, mode string, atMost bool, answered, missing []string) checkView {
 	var checked, unchanged []checkRow
+	counted, unknown := 0, 0
 	for _, s := range stops {
-		if s.Untouched != "" {
-			unchanged = append(unchanged, checkRow{Commit: s.Commit, note: "not checked: the fold leaves layer " + s.Untouched + " unchanged"})
-		} else {
+		if !s.Unchanged {
 			checked = append(checked, checkRow{Commit: s.Commit})
+			continue
+		}
+		why := "unchanged by this run"
+		if s.Layer != "" {
+			why = "the fold leaves layer " + s.Layer + " unchanged"
+		}
+		unchanged = append(unchanged, checkRow{Commit: s.Commit, note: "not checked: " + why})
+		known := func(want int) bool {
+			return slices.ContainsFunc(s.Steps, func(step wtsync.EachCommit) bool {
+				return wtsync.NeedsKnown(step.Needs, answered, missing) == want
+			})
+		}
+		switch {
+		case known(wtsync.NeedsAnswered):
+			counted++
+		case known(wtsync.NeedsNotAsked):
+			unknown++
 		}
 	}
 	count := checksLine(len(checked))
@@ -169,7 +188,11 @@ func foldedChecks(stops []wtsync.FoldStop, mode string, atMost bool) checkView {
 	if mode == wtsync.EachTargets {
 		head = count + " under --each-commit=targets: at fold targets, move sources and layer tips"
 	}
-	return checkView{head: head, rows: append(checked, unchanged...)}
+	v := checkView{head: head, rows: append(checked, unchanged...)}
+	if counted > 0 || unknown > 0 {
+		v.foot = wtsync.UncheckedLine(counted, atMost || unknown > 0)
+	}
+	return v
 }
 
 // printChecks lists the commits a run would check, for the detail view.
@@ -184,6 +207,9 @@ func printChecks(w io.Writer, v checkView, due wtsync.Due) {
 			fmt.Fprintf(w, "  (%s)", c.note)
 		}
 		fmt.Fprintln(w)
+	}
+	if v.foot != "" {
+		fmt.Fprintf(w, "  %s\n", v.foot)
 	}
 	for _, s := range due.Checks {
 		fmt.Fprintf(w, "  ▸ %s\n", s.Run)
@@ -241,6 +267,18 @@ func needProbes(cfg *wtsync.Config, dues []wtsync.Due, prober *syncrun.Prober) [
 func dueNeeds(cfg *wtsync.Config, due wtsync.Due, prober *syncrun.Prober) []NeedProbe {
 	needed := due.Needs()
 	return slices.DeleteFunc(needProbes(cfg, []wtsync.Due{due}, prober), func(p NeedProbe) bool { return !slices.Contains(needed, p.Need) })
+}
+
+// probedNeeds is the needs of due that answered and those that did not.
+func probedNeeds(prober *syncrun.Prober, due wtsync.Due) (answered, missing []string) {
+	for _, n := range due.Needs() {
+		if prober.Probe(n) == nil {
+			answered = append(answered, n)
+		} else {
+			missing = append(missing, n)
+		}
+	}
+	return answered, missing
 }
 
 // printNeeds says which probed needs did not answer, for the overview.

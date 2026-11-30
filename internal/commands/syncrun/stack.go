@@ -1188,6 +1188,9 @@ func StackAfterRebase(ctx *kit.Context, rec *wtsync.StackRecord, res wtsync.Resu
 	if res.Moves != nil {
 		rec.PartMoves = res.Moves
 	}
+	if res.PassedOver != nil {
+		rec.PassedOver = res.PassedOver
+	}
 	return wtsync.WriteStackRecord(ctx.Repo.MainRoot, rec)
 }
 

@@ -384,7 +384,8 @@ func overviewOf(ctx *kit.Context, opts SyncOptions) (o SyncOverview, outcome err
 				o.Error = jsonout.Strp(err.Error())
 			} else if opts.Stack.replaysChecks() {
 				o.Needs = dueNeeds(cfg, due, prober)
-				outcome = replayJSON(ctx, &o, opts, sha, cfg, target)
+				answered, _ := probedNeeds(prober, due)
+				outcome = replayJSON(ctx, &o, opts, sha, cfg, target, answered)
 			}
 		}
 	}
@@ -392,13 +393,13 @@ func overviewOf(ctx *kit.Context, opts SyncOptions) (o SyncOverview, outcome err
 }
 
 // replayJSON replays the checks of the fold o shows, for its fold object.
-func replayJSON(ctx *kit.Context, o *SyncOverview, opts SyncOptions, trunkSHA string, cfg *wtsync.Config, target *OntoTarget) error {
+func replayJSON(ctx *kit.Context, o *SyncOverview, opts SyncOptions, trunkSHA string, cfg *wtsync.Config, target *OntoTarget, answered []string) error {
 	wt, err := kit.LocateBranch(ctx, opts.Stack.Work)
 	if err != nil {
 		o.Error = jsonout.Strp(err.Error())
 		return err
 	}
-	_, why, outcome := replayChecks(os.Stderr, opts.Progress, wt.Path, trunkSHA, cfg, o.Stack, target, o.Fold)
+	_, why, outcome := replayChecks(os.Stderr, opts.Progress, wt.Path, trunkSHA, cfg, o.Stack, target, answered, o.Fold)
 	if why != "" {
 		o.Error = jsonout.Strp(why)
 	}

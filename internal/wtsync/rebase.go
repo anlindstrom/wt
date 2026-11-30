@@ -190,6 +190,11 @@ type Request struct {
 	// UncheckedBefore is the checks the run did not run before the handover
 	// a resume goes on from: they stay owed.
 	UncheckedBefore []Unchecked
+	// Answered is the needs probed that answered; Unavailable those probed
+	// that did not. A need in neither was not probed.
+	Answered []string
+	// HandedCheck is the commit a check failed at where the handover is one.
+	HandedCheck string
 	// Edit is the commit a --stack --edit run stops at for a person, and,
 	// in a resume past that stop, what it was amended to; nil for any other
 	// run. The rebase is in place, onto the line's own base.
@@ -293,6 +298,8 @@ type Result struct {
 	// Replay is the plan a rebase of a stack read from its list; nil for
 	// any other.
 	Replay *ReplayPlan
+	// PassedOver is the commits passed over as unchanged, for the record.
+	PassedOver []string
 	// Checked is how many replayed commits the each_commit checks ran at.
 	Checked int
 	// EachCommit is where the run's each_commit checks ran: all, tips, off.
@@ -420,6 +427,11 @@ type driver struct {
 	// untouched is the layers whose checks and steps this run skipped
 	// since the line saying so was last printed.
 	untouched map[int]bool
+	// passedOver is the commits, of the whole rebase, that went unchecked as
+	// the very commits they were, each with what it counts as.
+	passedOver map[string]passedCommit
+	// layerHead is HEAD as the layer's steps found it.
+	layerHead string
 	// owedSet is what the last run of the branch left owed, by step and
 	// layer branch, once read; owedUnknown when it could not be read.
 	owedSet               map[string]bool
@@ -940,7 +952,19 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 		if err := d.verifyFinished(); err != nil {
 			return d.res, err
 		}
+		// An interrupt after the rebase ended: its count is still unsaid.
+		if err := d.loadPassedOver(false); err != nil {
+			return d.res, err
+		}
+		defer d.sayUnchanged()
 		return d.finish()
+	}
+	if err := d.loadPassedOver(true); err != nil {
+		return d.fail(err)
+	}
+	// An interrupt may have left a layer's fold half done.
+	if err := d.undoFolding(); err != nil {
+		return d.fail(err)
 	}
 	// Where the sequencer sits decides how the run gets going again. A
 	// handover left it at a conflict, or after a pick whose lift was refused
@@ -977,7 +1001,7 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 			req.Edit = &e2
 		}
 	}
-	editing, err := d.isEdit(p)
+	editing, err := d.atEditStop(p)
 	if err != nil {
 		return d.fail(err)
 	}
@@ -1025,6 +1049,12 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 	}
 	if atEdit {
 		d.recheck = slices.Contains(d.checks, d.req.Edit.Commit)
+		if d.recheck {
+			// The edit is a check to run again, amended or not.
+			if err := d.noteStarted(d.req.Edit.Commit); err != nil {
+				return d.fail(err)
+			}
+		}
 	}
 	if d.req.Edit != nil && !atEdit && !atPick && !p.Applied && p.Index != req.HandedAt {
 		// A conflict no handover recorded, which a person reached with git
@@ -1204,7 +1234,25 @@ func editTodo(temp func(pattern string) (string, func(), error), wtPath, script 
 }
 
 func (d *driver) verifyFinished() error {
+	if d.req.Edit != nil && FinishedUnmoved(d.req.Path, d.req.Branch, d.old) {
+		return nil
+	}
 	return VerifyFinished(d.req.Path, d.req.Branch, d.work(), d.req.Onto, d.old, d.req.Total, d.req.Edit)
+}
+
+// FinishedUnmoved says git finished a rebase of branch that left it on old, as
+// an edit nobody amended does: HEAD's own log ends in that finish, where an
+// abort or a reset is logged as such.
+func FinishedUnmoved(wtPath, branch, old string) bool {
+	head, err := gitEnv(wtPath, rebaseEnv, nil, "rev-parse", "HEAD")
+	if err != nil || head != old {
+		return false
+	}
+	if _, on := repo.OnBranch(wtPath, branch); !on {
+		return false
+	}
+	last, err := gitEnv(wtPath, rebaseEnv, nil, "log", "-g", "-1", "--format=%gs", "HEAD")
+	return err == nil && last == "rebase (finish): returning to refs/heads/"+branch
 }
 
 // VerifyFinished proves a rebase nobody is in the middle of actually
@@ -1418,7 +1466,7 @@ func commitOf(dir, rev string) (string, error) {
 // exits clean, the edit after it, or the break after a pick to check, where
 // the each_commit steps run at the commit as it stays.
 func (d *driver) drive(err error) (Result, error) {
-	defer d.sayUntouched()
+	defer d.sayUnchanged()
 	lastIndex, lastUnmerged := -1, ""
 	stops, limit := 0, 0
 	for {
@@ -1461,7 +1509,7 @@ func (d *driver) drive(err error) (Result, error) {
 			}
 			if sha != "" {
 				d.recheck = recheck
-				skip, cerr := d.checkUntouched(sha)
+				skip, cerr := d.skipUnchanged(sha)
 				d.recheck = false
 				if cerr != nil {
 					return d.fail(cerr)
