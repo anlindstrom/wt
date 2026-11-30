@@ -314,7 +314,7 @@ func (d *driver) atLayerEnd(n int) error {
 			return err
 		}
 		d.res.Layers[n-1].Subject = subject
-		d.res.Layers[n-1].StepEnd = true
+		d.res.Layers[n-1].StepEnd, d.res.Layers[n-1].StepTip = true, tip
 	}
 	d.subjectMoved = moved
 	return d.noteLayerStart(n+1, tip)

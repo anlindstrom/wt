@@ -46,6 +46,12 @@ func HandoverWay(wtPath string, st State) (Way, error) {
 	if busy {
 		return w, nil
 	}
+	if st.Settle != nil {
+		// Only the layers are left, wherever the steps or a line already put
+		// back have the branch.
+		w.Finished = true
+		return w, nil
+	}
 	head, err := gitEnv(wtPath, nil, nil, "rev-parse", "HEAD")
 	if err != nil {
 		return Way{}, err
