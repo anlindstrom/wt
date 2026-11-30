@@ -230,10 +230,14 @@ type StackRecord struct {
 	// PartMoves is the move! commits the rebase folds, each with the part
 	// it kept; none in a run with no move! commit.
 	PartMoves []PartMove `json:"partMoves,omitempty"`
-	// Context is what the run found of its fixups' context before it moved
-	// anything, which a resume goes on with: a name a fixup gives by revision
-	// is not the same commit once the rebase moves HEAD. nil for a run that
-	// folds none, and in a record that predates it.
+	// FoldTargets is the commit each fixup of the fold names, read before the
+	// run moved anything: a name a fixup gives by revision is not the same
+	// commit once the rebase moves HEAD, or in another checkout. nil for a run
+	// that folds none, and in a record that predates it.
+	FoldTargets FoldTargets `json:"foldTargets"`
+	// Context is what the run found of its fixups' context, which a resume
+	// goes on with. nil for a run that folds none, one whose analysis failed,
+	// and in a record that predates it.
 	Context *RunContext `json:"context,omitempty"`
 	// Noted is the fixups the run could not say apply, which its end closes;
 	// nil where there are none, and in a record that predates it.

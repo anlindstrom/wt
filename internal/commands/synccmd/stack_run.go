@@ -253,6 +253,9 @@ func (r *RunPlan) stackRecord(b string, p *participant, req wtsync.Request) (*wt
 		// Before anything moves: the lease of each push is what the remote
 		// held when the run began.
 		Pushes: syncrun.PushesOf(r.own, r.line)}
+	if st.Autosquash {
+		rec.FoldTargets = r.folds
+	}
 	if st.Autosquash && r.gapsRead {
 		rec.Context = &wtsync.RunContext{Gaps: r.gaps, Unchecked: r.gapsUnchecked}
 		if len(r.noted) > 0 {

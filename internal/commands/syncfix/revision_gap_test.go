@@ -1,8 +1,12 @@
 package syncfix
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -45,20 +49,23 @@ func TestResumeKeepsTheGapOfARevisionFixupAtALaterStop(t *testing.T) {
 	}
 }
 
-// An analysis that fails in the run is read again by the resume, so a later
-// stop is still checked. Not parallel: it swaps syncrun.AnalyseFixupsOf.
+// An analysis that fails in the run is read again by the resume, from the
+// targets the run recorded: a name by revision is not resolved in the main
+// checkout, whose HEAD is another commit. Not parallel: it swaps
+// syncrun.AnalyseFixupsOf.
 func TestResumeReadsAgainWhatTheRunCouldNotAnalyse(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
-	ctx, tmp := twoStopLine(t, "fixup! feat: b")
-	late := testkit.GitOut(t, ctx.Repo.MainRoot, "rev-parse", "tmp/rev")
+	ctx, tmp := twoStopLine(t, "fixup! HEAD~3")
+	main := ctx.Repo.MainRoot
+	late := testkit.GitOut(t, main, "rev-parse", "tmp/rev")
+	target := testkit.GitOut(t, main, "rev-parse", "tmp/rev~3")
+	needs := testkit.GitOut(t, main, "rev-parse", "tmp/rev~2")
 	resolve, state := stopTools(t, tmp)
 	was := syncrun.AnalyseFixupsOf
 	t.Cleanup(func() { syncrun.AnalyseFixupsOf = was })
-	syncrun.AnalyseFixupsOf = func(string, []string, wtsync.FoldTargets, *wtsync.Config) (wtsync.FixupAnalysis, error) {
-		return wtsync.FixupAnalysis{}, errors.New("merge-tree: out of cheese")
-	}
+	syncrun.AnalyseFixupsOf = failedAnalysis
 	if _, out, err := synccmdtest.StackRun(t, ctx, "tmp/rev", runAt(601, &synccmd.StackOptions{Autosquash: true})); err == nil || !strings.Contains(err.Error(), "needs you") {
 		t.Fatalf("run: err %v, want the first fixup handed over\n%s", err, out)
 	}
@@ -69,9 +76,85 @@ func TestResumeReadsAgainWhatTheRunCouldNotAnalyse(t *testing.T) {
 	if _, err := syncResumeJSON(t, ctx, "tmp/rev", opts); err == nil || !strings.Contains(err.Error(), "needs you") {
 		t.Fatalf("resume: err %v, want the second fixup handed over", err)
 	}
-	if st := state(); st.StoppedCommit != late || len(st.Context) != 1 {
-		t.Errorf("stopped at %s with context %+v, want the second fixup's gap", st.StoppedCommit, st.Context)
+	if st := state(); st.StoppedCommit != late || len(st.Context) != 1 || st.Context[0].Fixup != late ||
+		st.Context[0].Target != target || st.Context[0].Needs != needs {
+		t.Errorf("stopped at %s with context %+v, want the gap of %s into %s needing %s", st.StoppedCommit, st.Context, late, target, needs)
 	}
+}
+
+// A record that names no commit for its fixups, as an older wt wrote it, is
+// resumed without the gaps of later stops, and says so. Not parallel: it
+// swaps syncrun.AnalyseFixupsOf.
+func TestResumeSaysARecordWithNoFixupTargetsLeavesLaterStopsUnchecked(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	ctx, tmp := twoStopLine(t, "fixup! feat: b")
+	late := testkit.GitOut(t, ctx.Repo.MainRoot, "rev-parse", "tmp/rev")
+	resolve, state := stopTools(t, tmp)
+	if _, out, err := synccmdtest.StackRun(t, ctx, "tmp/rev", runAt(603, &synccmd.StackOptions{Autosquash: true})); err == nil || !strings.Contains(err.Error(), "needs you") {
+		t.Fatalf("run: err %v, want the first fixup handed over\n%s", err, out)
+	}
+	asAnOlderRecord(t, ctx.Repo.MainRoot, state().Epoch)
+	resolve("u.txt", "u\nu2\n")
+	opts := noResumeAgents()
+	opts.Push = syncrun.PushNever
+	var out bytes.Buffer
+	if err := SyncResume(ctx, "tmp/rev", opts, &out); err == nil || !strings.Contains(err.Error(), "needs you") {
+		t.Fatalf("resume: err %v, want the second fixup handed over\n%s", err, out.String())
+	}
+	if want := "names no commit its fixups name"; !strings.Contains(out.String(), want) {
+		t.Errorf("resume lacks %q:\n%s", want, out.String())
+	}
+	if st := state(); st.StoppedCommit != late || len(st.Context) != 0 {
+		t.Errorf("stopped at %s with context %+v, want the second fixup with none", st.StoppedCommit, st.Context)
+	}
+}
+
+// With no recorded targets, the gap saved with the stop at hand still refuses
+// a resolution that drops its line.
+func TestResumeChecksTheStopsOwnGapWithNoRecordedTargets(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	ctx, _, _ := handedAtFixup(t, 604, gittest.StateTS("size: 20,", ""))
+	records, err := filepath.Glob(filepath.Join(ctx.Repo.MainRoot, ".git", "wt-sync-stack", "*.json"))
+	if err != nil || len(records) != 1 {
+		t.Fatalf("records %v %v", records, err)
+	}
+	asAnOlderRecord(t, ctx.Repo.MainRoot, 604)
+	opts := noResumeAgents()
+	opts.Push = syncrun.PushNever
+	_, err = syncResumeJSON(t, ctx, gittest.ContextTmp, opts)
+	if err == nil || !strings.Contains(err.Error(), "the resolution drops 1 line of") {
+		t.Errorf("resume: err %v, want the dropped line refused", err)
+	}
+}
+
+func failedAnalysis(string, []string, wtsync.FoldTargets, *wtsync.Config) (wtsync.FixupAnalysis, error) {
+	return wtsync.FixupAnalysis{}, errors.New("merge-tree: out of cheese")
+}
+
+// asAnOlderRecord takes out of the stack's record of epoch what a wt that
+// recorded neither a fold's context nor its targets did not write.
+func asAnOlderRecord(t *testing.T, main string, epoch int64) {
+	t.Helper()
+	path := filepath.Join(main, ".git", "wt-sync-stack", strconv.FormatInt(epoch, 10)+".json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatal(err)
+	}
+	delete(rec, "context")
+	delete(rec, "foldTargets")
+	if b, err = json.Marshal(rec); err != nil {
+		t.Fatal(err)
+	}
+	gittest.WriteFile(t, path, string(b))
 }
 
 // A dropped hunk of a gap in doubt is refused with no commit to move it to.
