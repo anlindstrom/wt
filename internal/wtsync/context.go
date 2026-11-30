@@ -106,8 +106,9 @@ type NotedFixup struct {
 // NotedFixups is the fixups of a fold its run closes.
 type NotedFixups struct {
 	Fixups []NotedFixup `json:"fixups"`
-	// Doubt is why none of them can be verified: what the analysis read could
-	// not be held to what the run rebases.
+	// Doubt is why none of them can be verified. Only a record of an older wt,
+	// which ran on past a fixup that named another commit than analysed, has
+	// it.
 	Doubt string `json:"doubt,omitempty"`
 }
 
@@ -148,13 +149,19 @@ type FixupAnalysis struct {
 // another base. Nothing but objects in the store is written: no ref, no index
 // and no worktree. An error means nothing was analysed.
 func AnalyseFixups(dir string, commits []string, cfg *Config) (FixupAnalysis, error) {
-	a, _, err := analyseFixups(dir, commits, cfg, false)
+	return AnalyseFolds(dir, commits, nil, cfg)
+}
+
+// AnalyseFolds is AnalyseFixups with what each fixup names already read, as
+// targets has it, and no name resolved in dir; nil targets reads them there.
+func AnalyseFolds(dir string, commits []string, targets FoldTargets, cfg *Config) (FixupAnalysis, error) {
+	a, _, err := analyseFixups(dir, commits, targets, cfg, false)
 	return a, err
 }
 
 // analyseFixups is AnalyseFixups with the replay it made, which with toTip
 // goes on to the line's last commit instead of ending at the last fold target.
-func analyseFixups(dir string, commits []string, cfg *Config, toTip bool) (FixupAnalysis, foldReplay, error) {
+func analyseFixups(dir string, commits []string, targets FoldTargets, cfg *Config, toTip bool) (FixupAnalysis, foldReplay, error) {
 	var none FixupAnalysis
 	var run foldReplay
 	if len(commits) == 0 {
@@ -176,7 +183,11 @@ func analyseFixups(dir string, commits []string, cfg *Config, toTip bool) (Fixup
 	}
 	targetOf := map[int]int{} // the commit each fixup folds into
 	for i, e := range all {
-		if j, ok := foldTarget(dir, all[:i], e.subject, index); ok {
+		if targets == nil {
+			if j, ok := foldTarget(dir, all[:i], e.subject, index); ok {
+				targetOf[i] = j
+			}
+		} else if j, ok := index[targets[e.sha]]; ok && j < i {
 			targetOf[i] = j
 		}
 	}
@@ -553,7 +564,7 @@ func replayFold(dir string, all []lineCommit, targetOf map[int]int, cfg *Config,
 	}
 	order := foldOrder(all, targetOf, first, last)
 	r.first, r.order = first, order
-	if r.replayedLine, r.stop, r.conflicted, err = replayCommits(dir, all, order, start); err != nil {
+	if r.replayedLine, r.stop, r.conflicted, err = replayCommits(dir, all, targetOf, order, start); err != nil {
 		return r, err
 	}
 	if r.stop >= 0 {
@@ -608,7 +619,7 @@ func foldOrder(all []lineCommit, targetOf map[int]int, first, last int) []int {
 // replayCommits replays the commits order names, a foldOrder, onto the tree
 // start (replayLine): what came of it, the commit it conflicts at, -1 when
 // none, and the files of that conflict.
-func replayCommits(dir string, all []lineCommit, order []int, start string) (replayedLine, int, []string, error) {
+func replayCommits(dir string, all []lineCommit, targetOf map[int]int, order []int, start string) (replayedLine, int, []string, error) {
 	in := slices.Sorted(slices.Values(order))
 	line := make([]moveCommit, len(in))
 	for k, i := range in {
@@ -616,7 +627,13 @@ func replayCommits(dir string, all []lineCommit, order []int, start string) (rep
 	}
 	stop := -1
 	var conflicted []string
-	res, _, err := replayLine(dir, line, nil, replayFrom{tree: start,
+	targets := FoldTargets{}
+	for _, i := range in {
+		if j, ok := targetOf[i]; ok {
+			targets[all[i].sha] = all[j].sha
+		}
+	}
+	res, _, err := replayLine(dir, line, nil, replayFrom{tree: start, targets: targets,
 		conflict: func(k int, conflicts []Conflict) string {
 			stop = in[k]
 			for _, c := range conflicts {

@@ -655,8 +655,18 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 		if plan.stack, err = stackMarksFor(req); err != nil {
 			return early(err)
 		}
+		if req.Stack.Autosquash && req.Stack.Folds != nil {
+			skip := req.Stack.LeftOut
+			if skip == nil {
+				if skip, err = LeftOut(cfg, req); err != nil {
+					return early(err)
+				}
+			}
+			plan.folds = &foldList{after: req.Stack.Folds.listedAfter(req.Stack.Line.Commits, skip), skip: skip}
+		}
 	}
 	env := rebaseEnv
+	refused := ""
 	if plan.edits() {
 		var b strings.Builder
 		todoEditor(&b, plan)
@@ -666,6 +676,7 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 		}
 		defer cleanup()
 		env = []string{"GIT_EDITOR=true", "GIT_SEQUENCE_EDITOR=" + shellQuote(script)}
+		refused = foldsRefused(script)
 	}
 	args := append(append([]string{}, rebaseConfig...), "rebase", "--interactive", "--empty=drop")
 	if plan.reapply {
@@ -687,6 +698,11 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 	if req.Stack == nil {
 		// No fold is planned in a rebase that is not of a stack.
 		d.res.Replay = &ReplayPlan{Folds: []string{}}
+	}
+	if why, rerr := foldRefusal(req.Path, refused); rerr != nil {
+		return d.fail(rerr)
+	} else if why != "" {
+		return d.fail(errors.New(why))
 	}
 	if req.Stack != nil {
 		// The editor has run by now, whatever the rebase came to after it:
@@ -720,6 +736,35 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 		}
 	}
 	return d.drive(err)
+}
+
+// foldRefusal is why the sequence editor refused git's list, as the file at
+// path says it; "" when there is no such file.
+func foldRefusal(dir, path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("why the rebase's list was refused could not be read: %w", err)
+	}
+	f := strings.Fields(string(b))
+	if len(f) != 3 {
+		return "", fmt.Errorf("why the rebase's list was refused does not read: %q", b)
+	}
+	// The list abbreviates ids, and so may what the editor took from it.
+	named := func(id string) string {
+		if id == "-" {
+			return "no commit"
+		}
+		return git.ShortID(id, 7)
+	}
+	subject, _ := gitEnv(dir, nil, nil, "log", "-1", "--format=%s", f[0]) // only names it
+	return fmt.Sprintf("git would fold %s %q behind %s, which the run analysed behind %s: what a fixup names changed; run the look again",
+		named(f[0]), oneLinePlan(subject), named(f[2]), named(f[1])), nil
 }
 
 // stackMarksFor is the markers a rebase of a stack held on the line puts in
@@ -779,6 +824,15 @@ func planLift(wtPath string, cfg *Config, t Target, branch string) (liftPlan, er
 	if err != nil {
 		return plan, err
 	}
+	return liftOf(patterns, commits), nil
+}
+
+// liftOf is planLift of the commits the rebase replays.
+func liftOf(patterns []string, commits []commitPaths) liftPlan {
+	var plan liftPlan
+	if len(patterns) == 0 {
+		return plan
+	}
 	for _, c := range commits {
 		switch {
 		case touchesAny(patterns, c.Paths):
@@ -794,7 +848,7 @@ func planLift(wtPath string, cfg *Config, t Target, branch string) (liftPlan, er
 		// git leaves them out itself.
 		plan.drops = nil
 	}
-	return plan, nil
+	return plan
 }
 
 // writeScript writes a sequence editor to a private directory and returns

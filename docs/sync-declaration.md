@@ -502,6 +502,21 @@ both `<ref>` and the line changed. For each, drop the `move!` commit, rebase
 onto `<ref>`, then write the move again. `wt sync <work> --stack --autosquash
 --onto <ref>` says the same and moves nothing.
 
+#### What a fixup names
+
+What each fixup names is read once, when the run reads the line. A tag or
+another ref a fixup names may move while the run asks and waits for its lock:
+under the lock the run reads the names again and refuses when a fixup names
+another commit, none, or one where it named none, saying the fixup, both
+commits and the look of the same stack to run again. A fixup git's list does
+not have is not compared: one below where the replayed range starts, or one
+`--onto`'s ref carries patch for patch with no `--upstream` and no version
+lift. A lift has git list the carried commits, and one the run then takes out
+takes the folds listed behind it along. The list git then makes is held to the order those targets give,
+and a fold listed after another commit, behind another target or elsewhere
+among the folds of its own, stops the rebase before it replays anything.
+Nothing moves either way.
+
 #### A fixup moved ahead of its context
 
 A fixup written against the top of the line and folded into a commit low on

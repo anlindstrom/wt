@@ -420,8 +420,8 @@ func ReadSideHolders(ctx *kit.Context, sides []wtsync.SideBranch, listed []agent
 // the look or run goes on without: the gaps are a warning, and read is false.
 // PrintLayers says the gaps and notes, and for a fold in place, inPlace, which
 // gaps are of fixups it applies.
-func ContextGaps(dir string, line wtsync.Line, s *Stack, cfg *wtsync.Config, inPlace bool) (read []wtsync.ContextGap, ok bool) {
-	a, err := AnalyseFixupsOf(dir, line.Commits, cfg)
+func ContextGaps(dir string, line wtsync.Line, targets wtsync.FoldTargets, s *Stack, cfg *wtsync.Config, inPlace bool) (read []wtsync.ContextGap, ok bool) {
+	a, err := AnalyseFixupsOf(dir, line.Commits, targets, cfg)
 	s.Fixups = &FixupsRead{Outcomes: a.Fixups, Err: err}
 	if err != nil {
 		s.ContextUnchecked = append(s.ContextUnchecked, "which fixups lack their context could not be read: "+err.Error())
@@ -447,12 +447,12 @@ type FixupsRead struct {
 	Err      error
 }
 
-// AnalyseFixupsOf is wtsync.AnalyseFixups, replaced in a test.
-var AnalyseFixupsOf = wtsync.AnalyseFixups
+// AnalyseFixupsOf is wtsync.AnalyseFolds, replaced in a test.
+var AnalyseFixupsOf = wtsync.AnalyseFolds
 
 // ContextGapsOf is the gaps AnalyseFixupsOf finds, and its notes.
 func ContextGapsOf(dir string, commits []string, cfg *wtsync.Config) ([]wtsync.ContextGap, []string, error) {
-	a, err := AnalyseFixupsOf(dir, commits, cfg)
+	a, err := AnalyseFixupsOf(dir, commits, nil, cfg)
 	return a.Gaps, a.Unchecked, err
 }
 
