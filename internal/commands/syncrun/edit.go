@@ -24,6 +24,12 @@ import (
 // carried the change, the reference is the old tree itself.
 func EditContent(main, oldTip string, folds, earlier []string) func(head string, edit wtsync.EditStop, stopped []string) string {
 	return func(head string, edit wtsync.EditStop, stopped []string) string {
+		switch _, why, err := edit.Added(main); {
+		case err != nil:
+			return fmt.Sprintf("what was committed at the edit stop of %s could not be read: %v", git.ShortID(edit.Commit, 7), err)
+		case why != "":
+			return fmt.Sprintf("what was made at the edit stop of %s cannot be told from a rewrite of the commits below it (%s)", git.ShortID(edit.Commit, 7), why)
+		}
 		why := editChanged(main, edit, oldTip, head, folds, append(slices.Clone(earlier), stopped...))
 		if why == "" {
 			return ""
@@ -98,9 +104,16 @@ func sameEntry(main, a, b, p string) (bool, error) {
 	return x == y, nil
 }
 
+// addedCommit is a commit added at the edit stop, as it was committed there,
+// and at is its id on the finished line, "" when the line does not have it.
+type addedCommit struct {
+	wtsync.Commit
+	at string
+}
+
 // EditReason is a handover's reason at the stop --edit asked for.
 func EditReason(h *wtsync.Handover) string {
-	return fmt.Sprintf("stopped at %s %q, as --edit asked: amend it, then resume", git.ShortID(h.Commit, 7), h.Subject)
+	return fmt.Sprintf("stopped at %s %q, as --edit asked: amend it or commit on top of it, then resume", git.ShortID(h.Commit, 7), h.Subject)
 }
 
 // EditAtStop is what --json reports of an edit at its stop, before anything
@@ -118,13 +131,30 @@ func stackEdit(main string, rec *wtsync.StackRecord, oldTip, newTip string) (*St
 	if e.Amended == "" {
 		return out, nil
 	}
+	added, why, err := e.Added(main)
+	if err != nil {
+		return out, err
+	}
+	if why == "" {
+		_, at, err := e.MadeOn(main, rec.Onto, newTip)
+		if err != nil {
+			return out, err
+		}
+		// The first made there stands for the stopped commit.
+		for i, c := range added {
+			out.added = append(out.added, addedCommit{c, at[i+1]})
+		}
+		if i := slices.Index(rec.Line.Commits, e.Commit); i >= 0 {
+			out.addedTo = rec.Line.LayerAt(i)
+		}
+	}
 	paths, err := wtsync.ChangedPaths(main, e.Commit, e.Amended)
 	if err != nil {
 		return out, err
 	}
 	out.Paths = append(out.Paths, paths...)
 	slices.Sort(out.Paths)
-	emptied, err := wtsync.Emptied(main, e.Commit, oldTip, rec.Line.Base, newTip)
+	emptied, err := wtsync.Emptied(main, *e, oldTip, rec.Line.Base, newTip)
 	if err != nil {
 		return out, err
 	}
@@ -141,7 +171,22 @@ func printEdit(w io.Writer, e *StackEdit) {
 	if len(e.Paths) > 0 {
 		paths = strings.Join(e.Paths, ", ")
 	}
-	fmt.Fprintf(w, "  ✎ edited %s %q: the amend changed %s\n", git.ShortID(e.Commit, 7), e.Subject, paths)
+	what := "the amend"
+	if len(e.added) > 0 {
+		what = "the edit"
+	}
+	fmt.Fprintf(w, "  ✎ edited %s %q: %s changed %s\n", git.ShortID(e.Commit, 7), e.Subject, what, paths)
+	for _, c := range e.added {
+		id, was := git.ShortID(c.at, 7), ""
+		switch c.at {
+		case c.SHA:
+		case "":
+			id, was = git.ShortID(c.SHA, 7), " (not on the finished line)"
+		default:
+			was = " (committed as " + git.ShortID(c.SHA, 7) + ")"
+		}
+		fmt.Fprintf(w, "      added at the edit stop, in %s: %s %q%s\n", e.addedTo, id, c.Subject, was)
+	}
 	for _, c := range e.Emptied {
 		fmt.Fprintf(w, "      emptied and dropped: %s %q\n", git.ShortID(c.SHA, 7), c.Subject)
 	}

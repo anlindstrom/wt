@@ -44,6 +44,10 @@ type Progress struct {
 	// since its result is to be folded into HEAD, but it also leaves
 	// MERGE_MSG: that is a conflict, not an applied pick.
 	Applied bool
+	// done is the commit the last command the sequencer ran names, "" for
+	// none: unlike Commit it is there after a person's own cherry-pick of
+	// several commits at the stop.
+	done string
 }
 
 // sequencerDirs resolves the sequencer's directories by name, in one git and
@@ -129,6 +133,10 @@ func RebaseProgress(wtPath string) (Progress, error) {
 	var left int
 	p.Index, p.Command = countPicks(string(done))
 	left, _ = countPicks(string(todo))
+	ran := strings.Split(strings.TrimSpace(string(done)), "\n")
+	if f := strings.Fields(ran[len(ran)-1]); len(f) > 1 {
+		p.done = f[1]
+	}
 	p.Total = p.Index + left
 	if b, err := os.ReadFile(filepath.Join(dir, "stopped-sha")); err == nil {
 		p.Commit = strings.TrimSpace(string(b))

@@ -53,7 +53,7 @@ func HandoverWay(wtPath string, st State) (Way, error) {
 	switch {
 	case head == st.OldTip:
 		w.Aborted = true
-	case VerifyFinished(wtPath, st.Branch, st.Work, st.Onto, st.OldTip, st.Total) == nil:
+	case VerifyFinished(wtPath, st.Branch, st.Work, st.Onto, st.OldTip, st.Total, st.Edit) == nil:
 		w.Finished = true
 	default:
 		w.Moved = true
