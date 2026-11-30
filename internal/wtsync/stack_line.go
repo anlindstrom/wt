@@ -318,6 +318,8 @@ type LayerPlan struct {
 	// of its tip (it committed there, or a fold below left the tip empty):
 	// a drop of the layer's own picks then leaves both as they are.
 	StepEnd bool `json:",omitempty"`
+	// StepTip is the commit a layer with StepEnd ended at when its steps ran.
+	StepTip string `json:",omitempty"`
 	// TipFolded says the layer's own tip is a fixup!, squash! or amend!
 	// commit that autosquash folds into an earlier commit.
 	TipFolded bool `json:",omitempty"`

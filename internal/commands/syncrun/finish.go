@@ -3,6 +3,7 @@ package syncrun
 import (
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/jsonout"
@@ -34,6 +35,13 @@ type FinishInput struct {
 	// Complete builds CompleteRun's input. It is asked only once the
 	// tracker says rebased.
 	Complete func() CompleteInput
+	// Settled, when not nil, is a finish already past its steps: they are
+	// not run again, and what they left owed is taken from it.
+	Settled *wtsync.Settling
+	// BeforeLayers, when not nil, is told before the layers are settled
+	// where the steps left the line and what is owed, once they all ran: an
+	// error leaves the layers as they are.
+	BeforeLayers func(head string, owed []string) error
 	// Layers finishes the stack when the rebase was of one, after the
 	// deferred steps ran. restored says an edit run's line was put back;
 	// failure is the failure the stack ended with, empty for none.
@@ -80,11 +88,29 @@ func Finish(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTracker,
 	if in.Adopt != nil {
 		res.LayerSteps = append(res.LayerSteps, in.Adopt()...)
 	}
-	head, ran, cerr := CompleteRun(ctx, w, cfg, t, in.Work, in.Path, in.Complete)
-	if err := RecordOwed(ctx.Repo.MainRoot, in.Branch, in.Epoch, res, ran); err != nil {
-		fmt.Fprintf(w, "  note: what is owed could not be recorded for wt sync steps: %v\n", err)
+	var head string
+	var ran []wtsync.DeferredResult
+	var cerr error
+	var before []string
+	if s := in.Settled; s != nil {
+		head, before = s.Head, s.Owed
+	} else {
+		head, ran, cerr = CompleteRun(ctx, w, cfg, t, in.Work, in.Path, in.Complete)
+		if err := RecordOwed(ctx.Repo.MainRoot, in.Branch, in.Epoch, res, ran); err != nil {
+			fmt.Fprintf(w, "  note: what is owed could not be recorded for wt sync steps: %v\n", err)
+		}
 	}
-	restored, stackFailure := in.Layers()
+	owed := append(slices.Clone(before), OwedChecks(res.Unchecked)...)
+	owed = append(owed, owedLayerSteps(res.LayerSteps)...)
+	owed = append(owed, owedSteps(ran)...)
+	if cerr == nil && in.BeforeLayers != nil {
+		cerr = in.BeforeLayers(head, owed)
+	}
+	var restored bool
+	var stackFailure string
+	if in.BeforeLayers == nil || cerr == nil {
+		restored, stackFailure = in.Layers()
+	}
 	tipOwed := in.Settle(head, cerr, restored)
 	// What the rebase did to its commits is told once the layers are
 	// settled, and not at all when the line was put back: the result it
@@ -93,8 +119,6 @@ func Finish(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTracker,
 		printReplayReport(w, res)
 	}
 	PrintUnchecked(w, res.Unchecked)
-	owed := append(OwedChecks(res.Unchecked), owedLayerSteps(res.LayerSteps)...)
-	owed = append(owed, owedSteps(ran)...)
 	owed = append(owed, tipOwed...)
 	j.SetSync(in.Branch, func(p *SyncParticipant) {
 		p.SafetyRef, p.UndoCommand, p.Deferred = jsonout.Strp(res.Safety.Ref), UndoCommand(in.Work), DeferredSteps(ran)

@@ -1,6 +1,7 @@
 package wtsync
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -274,23 +275,37 @@ func (d *driver) atFinal() (refused bool, res Result, err error) {
 	return true, res, err
 }
 
-// refuseEdit keeps head under EditKeptRef, aborts the rebase, which puts the
-// line's branch back where it never moved from, and removes the handover
-// and the stack's record: nothing of the run is left but its safety refs.
+// refuseEdit keeps head under EditKeptRef with the line's layer map, aborts
+// the rebase, which puts the line's branch back where it never moved from,
+// and removes the handover and the stack's record: nothing of the run is left
+// but its safety refs and what was kept.
 func (d *driver) refuseEdit(head, why string) (Result, error) {
 	ref, err := KeepEditSnapshot(d.mainRoot, d.req.Branch, d.req.Epoch, head)
 	if err != nil {
 		return d.fail(fmt.Errorf("%s; and what it came to could not be kept (%w), so the rebase is left as it is", why, err))
 	}
 	kept := fmt.Sprintf("the line as rebased, %s kept under %s, holds the amend and every resolution", git.ShortID(head, 7), ref)
+	// Before the abort, which takes the marks git has not yet written.
+	layers, err := d.keepPendingLayers(ref, head)
+	if err != nil {
+		return d.fail(fmt.Errorf("%s; and the layer map of what it came to could not be kept (%w), so the rebase is left as it is; %s", why, err, kept))
+	}
+	// What is said of the map when the rebase is not put back.
+	notBack := func(what string) (Result, error) {
+		msg := fmt.Sprintf("%s; %s; %s", why, what, kept)
+		if layers != nil {
+			msg += layers.instructions(d.mainRoot)
+		}
+		return d.res, errors.New(msg)
+	}
 	if _, err := d.git("rebase", "--abort"); err != nil {
-		return d.res, fmt.Errorf("%s; the rebase could not be put back (%w); %s", why, err, kept)
+		return notBack(fmt.Sprintf("the rebase could not be put back (%v)", err))
 	}
 	if busy, _ := RebaseInProgress(d.req.Path); busy {
-		return d.res, fmt.Errorf("%s; a rebase is still in progress after the abort; %s", why, kept)
+		return notBack("a rebase is still in progress after the abort")
 	}
 	if now, err := d.git("rev-parse", "HEAD"); err != nil || now != d.old {
-		return d.res, fmt.Errorf("%s; after the abort HEAD is %s, not %s; %s", why, git.ShortID(now, 7), git.ShortID(d.old, 7), kept)
+		return notBack(fmt.Sprintf("after the abort HEAD is %s, not %s", git.ShortID(now, 7), git.ShortID(d.old, 7)))
 	}
 	d.res.Restored = true
 	var notes []string
@@ -306,7 +321,29 @@ func (d *driver) refuseEdit(head, why string) (Result, error) {
 	if len(notes) > 0 {
 		msg += "; " + strings.Join(notes, "; ")
 	}
+	if layers != nil {
+		msg += layers.instructions(d.mainRoot)
+	}
 	return d.res, fmt.Errorf("%s", msg)
+}
+
+// keepPendingLayers keeps the layer map of the rebase still stopped, whose
+// line head is kept under ref; nil for a run with no record of its stack.
+func (d *driver) keepPendingLayers(ref, head string) (*keptMap, error) {
+	rec, ok, err := ReadStackRecord(d.mainRoot, d.req.Epoch)
+	if err != nil || !ok {
+		return nil, err
+	}
+	marks, err := pendingMarks(d.req.Path)
+	if err != nil {
+		return nil, err
+	}
+	plans := d.res.Layers
+	if plans == nil {
+		plans = rec.Plans
+	}
+	m, err := keepLayerMap(d.mainRoot, ref, head, rec, plans, d.req.Edit, func(p LayerPlan) (string, error) { return marks[p.Ref], nil })
+	return &m, err
 }
 
 // editChecks keeps, of the commits to check, the edit's commit and those

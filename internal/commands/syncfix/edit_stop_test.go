@@ -739,6 +739,63 @@ func TestSyncRebaseStackEditAddsCommitsAboveEveryLayerToTheLine(t *testing.T) {
 	}
 }
 
+// A reset below the stopped commit is refused with the rebased line kept and
+// nothing moved. The refusal prints, for every branch, its old tip and where
+// it ends on the kept line, keeps those ends beside the line's ref, and prints
+// the command that removes what was kept.
+func TestSyncRebaseStackEditRefusedPrintsEachLayersEndOnTheKeptLine(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	c := newEditCase(t, false)
+	if _, human, err := c.run(t, c.s.A); err == nil {
+		t.Fatalf("the run did not stop:\n%s", human)
+	}
+	testkit.GitIn(t, c.tmp, "reset", "-q", "--keep", "HEAD~1")
+	if _, human, err := c.resume(t); err == nil {
+		t.Fatalf("resume did not stop at B:\n%s", human)
+	}
+	testkit.WriteFile(t, c.tmp, "lib.txt", "value = 2\nname = new\n")
+	testkit.GitIn(t, c.tmp, "add", "lib.txt")
+	_, human, err := c.resume(t)
+	if err == nil || !strings.Contains(human, "nothing is left on top of") && !strings.Contains(human, "is not on top of") {
+		t.Fatalf("resume: %v, want the reset refused\n%s", err, human)
+	}
+	c.back(t)
+	ref, short := keptRef(t, human)
+	kept := testkit.GitOut(t, c.main, "rev-parse", ref)
+	if !strings.HasPrefix(kept, short) {
+		t.Fatalf("%s holds %s, want %s", ref, kept, short)
+	}
+	// e1 sits below the stop, so it ends where it did; the others where the
+	// kept line has their last commits.
+	want := map[string]string{"e1": c.tips["e1"], gittest.EditTmp: kept}
+	for l, back := range map[string]string{"e2": "~4", "e3": "~3", "e4": "~1"} {
+		want[l] = testkit.GitOut(t, c.main, "rev-parse", kept+back)
+		if got := testkit.GitOut(t, c.main, "rev-parse", ref+"-layers/"+l); got != want[l] {
+			t.Errorf("the map holds %s for %s, want %s", got, l, want[l])
+		}
+	}
+	for b, end := range want {
+		if line := fmt.Sprintf("%s: %s → %s", b, c.tips[b], end); !strings.Contains(human, line) {
+			t.Errorf("the refusal does not say %s:\n%s", line, human)
+		}
+	}
+	if strings.Contains(human, "reset --keep") || strings.Contains(human, "update-ref 'refs/heads/") {
+		t.Errorf("the refusal prints a command that moves a branch:\n%s", human)
+	}
+	_, remove, ok := strings.Cut(human, "remove the snapshot and its layer map:\n")
+	if !ok {
+		t.Fatalf("nothing says how to remove what was kept:\n%s", human)
+	}
+	command, _, _ := strings.Cut(remove, "\n")
+	runPrinted(t, t.TempDir(), strings.TrimSpace(command))
+	if refs := testkit.GitOut(t, c.main, "for-each-ref", wtsync.EditKeptPrefix); refs != "" {
+		t.Errorf("kept refs left: %s", refs)
+	}
+}
+
 // A commit taken over at the stop from a higher layer, with another added
 // after it, joins the stopped commit's layer, and the layer it came from
 // ends on what is left of it.
@@ -829,31 +886,27 @@ func TestSyncRebaseStackEditNamesAddedCommitsAsAFoldLeftThem(t *testing.T) {
 	}
 }
 
-// A stop whose commit cannot be read is an error, not a stop that is not the
-// edit's.
-func TestSyncResumeReportsAnEditStopItCannotRead(t *testing.T) {
+// The handover is still there while the layer map is being written, with what
+// a resume cut short there needs to go on from.
+func TestSyncResumeOfAnEditKeepsItsHandoverWhileTheMapIsWritten(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
 	c := newEditCase(t, false)
-	if _, human, err := c.run(t, c.s.A); err == nil {
-		t.Fatalf("the run did not stop:\n%s", human)
+	c.toResolvedB(t)
+	epoch := c.state(t).Epoch
+	testkit.GitIn(t, c.tmp, "-c", "core.editor=true", "rebase", "--continue")
+	testkit.GitIn(t, c.main, "update-ref", wtsync.StackMapRef(epoch, 2), c.tips["e1"])
+	saved := c.saveStateAt(t, "-layers/")
+	if _, human, err := c.resume(t); err == nil || !strings.Contains(human, "the line is put back") {
+		t.Fatalf("resume: %v, want a refusal\n%s", err, human)
 	}
-	path := filepath.Join(c.gitDir, "rebase-merge", "done")
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+	if b, err := os.ReadFile(saved); err != nil || !strings.Contains(string(b), `"settle"`) {
+		t.Errorf("the handover while the map was written: %s %v", b, err)
 	}
-	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	lines[len(lines)-1] = "edit 0123456789012345678901234567890123456789 # gone"
-	testkit.WriteFile(t, c.gitDir, "rebase-merge/done", strings.Join(lines, "\n")+"\n")
-	_, human, err := c.resume(t)
-	if err == nil || !strings.Contains(err.Error()+human, "could not be read") {
-		t.Fatalf("resume: %v\n%s", err, human)
-	}
-	if busy, _ := wtsync.RebaseInProgress(c.tmp); !busy {
-		t.Error("the rebase went on")
+	if _, ok, _ := wtsync.ReadState(c.gitDir); ok {
+		t.Error("the handover stayed after the line was put back")
 	}
 }
 
@@ -890,6 +943,119 @@ func (c *editCase) saveStateAt(t *testing.T, pattern string) string {
 		t.Fatal(err)
 	}
 	return saved
+}
+
+// A layer map that cannot be written keeps the run's record and marks, and the
+// next resume writes it and puts the line back.
+func TestSyncResumeOfAnEditKeepsTheMarksUntilTheLayerMapIsWritten(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	ran := filepath.Join(t.TempDir(), "ran.log")
+	c := newEditCaseWith(t, false, "defer:\n  - run: echo ran >> '"+ran+"' && echo gen > gen.txt && git add gen.txt\n    commit: 'chore: gen'\n")
+	c.toResolvedB(t)
+	epoch := c.state(t).Epoch
+	testkit.GitIn(t, c.tmp, "-c", "core.editor=true", "rebase", "--continue")
+	testkit.GitIn(t, c.main, "update-ref", wtsync.StackMapRef(epoch, 2), c.tips["e1"])
+	rebased := testkit.GitOut(t, c.tmp, "rev-parse", "HEAD")
+	kept := wtsync.EditKeptRef(gittest.EditTmp, epoch)
+	testkit.GitIn(t, c.main, "update-ref", kept+"-layers/e3", c.tips["e1"])
+	if _, human, err := c.resume(t); err == nil || !strings.Contains(human, "could not be kept") {
+		t.Fatalf("resume: %v, want the layer map refused\n%s", err, human)
+	}
+	if _, ok, err := wtsync.ReadStackRecord(c.main, epoch); err != nil || !ok {
+		t.Fatalf("the record is gone: %v", err)
+	}
+	if testkit.GitOut(t, c.main, "for-each-ref", wtsync.StackMapRef(epoch, 3)) == "" {
+		t.Error("the marks are gone")
+	}
+	left := testkit.GitOut(t, c.tmp, "rev-parse", "HEAD")
+	if got := testkit.GitOut(t, c.tmp, "rev-parse", "HEAD~1"); got != rebased {
+		t.Errorf("the line is on %s, want the step's commit on %s", got, rebased)
+	}
+	// What status and doctor say is to resume, though a step moved the line.
+	if way, err := wtsync.HandoverWay(c.tmp, c.state(t)); err != nil || !way.Finished || way.Moved {
+		t.Errorf("the handover reads as %+v, %v, want finished", way, err)
+	}
+	testkit.GitIn(t, c.main, "update-ref", "-d", kept+"-layers/e3")
+	_, human, err := c.resume(t)
+	if err == nil || !strings.Contains(human, "the line is put back") {
+		t.Fatalf("the second resume: %v\n%s", err, human)
+	}
+	for _, l := range []string{"e1", "e3", "e4"} {
+		testkit.GitIn(t, c.main, "rev-parse", "--verify", kept+"-layers/"+l)
+	}
+	if got := testkit.GitOut(t, c.main, "rev-parse", kept); got != left {
+		t.Errorf("%s holds %s, want what the steps left, %s", kept, got, left)
+	}
+	if b, err := os.ReadFile(ran); err != nil || string(b) != "ran\n" {
+		t.Errorf("the step ran %q, want once: %v", b, err)
+	}
+	c.back(t)
+}
+
+// A rebase that cannot be put back after the refusal still says where the
+// layer map is and how to remove it.
+func TestSyncRebaseStackEditPrintsTheMapWhenTheRebaseCannotBePutBack(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	c := newEditCase(t, false)
+	if _, human, err := c.run(t, c.s.A); err == nil {
+		t.Fatalf("the run did not stop:\n%s", human)
+	}
+	testkit.GitIn(t, c.tmp, "reset", "-q", "--keep", "HEAD~1")
+	if _, human, err := c.resume(t); err == nil {
+		t.Fatalf("resume did not stop at B:\n%s", human)
+	}
+	testkit.WriteFile(t, c.tmp, "lib.txt", "value = 2\nname = new\n")
+	testkit.GitIn(t, c.tmp, "add", "lib.txt")
+	// The index is locked once the map's first ref is written, so the abort
+	// that follows fails.
+	hook := filepath.Join(c.main, ".git", "hooks", "reference-transaction")
+	script := "#!/bin/sh\nif grep -q -- -layers/; then : > '" + filepath.Join(c.gitDir, "index.lock") + "'; fi\n"
+	if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, human, err := c.resume(t)
+	if err == nil || !strings.Contains(err.Error(), "could not be put back") {
+		t.Fatalf("resume: %v, want an abort that fails\n%s", err, human)
+	}
+	said := err.Error()
+	if !strings.Contains(said, "e2: "+c.tips["e2"]+" → ") || !strings.Contains(said, "update-ref --stdin") {
+		t.Errorf("the map and its removal are not printed:\n%s", said)
+	}
+
+}
+
+// A stop whose commit cannot be read is an error, not a stop that is not the
+// edit's.
+func TestSyncResumeReportsAnEditStopItCannotRead(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	c := newEditCase(t, false)
+	if _, human, err := c.run(t, c.s.A); err == nil {
+		t.Fatalf("the run did not stop:\n%s", human)
+	}
+	path := filepath.Join(c.gitDir, "rebase-merge", "done")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	lines[len(lines)-1] = "edit 0123456789012345678901234567890123456789 # gone"
+	testkit.WriteFile(t, c.gitDir, "rebase-merge/done", strings.Join(lines, "\n")+"\n")
+	_, human, err := c.resume(t)
+	if err == nil || !strings.Contains(err.Error()+human, "could not be read") {
+		t.Fatalf("resume: %v\n%s", err, human)
+	}
+	if busy, _ := wtsync.RebaseInProgress(c.tmp); !busy {
+		t.Error("the rebase went on")
+	}
 }
 
 // A check that fails at the edited commit is fixed by amending it again: the
@@ -972,6 +1138,17 @@ func TestSyncResumeOfAnEditPutsTheLineBackWhenItsLayersAreRefused(t *testing.T) 
 	ref, _ := keptRef(t, human)
 	if got := testkit.GitOut(t, c.main, "rev-parse", ref); got != rebased {
 		t.Errorf("%s holds %s, want the rebased line %s", ref, got, rebased)
+	}
+	// The wrong mark gets no command and no entry in the map; the others do.
+	if !strings.Contains(human, "e2: "+c.tips["e2"]+" → unresolved: ") {
+		t.Errorf("e2 is not left unresolved:\n%s", human)
+	}
+	var mapped []string
+	for _, r := range strings.Fields(testkit.GitOut(t, c.main, "for-each-ref", "--format=%(refname)", ref+"-layers")) {
+		mapped = append(mapped, strings.TrimPrefix(r, ref+"-layers/"))
+	}
+	if want := []string{"e1", "e3", "e4"}; !slices.Equal(mapped, want) {
+		t.Errorf("the map holds %q, want %q", mapped, want)
 	}
 }
 
