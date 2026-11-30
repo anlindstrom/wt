@@ -159,6 +159,8 @@ type participant struct {
 	// unavailable is the needs of its steps that did not answer, in a run
 	// told to go on with --allow-owed: those steps are owed.
 	unavailable map[string]string
+	// answered is the needs of its steps that were probed and answered.
+	answered []string
 	// loose is the branches in no worktree on this worktree's line, read
 	// before its rebase and moved after it; nil where the run moves none.
 	loose *wtsync.LooseLine
@@ -990,7 +992,7 @@ func (r *RunPlan) probeNeeds() {
 			r.refuseAbove(b, p.work+" was refused")
 			continue
 		}
-		p.unavailable = unavailable
+		p.unavailable, p.answered = unavailable, syncrun.Answered(due, unavailable)
 	}
 }
 
@@ -1414,7 +1416,7 @@ func stepsDivergedRefusal(o wtsync.OwnRemote) string {
 // did not go, which settled the worktree.
 func (r *RunPlan) request(b string, p *participant) (req wtsync.Request, ontoLabel string, ok bool) {
 	w, j := r.w, r.opts.Journal
-	req = wtsync.Request{Path: p.wt.Path, Branch: b, Trunk: r.trunkSHA, Onto: r.tgt.Onto, Upstream: r.tgt.Upstream, Epoch: r.epoch, Work: p.work, Unavailable: p.unavailable,
+	req = wtsync.Request{Path: p.wt.Path, Branch: b, Trunk: r.trunkSHA, Onto: r.tgt.Onto, Upstream: r.tgt.Upstream, Epoch: r.epoch, Work: p.work, Unavailable: p.unavailable, Answered: p.answered,
 		EachCommit: r.eachCommit}
 	if line := syncrun.AllowedOwedLine(p.unavailable); line != "" {
 		fmt.Fprintf(w, "  %s\n", line)
