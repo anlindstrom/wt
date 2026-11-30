@@ -175,7 +175,7 @@ func TestFoldNamesTheFixupsAheadOfTheirContext(t *testing.T) {
 		}
 	}
 	retarget := "not a resolution: wt sync undo tmp/ctx, then move that hunk of " + git.ShortID(s.Commits[gittest.CtxFixState], 7) +
-		" into a fixup of " + git.ShortID(s.Commits[gittest.CtxOpen], 7)
+		" into a fixup of " + git.ShortID(s.Commits[gittest.CtxOpen], 7) + " (stage it, then wt sync fixup " + s.Commits[gittest.CtxOpen] + ")"
 	if after := out[max(stop, 0):]; !strings.Contains(after, want[0]) || !strings.Contains(after, retarget) {
 		t.Errorf("run: the stop does not say why and how out:\n%s", after)
 	}
@@ -206,8 +206,8 @@ func probeUnchecked(t *testing.T) string {
 	t.Helper()
 	line := "probe: not analysed"
 	was := syncrun.AnalyseFixupsOf
-	syncrun.AnalyseFixupsOf = func(dir string, commits []string, cfg *wtsync.Config) (wtsync.FixupAnalysis, error) {
-		a, err := was(dir, commits, cfg)
+	syncrun.AnalyseFixupsOf = func(dir string, commits []string, targets wtsync.FoldTargets, cfg *wtsync.Config) (wtsync.FixupAnalysis, error) {
+		a, err := was(dir, commits, targets, cfg)
 		a.Unchecked = append(a.Unchecked, line)
 		return a, err
 	}
@@ -398,7 +398,7 @@ func TestTheLookSaysWhenItCannotTellTheContext(t *testing.T) {
 	}
 	ctx, _ := synccmdtest.ContextLine(t, false)
 	was := syncrun.AnalyseFixupsOf
-	syncrun.AnalyseFixupsOf = func(string, []string, *wtsync.Config) (wtsync.FixupAnalysis, error) {
+	syncrun.AnalyseFixupsOf = func(string, []string, wtsync.FoldTargets, *wtsync.Config) (wtsync.FixupAnalysis, error) {
 		return wtsync.FixupAnalysis{}, errors.New("merge-tree: out of cheese")
 	}
 	t.Cleanup(func() { syncrun.AnalyseFixupsOf = was })

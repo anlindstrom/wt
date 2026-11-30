@@ -493,16 +493,15 @@ func stackRunLine(work string, a wtsync.Assessment, mode verdictMode, target *On
 	return runVerdict(work, a)
 }
 
-// foldCommand is the command that runs a fold of work's line, onto target
-// when not nil, and what it does.
-func foldCommand(work string, target *OntoTarget, look *StackLook, moves bool) string {
-	flags, does := "--stack --autosquash", "folds the line in place"
+// foldFlags is the flags that name the fold of the stack of look, onto target
+// when not nil.
+func foldFlags(target *OntoTarget, look *StackLook) string {
+	flags := "--stack --autosquash"
 	if t := target; t != nil {
 		flags += " --onto " + t.Ref
 		if t.UpstreamRef != "" {
 			flags += " --upstream " + t.UpstreamRef
 		}
-		does = "folds the line and moves it onto " + t.Ref
 	}
 	if look != nil {
 		for _, l := range look.Layers {
@@ -515,7 +514,20 @@ func foldCommand(work string, target *OntoTarget, look *StackLook, moves bool) s
 			flags += " --no-side-branches"
 		}
 	}
-	if moves || look.replaysChecks() {
+	if look.replaysChecks() {
+		flags += " --each-commit=targets"
+	}
+	return flags
+}
+
+// foldCommand is the command that runs a fold of work's line, onto target
+// when not nil, and what it does.
+func foldCommand(work string, target *OntoTarget, look *StackLook, moves bool) string {
+	flags, does := foldFlags(target, look), "folds the line in place"
+	if t := target; t != nil {
+		does = "folds the line and moves it onto " + t.Ref
+	}
+	if moves && !look.replaysChecks() {
 		flags += " --each-commit=targets"
 	}
 	return fmt.Sprintf("wt sync rebase %s %s %s", work, flags, does)

@@ -259,6 +259,14 @@ type StackRequest struct {
 	// Forks is the commits of the line side branches fork from, bottom
 	// first: each gets a marker of its own where its rewrite lands.
 	Forks []string
+	// Folds is what each fixup of an autosquash run names, as the caller
+	// read it: a rebase whose list orders a fold otherwise than these make
+	// git order it is refused before it replays anything. Nil takes the list as
+	// git makes it.
+	Folds FoldTargets
+	// LeftOut is what LeftOut says of this request, when the caller has read
+	// it; nil has the rebase read it.
+	LeftOut map[string]bool
 }
 
 // StackMapPrefix is where a rebase of a stack held on one line has git
@@ -880,6 +888,30 @@ func FixupOfCarried(dir, onto, upstream, branch string, commits []string) (strin
 		}
 	}
 	return "", nil
+}
+
+// LeftOut is the commits of the line of req, a stack's rebase, that git's list
+// for it does not have: those not above where the replayed range starts, and,
+// unless a version lift asks for the whole list, those the other side of that
+// range carries patch for patch. Above an Upstream that side holds none, so a
+// commit Onto carries is listed.
+func LeftOut(cfg *Config, req Request) (map[string]bool, error) {
+	commits, err := req.target().commits(req.Path, req.Branch, "--right-only", "--no-merges")
+	if err != nil {
+		return nil, err
+	}
+	reapply := liftOf(cfg.liftPatterns(), commits).reapply
+	listed := map[string]bool{}
+	for _, c := range commits {
+		listed[c.SHA] = reapply || !c.OnTrunk
+	}
+	out := map[string]bool{}
+	for _, c := range req.Stack.Line.Commits {
+		if !listed[c] {
+			out[c] = true
+		}
+	}
+	return out, nil
 }
 
 // offeredID is what a fold of earlier[c] can name it by: an abbreviation of

@@ -472,9 +472,9 @@ func TestAClosingLineDoesNotTakeAnAmendedCommitForAnEmptiedTarget(t *testing.T) 
 	}
 }
 
-// A fixup that names another commit by the lock than the one analysed is
-// still closed, as unverified.
-func TestAFixupThatNamesAnotherCommitByTheLockIsClosedUnverified(t *testing.T) {
+// A run refused because a fixup names another commit by the lock closes the
+// fixups it noted as unverified, and moves nothing.
+func TestAFixupThatNamesAnotherCommitByTheLockRefusesTheRun(t *testing.T) {
 	t.Parallel()
 	skipClosing(t)
 	l := newClosingLine(t, noopStep+loggedCheck,
@@ -484,6 +484,10 @@ func TestAFixupThatNamesAnotherCommitByTheLockIsClosedUnverified(t *testing.T) {
 		[3]string{"fixup! feat: a", "t.txt", "one\ntwo\n"})
 	main := l.ctx.Repo.MainRoot
 	gittest.Git(t, main, "tag", "mark", l.commit["feat: b"])
+	tips := func() string {
+		return testkit.GitOut(t, main, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")
+	}
+	before := tips()
 	out, err := l.run("", func(o *synccmd.RunOptions) {
 		o.Agents = []agents.Agent{{Name: "s", Cwd: l.tmp, Status: "idle"}}
 		o.Confirm = func([]string) bool {
@@ -491,10 +495,28 @@ func TestAFixupThatNamesAnotherCommitByTheLockIsClosedUnverified(t *testing.T) {
 			return true
 		}
 	})
-	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
+	if err == nil {
+		t.Fatalf("run: want it refused\n%s", out)
 	}
-	why := ": still unverified: what a fixup names changed after it was analysed"
+	want := "was analysed naming " + git.ShortID(l.commit["feat: b"], 7) + " and now names " + git.ShortID(l.commit["feat: a"], 7)
+	if !strings.Contains(out, want) {
+		t.Errorf("the refusal lacks %q:\n%s", want, out)
+	}
+	if got := tips(); got != before {
+		t.Errorf("branches moved:\n%s\nwere\n%s", got, before)
+	}
+	gitDir, err := wtsync.GitDir(l.tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := wtsync.ReadState(gitDir); err != nil || ok {
+		t.Errorf("handover %v %v, want none", ok, err)
+	}
+	if left, err := filepath.Glob(filepath.Join(main, ".git", "wt-sync-stack", "*.json")); err != nil || len(left) > 0 {
+		t.Errorf("stack records left %v %v", left, err)
+	}
+	why := ": still unverified: the run was refused: tmp/rev: " + l.id("fixup! mark") + ` "fixup! mark" ` + want +
+		"; nothing is rebased: run the look again: wt sync tmp/rev --stack --autosquash"
 	wantClosing(t, out, l.id("fixup! mark")+why, l.id("fixup! feat: a")+why)
 }
 

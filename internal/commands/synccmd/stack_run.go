@@ -3,8 +3,8 @@ package synccmd
 import (
 	"errors"
 	"fmt"
-	"slices"
 
+	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/jsonout"
@@ -70,12 +70,15 @@ func (r *RunPlan) readStack() error {
 	if r.opts.Stack.Autosquash {
 		// Named before anything replays; a warning, so the run goes ahead.
 		dir := r.parts[b].wt.Path
-		// What each fixup names, read with the gaps: stackRecord reads it
-		// again under the lock.
-		if r.folds, err = wtsync.FoldPairs(dir, line.Commits); err != nil {
+		// What each fixup names, read once: the gaps are of these targets,
+		// and under the lock the run refuses any other.
+		pairs, err := wtsync.FoldPairs(dir, line.Commits)
+		if err != nil {
 			return err
 		}
-		r.gaps, r.gapsRead = syncrun.ContextGaps(dir, line, s, r.cfg, r.target == nil)
+		r.folds = wtsync.TargetsOf(pairs)
+		r.gaps, r.gapsRead = syncrun.ContextGaps(dir, line, r.folds, s, r.cfg, r.target == nil)
+		wtsync.OfferByGit(dir, line.Commits, r.trunkSHA, r.gaps)
 		r.gapsUnchecked = s.ContextUnchecked
 		r.noted = wtsync.Noted(s.Fixups.Outcomes)
 	}
@@ -171,6 +174,45 @@ func (r *RunPlan) lineMoved(b, path string) string {
 	return ""
 }
 
+// retargeted is why the run does not go on with the targets it analysed: a
+// tag or another ref a fixup names may have moved while the run asked and
+// waited for the lock. "" when each fixup req replays names what it did.
+func (r *RunPlan) retargeted(b string, req wtsync.Request) string {
+	st := r.opts.Stack
+	if st == nil || !st.Autosquash {
+		return ""
+	}
+	look := &StackLook{Autosquash: true, Layers: st.Layers, Alone: r.opts.Alone, NoSideBranches: st.NoSideBranches,
+		EachCommit: r.opts.EachCommit}
+	again := "nothing is rebased: run the look again: wt sync " + r.parts[b].work + " " + foldFlags(r.target, look)
+	path := req.Path
+	pairs, err := wtsync.FoldPairs(path, r.line.Commits)
+	var skip map[string]bool
+	if err == nil {
+		skip, err = wtsync.LeftOut(r.cfg, req)
+		// The rebase holds git's list to the same commits.
+		req.Stack.LeftOut = skip
+	}
+	if err != nil {
+		return "what the fixups name could not be read again: " + err.Error() + "; " + again
+	}
+	now := wtsync.TargetsOf(pairs)
+	named := func(target, none string) string {
+		if target == "" {
+			return none
+		}
+		return git.ShortID(target, 7)
+	}
+	for _, c := range r.line.Commits {
+		if was := r.folds[c]; was != now[c] && !skip[c] {
+			subject, _ := git.Run(path, "log", "-1", "--format=%s", c) // only names it
+			return fmt.Sprintf("%s %q was analysed naming %s and now names %s; %s", git.ShortID(c, 7), kit.OneLine(subject),
+				named(was, "no one commit"), named(now[c], "no one commit"), again)
+		}
+	}
+	return ""
+}
+
 // putBackStack puts back a --stack rebase that stopped at a stop a person
 // owns when its plan could not be recorded: a handover with no plan would
 // leave a resume nothing to check the layers against.
@@ -212,21 +254,13 @@ func (r *RunPlan) stackRecord(b string, p *participant, req wtsync.Request) (*wt
 		// Before anything moves: the lease of each push is what the remote
 		// held when the run began.
 		Pushes: syncrun.PushesOf(r.own, r.line)}
+	if st.Autosquash {
+		rec.FoldTargets = r.folds
+	}
 	if st.Autosquash && r.gapsRead {
-		// A tag or a ref a fixup names may have moved while the run asked and
-		// waited for the lock: what was read is then not this run's, and a
-		// resume reads its own.
-		folds, err := wtsync.FoldPairs(p.wt.Path, r.line.Commits)
-		switch {
-		case err != nil:
-			r.doubt = "what its fixups name could not be read again: " + err.Error()
-		case !slices.Equal(folds, r.folds):
-			r.doubt = "what a fixup names changed after it was analysed"
-		default:
-			rec.Context = &wtsync.RunContext{Gaps: r.gaps, Unchecked: r.gapsUnchecked}
-		}
+		rec.Context = &wtsync.RunContext{Gaps: r.gaps, Unchecked: r.gapsUnchecked}
 		if len(r.noted) > 0 {
-			rec.Noted = &wtsync.NotedFixups{Fixups: r.noted, Doubt: r.doubt}
+			rec.Noted = &wtsync.NotedFixups{Fixups: r.noted}
 		}
 	}
 	if err := wtsync.WriteStackRecord(r.ctx.Repo.MainRoot, rec); err != nil {
