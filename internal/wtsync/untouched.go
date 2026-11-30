@@ -2,6 +2,7 @@ package wtsync
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,11 +10,10 @@ import (
 	"strings"
 )
 
-// A layer the run leaves as it found it needs no check and no per-layer
-// step: its tip is the very commit it was, so its content, and everything
-// below it, is what the last run, or the person, left. unchangedLayers says
-// from the plan which layers those are; a stop then runs nothing at one only
-// when its commit is also, as the sequencer has it, the one the layer had.
+// A commit the run leaves as the very commit it was needs no check: its
+// content, and everything below it, is what the last run, or the person, left.
+// A layer left that way as a whole needs no per-layer step either.
+// unchangedLayers says from the plan which layers those are.
 
 // unchangedLayers is how many layers, from the bottom, the rest of this
 // rebase leaves as they are: the rebase goes onto the line's own base, and
@@ -102,32 +102,316 @@ func (d *driver) layerOfCommit(sha string) int {
 	return len(l.Layers) + 1
 }
 
-// checkUntouched says the check stop for sha, an original commit of the
-// line, is in a layer the run leaves as it was and HEAD is that very commit:
-// at a layer's tip, the layer's own tip. It notes the layer for the line the
-// run prints once.
-func (d *driver) checkUntouched(sha string) (bool, error) {
-	if d.req.Stack == nil || d.recheck {
-		return false, nil
-	}
-	n := d.layerOfCommit(sha)
-	if n == 0 {
-		return false, nil
-	}
-	if n > d.unchangedLayers() || d.layerDebt(n) {
+// skipUnchanged says the check stop for sha has HEAD at a commit the run left
+// as it was, which gets no check, the tip of a layer an owed step runs at
+// aside. It records the commit where a check was due, before the rebase goes
+// on, and notes a layer left as it was for the line the run prints once. Only a
+// --stack run skips; wt sync steps replays a line to check it, so nothing is
+// skipped there.
+func (d *driver) skipUnchanged(sha string) (bool, error) {
+	if d.req.Stack == nil || d.req.ForceSteps {
 		return false, nil
 	}
 	head, err := d.git("rev-parse", "HEAD")
-	if err != nil || head != sha {
+	if err != nil {
 		return false, err
 	}
+	n := d.layerOfCommit(sha)
 	if d.tipStop {
-		if _, old := d.segment(n); head != old {
-			return false, nil
+		kept, err := d.keptAtTip()
+		if err != nil || !kept || d.owedRunsAt(n) {
+			return false, err
+		}
+	} else if head != sha {
+		return false, nil
+	}
+	// A resume runs again a check that started at the stop: it failed, or was
+	// cut short. A stop no check started at is judged as any other.
+	if d.recheck && (head == d.req.HandedCheck || d.startedAt(sha)) {
+		return false, nil
+	}
+	if n > 0 && n <= d.unchangedLayers() && !d.layerDebt(n) {
+		if _, old := d.segment(n); !d.tipStop || head == old {
+			d.noteUntouched(n)
 		}
 	}
-	d.noteUntouched(n)
-	return true, nil
+	decls, err := d.dueAt(sha, false)
+	if err != nil {
+		return false, err
+	}
+	passed := passedUncounted
+	for _, s := range d.cfg.declared(decls) {
+		if scriptAbsent(d.req.Path, head, s.Run) {
+			continue
+		}
+		switch NeedsKnown(s.Needs, d.req.Answered, slices.Collect(maps.Keys(d.req.Unavailable))) {
+		case NeedsAnswered:
+			passed = passedCounted
+		case NeedsNotAsked:
+			if passed != passedCounted {
+				passed = passedUnknown
+			}
+		}
+	}
+	return true, d.notePassedOver(head, passedCommit{passed, decls})
+}
+
+// What is known of the needs of a step.
+const (
+	// NeedsAnswered is every need probed and there, or no need at all.
+	NeedsAnswered = iota
+	// NeedsMissing is a need that did not answer.
+	NeedsMissing
+	// NeedsNotAsked is a need nothing the run may do has, so none probed it.
+	NeedsNotAsked
+)
+
+// NeedsKnown is what the probes that answered and those that did not say of
+// needs.
+func NeedsKnown(needs, answered, missing []string) int {
+	known := NeedsAnswered
+	for _, n := range needs {
+		switch {
+		case slices.Contains(missing, n):
+			return NeedsMissing
+		case !slices.Contains(answered, n):
+			known = NeedsNotAsked
+		}
+	}
+	return known
+}
+
+// keptAtTip says the layer ending at HEAD has a commit of its own there, one
+// the branch already had before the run.
+func (d *driver) keptAtTip() (bool, error) {
+	survived, err := d.layerSurvived()
+	if err != nil || !survived {
+		return false, err
+	}
+	fresh, err := d.git("rev-list", "--max-count=1", "HEAD", "--not", d.old)
+	return fresh == "", err
+}
+
+// owedRunsAt says a step the last run left owed at layer n's branch runs at
+// the end of that layer in this one.
+func (d *driver) owedRunsAt(n int) bool {
+	if n == 0 {
+		return false
+	}
+	branch, _ := d.segment(n)
+	for _, s := range d.layerSteps() {
+		if s.Each != EachLayer && n != d.segments() {
+			continue
+		}
+		if _, failed := d.stepFailed[s.Run]; !failed && d.owedBefore(s.Run, branch) && d.unavailable(s.Needs) == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// anyOwed says the last run left a step owed, or what it left cannot be read.
+func (d *driver) anyOwed() bool {
+	d.owedBefore("", "")
+	return d.owedUnknown || len(d.owedSet) > 0
+}
+
+// startedPath names the last stop a check started at, in the sequencer's own
+// directory.
+func startedPath(wtPath string) (string, error) {
+	dir, err := rebaseDir(wtPath)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "wt-sync-checking"), nil
+}
+
+// noteStarted records it where a run reads it: one that may pass a commit over.
+func (d *driver) noteStarted(sha string) error {
+	if d.req.Stack == nil || d.req.ForceSteps {
+		return nil
+	}
+	path, err := startedPath(d.req.Path)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(path, []byte(sha+"\n"))
+}
+
+// startedAt says a check started at the stop for sha. What cannot be read may
+// have, so the check runs.
+func (d *driver) startedAt(sha string) bool {
+	path, err := startedPath(d.req.Path)
+	if err != nil {
+		return true
+	}
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return false
+	}
+	return err != nil || strings.TrimSpace(string(b)) == sha
+}
+
+// passedCommit is a commit passed over as unchanged: what it counts as, and
+// the each_commit declarations that were due at it.
+type passedCommit struct {
+	what  string
+	decls []int
+}
+
+func (c passedCommit) line(sha string) string {
+	decls := make([]string, len(c.decls))
+	for i, j := range c.decls {
+		decls[i] = strconv.Itoa(j)
+	}
+	return sha + " " + c.what + " " + strings.Join(decls, ",")
+}
+
+// readPassed is the commit and what a line says of it.
+func readPassed(line string) (string, passedCommit, bool) {
+	f := strings.Fields(line)
+	if len(f) < 2 {
+		return "", passedCommit{}, false
+	}
+	c := passedCommit{what: f[1]}
+	if len(f) > 2 {
+		for _, s := range strings.Split(f[2], ",") {
+			if j, err := strconv.Atoi(s); err == nil {
+				c.decls = append(c.decls, j)
+			}
+		}
+	}
+	return f[0], c, true
+}
+
+// What a commit passed over as unchanged counts as.
+const (
+	// passedCounted would have been checked had the run changed it.
+	passedCounted = "counted"
+	// passedUnknown would have been, if a need nobody probed is there.
+	passedUnknown = "unknown"
+	// passedUncounted has no check that could have run.
+	passedUncounted = "uncounted"
+)
+
+// passedOverPath is where the run keeps the commits it passed over as
+// unchanged, in the sequencer's own directory, so that they outlive a
+// handover or an interrupt of the first run. A resume keeps them in the run's
+// record as well, which outlives the rebase.
+func passedOverPath(wtPath string) (string, error) {
+	dir, err := rebaseDir(wtPath)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "wt-sync-unchanged"), nil
+}
+
+// loadPassedOver reads what an earlier run of this rebase passed over: with
+// busy from the rebase in progress, otherwise from the run's record, the rebase
+// being over.
+func (d *driver) loadPassedOver(busy bool) error {
+	var lines []string
+	if busy {
+		path, err := passedOverPath(d.req.Path)
+		if err != nil {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		lines = strings.Split(string(b), "\n")
+	} else if d.req.Epoch != 0 {
+		rec, ok, err := ReadStackRecord(d.mainRoot, d.req.Epoch)
+		if err != nil {
+			return err
+		}
+		if ok {
+			lines = rec.PassedOver
+		}
+	}
+	for _, line := range lines {
+		if sha, c, ok := readPassed(line); ok {
+			d.keepPassedOver(sha, c)
+		}
+	}
+	if !busy || len(d.passedOver) == 0 {
+		return nil
+	}
+	// The record has them before this resume can finish the rebase.
+	return d.savePassedOver()
+}
+
+func (d *driver) keepPassedOver(sha string, c passedCommit) {
+	if d.passedOver == nil {
+		d.passedOver = map[string]passedCommit{}
+	}
+	d.passedOver[sha] = c
+	d.res.PassedOver = d.passedLines()
+}
+
+func (d *driver) passedLines() []string {
+	lines := []string{}
+	for _, sha := range slices.Sorted(maps.Keys(d.passedOver)) {
+		lines = append(lines, d.passedOver[sha].line(sha))
+	}
+	return lines
+}
+
+// notePassedOver records sha before the rebase goes on past it.
+func (d *driver) notePassedOver(sha string, c passedCommit) error {
+	if had, ok := d.passedOver[sha]; ok && had.line(sha) == c.line(sha) {
+		return nil
+	}
+	d.keepPassedOver(sha, c)
+	return d.savePassedOver()
+}
+
+// forgetPassedOver takes out the commits of shas, which the run has rewritten
+// since it passed them over.
+func (d *driver) forgetPassedOver(shas []string) error {
+	n := len(d.passedOver)
+	for _, sha := range shas {
+		delete(d.passedOver, sha)
+	}
+	if len(d.passedOver) == n {
+		return nil
+	}
+	return d.savePassedOver()
+}
+
+func (d *driver) savePassedOver() error {
+	lines := d.passedLines()
+	d.res.PassedOver = lines
+	path, err := passedOverPath(d.req.Path)
+	if err != nil {
+		return err
+	}
+	if err := writeAtomic(path, []byte(strings.Join(lines, "\n")+"\n")); err != nil {
+		return err
+	}
+	if !d.keep || d.req.Epoch == 0 {
+		// The first run's record is its caller's to write.
+		return nil
+	}
+	rec, ok, err := ReadStackRecord(d.mainRoot, d.req.Epoch)
+	if err != nil || !ok {
+		return err
+	}
+	rec.PassedOver = lines
+	return WriteStackRecord(d.mainRoot, rec)
+}
+
+// UncheckedLine is the look's and the run's line for n commits that would have
+// been checked had the run changed them; atLeast where there may be more.
+func UncheckedLine(n int, atLeast bool) string {
+	switch {
+	case !atLeast:
+		return plural(n, "unchanged commit") + " not checked"
+	case n == 0:
+		return "unchanged commits not checked, none counted: their needs were not probed"
+	}
+	return "at least " + plural(n, "unchanged commit") + " not checked"
 }
 
 func (d *driver) noteUntouched(n int) {
@@ -137,8 +421,26 @@ func (d *driver) noteUntouched(n int) {
 	d.untouched[n] = true
 }
 
-// sayUntouched prints, once at the end of the run, that it left the layers
-// noted as they were and ran nothing at them.
+// sayUnchanged prints, as the run ends or hands over, the layers noted as left
+// as they were, with nothing run at them, and how many unchanged commits of the
+// whole run went unchecked.
+func (d *driver) sayUnchanged() {
+	d.sayUntouched()
+	counted, unknown := 0, false
+	for _, c := range d.passedOver {
+		switch c.what {
+		case passedCounted:
+			counted++
+		case passedUnknown:
+			unknown = true
+		}
+	}
+	if d.log != nil && (counted > 0 || unknown) {
+		fmt.Fprintf(d.log, "  ⏭ %s\n", UncheckedLine(counted, unknown))
+	}
+}
+
+// sayUntouched names the layers noted.
 func (d *driver) sayUntouched() {
 	if len(d.untouched) == 0 {
 		return

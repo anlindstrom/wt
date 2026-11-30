@@ -182,35 +182,32 @@ func (c *Config) checksFor(paths []string) []EachCommit { return c.declared(c.ca
 // --each-commit=tips or targets the steps due at each of them.
 func (d *driver) planChecks() error {
 	d.checks, d.callSteps = nil, nil
-	switch d.req.EachCommit {
-	case EachOff:
+	if d.req.EachCommit == EachOff {
 		return nil
-	case EachTips, EachTargets:
-		return d.planTipChecks()
 	}
-	commits, _, err := checksDue(d.req.Path, d.cfg, d.req.target(), d.req.Branch)
-	if err != nil {
+	if err := d.planCalls(); err != nil {
 		return err
 	}
-	for _, c := range commits {
-		d.checks = append(d.checks, c.SHA)
+	if atTips(d.req.EachCommit) {
+		return nil
 	}
+	var err error
 	d.checks, err = d.editChecks(d.checks)
 	return err
 }
 
-// planTipChecks is planChecks for --each-commit=tips and targets: the commits
-// that call for a check, as under all, each with the steps it calls for. The
-// break that runs them is the end of the layer they land in, which the list
-// git writes decides, not this plan: a fixup folded into an earlier commit, or
-// a pick git drops as empty, moves where a layer ends. Under targets the group
-// a fixup folded into gets a break of its own as well.
-func (d *driver) planTipChecks() error {
+// planCalls lists the commits that call for a check, each with the steps it
+// calls for. Under tips and targets the break that runs them is the end of the
+// layer they land in, which the list git writes decides, not this plan: a fixup
+// folded into an earlier commit, or a pick git drops as empty, moves where a
+// layer ends. Under targets the group a fixup folded into gets a break of its
+// own as well.
+func (d *driver) planCalls() error {
 	cfg := d.cfg
 	if cfg == nil || len(cfg.EachCommit) == 0 {
 		return nil
 	}
-	if d.req.Edit != nil {
+	if atTips(d.req.EachCommit) && d.req.Edit != nil {
 		return errors.New("--each-commit=tips cannot be combined with --edit: the checks of an edit run sit at the commits above the edit")
 	}
 	commits, err := d.req.target().commits(d.req.Path, d.req.Branch, "--right-only", "--no-merges")
@@ -278,6 +275,9 @@ func (d *driver) checkAt() (sha string, edited bool, err error) {
 			d.tipStop = sha != ""
 			return sha, edited, err
 		}
+	} else if sha, edited, err = d.owedTipAt(); err != nil || sha != "" {
+		d.tipStop = sha != ""
+		return sha, edited, err
 	}
 	dir, err := rebaseDir(d.req.Path)
 	if err != nil {
@@ -518,6 +518,20 @@ func (d *driver) tipAt() (sha string, edited bool, err error) {
 	return sha, edit, err
 }
 
+// owedTipAt is tipAt for the default mode, which checks a layer as a whole
+// only at its end where a step owed there is about to run over it, whether the
+// run rewrote the tip or left it.
+func (d *driver) owedTipAt() (sha string, edited bool, err error) {
+	if d.req.Stack == nil || !d.anyOwed() {
+		return "", false, nil
+	}
+	sha, edited, err = d.tipAt()
+	if err != nil || sha == "" || !d.owedRunsAt(d.layerOfCommit(sha)) {
+		return "", false, err
+	}
+	return sha, edited, nil
+}
+
 // targetsAmong says, for each commit of run (the layer's commits as they are
 // now, oldest first), whether a fixup, squash or amend! folded into it: the
 // layer's own commands as the sequencer ran them name the picks that took one,
@@ -677,24 +691,9 @@ func (d *driver) pickCommitted(sha, head string, edited bool) (bool, error) {
 	return f[0] == sha || (d.checkTail != "" && strings.HasPrefix(f[0], d.checkTail)), nil
 }
 
-// atCheck runs the each_commit steps at the check stop for sha. failed is
-// the first step that failed, nil when every one passed or none was due.
-func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*CheckFailure, error) {
-	head, err := d.git("rev-parse", "HEAD")
-	if err != nil {
-		return nil, err
-	}
-	if !forced {
-		var ok bool
-		if d.tipStop {
-			ok, err = d.layerSurvived()
-		} else {
-			ok, err = d.pickCommitted(sha, head, edited)
-		}
-		if err != nil || !ok {
-			return nil, err
-		}
-	}
+// dueAt is which each_commit declarations are due at HEAD, the check stop
+// for sha.
+func (d *driver) dueAt(sha string, forced bool) ([]int, error) {
 	paths, err := d.git("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root", "HEAD")
 	if err != nil {
 		return nil, err
@@ -714,7 +713,7 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 			changed = append(changed, p)
 		}
 	}
-	// decls is which each_commit declarations steps are.
+	// decls is which each_commit declarations are due.
 	decls := d.cfg.calledBy(changed)
 	// At a layer's end the steps due are those any commit of it called for,
 	// and at a move's source, which no longer changes the paths it moved,
@@ -734,6 +733,36 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 				decls = append(decls, j)
 			}
 		}
+	}
+	return decls, nil
+}
+
+// atCheck runs the each_commit steps at the check stop for sha. failed is
+// the first step that failed, nil when every one passed or none was due.
+func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*CheckFailure, error) {
+	head, err := d.git("rev-parse", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	if !forced {
+		var ok bool
+		if d.tipStop {
+			ok, err = d.layerSurvived()
+		} else {
+			// wt sync steps replays to check: a pick git left where it was
+			// and recorded nothing of is checked there too.
+			ok = d.req.ForceSteps && head == sha
+			if !ok {
+				ok, err = d.pickCommitted(sha, head, edited)
+			}
+		}
+		if err != nil || !ok {
+			return nil, err
+		}
+	}
+	decls, err := d.dueAt(sha, forced)
+	if err != nil {
+		return nil, err
 	}
 	steps := d.cfg.declared(decls)
 	subject, err := d.git("log", "-1", "--format=%s", "HEAD")
@@ -764,6 +793,9 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 	}
 	if len(run) == 0 {
 		return nil, nil
+	}
+	if err := d.noteStarted(sha); err != nil {
+		return nil, err
 	}
 	started := false
 	for j, s := range run {

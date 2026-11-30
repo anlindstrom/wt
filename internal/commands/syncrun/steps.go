@@ -88,6 +88,18 @@ func NeedsFor(p *Prober, due wtsync.Due, allowOwed bool) (unavailable map[string
 	return unavailable, ""
 }
 
+// Answered is the needs of due that were probed and answered, unavailable
+// being those that did not.
+func Answered(due wtsync.Due, unavailable map[string]string) []string {
+	var answered []string
+	for _, n := range due.Needs() {
+		if _, ok := unavailable[n]; !ok {
+			answered = append(answered, n)
+		}
+	}
+	return answered
+}
+
 // AllowedOwedLine is the line a run prints for a worktree it rebases with
 // steps owed for a need that did not answer; "" when there are none.
 func AllowedOwedLine(unavailable map[string]string) string {

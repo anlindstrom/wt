@@ -425,8 +425,8 @@ func TestInPlaceFoldNeedsNothingOfAnUnchangedLayersCheck(t *testing.T) {
 }
 
 // A step owed at an unchanged layer runs there whatever its paths, so its
-// unmet need refuses the fold. The commit there is still not checked, in the
-// look as in the run.
+// unmet need refuses the fold. The layer's tip is checked, in the look as in
+// the run.
 func TestInPlaceFoldNeedsAStepOwedAtAnUnchangedLayer(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
@@ -437,14 +437,14 @@ func TestInPlaceFoldNeedsAStepOwedAtAnUnchangedLayer(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := needLook(t, ctx)
-	if !strings.Contains(got, "docker did not answer") || !strings.Contains(checkSection(got), "feat: low  (not checked") {
+	if list := checkSection(got); !strings.Contains(got, "docker did not answer") || !strings.Contains(list, "feat: low\n") || strings.Contains(list, "feat: low  (not checked") {
 		t.Errorf("the look:\n%s", got)
 	}
 	refusedForDocker(t, ctx, func(o *synccmd.RunOptions) { o.Stack = &synccmd.StackOptions{Autosquash: true} })
 	opts := synccmdtest.NoAgents()
 	opts.Stack = &synccmd.StackOptions{Autosquash: true}
 	res, human, err := synccmdtest.StackRun(t, ctx, "tmp/low", opts)
-	if err != nil || synccmdtest.Participant(t, res, "tmp/low").Checked != 0 || !strings.Contains(human, "step true layer 1/2 low1") {
+	if err != nil || synccmdtest.Participant(t, res, "tmp/low").Checked != 1 || !strings.Contains(human, "step true layer 1/2 low1") {
 		t.Fatalf("%v\n%s", err, human)
 	}
 }

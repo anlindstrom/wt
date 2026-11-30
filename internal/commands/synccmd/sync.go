@@ -277,6 +277,8 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	prober := opts.prober(cfg)
 	var refusal string
 	var folded wtsync.Due
+	// answered is the needs of the fold that were probed and answered.
+	var answered []string
 	var checks checkView
 	if look != nil && look.Autosquash {
 		refusal = stackRefusal(cfg, stack, kit.BranchWorkName(ctx, wt.Branch), a)
@@ -287,9 +289,12 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 			if folded, stops, each, err = foldDue(ctx.Repo.MainRoot, wt.Path, cfg, stack, target, fold); err != nil {
 				return err
 			}
-			checks = foldedChecks(stops, each, folded.AtMost)
 			// The run probes the needs before it reads the fixups.
-			if refusal = needRefusal(prober, folded); refusal == "" && fold == nil {
+			refusal = needRefusal(prober, folded)
+			var missing []string
+			answered, missing = probedNeeds(prober, folded)
+			checks = foldedChecks(stops, each, folded.AtMost, answered, missing)
+			if refusal == "" && fold == nil {
 				if refusal, err = ontoFoldRefusal(ctx.Repo.MainRoot, stack, target); err != nil {
 					return err
 				}
@@ -354,7 +359,7 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	if !look.replaysChecks() {
 		return nil
 	}
-	res, why, outcome := replayChecks(w, opts.Progress, wt.Path, onto, cfg, stack, target, fold)
+	res, why, outcome := replayChecks(w, opts.Progress, wt.Path, onto, cfg, stack, target, answered, fold)
 	switch {
 	case res != nil && fold.Refusal == nil:
 		printReplayedChecks(w, res, why)

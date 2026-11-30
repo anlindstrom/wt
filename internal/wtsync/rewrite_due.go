@@ -11,9 +11,15 @@ import (
 // line now.
 type FoldStop struct {
 	Commit
-	// Untouched is the layer the run leaves unchanged, where it runs no check
-	// at this commit; empty for a stop it makes.
-	Untouched string
+	// Unchanged says the run leaves the commit as it is and runs no check at
+	// it; false for a check it makes.
+	Unchanged bool
+	// Layer is the branch of the commit's layer where the run leaves that as
+	// a whole.
+	Layer string
+	// Steps is the steps an unchanged commit would have been checked with
+	// whose script it holds.
+	Steps []EachCommit
 }
 
 // rewriteGroup is a pick of the list with what folds into it.
@@ -91,11 +97,11 @@ func RewriteDue(mainRoot string, cfg *Config, req Request, known *Folds) (Due, [
 		}
 	}
 	for _, s := range stops {
-		if s.Untouched == "" {
+		if !s.Unchanged {
 			due.CheckCommits = append(due.CheckCommits, s.Commit)
 		}
 	}
-	due.AtMost = len(due.CheckCommits) > 0 && (w.unsure || perLayer || !w.inPlace() || len(w.owed) > 0 || w.owedLost)
+	due.AtMost = len(due.CheckCommits) > 0 && (w.unsure || perLayer || req.Edit != nil || !w.inPlace() || len(w.owed) > 0 || w.owedLost)
 	return due, stops, nil
 }
 
@@ -208,7 +214,9 @@ func readRewrite(mainRoot string, cfg *Config, req Request, known *Folds) (*rewr
 
 // readKept counts the commits from the bottom the rebase surely leaves as they
 // are: onto the line's own base, picked in order with nothing folded in, none a
-// lift edits, and no layer below owing a step, which may commit there.
+// lift edits, and no layer below owing a step, which may commit there. A lift
+// that turns out to change nothing leaves its commit too, so the count of
+// checks is then an upper bound.
 func (w *rewrite) readKept() error {
 	s := w.req.Stack
 	if s == nil || s.Line.Base == "" {
@@ -225,7 +233,11 @@ func (w *rewrite) readKept() error {
 	lift := w.cfg.liftPatterns()
 	for _, g := range w.groups {
 		owedBelow := slices.ContainsFunc(s.Line.Layers, func(l LineLayer) bool { return l.Count <= g.at && w.owes(l.Branch) })
-		if g.at != w.kept || len(g.members) > 1 || touchesAny(lift, w.paths[w.commits[g.at]]) || owedBelow {
+		if g.at != w.kept || len(g.members) > 1 || owedBelow {
+			break
+		}
+		if touchesAny(lift, w.paths[w.commits[g.at]]) {
+			w.unsure = true
 			break
 		}
 		w.kept++
@@ -293,7 +305,7 @@ func (w *rewrite) checkStops() ([]FoldStop, map[int]bool, error) {
 		var run []int
 		tipStop := false
 		switch {
-		case atTips(mode) && layerEnds && len(layerCalls) > 0:
+		case (atTips(mode) || w.owes(branch)) && layerEnds && len(layerCalls) > 0:
 			run, tipStop = layerCalls, true
 		case mode == EachTips:
 		default:
@@ -321,21 +333,69 @@ func (w *rewrite) checkStops() ([]FoldStop, map[int]bool, error) {
 			continue
 		}
 		stop := FoldStop{Commit: Commit{SHA: pick, Subject: w.subjects[pick]}}
-		// A pick git fast-forwards is one only a layer's end stop checks, and
-		// then only where a step is owed.
-		if g.at < w.kept && !w.req.ForceSteps && (!tipStop || w.untouched(branch, end)) {
-			stop.Untouched = branch
+		// A pick git fast-forwards is checked only at the end of a layer
+		// where a step is owed.
+		absent := func(j int) bool { return w.absent(pick, w.cfg.EachCommit[j].Run) }
+		kept := g.at < w.kept && (!tipStop || !w.owes(branch))
+		if kept && w.mayFoldInto(g.at) {
+			// The step's fold would make a new commit of it, to be checked.
+			kept, w.unsure = false, true
+		}
+		if kept {
+			stop.Unchanged = true
+			if w.untouched(branch, end) {
+				stop.Layer = branch
+			}
+			for _, j := range run {
+				if !absent(j) {
+					stop.Steps = append(stop.Steps, w.cfg.EachCommit[j])
+				}
+			}
 		} else {
 			for _, j := range run {
 				steps[j] = true
 			}
-		}
-		if stop.Untouched == "" && w.scriptAbsent(pick, run) {
-			w.unsure = true
+			if slices.ContainsFunc(run, absent) {
+				w.unsure = true
+			}
 		}
 		stops = append(stops, stop)
 	}
 	return stops, steps, nil
+}
+
+// mayFoldInto is whether a step may fold its output into the commit at place at
+// or one below it in its layer, which rewrites it. Which commit will own the
+// output is known only as the step runs, a fixup may take a change of its paths
+// back: it may be any from the first that changes them.
+func (w *rewrite) mayFoldInto(at int) bool {
+	branch, end := w.layer(at)
+	if w.untouched(branch, end) {
+		return false
+	}
+	return slices.ContainsFunc(w.layerSteps(), func(d Deferred) bool {
+		if d.Fold != FoldOwner || len(d.Paths) == 0 || d.Each != EachLayer && end != len(w.commits) {
+			return false
+		}
+		return slices.ContainsFunc(w.groups, func(g rewriteGroup) bool {
+			b, _ := w.layer(g.at)
+			return b == branch && g.at <= at && slices.ContainsFunc(g.members, func(m string) bool { return anyMatches(d.Paths, w.paths[m]) })
+		})
+	})
+}
+
+// absent is scriptAbsent as the run will find it at sha: a script the worktree
+// tracks is gone from it at a commit that does not hold it.
+func (w *rewrite) absent(sha, run string) bool {
+	if scriptAbsent(w.req.Path, sha, run) {
+		return true
+	}
+	script := repoScript(run)
+	if script == "" || gitHas(w.req.Path, sha, script) {
+		return false
+	}
+	_, err := gitEnv(w.req.Path, nil, nil, "ls-files", "--error-unmatch", "--", script)
+	return err == nil
 }
 
 // netPaths is what g's commit changes once its folds are in it: a path a fold
@@ -365,18 +425,16 @@ func (w *rewrite) netPaths(g rewriteGroup) ([]string, error) {
 	return ChangedPaths(w.req.Path, pick+"^", tree)
 }
 
-// scriptAbsent is whether a step of run names a repository script that the
-// commit at sha does not hold, nor the worktree beside git: the driver skips it
-// where it is still missing.
-func (w *rewrite) scriptAbsent(sha string, run []int) bool {
-	return slices.ContainsFunc(run, func(j int) bool {
-		script := repoScript(w.cfg.EachCommit[j].Run)
-		if script == "" || gitHas(w.req.Path, sha, script) {
-			return false
-		}
-		_, err := os.Stat(filepath.Join(w.req.Path, script))
-		return err != nil
-	})
+// scriptAbsent is whether run names a repository script that the commit at sha
+// does not hold, nor the worktree beside git: the driver skips it where it is
+// still missing.
+func scriptAbsent(wtPath, sha, run string) bool {
+	script := repoScript(run)
+	if script == "" || gitHas(wtPath, sha, script) {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(wtPath, script))
+	return err != nil
 }
 
 // deferredDue is the deferred steps that may run: a per-layer step at a layer

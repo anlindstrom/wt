@@ -174,11 +174,19 @@ func readEditMarker(wtPath string) (string, error) {
 	return strings.TrimSpace(string(b)), err
 }
 
-// isEdit says whether the stop p is the run's edit stop, not yet passed:
-// git stopped after applying the commit the edit names.
+// isEdit says whether the stop p is the run's edit stop, not yet passed.
 func (d *driver) isEdit(p Progress) (bool, error) {
+	if d.req.Edit.passed() {
+		return false, nil
+	}
+	return d.atEditStop(p)
+}
+
+// atEditStop says whether the sequencer sits at the edit stop, gone on from or
+// not: git stopped after applying the commit the edit names.
+func (d *driver) atEditStop(p Progress) (bool, error) {
 	e := d.req.Edit
-	if e == nil || e.passed() || p.Command != "edit" || !p.Applied {
+	if e == nil || p.Command != "edit" || !p.Applied {
 		return false, nil
 	}
 	full, err := commitOf(d.req.Path, p.done)

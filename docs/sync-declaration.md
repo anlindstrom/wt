@@ -214,6 +214,27 @@ rest. A check must not change tracked files: one that does has failed.
 `.wt-sync.yaml` has no key for it: the declaration stays what every run is
 held to, and the flag is a person's choice for one.
 
+In every mode, a `--stack` run does not check a commit it leaves as the very
+commit it was (git fast-forwarded the pick: the same id before and after): its
+content, and everything below it, is what it was. Where a step the last run left
+owed is about to run at a layer, which may change what the layer holds, the
+layer's tip gets the checks the layer's commits call for, as under `tips`, in
+every mode that checks (`all` included), whether the run rewrote the tip or left
+it; the layer's other unchanged commits are not checked. A commit a
+`fold: owner` step rewrites after it was passed over is no longer unchanged and
+gets its checks at its new id. The run ends with how many commits it would have
+checked had it changed them (`3 unchanged commits not checked`), counted over the
+whole run, handovers and interrupted resumes included. A step whose `needs`
+nothing the run may do has is not probed, so a commit only it would check is not
+counted, and the line says `at least`. The fold's look lists each as `not
+checked: unchanged by this run`, or names the layer where it leaves one as a
+whole, and counts them; where an owed step, a `fold: owner` step or a lift may
+make it check or skip more than it can tell, the count is `at least` and the
+checks are `up to`. A commit git rewrites is checked as the mode says, even where
+its files and its parent's are what they were (a reworded commit below, say).
+`wt sync steps` replays a line to check it, so it skips none, and a resume runs
+again a check that had started, failed or cut short.
+
 | mode | the checks run |
 |---|---|
 | `all` | the default: at every replayed commit that touches a step's `paths` |
@@ -272,7 +293,9 @@ steps skipped`, or `layers 1-4, 6-9 unchanged: …` when they are not adjacent),
 judged when the sequencer reaches it: a layer with any commit, or a base under
 it, that differs is checked as before, and when wt cannot tell it runs the
 check. A step the last run left owed, or failed, at the layer still runs there,
-so its record is settled; one that merely passed the layer does not. In
+so its record is settled, and where it is owed at the layer the layer's tip is
+checked first (above); one that merely passed the layer does not. The layer's
+other commits are not checked. In
 `--json` the skipped step's `layerSteps` row has `result: untouched` and
 `ran: false`, and the checks that did not run are not counted in `checked`.
 `wt sync steps` replays the line onto itself and runs at every layer.
@@ -772,7 +795,9 @@ it does not run again; the layers below stay folded and proved, the rebase goes
 on to the end, and nothing owed is pushed. A rename or copy the step stages counts at both
 ends: either one outside its `paths` is output outside them. A rebase handed
 over to you keeps what its layer stops did, and `wt sync resume` goes on from
-there: the same steps, the plan as they changed it, and what is owed.
+there: the same steps, the plan as they changed it, and what is owed. An
+interrupt after a step folded into a layer, before the layer's steps are done,
+leaves the resume to put `HEAD` back where they started and run them again.
 
 Above a fold, a replayed commit that changes the same generated file can
 conflict with the folded output. When the declared strategy refuses it, or
@@ -792,7 +817,7 @@ what it settles. `--all` runs every declared step, `--stack` at every layer
 tip of the line. Its `each_commit` checks run under the mode of the run that
 owed the steps, which the record keeps, and the first lines name it
 (`each_commit: tips, as the run that owed these steps`); `--each-commit`
-overrides it. `targets` reads as `tips` there, since steps folds no fixup and
+overrides it. It checks the commits it replays unchanged too. `targets` reads as `tips` there, since steps folds no fixup and
 says so. A record an older wt wrote names no mode, so it runs under `all`,
 and the line says that. `--all` runs every step and keeps the recorded mode
 too; only with no record to take one from does it run under `all`. The JSON says, per layer and step, whether it ran and why,

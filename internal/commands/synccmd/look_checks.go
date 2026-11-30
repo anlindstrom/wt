@@ -103,7 +103,7 @@ func noMoveUsage() error {
 // path, on a scratch copy of the repository, and puts what they came to on
 // fl. why is what the look could not finish, and outcome the error the
 // command ends with; nil when every due step passed.
-func replayChecks(w, progress io.Writer, path, trunkSHA string, cfg *wtsync.Config, s *syncrun.Stack, target *OntoTarget, fl *FoldLook) (res *wtsync.LineLook, why string, outcome error) {
+func replayChecks(w, progress io.Writer, path, trunkSHA string, cfg *wtsync.Config, s *syncrun.Stack, target *OntoTarget, answered []string, fl *FoldLook) (res *wtsync.LineLook, why string, outcome error) {
 	fl.Checks, fl.HooksNotRun = []FoldLookCheck{}, []string{}
 	if fl.Refusal != nil {
 		return nil, "", errors.New("the run refuses the fold, so no check ran")
@@ -120,7 +120,7 @@ func replayChecks(w, progress io.Writer, path, trunkSHA string, cfg *wtsync.Conf
 	}
 	req := foldRequest(path, s, target, fl)
 	req.Trunk = trunkSHA
-	req.Stack.Forks = fl.forks
+	req.Stack.Forks, req.Answered = fl.forks, answered
 	// The failed steps' output outlives an interrupt, so it says where.
 	var logs atomic.Pointer[string]
 	defer kit.WatchSignals(w, func(w io.Writer) string {
