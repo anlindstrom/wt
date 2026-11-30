@@ -211,6 +211,8 @@ type resume struct {
 	// unavailable is the needs that did not answer, in a resume told to go
 	// on with --allow-owed: the steps that need one are owed.
 	unavailable map[string]string
+	// answered is the needs probed that did.
+	answered []string
 	// adopt is the rebase finished by hand that --adopt takes over, and
 	// adoptTips the layers' new tips, read from the run's markers and
 	// checked before anything moves; nil without --adopt.
@@ -461,13 +463,16 @@ func (r *resume) verify() error {
 		}
 		return nil
 	}
-	if err := wtsync.VerifyFinished(r.target.Path, st.Branch, name, st.Onto, st.OldTip, st.Total, st.Edit); err != nil {
-		if _, _, perr := r.proveAdopt(); perr == nil {
-			// The one shape --adopt can prove: said, and still refused
-			// here, since a plain resume cannot tell whose the commits are.
-			return fmt.Errorf("%s: %w; nothing is resumed. It was finished by hand with commits made on top, which wt sync resume --adopt %s takes over", name, err, name)
+	// An edit nobody amended ends on the tip it started from.
+	if st.Edit == nil || !wtsync.FinishedUnmoved(r.target.Path, st.Branch, st.OldTip) {
+		if err := wtsync.VerifyFinished(r.target.Path, st.Branch, name, st.Onto, st.OldTip, st.Total, st.Edit); err != nil {
+			if _, _, perr := r.proveAdopt(); perr == nil {
+				// The one shape --adopt can prove: said, and still refused
+				// here, since a plain resume cannot tell whose the commits are.
+				return fmt.Errorf("%s: %w; nothing is resumed. It was finished by hand with commits made on top, which wt sync resume --adopt %s takes over", name, err, name)
+			}
+			return fmt.Errorf("%s: %w; nothing is resumed", name, err)
 		}
-		return fmt.Errorf("%s: %w; nothing is resumed", name, err)
 	}
 	fmt.Fprintf(r.w, "%s  the rebase is already finished; running what is left\n", name)
 	if len(st.Resolved)+len(st.Deleted) > 0 {
@@ -542,7 +547,7 @@ func (r *resume) probeNeeds() error {
 	if refusal != "" {
 		return fmt.Errorf("%s: %s; nothing is resumed", r.name, refusal)
 	}
-	r.unavailable = unavailable
+	r.unavailable, r.answered = unavailable, syncrun.Answered(due, unavailable)
 	if line := syncrun.AllowedOwedLine(unavailable); line != "" {
 		fmt.Fprintf(r.w, "  %s\n", line)
 	}
@@ -580,7 +585,10 @@ func (r *resume) rebase() (wtsync.Result, error) {
 	req := wtsync.Request{
 		Path: r.target.Path, Branch: st.Branch, Trunk: st.Trunk,
 		Onto: st.Onto, Upstream: st.Upstream, Epoch: st.Epoch, Work: name, Total: st.Total,
-		Unavailable: r.unavailable, HandedAt: st.Stop, HandedHead: st.Head,
+		Unavailable: r.unavailable, Answered: r.answered, HandedAt: st.Stop, HandedHead: st.Head,
+	}
+	if c := st.Check; c != nil {
+		req.HandedCheck = c.Commit
 	}
 	req.UncheckedBefore = st.Unchecked
 	// The run's own mode, whatever the flags of this resume (it has none).
@@ -612,14 +620,15 @@ func (r *resume) rebase() (wtsync.Result, error) {
 		r.gaps, r.unchecked = r.fixupContext(rec)
 		req.Gaps = r.gaps
 	}
+	// A record is a stack run's, with per-layer steps or none.
+	if hasRec {
+		req.Stack = &wtsync.StackRequest{Line: rec.Line, Autosquash: rec.Autosquash}
+	}
 	req.Closes = len(r.noted) > 0 && r.doubt == ""
 	// A run with per-layer steps goes on as it was: the same layers, the
 	// same steps, and what its stops did before the handover.
 	if l := st.Layers; l != nil {
 		req.Resumed, req.Steps, req.ForceSteps = l, l.StepSelection(), l.ForceSteps
-		if hasRec {
-			req.Stack = &wtsync.StackRequest{Line: rec.Line, Autosquash: rec.Autosquash}
-		}
 	}
 	r.confirmed = r.adopt == nil && !st.ByHand && wtsync.AtHandoverStop(r.target.Path, st)
 	safety := wtsync.Safety{Branch: st.Branch, Epoch: st.Epoch, Ref: st.Safety, Tip: r.pinned}
