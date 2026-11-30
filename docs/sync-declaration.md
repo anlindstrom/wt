@@ -554,7 +554,12 @@ both.
 When the run stops at such a fixup, the plan file and the stop say why with
 that line instead of `same hunk both sides`, and point the way out: not a
 resolution, but `wt sync undo <work>` and moving that hunk into a fixup of the
-commit named (`git commit --fixup=<sha>`). If you resolve it anyway,
+commit named: stage it and run `wt sync fixup <full sha>`, which writes a
+subject the fold takes into that commit even when another commit of the line
+has its subject. In a fold `--onto` an older branch the commit named may be one
+trunk has, or share its subject with one, and `wt sync fixup`, which reads the
+line from trunk, does not serve it: the stop prints the
+`git commit -m 'fixup! …'` that does. If you resolve it anyway,
 `wt sync resume <work>` checks the fixup line by line before anything
 replays, counting the net effect: for each line the fixup adds, the copies of
 it in the resolution, plus those the commits still to be replayed add, less
@@ -572,6 +577,10 @@ nothing:
 ```
 the resolution drops 1 line of 1a2b3c4 "fixup! feat: page size" that the old tip has: src/state.ts:13
 ```
+
+The refusal names the commit each lost line's own hunk needs, the hunks of one
+commit together over the command that makes the fixup, and none for a line
+whose hunk it cannot tell one of.
 
 Fix the resolution, `git add` it and resume again. `--allow-dropped` goes on
 when the drop is meant; the fold's content check at the end still holds the
