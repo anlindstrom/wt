@@ -977,6 +977,10 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 			req.Edit = &e2
 		}
 	}
+	editing, err := d.isEdit(p)
+	if err != nil {
+		return d.fail(err)
+	}
 	switch {
 	case p.Command == "break":
 		// The loop takes the break as a run would: a lift's break before a
@@ -991,7 +995,7 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 		}
 		d.recheck = true
 		return d.drive(nil)
-	case d.isEdit(p):
+	case editing:
 		// The edit stop: what HEAD is now is what the person made of the
 		// commit, which the rest of the line is replayed onto and the
 		// content check holds the line to. A check of the commit runs
@@ -1200,7 +1204,7 @@ func editTodo(temp func(pattern string) (string, func(), error), wtPath, script 
 }
 
 func (d *driver) verifyFinished() error {
-	return VerifyFinished(d.req.Path, d.req.Branch, d.work(), d.req.Onto, d.old, d.req.Total)
+	return VerifyFinished(d.req.Path, d.req.Branch, d.work(), d.req.Onto, d.old, d.req.Total, d.req.Edit)
 }
 
 // VerifyFinished proves a rebase nobody is in the middle of actually
@@ -1208,12 +1212,13 @@ func (d *driver) verifyFinished() error {
 // branch, onto an ancestor of HEAD, HEAD moved off old, the branch's last
 // move made from old, and no more commits on top of onto than the total
 // the run set out to replay (fewer is a pick dropped as empty; zero means
-// the total is not known and is not checked). A rebase finished from any
+// the total is not known and is not checked), besides those edit says were
+// added at its edit stop and the line has. A rebase finished from any
 // other tip, or with a commit made inside it, carries commits the run
 // never made, and certifying it would let a later undo discard them. work
 // is the name the refusals give undo. Resume checks it itself; a caller
 // that must refuse before it takes a lock checks it first.
-func VerifyFinished(wtPath, branch, work, onto, old string, total int) error {
+func VerifyFinished(wtPath, branch, work, onto, old string, total int, edit *EditStop) error {
 	restart := WayOut(Way{Work: work, Plan: true, Rebasing: true, Restart: true})
 	aborted := WayOut(Way{Work: work, Plan: true, Aborted: true})
 	moved := WayOut(Way{Work: work, Plan: true, Moved: true})
@@ -1265,7 +1270,24 @@ func VerifyFinished(wtPath, branch, work, onto, old string, total int) error {
 	if err != nil {
 		return fmt.Errorf("counting %s..HEAD: %w", git.ShortID(onto, 7), err)
 	}
-	if n > total {
+	added := 0
+	if edit.passed() {
+		_, at, err := edit.MadeOn(wtPath, onto, "HEAD")
+		if err != nil {
+			return err
+		}
+		if _, why, err := edit.Added(wtPath); err != nil {
+			return err
+		} else if why == "" {
+			// The first of them stands where the stopped commit did.
+			for _, sha := range at[1:] {
+				if sha != "" {
+					added++
+				}
+			}
+		}
+	}
+	if n > total+added {
 		return fmt.Errorf("%s carries %d commits on top of what the run rebased onto, and the run set out to replay %d: something was committed inside the rebase; %s", branch, n, total, moved)
 	}
 	return nil
@@ -1520,7 +1542,10 @@ func (d *driver) drive(err error) (Result, error) {
 			}
 			stop.Files = append(stop.Files, r.Outcome)
 		}
-		edit := d.isEdit(p)
+		edit, eerr := d.isEdit(p)
+		if eerr != nil {
+			return d.fail(eerr)
+		}
 		var lifts []FileOutcome
 		var lerr error
 		if !edit || d.liftMarked(d.req.Edit.Commit) {
@@ -1734,7 +1759,7 @@ func (d *driver) reportReplay() {
 		// The edit reports the commit it amended and the commits the amend
 		// emptied, which the rebase dropped on purpose.
 		in.Skip = []string{e.Commit}
-		emptied, err := Emptied(d.req.Path, e.Commit, d.old, d.req.Onto, d.res.NewTip)
+		emptied, err := Emptied(d.req.Path, *e, d.old, d.req.Onto, d.res.NewTip)
 		if err != nil {
 			d.noteUnread(err)
 			return

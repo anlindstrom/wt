@@ -224,6 +224,9 @@ type CompleteInput struct {
 	// runs them whatever the rebase changed: wt sync steps.
 	Steps      map[string]bool
 	ForceSteps bool
+	// KeepHandover leaves the handover for the caller to remove, once what
+	// it does after this is done.
+	KeepHandover bool
 }
 
 // CompleteRun is what run and resume both do once a rebase has finished: the
@@ -271,8 +274,10 @@ func CompleteRun(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTra
 	if err != nil {
 		return head, ran, err
 	}
-	if err := wtsync.RemovePlan(gitDir); err != nil {
-		return head, ran, err
+	if !in.KeepHandover {
+		if err := wtsync.RemovePlan(gitDir); err != nil {
+			return head, ran, err
+		}
 	}
 	fmt.Fprintf(w, "  ↩ %s\n", wtsync.WayOut(wtsync.Way{Work: work, Result: true, Safety: git.ShortID(in.Res.OldTip, 7)}))
 	return head, ran, nil
