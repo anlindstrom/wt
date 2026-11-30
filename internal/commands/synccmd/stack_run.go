@@ -78,6 +78,7 @@ func (r *RunPlan) readStack() error {
 		}
 		r.folds = wtsync.TargetsOf(pairs)
 		r.gaps, r.gapsRead = syncrun.ContextGaps(dir, line, r.folds, s, r.cfg, r.target == nil)
+		wtsync.OfferByGit(dir, line.Commits, r.trunkSHA, r.gaps)
 		r.gapsUnchecked = s.ContextUnchecked
 		r.noted = wtsync.Noted(s.Fixups.Outcomes)
 	}

@@ -2627,7 +2627,8 @@ merge clean is looked at hunk by hunk. The trees are the line's own, before any
 move onto `--onto`'s ref.
 
 A stop at such a fixup says the same in its plan and output, and suggests
-`wt sync undo <work>` and moving that hunk into a fixup of `needs`. A
+`wt sync undo <work>` and moving that hunk into a fixup of `needs` (`wt sync fixup <needs>`, or the `git commit` the stop prints for a commit trunk
+already has). A
 `wt sync resume` there refuses a resolution that drops lines of the fixup the
 old tip has and no later commit brings (`--allow-dropped` goes on past it): the
 participant is `refused`, with the lines in `reason`.

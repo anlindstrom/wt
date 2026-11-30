@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-11-30 08:04 — a fold holds its fixups to the commits they were read to name
+
+`--stack --autosquash` refuses, moving nothing, when a tag or ref a fixup names moves before it
+rebases. A resume no longer reads those names in the main checkout, and the way out of a moved
+hunk is `wt sync fixup <commit>`, which works where two commits share a subject.
+
 ## 2026-11-28 16:37 — a fold closes each fixup it could not analyse
 
 A run or resume of `--stack --autosquash` ends with one line per fixup that was `not analysed` or

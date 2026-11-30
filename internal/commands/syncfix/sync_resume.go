@@ -627,6 +627,7 @@ func (r *resume) rebase() (wtsync.Result, error) {
 // recorded. No name is resolved here, where HEAD is not the line's.
 func (r *resume) fixupContext(rec *wtsync.StackRecord) ([]wtsync.ContextGap, []string) {
 	if c := rec.Context; c != nil {
+		wtsync.OfferByGit(r.ctx.Repo.MainRoot, rec.Line.Commits, r.st.Trunk, c.Gaps)
 		return c.Gaps, c.Unchecked
 	}
 	var why string
@@ -636,6 +637,7 @@ func (r *resume) fixupContext(rec *wtsync.StackRecord) ([]wtsync.ContextGap, []s
 	} else {
 		gaps, unchecked, err := syncrun.ContextGapsOf(r.ctx.Repo.MainRoot, rec.Line.Commits, rec.FoldTargets, r.cfg)
 		if err == nil {
+			wtsync.OfferByGit(r.ctx.Repo.MainRoot, rec.Line.Commits, r.st.Trunk, gaps)
 			return gaps, unchecked
 		}
 		why = "which fixups lack their context could not be read: " + err.Error()
@@ -997,15 +999,50 @@ func (r *resume) checkDropped() error {
 		fmt.Fprintf(r.w, "  ⚠ --allow-dropped: %s; going on as resolved\n", line)
 		return nil
 	}
-	// A commit to move the hunk to is named only where no gap here is in
-	// doubt.
 	back := "puts everything back"
-	if !slices.ContainsFunc(wtsync.GapsAt(st.Context, p.Commit), func(g wtsync.ContextGap) bool { return g.Doubt != "" }) {
-		back = "and move that hunk into a fixup of " + git.ShortID(fixup.Needs, 7)
+	gaps := wtsync.GapsAt(st.Context, p.Commit)
+	// A handover an older wt saved names no git command.
+	rec, ok, err := wtsync.ReadStackRecord(r.ctx.Repo.MainRoot, st.Epoch)
+	if err != nil {
+		return cannot(err)
+	} else if ok {
+		wtsync.OfferByGit(r.ctx.Repo.MainRoot, rec.Line.Commits, st.Trunk, gaps)
+	}
+	to, err := wtsync.DroppedGaps(r.target.Path, fixup.Fixup, drops, gaps)
+	if err != nil {
+		fmt.Fprintf(r.w, "  note: which commit the dropped lines need could not be read: %v\n", err)
+	}
+	if moves := movesOf(to); moves != "" {
+		back = "and " + moves
 	}
 	return fmt.Errorf("%s: %s, and no later commit brings them; nothing is resumed: put them in the resolution, git add it and wt sync resume %s, "+
 		"or wt sync undo %s %s; --allow-dropped goes on when the drop is meant",
 		name, line, name, name, back)
+}
+
+// movesOf says where the hunks of gaps go, those of one commit together under
+// the command that makes its fixup; "" for none.
+func movesOf(gaps []wtsync.ContextGap) string {
+	var moves []string
+	for i, g := range gaps {
+		same := func(o wtsync.ContextGap) bool { return o.Needs == g.Needs }
+		if slices.ContainsFunc(gaps[:i], same) {
+			continue
+		}
+		var at []string
+		for _, o := range gaps[i:] {
+			if same(o) {
+				at = append(at, o.Path+":"+o.Lines)
+			}
+		}
+		hunks, them := "hunk", "it"
+		if len(at) > 1 {
+			hunks, them = "hunks", "them"
+		}
+		moves = append(moves, fmt.Sprintf("move the %s at %s into a fixup of %s (stage %s, then %s)",
+			hunks, strings.Join(at, ", "), git.ShortID(g.Needs, 7), them, g.Command()))
+	}
+	return strings.Join(moves, ", and ")
 }
 
 // finishStack checks and moves the layers of a stack held on the line, when

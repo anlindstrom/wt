@@ -175,7 +175,7 @@ func TestFoldNamesTheFixupsAheadOfTheirContext(t *testing.T) {
 		}
 	}
 	retarget := "not a resolution: wt sync undo tmp/ctx, then move that hunk of " + git.ShortID(s.Commits[gittest.CtxFixState], 7) +
-		" into a fixup of " + git.ShortID(s.Commits[gittest.CtxOpen], 7)
+		" into a fixup of " + git.ShortID(s.Commits[gittest.CtxOpen], 7) + " (stage it, then wt sync fixup " + s.Commits[gittest.CtxOpen] + ")"
 	if after := out[max(stop, 0):]; !strings.Contains(after, want[0]) || !strings.Contains(after, retarget) {
 		t.Errorf("run: the stop does not say why and how out:\n%s", after)
 	}
