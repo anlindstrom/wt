@@ -36,6 +36,67 @@ type ContextGap struct {
 	// Applies is set when the fold in place applies the fixup, so only
 	// another run may stop at the gap. Not in --json.
 	Applies bool `json:"applies,omitempty"`
+	// ByGit is the command that makes a fixup of Needs where wt sync fixup
+	// does not take it (OfferByGit), "" elsewhere. Not in --json.
+	ByGit string `json:"byGit,omitempty"`
+}
+
+// Command is what commits the staged changes as a fixup of Needs.
+func (g ContextGap) Command() string {
+	if g.ByGit != "" {
+		return g.ByGit
+	}
+	return "wt sync fixup " + g.Needs
+}
+
+// OfferByGit gives a gap the git command that makes a fixup of its Needs where
+// wt sync fixup would not: it reads the line from trunk, and a fold onto an
+// older branch replays commits trunk has too, so that command takes none of
+// them, and may write a subject one of them shares. commits is the line the
+// fold read, oldest first. A gap no command can be given for is put in doubt.
+func OfferByGit(dir string, commits []string, trunk string, gaps []ContextGap) {
+	if len(commits) == 0 || len(gaps) == 0 {
+		return
+	}
+	// The line wt sync fixup reads.
+	var above []string
+	listed, readErr := gitEnv(dir, nil, nil, "rev-list", commits[len(commits)-1], "--not", trunk, "--")
+	if readErr == nil {
+		off := map[string]bool{}
+		for _, c := range strings.Fields(listed) {
+			off[c] = true
+		}
+		for _, c := range commits {
+			if off[c] {
+				above = append(above, c)
+			}
+		}
+	}
+	for i := range gaps {
+		g := &gaps[i]
+		at := slices.Index(commits, g.Needs)
+		if g.Doubt != "" || at < 0 {
+			continue
+		}
+		subject, why, err := "", "", readErr
+		if err == nil {
+			subject, why, err = FixupSubject(dir, commits, at)
+		}
+		if n := slices.Index(above, g.Needs); err == nil && why == "" && n >= 0 {
+			var narrow, no string
+			if narrow, no, err = FixupSubject(dir, above, n); err == nil && no == "" && narrow == subject {
+				continue
+			}
+		}
+		switch {
+		case err != nil:
+			g.Doubt = "wt cannot tell what makes a fixup of the commit it needs: " + kitOneLine(err.Error())
+		case why != "":
+			g.Doubt = why
+		default:
+			g.ByGit = "git commit -m " + shellQuote(subject)
+		}
+	}
 }
 
 // Line is what a person is told about the gap.
@@ -50,8 +111,8 @@ func (g ContextGap) Retarget(work string) string {
 	if g.Doubt != "" {
 		return fmt.Sprintf("not a resolution: wt sync undo %s puts everything back; no retarget is offered: %s", work, g.Doubt)
 	}
-	return fmt.Sprintf("not a resolution: wt sync undo %s, then move that hunk of %s into a fixup of %s (git commit --fixup=%s) and run again",
-		work, git.ShortID(g.Fixup, 7), git.ShortID(g.Needs, 7), git.ShortID(g.Needs, 7))
+	return fmt.Sprintf("not a resolution: wt sync undo %s, then move that hunk of %s into a fixup of %s (stage it, then %s) and run again",
+		work, git.ShortID(g.Fixup, 7), git.ShortID(g.Needs, 7), g.Command())
 }
 
 // GapsAt is the gaps of the fold commit c, matched by id or by a prefix of
@@ -106,8 +167,9 @@ type NotedFixup struct {
 // NotedFixups is the fixups of a fold its run closes.
 type NotedFixups struct {
 	Fixups []NotedFixup `json:"fixups"`
-	// Doubt is why none of them can be verified: what the analysis read could
-	// not be held to what the run rebases.
+	// Doubt is why none of them can be verified. Only a record of an older wt,
+	// which ran on past a fixup that named another commit than analysed, has
+	// it.
 	Doubt string `json:"doubt,omitempty"`
 }
 
@@ -148,13 +210,19 @@ type FixupAnalysis struct {
 // another base. Nothing but objects in the store is written: no ref, no index
 // and no worktree. An error means nothing was analysed.
 func AnalyseFixups(dir string, commits []string, cfg *Config) (FixupAnalysis, error) {
-	a, _, err := analyseFixups(dir, commits, cfg, false)
+	return AnalyseFolds(dir, commits, nil, cfg)
+}
+
+// AnalyseFolds is AnalyseFixups with what each fixup names already read, as
+// targets has it, and no name resolved in dir; nil targets reads them there.
+func AnalyseFolds(dir string, commits []string, targets FoldTargets, cfg *Config) (FixupAnalysis, error) {
+	a, _, err := analyseFixups(dir, commits, targets, cfg, false)
 	return a, err
 }
 
 // analyseFixups is AnalyseFixups with the replay it made, which with toTip
 // goes on to the line's last commit instead of ending at the last fold target.
-func analyseFixups(dir string, commits []string, cfg *Config, toTip bool) (FixupAnalysis, foldReplay, error) {
+func analyseFixups(dir string, commits []string, targets FoldTargets, cfg *Config, toTip bool) (FixupAnalysis, foldReplay, error) {
 	var none FixupAnalysis
 	var run foldReplay
 	if len(commits) == 0 {
@@ -176,7 +244,11 @@ func analyseFixups(dir string, commits []string, cfg *Config, toTip bool) (Fixup
 	}
 	targetOf := map[int]int{} // the commit each fixup folds into
 	for i, e := range all {
-		if j, ok := foldTarget(dir, all[:i], e.subject, index); ok {
+		if targets == nil {
+			if j, ok := foldTarget(dir, all[:i], e.subject, index); ok {
+				targetOf[i] = j
+			}
+		} else if j, ok := index[targets[e.sha]]; ok && j < i {
 			targetOf[i] = j
 		}
 	}
@@ -553,7 +625,7 @@ func replayFold(dir string, all []lineCommit, targetOf map[int]int, cfg *Config,
 	}
 	order := foldOrder(all, targetOf, first, last)
 	r.first, r.order = first, order
-	if r.replayedLine, r.stop, r.conflicted, err = replayCommits(dir, all, order, start); err != nil {
+	if r.replayedLine, r.stop, r.conflicted, err = replayCommits(dir, all, targetOf, order, start); err != nil {
 		return r, err
 	}
 	if r.stop >= 0 {
@@ -608,7 +680,7 @@ func foldOrder(all []lineCommit, targetOf map[int]int, first, last int) []int {
 // replayCommits replays the commits order names, a foldOrder, onto the tree
 // start (replayLine): what came of it, the commit it conflicts at, -1 when
 // none, and the files of that conflict.
-func replayCommits(dir string, all []lineCommit, order []int, start string) (replayedLine, int, []string, error) {
+func replayCommits(dir string, all []lineCommit, targetOf map[int]int, order []int, start string) (replayedLine, int, []string, error) {
 	in := slices.Sorted(slices.Values(order))
 	line := make([]moveCommit, len(in))
 	for k, i := range in {
@@ -616,7 +688,13 @@ func replayCommits(dir string, all []lineCommit, order []int, start string) (rep
 	}
 	stop := -1
 	var conflicted []string
-	res, _, err := replayLine(dir, line, nil, replayFrom{tree: start,
+	targets := FoldTargets{}
+	for _, i := range in {
+		if j, ok := targetOf[i]; ok {
+			targets[all[i].sha] = all[j].sha
+		}
+	}
+	res, _, err := replayLine(dir, line, nil, replayFrom{tree: start, targets: targets,
 		conflict: func(k int, conflicts []Conflict) string {
 			stop = in[k]
 			for _, c := range conflicts {
@@ -1150,11 +1228,11 @@ func foldMatches(dir string, earlier []lineCommit, name string, index map[string
 }
 
 // hunk is one hunk of a fixup's diff: the lines its change needs before it
-// (context and removed lines, in order), and the lines of the fixup's own
-// file it adds, or where it removes, for a person to find it.
+// (context and removed lines, in order), the lines it adds, and the lines of
+// the fixup's own file it adds, or where it removes, for a person to find it.
 type hunk struct {
-	before     []string
-	first, end int
+	before, added []string
+	first, end    int
 }
 
 func (h hunk) lines() string {
@@ -1205,6 +1283,7 @@ func parseHunks(diff string) []hunk {
 				h.first, h.end = newLine, newLine
 			}
 		case '+':
+			h.added = append(h.added, l[1:])
 			if h.first == 0 {
 				h.first = newLine
 			}
@@ -1278,6 +1357,9 @@ type HunkDrop struct {
 	N     int
 	// Binary is a binary file whose change the resolution left out.
 	Binary bool
+	// path is the file as the fixup has it, and text the lines dropped.
+	path string
+	text []string
 }
 
 // ResolutionDrops is what the resolution of a stop at fixup leaves out of
@@ -1480,6 +1562,7 @@ func textDrop(wtPath, fixup, oldTip, p, at string, later []string, names map[str
 		}
 		short[l] = missing
 	}
+	dropped := slices.Sorted(maps.Keys(short))
 	why := ""
 	if common > 0 {
 		why = fmt.Sprintf("%s: %s with no letter or digit (blank lines, braces) may be dropped; too common to tell, not checked", at, plural(common, "line"))
@@ -1497,7 +1580,48 @@ func textDrop(wtPath, fixup, oldTip, p, at string, later []string, names map[str
 			n++
 		}
 	}
-	return &HunkDrop{Path: at, Lines: lineRanges(at1), N: n}, why, nil
+	return &HunkDrop{Path: at, Lines: lineRanges(at1), N: n, path: p, text: dropped}, why, nil
+}
+
+// DroppedGaps is, of the gaps of the stop at fixup, those whose hunks add
+// lines drops lost, each hunk once: where each lost line goes. A
+// line also added by a hunk with no gap or a gap in doubt, or by hunks that
+// need different commits, is sent nowhere.
+func DroppedGaps(wtPath, fixup string, drops []HunkDrop, gaps []ContextGap) ([]ContextGap, error) {
+	var out []ContextGap
+	for _, d := range drops {
+		if d.Binary {
+			continue
+		}
+		hunks, err := fixupHunks(wtPath, fixup, d.path)
+		if err != nil {
+			return nil, err
+		}
+		for _, line := range d.text {
+			var owners []ContextGap
+			known := true
+			for _, h := range hunks {
+				if !slices.Contains(h.added, line) {
+					continue
+				}
+				i := slices.IndexFunc(gaps, func(g ContextGap) bool { return g.Path == d.path && g.Lines == h.lines() && g.Doubt == "" })
+				if i < 0 {
+					known = false
+					break
+				}
+				owners = append(owners, gaps[i])
+			}
+			if !known || len(owners) == 0 || slices.ContainsFunc(owners, func(g ContextGap) bool { return g.Needs != owners[0].Needs }) {
+				continue
+			}
+			for _, o := range owners {
+				if !slices.ContainsFunc(out, func(g ContextGap) bool { return g.Path == o.Path && g.Lines == o.Lines }) {
+					out = append(out, o)
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 // binaryDrop is whether the resolution drops fixup's change to the binary

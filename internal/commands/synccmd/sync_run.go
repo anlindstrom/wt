@@ -248,12 +248,10 @@ type RunPlan struct {
 	// became of them, and unverified why one it ends without closing is.
 	noted      []wtsync.NotedFixup
 	unverified string
-	// doubt is why a finished run cannot verify any of noted.
-	doubt string
 	// gapsRead is whether the analysis of gaps ran, and folds what each
-	// fixup named when it did.
+	// fixup names, as it and the rebase take them.
 	gapsRead bool
-	folds    []wtsync.FoldPair
+	folds    wtsync.FoldTargets
 	// stackBroken is why the layers of a finished --stack rebase are not
 	// moved: their plan could not be recorded.
 	stackBroken string
@@ -1197,6 +1195,9 @@ func (r *RunPlan) rebaseOne(b string) {
 		// must still be what was read, or every marker would be planned
 		// against commits that are not there.
 		why := r.lineMoved(b, p.wt.Path)
+		if why == "" {
+			why = r.retargeted(b, req)
+		}
 		if rerr != nil {
 			why = "the stack's record could not be written: " + rerr.Error() + "; nothing is rebased"
 		}
@@ -1211,7 +1212,7 @@ func (r *RunPlan) rebaseOne(b string) {
 			return
 		}
 	}
-	req.Closes = len(r.noted) > 0 && r.doubt == ""
+	req.Closes = len(r.noted) > 0
 	timed := wtsync.NewTimings()
 	req.Timings = timed
 	r.opts.Journal.TrackTimings(b, timed)
@@ -1425,7 +1426,7 @@ func (r *RunPlan) request(b string, p *participant) (req wtsync.Request, ontoLab
 	}
 	inPlace := false
 	if st := r.opts.Stack; st != nil {
-		req.Stack = &wtsync.StackRequest{Line: r.line, Autosquash: st.Autosquash, Forks: wtsync.ForkPoints(r.sides)}
+		req.Stack = &wtsync.StackRequest{Line: r.line, Autosquash: st.Autosquash, Forks: wtsync.ForkPoints(r.sides), Folds: r.folds}
 		req.Gaps = r.gaps
 		// A fold is in place unless --onto names where the line goes; an
 		// edit always is.
@@ -1646,7 +1647,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		return
 	}
 	syncrun.CloseFold(w, syncrun.Closing{Main: ctx.Repo.MainRoot, Noted: r.noted, Line: r.line, Onto: onto, Res: res,
-		Stack: r.stack, Unverified: cmp.Or(r.unverified, r.doubt)})
+		Stack: r.stack, Unverified: r.unverified})
 	r.noted = nil
 	r.Rebased = append(r.Rebased, p.work)
 	if len(owed) > 0 {

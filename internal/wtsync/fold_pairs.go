@@ -11,6 +11,47 @@ type FoldPair struct {
 	FixupAt, TargetAt     int
 }
 
+// FoldTargets is the commit each fold commit of a line names, by full ids:
+// its direct target, which for a fixup of a fixup is that fixup. A fold whose
+// name finds no one commit has none.
+type FoldTargets map[string]string
+
+// TargetsOf is the targets pairs name, never nil.
+func TargetsOf(pairs []FoldPair) FoldTargets {
+	targets := FoldTargets{}
+	for _, p := range pairs {
+		targets[p.Fixup] = p.Target
+	}
+	return targets
+}
+
+// listedAfter is where git's autosquash lists each fold of commits, a line
+// oldest first, as the commit it comes right after, with the commits of skip
+// taken out: a fold goes behind the last fold already put on its target, or
+// behind the target, ahead of whatever followed there.
+func (t FoldTargets) listedAfter(commits []string, skip map[string]bool) map[string]string {
+	next, last := map[string]string{}, map[string]string{}
+	for _, c := range commits {
+		target, ok := t[c]
+		if !ok || skip[c] {
+			continue
+		}
+		at, ok := last[target]
+		if !ok {
+			at = target
+		}
+		if n, ok := next[at]; ok {
+			next[c] = n
+		}
+		next[at], last[target] = c, c
+	}
+	after := map[string]string{}
+	for before, c := range next {
+		after[c] = before
+	}
+	return after
+}
+
 // FoldPairs is every fold commit among commits, oldest first, with the
 // commit a fold of the line makes it part of. A fold whose name finds no
 // commit, or more than one, has no pair: the run refuses those itself.

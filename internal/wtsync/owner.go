@@ -315,7 +315,7 @@ func followsTip(dir, branch, name string) (bool, error) {
 // declaration cfg a run reads.
 func ProbeFold(dir string, cfg *Config, p Prospect) (Probe, error) {
 	commits := p.Line.Commits
-	a, run, err := analyseFixups(dir, commits, cfg, true)
+	a, run, err := analyseFixups(dir, commits, nil, cfg, true)
 	if err != nil {
 		return Probe{Needs: -1}, err
 	}

@@ -67,7 +67,7 @@ func newSyncResumeCmd() *cobra.Command {
 			"At a stop of a fold (--stack --autosquash) at a fixup moved ahead of its\n" +
 			"context, written above the commits that add what it changes, the plan\n" +
 			"says so and suggests wt sync undo and moving the hunk into a fixup of the\n" +
-			"commit it names. Before anything replays this checks the fixup line by\n" +
+			"commit it names, made with the command it prints. Before anything replays this checks the fixup line by\n" +
 			"line: for each line it adds, your resolution plus what the commits still\n" +
 			"to be replayed add and remove must give as many copies as the old tip\n" +
 			"has, renames followed; a binary file is compared by blob. A resolution\n" +

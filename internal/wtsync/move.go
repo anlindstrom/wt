@@ -430,6 +430,9 @@ func applyPart(dir, tree, patch string) (string, bool, error) {
 type replayFrom struct {
 	// tree is what the line's first commit is replayed onto.
 	tree string
+	// targets is what each fold commit names, when already read; nil resolves
+	// the names in dir.
+	targets FoldTargets
 	// skip is the commits the rebase leaves out of its list.
 	skip map[string]bool
 	// conflict is why the commit all[i], which does not merge clean, refuses.
@@ -473,7 +476,14 @@ func replayLine(dir string, all []moveCommit, moves []PartMove, from replayFrom)
 		if !isFold(c.subject) {
 			continue
 		}
-		if j, ok := foldTarget(dir, lc[:i], c.subject, index); ok {
+		var j int
+		var ok bool
+		if from.targets == nil {
+			j, ok = foldTarget(dir, lc[:i], c.subject, index)
+		} else {
+			j, ok = index[from.targets[c.sha]]
+		}
+		if ok {
 			folds[j] = append(folds[j], i)
 			isFoldOf[i] = true
 		}
