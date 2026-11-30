@@ -383,7 +383,7 @@ func (u *undo) movedRefusal(s Safety, want, tip string) error {
 	st, stateOK := u.states[s.Branch]
 	if stateOK && !u.aborting[s.Branch] {
 		wt := u.byBranch[s.Branch]
-		if VerifyFinished(wt.Path, s.Branch, cmp.Or(st.Work, s.Branch), st.Onto, st.OldTip, st.Total) == nil {
+		if st.Settle != nil || VerifyFinished(wt.Path, s.Branch, cmp.Or(st.Work, s.Branch), st.Onto, st.OldTip, st.Total, st.Edit) == nil {
 			return fmt.Errorf("%s: %s; nothing undone", s.Branch, WayOut(Way{Work: cmp.Or(st.Work, s.Branch), Path: wt.Path, Plan: true, Finished: true}))
 		}
 	}
@@ -739,7 +739,7 @@ func (u *undo) noPlanFinished(s Safety) bool {
 	if !stateOK || !wtOK || u.aborting[s.Branch] {
 		return false
 	}
-	return VerifyFinished(wt.Path, s.Branch, cmp.Or(st.Work, s.Branch), st.Onto, st.OldTip, st.Total) == nil
+	return VerifyFinished(wt.Path, s.Branch, cmp.Or(st.Work, s.Branch), st.Onto, st.OldTip, st.Total, st.Edit) == nil
 }
 
 // editKept says whether an undo of the handover st, of a --stack --edit run,

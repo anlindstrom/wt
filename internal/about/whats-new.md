@@ -10,6 +10,12 @@ would want read out to them; the full story is in git history.
 rebases. A resume no longer reads those names in the main checkout, and the way out of a moved
 hunk is `wt sync fixup <commit>`, which works where two commits share a subject.
 
+## 2026-11-30 07:58 — commits added at a `--stack --edit` stop are carried
+
+They join the stopped commit's layer, also when picked with `git cherry-pick A B`, and the end names
+them. A refused run now keeps each layer's end beside the kept line, prints each layer's old tip and
+that end, and the command that removes what was kept.
+
 ## 2026-11-28 16:37 — a fold closes each fixup it could not analyse
 
 A run or resume of `--stack --autosquash` ends with one line per fixup that was `not analysed` or

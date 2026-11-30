@@ -125,6 +125,10 @@ type State struct {
 	// that stop: HEAD the commit, for a person to amend.
 	Edit   *EditStop `json:"edit,omitempty"`
 	AtEdit bool      `json:"at_edit,omitempty"`
+	// Settle is set once the rebase of a --stack --edit run and the steps
+	// after it have finished, before its layers are settled: a resume goes
+	// straight on to them.
+	Settle *Settling `json:"settle,omitempty"`
 	// EachCommit is where the run's each_commit checks run: all, tips or
 	// off. Empty, as in a sidecar written before the flag existed, is all.
 	EachCommit string `json:"each_commit,omitempty"`
@@ -146,6 +150,17 @@ type State struct {
 	// NoPush says the run was started with --no-push, or a resume of it
 	// was: no resume of the run pushes unless --push is given on it.
 	NoPush bool `json:"no_push,omitempty"`
+}
+
+// Settling is a finished --stack --edit rebase whose layers are still to be
+// settled.
+type Settling struct {
+	// NewTip is where the rebase left the line, and Head where the steps
+	// after it did.
+	NewTip string `json:"new_tip"`
+	Head   string `json:"head"`
+	// Owed is the steps and checks the run still owes.
+	Owed []string `json:"owed,omitempty"`
 }
 
 // StopResolution is one path a person resolved at a conflict stop: the commit
@@ -358,7 +373,7 @@ func renderEditPlan(in PlanInput) string {
 
 // EditStopLine is what a person is told at the stop --edit asked for.
 func EditStopLine(work, commit, subject string) string {
-	return fmt.Sprintf("%s needs you. stopped at %s %q to edit · amend it (git commit --amend), then wt sync resume %s (or wt sync undo %s)",
+	return fmt.Sprintf("%s needs you. stopped at %s %q to edit · amend it (git commit --amend) or commit on top of it, then wt sync resume %s (or wt sync undo %s)",
 		work, git.ShortID(commit, 7), oneLinePlan(subject), work, work)
 }
 

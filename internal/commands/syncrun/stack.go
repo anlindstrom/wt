@@ -187,6 +187,9 @@ type Stack struct {
 	work  string
 	// epoch is the run's, for the record a push left for later is kept under.
 	epoch int64
+	// Unkept says what a refused edit run's line came to is not all kept, so
+	// the run is left for a resume to keep it.
+	Unkept bool `json:"-"`
 	// kept is the record KeepStackPush wrote for this run, for SettleStackPush.
 	kept *wtsync.PushRecord
 	// nowhere is, for each moved layer nothing says where to push, the
@@ -281,6 +284,10 @@ type StackEdit struct {
 	Amended string        `json:"amended"`
 	Paths   []string      `json:"paths"`
 	Emptied []StackCommit `json:"emptied"`
+	// added is the commits made on top of the stopped one, or of what
+	// replaced it, and addedTo the layer they joined.
+	added   []addedCommit
+	addedTo string
 }
 
 // StackCommit is one commit of the line: its id and its subject.
@@ -606,6 +613,9 @@ func layerState(l StackLayer) string {
 // StackFinish is what FinishStack needs: the run's record, the rebase's
 // result, what it rebased onto, and how to move.
 type StackFinish struct {
+	// Head is the tip the rebase and the steps after it left, "" when the
+	// worktree's HEAD says it.
+	Head   string
 	Record *wtsync.StackRecord
 	OldTip string // the line's tip before the rebase
 	NewTip string // the line's tip after it, before any deferred step
@@ -653,6 +663,8 @@ type StackFinish struct {
 // tree guard's strictness depends on it), and the fold's report inputs. No
 // field has a default.
 type StackFinishCaller struct {
+	// Head is StackFinish.Head.
+	Head      string
 	OldTip    string
 	Own       *wtsync.Own
 	Stopped   []string
@@ -670,7 +682,7 @@ type StackFinishCaller struct {
 // the rebase and the sessions listed after it say, and c what only the caller
 // knows.
 func StackFinishFor(rec *wtsync.StackRecord, res wtsync.Result, cfg *wtsync.Config, now time.Time, listed []agents.Agent, listErr error, c StackFinishCaller) StackFinish {
-	return StackFinish{Record: rec, OldTip: c.OldTip, NewTip: res.NewTip,
+	return StackFinish{Head: c.Head, Record: rec, OldTip: c.OldTip, NewTip: res.NewTip,
 		Onto: rec.Onto, Own: c.Own, Listed: listed, ListErr: listErr, Force: rec.Force, Now: now, AfterMove: c.AfterMove, Between: c.Between,
 		Folds: FoldPaths(cfg), Stopped: c.Stopped, Resolved: c.Resolved, Fixed: c.Fixed, Dropped: res.Emptied, Confirmed: c.Confirmed, Gaps: c.Gaps, Unchecked: c.Unchecked}
 }
@@ -765,13 +777,18 @@ type stackFinisher struct {
 func (f *stackFinisher) refuse(why string) (*Stack, string, error) {
 	w, s, rec, main := f.w, f.s, f.rec, f.main
 	if rec.Edit != nil {
-		why, s.Restored = wtsync.PutBackLine(main, rec, why)
+		why, s.Restored, s.Unkept = wtsync.PutBackLine(main, rec, f.in.Head, why)
+	}
+	if s.Unkept {
+		why += "; the run's record and marks stay, and wt sync resume " + rec.Work + " keeps it again"
 	}
 	fmt.Fprintf(w, "  ✗ no layer moved: %s\n", why)
 	s.Refusal = jsonout.Strp(why)
 	sidesNotMoved(w, s, "no layer moved, and no side branch")
-	if ferr := wtsync.ForgetStack(main, rec.Epoch); ferr != nil {
-		fmt.Fprintf(w, "  ✗ the stack's record could not be removed (%v): wt sync undo %s removes it\n", ferr, rec.Work)
+	if !s.Unkept {
+		if ferr := wtsync.ForgetStack(main, rec.Epoch); ferr != nil {
+			fmt.Fprintf(w, "  ✗ the stack's record could not be removed (%v): wt sync undo %s removes it\n", ferr, rec.Work)
+		}
 	}
 	return s, "no layer moved", nil
 }
@@ -848,7 +865,7 @@ func (f *stackFinisher) followDrops(plans []wtsync.LayerPlan) []wtsync.LayerPlan
 func (f *stackFinisher) follow(plans []wtsync.LayerPlan) ([]wtsync.LayerPlan, error) {
 	rec, main, in := f.rec, f.main, f.in
 	if rec.Edit != nil {
-		return wtsync.ReconcileEdit(main, in.Onto, plans, *rec.Edit)
+		return wtsync.ReconcileEdit(main, in.Onto, in.NewTip, plans, *rec.Edit)
 	}
 	got, err := wtsync.ApplyDrops(main, in.Onto, plans, in.Dropped, in.Confirmed)
 	if err != nil {
