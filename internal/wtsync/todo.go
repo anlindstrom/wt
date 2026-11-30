@@ -3,6 +3,8 @@ package wtsync
 import (
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -52,6 +54,9 @@ type todoPlan struct {
 	// as a fold target does, so it is checked where it stands and not only
 	// at its layer's tip. Full ids.
 	sources []string
+	// folds is the order of an autosquash run's folds, which git's list is
+	// held to; nil holds it to nothing.
+	folds *foldList
 }
 
 // stackMarks is where a run rebasing a stack held on one line puts each
@@ -76,8 +81,21 @@ type stackMarks struct {
 	forks      int
 }
 
+// foldList is what git's list of an autosquash run is held to: after is, for
+// each fold the run replays, the commit it must be listed right after, and
+// skip the commits the run does not replay, whose lines say nothing.
+type foldList struct {
+	after map[string]string
+	skip  map[string]bool
+}
+
+// foldsRefused is the file the sequence editor at script leaves when git's
+// list folds otherwise than expected: the fold, the commit it was expected
+// right after and the one it is listed after, "-" for none.
+func foldsRefused(script string) string { return script + ".refused" }
+
 func (p todoPlan) edits() bool {
-	return p.liftPlan.edits() || len(p.checks) > 0 || p.stack.top > 0 || p.stops || p.edit != "" || p.final || len(p.moves) > 0 || len(p.sources) > 0
+	return p.folds != nil || p.liftPlan.edits() || len(p.checks) > 0 || p.stack.top > 0 || p.stops || p.edit != "" || p.final || len(p.moves) > 0 || len(p.sources) > 0
 }
 
 // todoEditor writes the script a run hands git as its sequence editor:
@@ -85,9 +103,9 @@ func (p todoPlan) edits() bool {
 // so the run sees HEAD before the pick is applied and stops after it; every
 // pick of a commit in drops is taken out, which is what git itself does
 // with a commit trunk already carries when the list is not asked to keep
-// them; and every pick of a commit in checks is followed by a break, after
-// the edit when it has one and after the fixup and squash lines folded into
-// it, where the run checks the commit as it stays; its break comes before a
+// them, with the fixup and squash lines listed behind it; and every pick of a
+// commit in checks is followed by a break, after the edit when it has one and
+// after the fixup and squash lines folded into it, where the run checks the commit as it stays; its break comes before a
 // layer marker already in the list, and a group is checked when its pick or
 // any fixup or squash folded into it is to be checked. With stack marks, each
 // layer's update-ref line goes after the last group of the layers up to it,
@@ -123,6 +141,9 @@ func todoEditor(w io.Writer, p todoPlan) {
 	fmt.Fprintln(w, "# wt sync: stop before and after the picks that may need a version lift,")
 	fmt.Fprintln(w, "# leave out the picks trunk already carries, stop after the picks to check,")
 	fmt.Fprintln(w, "# and mark where each layer of a stack ends")
+	if p.folds != nil {
+		verifyFolds(w, *p.folds)
+	}
 	fmt.Fprintf(w, "marks='%s'\n", strings.Join(p.marks, " "))
 	fmt.Fprintf(w, "drops='%s'\n", strings.Join(p.drops, " "))
 	fmt.Fprintf(w, "checks='%s'\n", strings.Join(p.checks, " "))
@@ -159,7 +180,8 @@ func todoEditor(w io.Writer, p todoPlan) {
 	fmt.Fprintln(w, `      rest=${line#* }; id=${rest%% *}; out=$line; check=; pre=`)
 	fmt.Fprintln(w, `      for m in $marks; do case "$m" in "$id"*) pre=1; out="edit $rest"; break ;; esac; done`)
 	fmt.Fprintln(w, `      case "$edit" in "$id"*) out="edit $rest" ;; esac`)
-	fmt.Fprintln(w, `      for m in $drops $moved; do case "$m" in "$id"*) out=""; break ;; esac; done`)
+	fmt.Fprintln(w, `      gone=; for m in $drops; do case "$m" in "$id"*) out=""; gone=1; break ;; esac; done`)
+	fmt.Fprintln(w, `      for m in $moved; do case "$m" in "$id"*) out=""; break ;; esac; done`)
 	fmt.Fprintln(w, `      for m in $checks; do case "$m" in "$id"*) check=1; break ;; esac; done`)
 	fmt.Fprintln(w, `      if [ -n "$out" ]; then`)
 	fmt.Fprintln(w, `        end_moves`)
@@ -174,7 +196,7 @@ func todoEditor(w io.Writer, p todoPlan) {
 	fmt.Fprintln(w, `        [ -z "$targets" ] || for m in $sources; do case "$m" in "$id"*) due=1; gc=1; pend=1; break ;; esac; done`)
 	fmt.Fprintln(w, `      fi ;;`)
 	fmt.Fprintln(w, `    "fixup "*|"squash "*)`)
-	fmt.Fprintf(w, "%s\n", `      fold_line "$line" ;;`)
+	fmt.Fprintf(w, "%s\n", `      [ -n "$gone" ] || fold_line "$line" ;;`)
 	fmt.Fprintf(w, "%s\n", `    "update-ref `+ForkMapPrefix+`"*) end_moves; close_group; printf '%s\n' "$line"; brk= ;;`)
 	fmt.Fprintf(w, "%s\n", `    "update-ref "*) end_moves; close_group 1; tipbreak; stop; printf '%s\n' "$line" ;;`)
 	fmt.Fprintf(w, "%s\n", `    "break"|"break "*) end_moves; close_group; printf '%s\n' "$line"; brk=1 ;;`)
@@ -186,6 +208,32 @@ func todoEditor(w io.Writer, p todoPlan) {
 	fmt.Fprintln(w, `if { [ -n "$tail" ] || [ -n "$final" ]; } && [ -z "$brk" ]; then printf 'break\n'; fi`)
 	fmt.Fprintln(w, `} > "$1.wt" && mv "$1.wt" "$1" && { [ -z "$copy" ] || cp "$1" "$copy"; } &&`)
 	fmt.Fprintf(w, "%s\n", `{ [ -z "$edit" ] || printf '%s\n' "$edit" > "$(dirname "$1")/wt-sync-edit"; }`)
+}
+
+// verifyFolds writes the part of the editor that reads git's list before it
+// changes it, and fails, so that git replays nothing, when a fold is not
+// listed right after the commit list has for it, or is listed as a pick.
+func verifyFolds(w io.Writer, list foldList) {
+	var expect []string
+	for fold, after := range list.after {
+		expect = append(expect, fold+"="+after)
+	}
+	slices.Sort(expect)
+	fmt.Fprintf(w, "expect='%s'\n", strings.Join(expect, " "))
+	fmt.Fprintf(w, "skip=' %s'\n", strings.Join(slices.Sorted(maps.Keys(list.skip)), " "))
+	fmt.Fprintf(w, "%s\n", `want_of() { want=-; for e in $expect; do case "$e" in "$1"*) want=${e#*=}; return 0 ;; esac; done; return 1; }`)
+	fmt.Fprintf(w, "%s\n", `refuse() { printf '%s %s %s\n' "$1" "$2" "$3" > "$0.refused"; exit 1; }`)
+	fmt.Fprintf(w, "%s\n", `prev=-`)
+	fmt.Fprintf(w, "%s\n", `while IFS= read -r line || [ -n "$line" ]; do`)
+	fmt.Fprintf(w, "%s\n", `  case "$line" in "pick "*|"edit "*|"fixup "*|"squash "*) ;; *) continue ;; esac`)
+	fmt.Fprintf(w, "%s\n", `  id=${line#* }; case "$id" in -[Cc]\ *) id=${id#* } ;; esac; id=${id%% *}`)
+	fmt.Fprintf(w, "%s\n", `  case "$skip" in *" $id"*) continue ;; esac`)
+	fmt.Fprintf(w, "%s\n", `  case "$line" in`)
+	fmt.Fprintf(w, "%s\n", `    "pick "*|"edit "*) ! want_of "$id" || refuse "$id" "$want" - ;;`)
+	fmt.Fprintf(w, "%s\n", `    *) want_of "$id" || refuse "$id" - "$prev"; case "$want" in "$prev"*) ;; *) refuse "$id" "$want" "$prev" ;; esac ;;`)
+	fmt.Fprintf(w, "%s\n", `  esac`)
+	fmt.Fprintf(w, "%s\n", `  prev=$id`)
+	fmt.Fprintf(w, "%s\n", `done < "$1"`)
 }
 
 // sequenceEditor is todoEditor for a list with nothing to check.

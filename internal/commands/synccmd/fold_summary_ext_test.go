@@ -243,7 +243,7 @@ func TestARefusedFoldLookWithholdsTheSummary(t *testing.T) {
 	check(2, 0)
 	was := syncrun.AnalyseFixupsOf
 	t.Cleanup(func() { syncrun.AnalyseFixupsOf = was })
-	syncrun.AnalyseFixupsOf = func(string, []string, *wtsync.Config) (wtsync.FixupAnalysis, error) {
+	syncrun.AnalyseFixupsOf = func(string, []string, wtsync.FoldTargets, *wtsync.Config) (wtsync.FixupAnalysis, error) {
 		return wtsync.FixupAnalysis{}, errors.New("merge-tree: out of cheese")
 	}
 	check(0, 1)

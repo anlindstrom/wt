@@ -56,7 +56,7 @@ func TestResumeReadsAgainWhatTheRunCouldNotAnalyse(t *testing.T) {
 	resolve, state := stopTools(t, tmp)
 	was := syncrun.AnalyseFixupsOf
 	t.Cleanup(func() { syncrun.AnalyseFixupsOf = was })
-	syncrun.AnalyseFixupsOf = func(string, []string, *wtsync.Config) (wtsync.FixupAnalysis, error) {
+	syncrun.AnalyseFixupsOf = func(string, []string, wtsync.FoldTargets, *wtsync.Config) (wtsync.FixupAnalysis, error) {
 		return wtsync.FixupAnalysis{}, errors.New("merge-tree: out of cheese")
 	}
 	if _, out, err := synccmdtest.StackRun(t, ctx, "tmp/rev", runAt(601, &synccmd.StackOptions{Autosquash: true})); err == nil || !strings.Contains(err.Error(), "needs you") {
@@ -82,8 +82,8 @@ func TestResumeOffersNoRetargetForADroppedHunkInDoubt(t *testing.T) {
 	}
 	was := syncrun.AnalyseFixupsOf
 	t.Cleanup(func() { syncrun.AnalyseFixupsOf = was })
-	syncrun.AnalyseFixupsOf = func(dir string, commits []string, cfg *wtsync.Config) (wtsync.FixupAnalysis, error) {
-		a, err := was(dir, commits, cfg)
+	syncrun.AnalyseFixupsOf = func(dir string, commits []string, targets wtsync.FoldTargets, cfg *wtsync.Config) (wtsync.FixupAnalysis, error) {
+		a, err := was(dir, commits, targets, cfg)
 		for i := range a.Gaps {
 			a.Gaps[i].Doubt = "wt cannot tell"
 		}

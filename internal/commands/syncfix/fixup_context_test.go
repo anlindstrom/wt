@@ -206,8 +206,8 @@ func probeUnchecked(t *testing.T) string {
 	t.Helper()
 	line := "probe: not analysed"
 	was := syncrun.AnalyseFixupsOf
-	syncrun.AnalyseFixupsOf = func(dir string, commits []string, cfg *wtsync.Config) (wtsync.FixupAnalysis, error) {
-		a, err := was(dir, commits, cfg)
+	syncrun.AnalyseFixupsOf = func(dir string, commits []string, targets wtsync.FoldTargets, cfg *wtsync.Config) (wtsync.FixupAnalysis, error) {
+		a, err := was(dir, commits, targets, cfg)
 		a.Unchecked = append(a.Unchecked, line)
 		return a, err
 	}
@@ -398,7 +398,7 @@ func TestTheLookSaysWhenItCannotTellTheContext(t *testing.T) {
 	}
 	ctx, _ := synccmdtest.ContextLine(t, false)
 	was := syncrun.AnalyseFixupsOf
-	syncrun.AnalyseFixupsOf = func(string, []string, *wtsync.Config) (wtsync.FixupAnalysis, error) {
+	syncrun.AnalyseFixupsOf = func(string, []string, wtsync.FoldTargets, *wtsync.Config) (wtsync.FixupAnalysis, error) {
 		return wtsync.FixupAnalysis{}, errors.New("merge-tree: out of cheese")
 	}
 	t.Cleanup(func() { syncrun.AnalyseFixupsOf = was })
