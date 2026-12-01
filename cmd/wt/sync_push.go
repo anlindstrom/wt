@@ -29,6 +29,22 @@ func newSyncPushCmd() *cobra.Command {
 			"should: --push-line includes it. A layer that pushes under another name is\n" +
 			"recorded the same way, for a branch with no worktree too: wt sync push-to\n" +
 			"--branch.\n\n" +
+			"A new layer, one with no remote branch yet, is created in the same atomic\n" +
+			"push only where wt sync push-to recorded its destination, over a lease\n" +
+			"that the branch does not exist: if it appeared meanwhile at another\n" +
+			"commit, nothing on that remote moves; at the very commit being pushed git\n" +
+			"calls it up to date, the push goes on and the layer counts as published.\n" +
+			"git's pushRemote or pushDefault alone creates nothing. Nor is a layer\n" +
+			"created that has no commits of its own, as after a squash merge, or whose\n" +
+			"remote branch was deleted: wt notes each branch and push URL it\n" +
+			"published a layer to (branch.<name>.wtPushed), whatever the remote is\n" +
+			"called. A layer published by hand, or by an older wt,\n" +
+			"has no such note: with no tracking ref and no upstream left of it, a\n" +
+			"deleted one reads as new and is created. A layer left out for want of a\n" +
+			"destination stays in the record: record one, and this command creates it,\n" +
+			"while the branch is still at the tip the run left it at. Its destination\n" +
+			"and lease are saved before it is pushed, so a retry goes to the same\n" +
+			"place.\n\n" +
 			"The run keeps a record of this for the line, beside its other state, until\n" +
 			"the push sends everything in it or wt sync undo puts the line back. Runs\n" +
 			"that were not pushed add up: a run that moves something adds its layers\n" +

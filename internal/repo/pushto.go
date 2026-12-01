@@ -2,6 +2,7 @@ package repo
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/anlindstrom/wt/internal/git"
@@ -56,6 +57,30 @@ func (r *Repo) SetPushTo(branch string, to PushTo) error {
 func (r *Repo) UnsetPushTo(branch string) error {
 	_, err := git.Exec(git.Opts{Dir: r.MainRoot}, "config", "--local", "--unset-all", pushToKey(branch))
 	_, err = git.Answer(err, 5)
+	return err
+}
+
+// PushedVar is, in a branch's section, each place wt has published the branch
+// to, "<branch there> <push URL>": the repository itself, whatever a remote is
+// called; one value per place.
+const PushedVar = "wtPushed"
+
+// PushedValue is a PushedVar value.
+func PushedValue(endpoint, remoteBranch string) string { return remoteBranch + " " + endpoint }
+
+// AddPushed records that branch was published as remoteBranch of the
+// repository at endpoint. A rename carries the record and deleting the branch
+// takes it away.
+func (r *Repo) AddPushed(branch, endpoint, remoteBranch string) error {
+	key, value := "branch."+branch+"."+PushedVar, PushedValue(endpoint, remoteBranch)
+	out, err := git.Exec(git.Opts{Dir: r.MainRoot}, "config", "--local", "--get-all", key)
+	if _, err := git.Answer(err, 1); err != nil {
+		return err
+	}
+	if slices.Contains(strings.Split(strings.TrimSpace(string(out)), "\n"), value) {
+		return nil
+	}
+	_, err = git.Run(r.MainRoot, "config", "--local", "--add", key, value)
 	return err
 }
 

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -75,6 +76,8 @@ type StackPushed struct {
 	// (wt sync push --stack), the run the pushed tip is from: the newest that
 	// moved the branch. Null for a run's own push.
 	From *StackRunRef `json:"from"`
+	// markOwed says the branch was pushed and its publication not recorded.
+	markOwed bool
 }
 
 // LineLeftOutWhy is why a stack push leaves the line's own branch out, and the
@@ -89,6 +92,9 @@ type stackItem struct {
 	New string
 	// Top says it is the line's own branch.
 	Top bool
+	// creates is, for a layer the record has no push of yet, the epoch of the
+	// run that left it out; zero otherwise.
+	creates int64
 }
 
 // pushOf is where branch pushes, from the leases the record holds: none is
@@ -202,13 +208,40 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, s 
 		}
 		// A fetch while the question waited may have moved a remote branch;
 		// the push still goes to the endpoints recorded.
-		var why string
-		if _, _, stale, why = s.pushItems(ctx, head, ask.PushLine); why != "" {
+		again, _, notice, why := s.pushItems(ctx, head, ask.PushLine)
+		if why != "" {
 			return refuse(why)
 		}
+		if !samePush(items, again) {
+			return refuse(changedWhileAsked)
+		}
+		stale = notice
+	}
+	// The branches as they are now, and the remote of a layer to be created:
+	// the question took time, and an undo may have run before the line was
+	// taken. A branch pushed over a lease still goes to the URL recorded.
+	why = sourcesAt(ctx, items)
+	if why == "" {
+		created := slices.DeleteFunc(slices.Clone(items), func(it stackItem) bool { return it.Top || it.Lease != "" })
+		if err := checkEndpoints(ctx.Repo.MainRoot, byRemote(created)); err != nil {
+			why = err.Error()
+		}
+	}
+	if why != "" {
+		if asking {
+			why = changedWhileAsked + ": " + why
+		}
+		return refuse(why)
+	}
+	if s.read != nil {
+		s.read.sayKept(w)
+		s.done = s.read.keepDone(ctx, w)
 	}
 	if stale != "" {
 		fmt.Fprintf(w, "  %s\n", stale)
+	}
+	if err := s.keepCreations(ctx, items); err != nil {
+		return refuse("the layers to create could not be saved in the push record (" + err.Error() + ")")
 	}
 	results, allIn := pushRemotes(ctx, w, remotes, s.work)
 	// In item order, whatever the remotes: layers bottom first, then the line.
@@ -227,6 +260,68 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, s 
 		failed = append(failed, s.work+" (stack push failed)")
 	}
 	return rest, restMode, pushed, failed
+}
+
+// changedWhileAsked refuses a push that is no longer the one agreed to.
+const changedWhileAsked = "what would be pushed changed while the question waited"
+
+// samePush is whether two readings of a push send the same commits to the same
+// places over the same leases.
+func samePush(a, b []stackItem) bool {
+	return slices.EqualFunc(a, b, func(a, b stackItem) bool {
+		return a.Branch == b.Branch && a.Remote == b.Remote && a.RemoteBranch == b.RemoteBranch &&
+			a.Endpoint == b.Endpoint && a.Lease == b.Lease && a.New == b.New
+	})
+}
+
+// sourcesAt is why a push may not send items, "" when it may: the branch of
+// one is gone, or no longer at the commit to be sent.
+func sourcesAt(ctx *kit.Context, items []stackItem) string {
+	for _, it := range items {
+		tip, there, err := ctx.Repo.ResolveRef("refs/heads/" + it.Branch)
+		switch {
+		case err != nil:
+			return "the tip of " + it.Branch + " could not be read: " + pushReason(err)
+		case !there:
+			return it.Branch + " is gone"
+		case tip != it.New:
+			return fmt.Sprintf("%s is at %s, not at %s, the commit to be pushed", it.Branch, git.ShortID(tip, 7), git.ShortID(it.New, 7))
+		}
+	}
+	return ""
+}
+
+// HoldLine takes the lock of the line's worktree, which a run holds from the
+// last reading of its push to the settling of its record, so that no undo or
+// other run comes between. It returns what lets the lock go. A lock it cannot
+// take refuses the push.
+func (s *Stack) HoldLine(mode PushMode) func() {
+	if s == nil || mode == PushNever || !s.HasPush() || s.Top == nil || s.Top.Worktree == nil {
+		return func() {}
+	}
+	gitDir, err := wtsync.GitDir(*s.Top.Worktree)
+	var lock *wtsync.Lock
+	if err == nil {
+		lock, err = wtsync.Acquire(gitDir, time.Now())
+	}
+	if err != nil {
+		s.declined = "the line's worktree could not be locked for the push (" + err.Error() + ")"
+		return func() {}
+	}
+	return sync.OnceFunc(func() { _ = lock.Release() })
+}
+
+// keepCreations saves in the run's record where each layer that an earlier run
+// left out is about to be created, before it is pushed.
+func (s *Stack) keepCreations(ctx *kit.Context, items []stackItem) error {
+	if s.kept == nil {
+		return nil
+	}
+	kept, err := saveCreations(ctx.Repo.MainRoot, s.kept, items)
+	if err == nil {
+		s.kept = kept
+	}
+	return err
 }
 
 // withoutUnwanted is targets without the line's own branch when a push of it
@@ -281,11 +376,17 @@ func (s *Stack) pushItems(ctx *kit.Context, head string, pushLine bool) (items [
 			return nil, false, "", why
 		}
 	}
+	s.read = nil
 	if s.kept != nil && len(s.kept.Earlier) > 0 {
 		read := recordedItems(ctx, s.kept)
 		if read.why != "" {
 			return nil, false, "", read.why
 		}
+		// A layer this run left out stays out of its own push, as printed.
+		read.items = slices.DeleteFunc(read.items, func(it stackItem) bool {
+			return it.creates != 0 && it.creates == s.kept.Epoch
+		})
+		s.read = &read
 		all := len(read.items)
 		items = slices.DeleteFunc(read.items, func(it stackItem) bool { return it.Top && it.Creates() && !pushLine })
 		return items, len(items) < all, read.staleNotice(false, nil), ""
@@ -309,7 +410,7 @@ func (s *Stack) unkeptRecord(ctx *kit.Context) string {
 	case !ok:
 		return ""
 	}
-	return "this run could not be added to the record of what earlier runs left unpushed (" + strings.Join(rec.Branches(), ", ") +
+	return "this run could not be added to the record of what earlier runs left unpushed (" + strings.Join(rec.Owed(), ", ") +
 		"), so pushing only this run's branches could leave theirs behind on the remote; " + undoCommand(s.work) + " puts this run back, and " + stackPushCommand(s.work) + " then pushes the record"
 }
 
@@ -416,14 +517,14 @@ func pushGroup(ctx *kit.Context, w io.Writer, remote string, group []stackItem, 
 				from = git.ShortID(it.Lease, 7)
 			}
 			fmt.Fprintf(w, "  ✓ pushed %s  %s → %s\n", it.Branch, from, git.ShortID(it.New, 7))
-			afterPushed(ctx, w, it)
+			noteOwed(out, it.Branch, afterPushed(ctx, w, it))
 		}
 		return out, true
 	}
 	undo := fmt.Sprintf("every local branch stays where the rebase put it; %s puts back the line and every layer moved", undoCommand(work))
 	reasons := refusals(err)
 	if len(reasons) == 0 && !strings.Contains(err.Error(), noAtomic) {
-		reconcile(ctx, w, remote, endpoint, group, err, record, undo)
+		reconcile(ctx, w, remote, endpoint, group, err, record, out, undo)
 		return out, allAt(out, group)
 	}
 	for _, it := range group {
@@ -450,11 +551,18 @@ func allAt(out map[string]StackPushed, group []stackItem) bool {
 	return !slices.ContainsFunc(group, func(it stackItem) bool { return out[it.Branch].Outcome != PushedOK })
 }
 
+// noteOwed keeps on branch's result that its publication is still to note.
+func noteOwed(out map[string]StackPushed, branch string, owed bool) {
+	p := out[branch]
+	p.markOwed = owed
+	out[branch] = p
+}
+
 // reconcile is the answer to a push that failed with no word from the
 // remote about any ref: a timeout or a dropped connection may come after the
 // remote committed the transaction. The remote's own refs say where each
 // branch is: at the new commit, at the lease, or neither, which is unknown.
-func reconcile(ctx *kit.Context, w io.Writer, remote, endpoint string, group []stackItem, perr error, record func(stackItem, string, string), undo string) {
+func reconcile(ctx *kit.Context, w io.Writer, remote, endpoint string, group []stackItem, perr error, record func(stackItem, string, string), out map[string]StackPushed, undo string) {
 	names := make([]string, len(group))
 	for i, it := range group {
 		names[i] = it.RemoteBranch
@@ -475,7 +583,7 @@ func reconcile(ctx *kit.Context, w io.Writer, remote, endpoint string, group []s
 		case it.New:
 			record(it, PushedOK, "")
 			in = append(in, it.Branch)
-			afterPushed(ctx, w, it)
+			noteOwed(out, it.Branch, afterPushed(ctx, w, it))
 		case it.Lease:
 			record(it, PushedNotSent, pushReason(perr))
 			notIn = append(notIn, it.Branch)
@@ -498,19 +606,39 @@ func reconcile(ctx *kit.Context, w io.Writer, remote, endpoint string, group []s
 }
 
 // afterPushed is what a push to a URL leaves undone for a branch that is at
-// its new commit on the remote: git moved no remote-tracking ref, and the
-// line's own branch has no upstream yet. Whatever fails is said.
-func afterPushed(ctx *kit.Context, w io.Writer, it stackItem) {
+// its new commit on the remote: git moved no remote-tracking ref, a layer's
+// publication is not recorded, and the line's own branch, or a layer the push
+// created, has no upstream yet. Whatever fails is said.
+func afterPushed(ctx *kit.Context, w io.Writer, it stackItem) (markOwed bool) {
 	if it.Tracking != "" {
 		if err := wtsync.UpdateTracking(ctx.Repo.MainRoot, it.Tracking, it.New, it.Lease); err != nil {
 			fmt.Fprintf(w, "      note: %s was pushed, but %s could not be moved to it: %s\n", it.Branch, strings.TrimPrefix(it.Tracking, "refs/remotes/"), pushReason(err))
 		}
 	}
-	if it.Top && it.SetUpstream {
+	if !it.Top {
+		markOwed = !keepPublished(ctx, w, it.Branch, publication{it.Remote, it.RemoteBranch, it.Endpoint})
+	}
+	// Read again: an upstream set since the run took its lease stays.
+	if it.SetUpstream && (it.Top || it.Lease == "") && ctx.Repo.Upstream(it.Branch) == "" {
 		if err := wtsync.SetUpstream(ctx.Repo.MainRoot, it.Remote, it.RemoteBranch, it.Branch); err != nil {
 			fmt.Fprintf(w, "      note: %s was pushed, but its upstream could not be set: %s\n", it.Branch, pushReason(err))
 		}
 	}
+	return markOwed
+}
+
+// publication is where a branch was published: the remote as it is called, the
+// branch there and the push URL.
+type publication struct{ remote, branch, endpoint string }
+
+// keepPublished records that branch was published, so that its remote branch,
+// deleted since, is not taken for one never pushed; false when it could not.
+func keepPublished(ctx *kit.Context, w io.Writer, branch string, at publication) bool {
+	err := ctx.Repo.AddPushed(branch, at.endpoint, at.branch)
+	if err != nil {
+		fmt.Fprintf(w, "      note: %s is on %s/%s, but wt could not record that (%v)\n", branch, at.remote, at.branch, err)
+	}
+	return err == nil
 }
 
 func leaseWord(lease string) string {

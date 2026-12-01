@@ -197,6 +197,16 @@ type Stack struct {
 	nowhere []string
 	// declined is why the stack is not pushed as one, when it is not.
 	declined string
+	// stood is, for each moved layer, how it stood against its own remote
+	// when the run read its lease.
+	stood map[string]wtsync.OwnState
+	// read is what the run's push took from a record of several runs, nil for a
+	// push of its own branches; done the branches of it there is nothing left
+	// to push of, once the push was agreed to.
+	read *recordedPush
+	done map[string]bool
+	// empty is the moved layers the run left with no commits of their own.
+	empty map[string]bool
 	// applied is the fixups of ContextGaps that a fold in place applies.
 	applied map[string]bool
 }
@@ -1016,15 +1026,30 @@ func (f *stackFinisher) reportLayers(tips []wtsync.LayerTip) (held, moved int) {
 			fmt.Fprintf(w, "  ✓ %s  %s → %s  %s%s; %s\n", m.Branch, git.ShortID(m.Old, 7), git.ShortID(m.New, 7), kit.Count(t.Expect, "commit"), mapped, how)
 			moved++
 			bp := pushOf(rec, m.Branch)
-			if bp.Pushes() {
-				s.items = append(s.items, stackItem{BranchPush: bp, New: m.New})
+			if s.stood == nil {
+				s.stood = map[string]wtsync.OwnState{}
 			}
-			push, noPush := layerPush(in.Own, m.Branch, m.Path, main)
-			if noPush == "" && !bp.Pushes() && bp.Why != "" {
-				// What the lease record read before the run is the push's
-				// say: a destination that was not safe to push then is not
-				// one now, whatever the state looks like after the move.
-				push, noPush = nil, bp.Why
+			s.stood[m.Branch] = bp.Own
+			if m.New == newBase {
+				if s.empty == nil {
+					s.empty = map[string]bool{}
+				}
+				s.empty[m.Branch] = true
+			}
+			// The command comes from the destination and lease the push
+			// itself goes over, never from a reading made since.
+			var push []string
+			var noPush string
+			switch {
+			case len(rec.Pushes) == 0:
+				push, noPush = layerPush(in.Own, m.Branch, m.Path, main)
+			case s.empty[m.Branch] && (bp.Pushes() && bp.Lease == "" || bp.Own == wtsync.OwnNone):
+				noPush = noCommitsOfItsOwn
+			case bp.Pushes():
+				s.items = append(s.items, stackItem{BranchPush: bp, New: m.New})
+				push = pushArgv(m.Branch, m.Path, main, bp.Remote, bp.RemoteBranch, bp.Lease, bp.SetUpstream && bp.Lease == "")
+			default:
+				noPush = bp.Why
 			}
 			l.PushCommand = push
 			if noPush != "" {
@@ -1032,8 +1057,10 @@ func (f *stackFinisher) reportLayers(tips []wtsync.LayerTip) (held, moved int) {
 				fmt.Fprintf(w, "      not pushed by this run, and no safe push: %s\n", noPush)
 				record := m.Branch + " (wt sync " + PushToName + " records where)"
 				if to, ok := in.Own.SiblingPushTo(m.Branch, layerBranches(tips)); ok {
-					record = "wt sync " + PushToName + " --branch " + kit.ShellQuote(m.Branch) + " " + kit.ShellQuote(to.String())
+					record = recordCommand(m.Branch, kit.ShellQuote(to.String()))
 					fmt.Fprintf(w, "      its siblings' records give %s; to record that: %s\n", to, record)
+				} else if bp.Own == wtsync.OwnNone && !s.empty[m.Branch] && in.Own.NowhereRecorded(m.Branch) {
+					fmt.Fprintf(w, "      to record where it pushes: %s\n", recordCommand(m.Branch, anyDestination))
 				}
 				if in.Own.NowhereRecorded(m.Branch) {
 					s.nowhere = append(s.nowhere, record)
@@ -1150,8 +1177,9 @@ func matchesAnyGlob(patterns []string, path string) bool {
 	return wtsync.GlobMatching(patterns, path) != ""
 }
 
-// layerPush is the push of a moved layer: to the branch's own remote, with a
-// lease on the commit wt last fetched there, or why there is no safe one.
+// layerPush is the push of a moved layer for a run whose record holds no
+// leases: to the branch's own remote, with a lease on the commit wt last
+// fetched there, or why there is no safe one.
 func layerPush(own *wtsync.Own, branch, path, mainRoot string) ([]string, string) {
 	if own == nil {
 		return nil, "its own remote was not read"
@@ -1163,19 +1191,42 @@ func layerPush(own *wtsync.Own, branch, path, mainRoot string) ([]string, string
 	st := own.State(branch)
 	switch st.State {
 	case wtsync.OwnNone, wtsync.OwnGone:
-		return nil, "there is no remote branch of its own yet"
+		return nil, wtsync.NoRemoteBranchYet
 	case wtsync.OwnBehind, wtsync.OwnDiverged:
 		return nil, to.Ref() + " has commits this branch never had"
 	case wtsync.OwnInSync, wtsync.OwnAhead, wtsync.OwnRebased:
 	default:
 		return nil, "it cannot be compared with " + to.Ref() + ": " + st.Why
 	}
+	return pushArgv(branch, path, mainRoot, to.Remote, to.Branch, st.Commit, false), ""
+}
+
+// noCommitsOfItsOwn is why a layer a run emptied gets no remote branch: its
+// commits went elsewhere, as when it was squash-merged.
+const noCommitsOfItsOwn = "it has no commits of its own, so its remote branch is not created"
+
+// pushArgv is the push of a layer by hand, over a lease: "" says the remote
+// branch must not exist yet.
+func pushArgv(branch, path, mainRoot, remote, remoteBranch, lease string, setUpstream bool) []string {
 	dir := path
 	if dir == "" {
 		dir = mainRoot
 	}
-	return []string{"git", "-C", dir, "push", "--force-with-lease=refs/heads/" + to.Branch + ":" + st.Commit,
-		to.Remote, "refs/heads/" + branch + ":refs/heads/" + to.Branch}, ""
+	argv := []string{"git", "-C", dir, "push", "--force-with-lease=refs/heads/" + remoteBranch + ":" + lease}
+	if setUpstream {
+		argv = append(argv, "-u")
+	}
+	return append(argv, remote, "refs/heads/"+branch+":refs/heads/"+remoteBranch)
+}
+
+// anyDestination stands in a printed command for a destination wt has no
+// evidence to name.
+const anyDestination = "<remote>/<name>"
+
+// recordCommand is the command that records dest, as a shell takes it, as
+// where branch pushes.
+func recordCommand(branch, dest string) string {
+	return "wt sync " + PushToName + " --branch " + kit.ShellQuote(branch) + " " + dest
 }
 
 // StackAfterRebase records the plan a rebase of the line read from its list,

@@ -164,7 +164,7 @@ generating types from it:
 | `wt sync fixup --json` | [`schema/sync-fixup.v1.json`](../schema/sync-fixup.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-fixup.v1.json` |
 | `wt sync move --json` | [`schema/sync-move.v1.json`](../schema/sync-move.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-move.v1.json` |
 | `wt sync owner --json` | [`schema/sync-owner.v1.json`](../schema/sync-owner.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-owner.v1.json` |
-| `wt sync rebase\|resume\|undo\|steps\|push --json` | [`schema/sync-run.v2.json`](../schema/sync-run.v2.json) | 2.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json` |
+| `wt sync rebase\|resume\|undo\|steps\|push --json` | [`schema/sync-run.v2.json`](../schema/sync-run.v2.json) | 2.2.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json` |
 | `wt up --json` | [`schema/up.v1.json`](../schema/up.v1.json) | 1.7.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/up.v1.json` |
 <!-- json-docs:end -->
 
@@ -2202,7 +2202,10 @@ a no to the question or nobody to ask: `wt sync push <work> --stack`, which
 pushes what the run left recorded, in one go. It never carries `--push-line`,
 so a line's own branch that has no remote branch yet is left out and stays
 recorded, unless a destination is recorded for it (`wt sync push-to`), which
-lets the command create that remote branch. When that left-out branch is all
+lets the command create that remote branch. A layer with no remote branch and
+no destination recorded stays in the record too, outside
+`stack.pushLaterCommand`: once `wt sync push-to` records one, the same command
+creates it, over the lease that it does not exist (`old` is null). When that left-out branch is all
 that is left the command is null and `stack.push.lineLeftOut` says why; in a
 summary, and in any form of a run that attempted no push,
 `stack.push.branches` is then empty. The command asks first, so with nobody at
@@ -2313,8 +2316,8 @@ checked under its lock as the run settles its push:
 | `worktrees[].stack.layers[].how` | `"ref"` \| `"worktree"` \| `null` | yes | The run's: ref (a branch in no worktree, moved with update-ref guarded by its old tip), worktree (in its worktree, under that worktree's lock: the same guarded update-ref, then its files follow with read-tree -m -u). For a layer in a worktree: update-ref, then read-tree -m -u <old> <new>. |
 | `worktrees[].stack.layers[].held` | string \| null | yes | The run's: why the layer was held, or for needsRecovery what to look at. It is also held for a tip that moved during the run, or another run's lock on its worktree, which holds while that run's process runs, however long, and otherwise until the lock is 30 minutes old. |
 | `worktrees[].stack.layers[].moveCommand` | string \| null | yes | The run's: what moves a held layer by hand. |
-| `worktrees[].stack.layers[].pushCommand` | array of string \| null, at least 1 items | yes | The run's: for a moved layer, its push to its own remote as an argv, with a lease on the commit wt last fetched there. A run pushes the layers it moved only with --push or a yes to the question, in one atomic push (push, since 1.21.0); without, this is the push to run by hand. Since 1.27.0 null once the run's own push sent the layer: it is there only while its push is owed. Null otherwise. |
-| `worktrees[].stack.layers[].noPushReason` | string \| null | yes | The run's: for a moved layer with no safe push command, why: no remote branch of its own yet, or the remote has commits the branch never had. |
+| `worktrees[].stack.layers[].pushCommand` | array of string \| null, at least 1 items | yes | The run's: for a moved layer, its push to its own remote as an argv, with a lease on the commit wt last fetched there, or, for a branch with no remote branch yet whose destination wt sync push-to recorded, the lease that it does not exist. A run pushes the layers it moved only with --push or a yes to the question, in one atomic push (push, since 1.21.0); without, this is the push to run by hand. Since 1.27.0 null once the run's own push sent the layer: it is there only while its push is owed. Null otherwise. |
+| `worktrees[].stack.layers[].noPushReason` | string \| null | yes | The run's: for a moved layer with no safe push command, why: no remote branch of its own yet and no destination recorded for it, or the remote has commits the branch never had. |
 | `worktrees[].stack.layers[].note` | string \| null | yes | The run's: what else happened to a moved layer, such as a checkout of it that landed during its move, at its new tip. |
 | `worktrees[].stack.top` | object | yes | Since 1.17.0: the line's own branch, the top of the stack: the last row of the look's layer table. Not one of layers, which are the branches a run moves after its rebase; the rebase itself moves the top. Its fields: branch, oldTip, commits (from the line's base, its tip included; 0 for a branch with nothing ahead of trunk), subject (its tip's), worktree (where it is checked out). |
 | `worktrees[].stack.top.branch` | string | yes | The line's own branch. |
@@ -2460,6 +2463,7 @@ checked under its lock as the run settles its push:
 | `worktrees[].droppedRecord.runs` | array of object | yes | The runs the record held, oldest first. Empty when the record could not be read (unreadable). |
 | `worktrees[].droppedRecord.runs[]` | object | yes | Fields as at `worktrees[].stack.push.branches[].from`. |
 | `worktrees[].droppedRecord.branches` | array of string | yes | The branches the runs held entries for, each once: layers in the order the runs first recorded them (bottom first within one run), then the line's own branch. Empty when the record could not be read. |
+| `worktrees[].droppedRecord.layersToCreate` | array of string | yes | Since 2.2.0: the layers a run moved and left out with no remote branch, which the record held no push for and could still create once wt sync push-to recorded a destination; none of them is in branches. Empty when there are none, or the record could not be read. |
 | `worktrees[].droppedRecord.dropped` | boolean | yes | True when the record was dropped; false for --dry-run, which drops nothing. |
 | `worktrees[].droppedRecord.unreadable` | string \| null | yes | Why the record's contents could not be read, when they could not: the record file is removed all the same, as it blocks the line's next record. Null when it was read. |
 | `leftAlone` | array of object | yes | Since 1.13.0: what a `--alone` run did not take along and left on the commits it was on, each named by `work`, `branch` and `path`: the worktrees stacked on the same history as the one it rebased, the branches in no worktree on the commits it replayed, or, with --stack, the layer branches of the line. [] for every other run. |
@@ -2580,7 +2584,8 @@ or endpoints. The whole push is then refused and nothing moves.
 
 `wt sync push <work> --stack --forget --json` drops the line's record and nothing
 else. Its row is `skipped`, and `droppedRecord` gives the `runs` (epoch and time,
-oldest first) and `branches` it held and whether it was `dropped` (false with
+oldest first), the `branches` it held a push for, the `layersToCreate` it could
+still create, and whether it was `dropped` (false with
 `--dry-run`); `unreadable` says why when the record's contents could not be read (it is removed all the same, with `runs` and `branches` empty). `droppedRecord` is null in every other result, and when the line had no record.
 
 #### Side branches — what hangs off the line
@@ -3606,3 +3611,4 @@ change made it.
 | `sync-fixup` 1.0.0 | `wt sync fixup <rev> --json`, the fixup committed, the one `--dry-run` would commit, or why none was |
 | `sync` 1.21.0 | `checks` and `hooksNotRun` on the look's `fold`: for `--each-commit=targets`, what each stop's steps come to on a scratch copy of the repository; null without the flag |
 | `sync-fixup` 1.1.0 | `wt sync fixup --by-owner --json`: `byOwner`, the fixups of the commits that own the changed lines (`commits`, each with its `hunks` and `fold` verdict) and the changes left (`unassigned`); `tip` and `head` in both forms |
+| `sync-run` 2.2.0 | `worktrees[].droppedRecord.layersToCreate`: the layers the dropped record could still create, none of which is in `branches` |

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -64,14 +65,19 @@ func SettleStackPush(ctx *kit.Context, w io.Writer, s *Stack) {
 	if s == nil || s.kept == nil {
 		return
 	}
-	sent := map[string]bool{}
+	sent, owed := maps.Clone(s.done), map[string]bool{}
+	if sent == nil {
+		sent = map[string]bool{}
+	}
 	if s.Push != nil {
 		for _, b := range s.Push.Branches {
-			sent[b.Branch] = b.Outcome == PushedOK
+			sent[b.Branch] = b.Outcome == PushedOK && !b.markOwed
+			owed[b.Branch] = b.markOwed
 		}
 	}
 	all := s.kept.Branches()
-	next := s.kept.Without(sent)
+	next := s.kept.WithMarkOwed(owed).Without(sent)
+	sayMarkOwed(w, s.work, owed)
 	var left []string
 	if next != nil {
 		left = next.Branches()
@@ -79,7 +85,7 @@ func SettleStackPush(ctx *kit.Context, w io.Writer, s *Stack) {
 	// Another push or a --forget may have taken the record since the run let
 	// the line's lock go: the result names it only once it is checked, or
 	// rewritten, under the records' lock.
-	unchanged := len(left) == len(all) && len(left) > 0
+	unchanged := len(left) == len(all) && len(left) > 0 && !anyOf(owed)
 	var err error
 	if unchanged {
 		err = wtsync.PushRecordStands(ctx.Repo.MainRoot, s.kept)
@@ -114,10 +120,29 @@ func SettleStackPush(ctx *kit.Context, w io.Writer, s *Stack) {
 		s.nameLater(next, left)
 	}
 	switch {
-	case next != nil:
+	case len(left) > 0:
 		fmt.Fprintf(w, "  ↪ %s\n", s.laterLine(next, left))
+		return
 	case len(s.nowhere) > 0:
 		fmt.Fprintf(w, "  ↪ %s with nowhere to push: %s\n", kit.Count(len(s.nowhere), "moved layer"), strings.Join(s.nowhere, ", "))
+	}
+	if next != nil && len(left) == 0 && len(next.Owed()) > 0 {
+		fmt.Fprintf(w, "  ↪ the push record keeps %s: %s creates a layer once it has a destination it can push to\n",
+			strings.Join(next.Owed(), ", "), stackPushCommand(s.work))
+	}
+}
+
+func anyOf(set map[string]bool) bool {
+	return slices.Contains(slices.Collect(maps.Values(set)), true)
+}
+
+// sayMarkOwed says which pushed branches the record keeps only so that their
+// publication is noted later.
+func sayMarkOwed(w io.Writer, work string, owed map[string]bool) {
+	for _, b := range slices.Sorted(maps.Keys(owed)) {
+		if owed[b] {
+			fmt.Fprintf(w, "  note: the push record keeps %s until wt has recorded its publication: %s records it without pushing the branch again\n", b, stackPushCommand(work))
+		}
 	}
 }
 
@@ -292,7 +317,8 @@ func keptPush(s *Stack, head string, targets []PushTarget) *wtsync.PushRecord {
 		case l.Held != nil:
 			rec.Left = append(rec.Left, wtsync.PushLeft{Branch: l.Branch, Tip: l.OldTip, Why: "held: " + *l.Held})
 		case l.NoPushReason != nil && l.Result != nil && *l.Result == "moved":
-			rec.Left = append(rec.Left, wtsync.PushLeft{Branch: l.Branch, Tip: str(l.NewTip), Why: "no safe push: " + *l.NoPushReason})
+			rec.Left = append(rec.Left, wtsync.PushLeft{Branch: l.Branch, Tip: str(l.NewTip), Why: wtsync.NoSafePush + *l.NoPushReason,
+				Own: s.stood[l.Branch], Empty: s.empty[l.Branch]})
 		}
 	}
 	return rec
@@ -361,9 +387,23 @@ func PushRecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Later
 	} else {
 		fmt.Fprintf(w, "  %s: the push the run of %s left for later, %s\n", work, rec.Written.Local().Format("2006-01-02 15:04"), kit.Count(len(pushing), "branch", "branches"))
 	}
-	for _, l := range rec.LeftOut() {
-		fmt.Fprintf(w, "  = %s left out by the run: %s\n", l.Branch, l.Why)
+	awaited := rec.Awaiting()
+	isAwaited := func(branch string) bool {
+		return slices.ContainsFunc(awaited, func(a wtsync.AwaitedLayer) bool { return a.Branch == branch })
 	}
+	for _, l := range rec.LeftOut() {
+		if !isAwaited(l.Branch) {
+			fmt.Fprintf(w, "  = %s left out by the run: %s\n", l.Branch, l.Why)
+		}
+	}
+	// What a layer is left out for now, not what the run found.
+	s.Skipped = slices.DeleteFunc(s.Skipped, func(x StackSkipped) bool { return isAwaited(x.Branch) })
+	for _, x := range read.waiting {
+		fmt.Fprintf(w, "  = %s left out: %s\n", x.Branch, x.Reason)
+		s.Skipped = append(s.Skipped, x)
+	}
+	read.sayKept(w)
+	s.Skipped = append(s.Skipped, read.held...)
 	var lineWhy *string
 	if len(pushing) < len(items) {
 		for _, it := range items {
@@ -392,7 +432,19 @@ func PushRecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Later
 		return s, err
 	}
 	if len(pushing) == 0 {
-		fmt.Fprintf(w, "  nothing to push, and the record is kept\n")
+		left := rec
+		if len(read.done) > 0 {
+			left = rec.Without(read.keepDone(ctx, w))
+			if err := wtsync.ReplacePushRecord(main, rec, left); err != nil {
+				fmt.Fprintf(w, "  note: the record could not be rewritten to what is left (%v)\n", err)
+				left = rec
+			}
+		}
+		if left == nil {
+			fmt.Fprintf(w, "  nothing to push, and the record is removed\n")
+		} else {
+			fmt.Fprintf(w, "  nothing to push, and the record is kept\n")
+		}
 		return s, nil
 	}
 	remotes := byRemote(pushing)
@@ -424,9 +476,18 @@ func PushRecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Later
 			}
 			return refuse(again.why)
 		}
+		asked := pushing
 		read, items, merged = again, again.items, again.merged
 		pushing = slices.DeleteFunc(slices.Clone(items), isLeftOut)
+		// A destination recorded or lost while the question waited, or a
+		// remote that pushes elsewhere now, changes what is created and where.
+		if !samePush(asked, pushing) {
+			return refuse(changedWhileAsked)
+		}
 		remotes = byRemote(pushing)
+	}
+	if rec, err = saveCreations(main, rec, pushing); err != nil {
+		return refuse("the layers to create could not be saved in the record (" + err.Error() + ")")
 	}
 	fmt.Fprintln(w)
 	if notice := read.staleNotice(false, nil); notice != "" {
@@ -434,19 +495,21 @@ func PushRecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Later
 	}
 	results, allIn := pushRemotes(ctx, w, remotes, work)
 	s.Push = &StackPush{Branches: []StackPushed{}, LineLeftOut: lineWhy, Conflicted: []StackConflicted{}}
-	pushedOK := map[string]bool{}
+	pushedOK, owed := read.keepDone(ctx, w), map[string]bool{}
 	for _, it := range pushing {
 		r := results[it.Branch]
 		if m, ok := mergedBy(merged, it.Branch); ok {
 			r.From = &StackRunRef{Epoch: m.TipFrom.Epoch, Time: m.TipFrom.Time}
 		}
 		s.Push.Branches = append(s.Push.Branches, r)
-		pushedOK[it.Branch] = r.Outcome == PushedOK
+		pushedOK[it.Branch] = r.Outcome == PushedOK && !r.markOwed
+		owed[it.Branch] = r.markOwed
 	}
 	// Only the record that was pushed from is deleted or rewritten, and what
 	// was sent is taken out of every run: a push supersedes what any run
 	// recorded for the branch.
-	left := rec.Without(pushedOK)
+	left := rec.WithMarkOwed(owed).Without(pushedOK)
+	sayMarkOwed(w, work, owed)
 	switch err := wtsync.ReplacePushRecord(main, rec, left); {
 	case err != nil && left == nil:
 		fmt.Fprintf(w, "  note: everything was pushed, but the record could not be removed (%v)\n", err)
@@ -520,6 +583,61 @@ type recordedPush struct {
 	stale []wtsync.MergedItem
 	// why is why the push is refused, "" when it goes.
 	why string
+	// waiting is the layers left out that a push may still create but this one
+	// does not; done the ones there is nothing left to push of.
+	waiting []StackSkipped
+	done    map[string]doneLayer
+	// held is the pushes the record holds that are not made, as the remote
+	// stands.
+	held []StackSkipped
+}
+
+// doneLayer is why there is nothing left to push of a layer, and where it was
+// found published, zero when nothing is to be noted.
+type doneLayer struct {
+	why string
+	at  publication
+}
+
+// keepDone notes the publication of each layer of done found published, and
+// returns the branches the record is finished with: all of done but one whose
+// publication could not be noted.
+func (p recordedPush) keepDone(ctx *kit.Context, w io.Writer) map[string]bool {
+	out := map[string]bool{}
+	for _, b := range slices.Sorted(maps.Keys(p.done)) {
+		at := p.done[b].at
+		out[b] = at == (publication{}) || keepPublished(ctx, w, b, at)
+	}
+	return out
+}
+
+// sayKept says why each push the record holds is not made.
+func (p recordedPush) sayKept(w io.Writer) {
+	for _, b := range slices.Sorted(maps.Keys(p.done)) {
+		fmt.Fprintf(w, "  = %s %s: nothing of it is left to push\n", b, p.done[b].why)
+	}
+	for _, x := range p.held {
+		fmt.Fprintf(w, "  = %s not pushed: %s\n", x.Branch, x.Reason)
+	}
+}
+
+// saveCreations is rec, replaced on disk by one that also holds the push of
+// each layer items creates for the first time, before any of it is sent: a push
+// cut short is then taken up against the same destination and lease.
+func saveCreations(main string, rec *wtsync.PushRecord, items []stackItem) (*wtsync.PushRecord, error) {
+	next := rec
+	for _, it := range items {
+		if it.creates != 0 {
+			next = next.WithItem(it.creates, wtsync.PushRecordItem{BranchPush: it.BranchPush, New: it.New})
+		}
+	}
+	if next == rec {
+		return rec, nil
+	}
+	if err := wtsync.ReplacePushRecord(main, rec, next); err != nil {
+		return rec, err
+	}
+	return next, nil
 }
 
 // staleNotice says whose leases replace the stale ones, "" when none do. A
@@ -559,12 +677,26 @@ func (p recordedPush) staleNotice(dryRun bool, goes map[string]bool) string {
 func recordedItems(ctx *kit.Context, rec *wtsync.PushRecord) recordedPush {
 	main := ctx.Repo.MainRoot
 	merged, conflicts := rec.Merged()
+	own := wtsync.ReadOwnOrUnknown(main, ctx.Config.MainBranch)
+	out := recordedPush{conflicts: conflicts, done: map[string]doneLayer{}}
+	// published is the branches the record holds a push of that is not to be
+	// made: wt published them there already.
+	published := map[string]bool{}
+	for i, it := range merged {
+		if out.alreadyPublished(ctx, own, it) {
+			// Nothing of it goes, so its leases are not settled either.
+			published[it.Branch], merged[i].LeasesDiffer = true, ""
+		}
+	}
 	var moved, names, reasons []string
 	if n := len(conflicts); n > 0 {
 		reasons = append(reasons, fmt.Sprintf("%s: the recorded runs push %s to different remote branches or endpoints; %s",
 			kit.Count(n, "branch", "branches"), itOrThem(n), forgetAndRunAgain(rec.Work)))
 	}
 	for _, it := range merged {
+		if published[it.Branch] {
+			continue
+		}
 		tip, err := git.Run(main, "rev-parse", "--verify", "refs/heads/"+it.Branch)
 		switch {
 		case err != nil:
@@ -579,13 +711,16 @@ func recordedItems(ctx *kit.Context, rec *wtsync.PushRecord) recordedPush {
 	if len(moved) > 0 {
 		reasons = append(reasons, strings.Join(names, ", ")+" moved since the run: "+strings.Join(moved, "; "))
 	}
-	reasons = append(reasons, unsentLayers(ctx, rec, merged, conflicts)...)
+	merged, creates := out.awaited(ctx, own, rec, merged)
+	reasons = append(reasons, unsentLayers(ctx, own, rec, merged, conflicts)...)
 	if unread := runsWithoutLayers(rec); len(unread) > 0 {
 		reasons = append(reasons, "the record of "+strings.Join(unread, ", ")+" was written by a wt that did not keep the line's layers, so it cannot show that every moved layer is in it; push the layers it names by hand over the leases it recorded, or "+stackPushCommand(rec.Work, "--forget")+" drops the record, and a fresh --no-push run records the line again")
 	}
-	out := recordedPush{items: make([]stackItem, len(merged)), merged: merged, conflicts: conflicts}
-	for i, it := range merged {
-		out.items[i] = stackItem{BranchPush: it.BranchPush, New: it.New, Top: it.Top}
+	out.merged = merged
+	for _, it := range merged {
+		if !published[it.Branch] {
+			out.items = append(out.items, stackItem{BranchPush: it.BranchPush, New: it.New, Top: it.Top, creates: creates[it.Branch]})
+		}
 	}
 	if len(conflicts) > 0 {
 		reasons = append(reasons, stackPushCommand(rec.Work, "--dry-run")+" lists them")
@@ -600,6 +735,139 @@ func recordedItems(ctx *kit.Context, rec *wtsync.PushRecord) recordedPush {
 	}
 	out.settleLeases(main, rec.Work)
 	return out
+}
+
+// alreadyPublished reports a push the record holds that is not to be made, and
+// notes in p what becomes of it: one that went through and owes only wt's note
+// of it, or a creation of a layer wt has noted publishing there since, which
+// is settled if the remote is at it and never sent again.
+func (p *recordedPush) alreadyPublished(ctx *kit.Context, own *wtsync.Own, it wtsync.MergedItem) bool {
+	if it.Top {
+		return false
+	}
+	ref := it.Remote + "/" + it.RemoteBranch
+	at := publication{it.Remote, it.RemoteBranch, it.Endpoint}
+	if it.MarkOwed {
+		p.done[it.Branch] = doneLayer{why: "was pushed to " + ref, at: at}
+		return true
+	}
+	if it.Lease != "" || !own.Published(it.Branch, it.Endpoint, it.RemoteBranch) {
+		return false
+	}
+	got, err := wtsync.RemoteRefs(ctx.Repo.MainRoot, it.Endpoint, []string{it.RemoteBranch}, kit.NetworkTimeout)
+	switch {
+	case err != nil:
+		p.held = append(p.held, StackSkipped{Branch: it.Branch, Tip: it.New,
+			Reason: "wt pushed it to " + ref + ", and the remote could not be read (" + pushReason(err) + ")"})
+	case got[it.RemoteBranch] == it.New:
+		p.done[it.Branch] = doneLayer{why: "is at " + ref + " already"}
+	case got[it.RemoteBranch] == "":
+		p.done[it.Branch] = doneLayer{why: "was pushed to " + ref + ", that branch is not there now, and it is not made again"}
+	default:
+		p.held = append(p.held, StackSkipped{Branch: it.Branch, Tip: it.New,
+			Reason: "wt pushed it to " + ref + ", which is " + leaseWhere(got[it.RemoteBranch]) + " now, and the record holds no lease to push over it; push it by hand"})
+	}
+	return true
+}
+
+// awaited adds to merged, in the line's order, each layer the record may
+// still create that this push can: still at the tip the run left it at, with
+// commits of its own, a destination recorded for it and no remote branch
+// there. Its push is over the lease that the branch does not exist. It returns
+// the epoch of the run that left out each layer it added, and notes the others
+// in p.
+func (p *recordedPush) awaited(ctx *kit.Context, own *wtsync.Own, rec *wtsync.PushRecord, merged []wtsync.MergedItem) ([]wtsync.MergedItem, map[string]int64) {
+	at := map[string]int{}
+	var layers []string
+	for _, run := range rec.Runs() {
+		for i, l := range run.Layers {
+			at[l.Branch] = i
+			layers = append(layers, l.Branch)
+		}
+	}
+	awaited := rec.Awaiting()
+	slices.SortStableFunc(awaited, func(a, b wtsync.AwaitedLayer) int { return at[a.Branch] - at[b.Branch] })
+	creates := map[string]int64{}
+	inTrunk := sync.OnceValues(func() ([]string, error) { return mergedIntoTrunk(ctx) })
+	for _, a := range awaited {
+		bp, why := p.creation(ctx, own, rec, a, layers, inTrunk)
+		if why != "" {
+			p.waiting = append(p.waiting, StackSkipped{Branch: a.Branch, Tip: a.Tip, Reason: why})
+		}
+		if !bp.Pushes() {
+			continue
+		}
+		i := slices.IndexFunc(merged, func(m wtsync.MergedItem) bool { return m.Top || at[m.Branch] > at[a.Branch] })
+		if i < 0 {
+			i = len(merged)
+		}
+		merged = slices.Insert(merged, i, wtsync.MergedItem{PushRecordItem: wtsync.PushRecordItem{BranchPush: bp, New: a.Tip}, LeaseFrom: a.From, TipFrom: a.From})
+		creates[a.Branch] = a.From.Epoch
+	}
+	return merged, creates
+}
+
+// creation is the push that creates a's remote branch now; or why there is
+// none; or neither, for a layer it noted in p as done. A read that fails keeps
+// the layer.
+func (p *recordedPush) creation(ctx *kit.Context, own *wtsync.Own, rec *wtsync.PushRecord, a wtsync.AwaitedLayer, layers []string,
+	inTrunk func() ([]string, error)) (wtsync.BranchPush, string) {
+	var none wtsync.BranchPush
+	tip, there, err := ctx.Repo.ResolveRef("refs/heads/" + a.Branch)
+	switch {
+	case err != nil:
+		return none, "its tip could not be read (" + err.Error() + ")"
+	case !there:
+		p.done[a.Branch] = doneLayer{why: "is gone"}
+		return none, ""
+	}
+	bp := own.BranchPush(a.Branch, false)
+	if bp.Pushes() && bp.Lease == tip {
+		// The tracking ref says it is published; the remote has the say.
+		ref := bp.Remote + "/" + bp.RemoteBranch
+		got, err := wtsync.RemoteRefs(ctx.Repo.MainRoot, bp.Endpoint, []string{bp.RemoteBranch}, kit.NetworkTimeout)
+		switch {
+		case err != nil:
+			return none, "whether " + ref + " is at it could not be read from the remote (" + pushReason(err) + ")"
+		case got[bp.RemoteBranch] != tip:
+			return none, ref + " was last fetched at it, but on the remote it is " + leaseWhere(got[bp.RemoteBranch]) + "; fetch, then push again"
+		}
+		p.done[a.Branch] = doneLayer{why: "is at " + ref + " already", at: publication{bp.Remote, bp.RemoteBranch, bp.Endpoint}}
+		return none, ""
+	}
+	if tip != a.Tip {
+		return none, fmt.Sprintf("it is at %s, the run left it at %s, so it is not created; a fresh --no-push run records it again", git.ShortID(tip, 7), git.ShortID(a.Tip, 7))
+	}
+	merged, err := inTrunk()
+	switch {
+	case err != nil:
+		return none, "whether it has commits of its own could not be read (" + err.Error() + ")"
+	case slices.Contains(merged, a.Branch):
+		return none, noCommitsOfItsOwn
+	case bp.Pushes() && bp.Lease != "":
+		return none, bp.Remote + "/" + bp.RemoteBranch + " is there now, and the record holds no lease to push over it; push it by hand"
+	case bp.Pushes():
+		return bp, ""
+	}
+	why := bp.Why
+	if bp.Own == wtsync.OwnNone && own.NowhereRecorded(a.Branch) {
+		dest := anyDestination
+		if to, ok := own.SiblingPushTo(a.Branch, layers); ok {
+			dest = kit.ShellQuote(to.String())
+		}
+		why += fmt.Sprintf("; %s records where it pushes, and %s then creates it", recordCommand(a.Branch, dest), stackPushCommand(rec.Work))
+	}
+	return none, why
+}
+
+// mergedIntoTrunk is the local branches whose tips origin's trunk, as last
+// fetched, already holds; none where there is no such ref.
+func mergedIntoTrunk(ctx *kit.Context) ([]string, error) {
+	trunk := "refs/remotes/origin/" + ctx.Config.MainBranch
+	if _, there, err := ctx.Repo.ResolveRef(trunk); err != nil || !there {
+		return nil, err
+	}
+	return ctx.Repo.MergedInto(trunk)
 }
 
 // settleLeases reads from their remotes the branches whose runs took
@@ -682,9 +950,7 @@ func itOrThem(n int) string {
 // the stack split on the remote. A layer a run left out is named by the push
 // instead, and one with nowhere to push or no remote branch yet has nothing
 // to be level with.
-func unsentLayers(ctx *kit.Context, rec *wtsync.PushRecord, merged []wtsync.MergedItem, conflicts []wtsync.PushConflict) []string {
-	main := ctx.Repo.MainRoot
-	own := wtsync.ReadOwnOrUnknown(main, ctx.Config.MainBranch)
+func unsentLayers(ctx *kit.Context, own *wtsync.Own, rec *wtsync.PushRecord, merged []wtsync.MergedItem, conflicts []wtsync.PushConflict) []string {
 	var reasons []string
 	seen := map[string]bool{}
 	runs := rec.Runs()
@@ -694,6 +960,11 @@ func unsentLayers(ctx *kit.Context, rec *wtsync.PushRecord, merged []wtsync.Merg
 				continue
 			}
 			seen[l.Branch] = true
+			// A run that has sent all its pushes holds no layer to them any
+			// more.
+			if runs[i].SentAll() {
+				continue
+			}
 			// Left out by the newest run that names it: held, or moved with no
 			// safe push. What an older run left out does not count.
 			leftNow := l.Result == wtsync.MoveHeld || slices.ContainsFunc(runs[i].Left, func(p wtsync.PushLeft) bool { return p.Branch == l.Branch })

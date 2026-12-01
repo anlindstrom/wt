@@ -186,6 +186,9 @@ type SyncParticipant struct {
 type DroppedRecordJSON struct {
 	Runs     []StackRunRef `json:"runs"`
 	Branches []string      `json:"branches"`
+	// LayersToCreate is the layers the record held no push for and could
+	// still create.
+	LayersToCreate []string `json:"layersToCreate"`
 	// Dropped is false for --dry-run, which drops nothing.
 	Dropped bool `json:"dropped"`
 	// Unreadable is why the record's contents could not be read, when they

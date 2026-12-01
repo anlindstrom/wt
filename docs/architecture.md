@@ -249,7 +249,17 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    layers and the line's branch in one `git push --atomic` per remote, each
    ref over a `--force-with-lease` on the commit the record holds for it
    (`StackRecord.Pushes`, read from `Own` before anything moved, so a resume
-   leases on the run's value, not on a later fetch). What it leaves out goes to
+   leases on the run's value, not on a later fetch, and the push command printed
+   for a layer is built from the same entry). A layer with no remote branch is
+   in it only where `wt sync push-to` recorded its destination, over the lease
+   that the branch does not exist, and never for a layer with no commits of its
+   own. Every layer a push publishes gets the branch and push URL added to
+   `branch.<name>.wtPushed` (`Repo.AddPushed`), which `BranchPush` reads as gone
+   where that remote branch is missing; a created one also gets the upstream,
+   unless one was set since. Where the note cannot be written the record keeps
+   the item (`PushRecordItem.MarkOwed`) until it is, and does not push it again.
+   A run holds the line's worktree lock from its push's last reading to the
+   settling of its record (`Stack.HoldLine`). What it leaves out goes to
    `OfferPush` as before, less the line's own branch where a push of it would
    create a remote branch nothing asked for (the run saw no remote branch
    at that remote, name and push URL, `BranchPush.SawAt`; nothing recorded; no
@@ -292,7 +302,17 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    pushable (a step failed or owed), leaves the record as it is; every write gives it a new
    `Rev`, which `ReplacePushRecord` compares with the epoch and time, so a settle made from
    an older read is refused; a push that sends everything removes it, and one that sends some
-   takes those branches out of every run. `wt sync undo` takes out the undone
+   takes those branches out of every run. A moved layer left out with no remote
+   branch (`PushLeft.Own`) keeps its run in the record after everything else is
+   sent (`PushRecord.Awaiting`): a later push reads it again
+   (`recordedPush.awaited`) and creates it once a destination is recorded, while
+   the local branch is at the saved tip and no remote branch is there. The push
+   it resolves is added to that run before anything is sent (`saveCreations`),
+   so a retry uses the same destination and lease, unless
+   the layer is noted as published there since: then the remote settles it and it
+   is never sent again (`alreadyPublished`). One found at the saved
+   destination is settled only after `ls-remote` agrees. A layer whose remote
+   branch was gone, or that was emptied, keeps nothing. `wt sync undo` takes out the undone
    run's contribution only (`ForgetPushRecordOfRun`, by epoch). No run reads it.
    `wt sync push <work> --stack` (`syncfix.SyncPushLater` →
    `syncrun.PushRecorded`) holds the line's worktree lock, as a run and undo do (not with

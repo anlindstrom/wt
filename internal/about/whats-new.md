@@ -4,6 +4,13 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-01 13:50 — a stack push creates a new layer
+
+`wt sync push <work> --stack` and `wt sync rebase --stack --push` create a new layer's remote
+branch in the same atomic push once `wt sync push-to` records where it goes. A layer left out
+for want of that is told the command, and stays recorded so the next push creates it. An
+emptied layer, or one wt published whose remote branch was deleted, is not created.
+
 ## 2026-11-30 08:17 — A run checks no commit it leaves unchanged
 
 A fold no longer runs each_commit checks at a commit it leaves as the very
