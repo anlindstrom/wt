@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json",
-  "x-version": "2.1.0",
+  "x-version": "2.2.0",
   "title": "wt sync rebase|resume|undo|steps|push --json",
   "description": "What a wt sync rebase, resume, undo, steps or push did. Printed by `wt sync rebase [<work>...] --json`, `wt sync resume <work> --json`, `wt sync undo <work> --json`, `wt sync steps <work> --json` and `wt sync push <work> --stack --json` on one line, as the only thing on stdout, also when a handled SIGINT or SIGTERM ends it. By default a summary (detail): some arrays hold only the rows that need attention, and stack.counts counts every row; --full prints every row. Schema 2: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
@@ -259,10 +259,11 @@
     "droppedRecord": {
       "type": "object",
       "description": "Since 1.25.0: the push record wt sync push --stack --forget dropped. The record holds one entry per unpushed run of the line, oldest first.",
-      "required": ["runs", "branches", "dropped", "unreadable"],
+      "required": ["runs", "branches", "layersToCreate", "dropped", "unreadable"],
       "properties": {
         "runs": { "type": "array", "items": { "$ref": "#/$defs/runRef" }, "description": "The runs the record held, oldest first. Empty when the record could not be read (unreadable)." },
         "branches": { "type": "array", "items": { "type": "string" }, "description": "The branches the runs held entries for, each once: layers in the order the runs first recorded them (bottom first within one run), then the line's own branch. Empty when the record could not be read." },
+        "layersToCreate": { "type": "array", "items": { "type": "string" }, "description": "Since 2.2.0: the layers a run moved and left out with no remote branch, which the record held no push for and could still create once wt sync push-to recorded a destination; none of them is in branches. Empty when there are none, or the record could not be read." },
         "dropped": { "type": "boolean", "description": "True when the record was dropped; false for --dry-run, which drops nothing." },
         "unreadable": { "type": ["string", "null"], "description": "Why the record's contents could not be read, when they could not: the record file is removed all the same, as it blocks the line's next record. Null when it was read." }
       }
@@ -369,8 +370,8 @@
         "how": { "oneOf": [{ "type": "null" }, { "enum": ["ref", "worktree"] }], "description": "The run's: ref (a branch in no worktree, moved with update-ref guarded by its old tip), worktree (in its worktree, under that worktree's lock: the same guarded update-ref, then its files follow with read-tree -m -u). For a layer in a worktree: update-ref, then read-tree -m -u <old> <new>." },
         "held": { "type": ["string", "null"], "description": "The run's: why the layer was held, or for needsRecovery what to look at. It is also held for a tip that moved during the run, or another run's lock on its worktree, which holds while that run's process runs, however long, and otherwise until the lock is 30 minutes old." },
         "moveCommand": { "type": ["string", "null"], "description": "The run's: what moves a held layer by hand." },
-        "pushCommand": { "oneOf": [{ "type": "null" }, { "type": "array", "items": { "type": "string" }, "minItems": 1 }], "description": "The run's: for a moved layer, its push to its own remote as an argv, with a lease on the commit wt last fetched there. A run pushes the layers it moved only with --push or a yes to the question, in one atomic push (push, since 1.21.0); without, this is the push to run by hand. Since 1.27.0 null once the run's own push sent the layer: it is there only while its push is owed. Null otherwise." },
-        "noPushReason": { "type": ["string", "null"], "description": "The run's: for a moved layer with no safe push command, why: no remote branch of its own yet, or the remote has commits the branch never had." },
+        "pushCommand": { "oneOf": [{ "type": "null" }, { "type": "array", "items": { "type": "string" }, "minItems": 1 }], "description": "The run's: for a moved layer, its push to its own remote as an argv, with a lease on the commit wt last fetched there, or, for a branch with no remote branch yet whose destination wt sync push-to recorded, the lease that it does not exist. A run pushes the layers it moved only with --push or a yes to the question, in one atomic push (push, since 1.21.0); without, this is the push to run by hand. Since 1.27.0 null once the run's own push sent the layer: it is there only while its push is owed. Null otherwise." },
+        "noPushReason": { "type": ["string", "null"], "description": "The run's: for a moved layer with no safe push command, why: no remote branch of its own yet and no destination recorded for it, or the remote has commits the branch never had." },
         "note": { "type": ["string", "null"], "description": "The run's: what else happened to a moved layer, such as a checkout of it that landed during its move, at its new tip." }
       }
     },

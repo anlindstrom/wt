@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -233,5 +234,128 @@ func TestBranchesPutTheLineLast(t *testing.T) {
 	rec := withRuns("line", "line", []PushRun{run(1, line).Run(), run(2, item("s1", "l", "b"), top).Run()})
 	if got := strings.Join(rec.Branches(), ","); got != "s1,line" {
 		t.Errorf("branches %q, want s1,line", got)
+	}
+}
+
+// noRemoteBranch is the reason older builds wrote for a layer with no remote
+// branch.
+const noRemoteBranch = "no safe push: there is no remote branch of its own yet"
+
+// leftNew is a run that moved branches and left them out, each for why.
+func leftNew(epoch int64, why string, own OwnState, branches ...string) *PushRecord {
+	r := run(epoch)
+	for _, b := range branches {
+		r.Layers = append(r.Layers, PushLayer{Branch: b, Result: MoveMoved, Tip: b + "-tip"})
+		r.Left = append(r.Left, PushLeft{Branch: b, Tip: b + "-tip", Why: why, Own: own})
+	}
+	return r
+}
+
+// A newer run's push that failed removes nothing: undoing that run brings the
+// older run's creation back.
+func TestWithoutKeepsACreationUnderANewerPushThatFailed(t *testing.T) {
+	dir := gittest.NewRepo(t, t.TempDir(), "r")
+	older := leftNew(1, noRemoteBranch, OwnNone, "d")
+	older.Items = []PushRecordItem{item("s1", "l1", "a1")}
+	newer := run(2, item("d", "", "b4"))
+	if err := WritePushRecord(dir, older); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := AddPushRun(dir, newer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplacePushRecord(dir, rec, rec.Without(map[string]bool{"s1": true, "d": false})); err != nil {
+		t.Fatal(err)
+	}
+	if err := ForgetPushRecordOfRun(dir, 2); err != nil {
+		t.Fatal(err)
+	}
+	back, ok, err := ReadPushRecord(dir, "line")
+	if err != nil || !ok || len(back.Awaiting()) != 1 || back.Awaiting()[0].Branch != "d" {
+		t.Errorf("want d still to be created: %+v %v %v", back, ok, err)
+	}
+}
+
+// An older build's record says only why it left a layer out: one that found a
+// remote branch there is never created.
+func TestAwaitingReadsAnOlderRecordByItsReason(t *testing.T) {
+	for why, want := range map[string]int{
+		noRemoteBranch: 1,
+		"no safe push: origin/d has commits this branch never had": 0,
+	} {
+		if got := leftNew(1, why, "", "d").Awaiting(); len(got) != want {
+			t.Errorf("%q: awaiting %+v, want %d", why, got, want)
+		}
+	}
+}
+
+// A newer run that left a layer empty decides it is not created, and keeps the
+// older run's creation for an undo of itself.
+func TestWithoutKeepsACreationANewerRunDecidedAgainst(t *testing.T) {
+	dir := gittest.NewRepo(t, t.TempDir(), "r")
+	newer := leftNew(2, "no safe push: it has no commits of its own", OwnNone, "d")
+	newer.Left[0].Empty = true
+	newer.Items = []PushRecordItem{item("s1", "l1", "b1")}
+	if err := WritePushRecord(dir, leftNew(1, noRemoteBranch, OwnNone, "d")); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := AddPushRun(dir, newer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := rec.Without(map[string]bool{"s1": true})
+	if next == nil || len(next.Owed()) != 0 {
+		t.Fatalf("want a record that owes nothing: %+v", next)
+	}
+	if err := ReplacePushRecord(dir, rec, next); err != nil {
+		t.Fatal(err)
+	}
+	if err := ForgetPushRecordOfRun(dir, 2); err != nil {
+		t.Fatal(err)
+	}
+	back, ok, err := ReadPushRecord(dir, "line")
+	if err != nil || !ok || len(back.Awaiting()) != 1 {
+		t.Errorf("want d to be created again: %+v %v %v", back, ok, err)
+	}
+}
+
+// A saved creation takes its place among the run's pushes, bottom first.
+func TestWithItemKeepsTheLayersOrder(t *testing.T) {
+	r := leftNew(1, noRemoteBranch, OwnNone, "a", "b")
+	r.Layers = append(r.Layers, PushLayer{Branch: "c", Result: MoveMoved})
+	line := item("line", "l", "t")
+	line.Top = true
+	r.Items = []PushRecordItem{item("c", "l", "c1"), line}
+	got := r.WithItem(1, item("b", "", "b1")).WithItem(1, item("a", "", "a1")).Branches()
+	if want := "a b c line"; strings.Join(got, " ") != want {
+		t.Errorf("branches %v, want %s", got, want)
+	}
+}
+
+// A publication is noted by the push URL and the branch there, so it holds
+// under another name for the remote and not for another repository.
+func TestAPublishedBranchIsKnownByItsRepository(t *testing.T) {
+	root := t.TempDir()
+	dir := gittest.NewRepo(t, root, "r")
+	bare := filepath.Join(root, "origin.git")
+	gittest.Git(t, dir, "init", "-q", "--bare", bare)
+	gittest.Git(t, dir, "branch", "d")
+	gittest.Git(t, dir, "remote", "add", "alias", bare)
+	gittest.Git(t, dir, "config", "branch.d.wtPushTo", "alias feat/d")
+	gittest.Git(t, dir, "config", "branch.d.wtPushed", "feat/d "+bare)
+	push := func() BranchPush {
+		own, err := ReadOwn(dir, "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return own.BranchPush("d", false)
+	}
+	if bp := push(); bp.Pushes() || bp.Own != OwnGone {
+		t.Errorf("the same repository under another name: %+v, want gone", bp)
+	}
+	gittest.Git(t, dir, "remote", "set-url", "alias", filepath.Join(root, "other.git"))
+	if bp := push(); !bp.Pushes() || bp.Lease != "" {
+		t.Errorf("another repository: %+v, want a creation", bp)
 	}
 }

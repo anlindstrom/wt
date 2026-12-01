@@ -99,17 +99,136 @@ func withRuns(branch, work string, runs []PushRun) *PushRecord {
 }
 
 // Without is the record with the entries for the branches in sent taken out
-// of every run, a run with nothing left dropped; nil when no run is left. A
-// push of a branch supersedes what every run recorded for it.
+// of every run; nil when no run holds a push or a creation. A push of a branch
+// supersedes what every run recorded for it, and nothing else removes an
+// entry: undoing a newer run brings an older run's word back, so a creation a
+// newer run decided against stays, out of every push.
 func (r *PushRecord) Without(sent map[string]bool) *PushRecord {
-	var runs []PushRun
-	for _, run := range r.Runs() {
-		run.Items = slices.DeleteFunc(slices.Clone(run.Items), func(it PushRecordItem) bool { return sent[it.Branch] })
-		if len(run.Items) > 0 {
-			runs = append(runs, run)
+	runs := r.Runs()
+	awaited := map[string]bool{}
+	for i := range runs {
+		runs[i].Items = slices.DeleteFunc(slices.Clone(runs[i].Items), func(it PushRecordItem) bool { return sent[it.Branch] })
+		runs[i].Left = slices.DeleteFunc(slices.Clone(runs[i].Left), func(l PushLeft) bool { return sent[l.Branch] })
+	}
+	var kept []PushRun
+	for _, run := range runs {
+		keep := len(run.Items) > 0
+		for _, l := range run.Left {
+			switch {
+			case run.awaits(l):
+				awaited[l.Branch], keep = true, true
+			case run.moved(l.Branch) && awaited[l.Branch]:
+				// It says an older run's layer is not to be created after all.
+				keep = true
+			}
+		}
+		if keep {
+			kept = append(kept, run)
+		}
+	}
+	return withRuns(r.Branch, r.Work, kept)
+}
+
+// WithItem is the record with it, a push resolved for a layer the run of epoch
+// left out, added to that run: from then on the layer pushes there and over
+// that lease, whatever is recorded since.
+func (r *PushRecord) WithItem(epoch int64, it PushRecordItem) *PushRecord {
+	runs := r.Runs()
+	for i := range runs {
+		if runs[i].Epoch != epoch {
+			continue
+		}
+		order := func(branch string) int {
+			return slices.IndexFunc(runs[i].Layers, func(l PushLayer) bool { return l.Branch == branch })
+		}
+		at := slices.IndexFunc(runs[i].Items, func(x PushRecordItem) bool { return x.Top || order(x.Branch) > order(it.Branch) })
+		if at < 0 {
+			at = len(runs[i].Items)
+		}
+		runs[i].Items = slices.Insert(slices.Clone(runs[i].Items), at, it)
+	}
+	return withRuns(r.Branch, r.Work, runs)
+}
+
+// WithMarkOwed is the record with the entries for the branches in owed marked
+// as pushed, with only wt's note of the publication still to write.
+func (r *PushRecord) WithMarkOwed(owed map[string]bool) *PushRecord {
+	runs := r.Runs()
+	for i := range runs {
+		runs[i].Items = slices.Clone(runs[i].Items)
+		for j, it := range runs[i].Items {
+			runs[i].Items[j].MarkOwed = it.MarkOwed || owed[it.Branch]
 		}
 	}
 	return withRuns(r.Branch, r.Work, runs)
+}
+
+// SentAll reports a run that has no push of its own left to make: what it
+// holds are creations of layers it left out, and publications to note.
+func (run PushRun) SentAll() bool {
+	return !slices.ContainsFunc(run.Items, func(it PushRecordItem) bool {
+		return !it.MarkOwed && !slices.ContainsFunc(run.Left, func(l PushLeft) bool { return l.Branch == it.Branch })
+	})
+}
+
+// AwaitedLayer is a layer a run moved and left out with no remote branch to
+// push over, and the run that did.
+type AwaitedLayer struct {
+	PushLeft
+	From RunRef
+}
+
+// Awaiting is the layers a push may still create: each moved and left out,
+// with no remote branch of its own, by the newest run that moved it, and with
+// no push for it in any run. A layer whose remote branch was gone is not one.
+func (r *PushRecord) Awaiting() []AwaitedLayer {
+	if r == nil {
+		return nil
+	}
+	decided := map[string]bool{}
+	for _, b := range r.Branches() {
+		decided[b] = true
+	}
+	var out []AwaitedLayer
+	runs := r.Runs()
+	for i := len(runs) - 1; i >= 0; i-- {
+		for _, l := range runs[i].Left {
+			if !runs[i].moved(l.Branch) || decided[l.Branch] {
+				continue
+			}
+			decided[l.Branch] = true
+			if runs[i].awaits(l) {
+				out = append(out, AwaitedLayer{PushLeft: l, From: RunRef{Epoch: runs[i].Epoch, Time: runs[i].Written}})
+			}
+		}
+	}
+	return out
+}
+
+func (run PushRun) moved(branch string) bool {
+	return slices.ContainsFunc(run.Layers, func(l PushLayer) bool { return l.Branch == branch && l.Result == MoveMoved })
+}
+
+// awaits is whether l is a moved layer that had no remote branch and has
+// commits of its own. An entry that did not keep how the layer stood counts
+// only where its reason says there was no remote branch; the push reads it
+// again.
+func (run PushRun) awaits(l PushLeft) bool {
+	i := slices.IndexFunc(run.Layers, func(x PushLayer) bool { return x.Branch == l.Branch })
+	if i < 0 || run.Layers[i].Result != MoveMoved || l.Empty || i > 0 && run.Layers[i].Tip == run.Layers[i-1].Tip {
+		return false
+	}
+	return l.Own == OwnNone || l.Own == "" && l.Why == NoSafePush+NoRemoteBranchYet
+}
+
+// Owed is every branch the record is kept for: those it holds a push for
+// (Branches), then the layers it may still create (Awaiting).
+func (r *PushRecord) Owed() []string {
+	out := r.Branches()
+	for _, a := range r.Awaiting() {
+		out = append(out, a.Branch)
+	}
+	return out
 }
 
 // Branches are the branches the record's runs hold entries for, once each:
@@ -275,6 +394,9 @@ type PushRecordItem struct {
 	BranchPush
 	New string `json:"new"`
 	Top bool   `json:"top,omitempty"`
+	// MarkOwed says the push went through and wt could not note the
+	// publication: it is noted later, and the branch is not pushed again.
+	MarkOwed bool `json:"markOwed,omitempty"`
 }
 
 // PushLayer is what a run did with one layer: Result is the layer's move as
@@ -292,7 +414,15 @@ type PushLeft struct {
 	Branch string `json:"branch"`
 	Tip    string `json:"tip"`
 	Why    string `json:"why"`
+	// Own is how the layer stood against its own remote when the run read it:
+	// empty in a record an older build wrote.
+	Own OwnState `json:"own,omitempty"`
+	// Empty says the run left the layer with no commits of its own.
+	Empty bool `json:"empty,omitempty"`
 }
+
+// NoSafePush opens the reason of a moved layer a run left out.
+const NoSafePush = "no safe push: "
 
 // pushRecordPath is the file of the line branch's record: in the common git
 // dir, beside the stack records, named by the branch (escaped, as a branch

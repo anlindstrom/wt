@@ -3,6 +3,7 @@ package wtsync
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +41,8 @@ type BranchPush struct {
 	// Seen is the remote branch that was there when this was read, whether or
 	// not a push over it is safe; zero when none was.
 	Seen SeenBranch `json:"seen,omitzero"`
+	// Own is how the branch stood against its own remote when this was read.
+	Own OwnState `json:"own,omitempty"`
 }
 
 // SeenBranch is a remote branch: its remote, its name there and the one URL
@@ -66,12 +69,18 @@ func (b BranchPush) Pushes() bool { return b.Remote != "" }
 
 // Creates reports that the push would make the remote branch, and that
 // nothing recorded says it should: a line's own branch with no remote branch
-// of its own yet. A stack push leaves such a branch out unless asked.
+// of its own yet. A stack push leaves such a branch out unless asked. A layer
+// is only ever created at a recorded destination.
 func (b BranchPush) Creates() bool { return b.Pushes() && b.Lease == "" && b.Rule != "recorded" }
+
+// NoRemoteBranchYet is why a layer with no remote branch to push over is left
+// out. Push records keep it, and older ones are read by it.
+const NoRemoteBranchYet = "there is no remote branch of its own yet"
 
 // BranchPush is the push of a branch of a stack run, from the state the
 // branch stood in against its own remote. The line's own branch (top) may be
-// new on its remote, as a branch's first push is; a layer needs a remote
+// new on its remote, as a branch's first push is; a layer may be only where
+// wt sync push-to recorded its destination, and otherwise needs a remote
 // branch of its own to be leased on. Neither is pushed over commits it never
 // had.
 func (o *Own) BranchPush(branch string, top bool) BranchPush {
@@ -81,6 +90,8 @@ func (o *Own) BranchPush(branch string, top bool) BranchPush {
 		return bp
 	}
 	to := o.Push(branch)
+	st := o.State(branch)
+	bp.Own = st.State
 	if to.Remote == "" {
 		bp.Why = to.Why
 		if to.Undecided != nil {
@@ -88,7 +99,6 @@ func (o *Own) BranchPush(branch string, top bool) BranchPush {
 		}
 		return bp
 	}
-	st := o.State(branch)
 	switch st.State {
 	case OwnInSync, OwnAhead, OwnRebased, OwnBehind, OwnDiverged:
 		bp.Seen = SeenBranch{Remote: to.Remote, Branch: to.Branch}
@@ -111,12 +121,12 @@ func (o *Own) BranchPush(branch string, top bool) BranchPush {
 		}
 		bp.Lease = st.Commit
 	case OwnNone:
-		if !top {
-			bp.Why = "there is no remote branch of its own yet"
+		if !top && to.Rule != "recorded" {
+			bp.Why = NoRemoteBranchYet
 			return bp
 		}
 	case OwnGone:
-		bp.Why = "there is no remote branch of its own yet"
+		bp.Why = NoRemoteBranchYet
 		return bp
 	case OwnBehind, OwnDiverged:
 		bp.Why = to.Ref() + " has commits this branch never had"
@@ -145,9 +155,22 @@ func (o *Own) BranchPush(branch string, top bool) BranchPush {
 		bp.Why = to.Remote + " pushes to another URL than it fetches from"
 		return bp
 	}
+	// With no tracking ref and no upstream git cannot tell a deleted branch
+	// from one never pushed; wt's own record can.
+	if !top && st.State == OwnNone && o.Published(branch, r.pushURLs[0], to.Branch) {
+		bp.Own = OwnGone
+		bp.Why = "wt pushed it to " + to.Ref() + " and that branch is not there now, so it is not made again"
+		return bp
+	}
 	bp.Endpoint = r.pushURLs[0]
 	bp.Remote, bp.RemoteBranch, bp.SetUpstream, bp.Tracking, bp.Rule = to.Remote, to.Branch, to.SetUpstream, to.Tracking, to.Rule
 	return bp
+}
+
+// Published reports that wt has recorded publishing branch as remoteBranch of
+// the repository at endpoint.
+func (o *Own) Published(branch, endpoint, remoteBranch string) bool {
+	return o != nil && slices.Contains(o.pushed[branch], repo.PushedValue(endpoint, remoteBranch))
 }
 
 // NowhereRecorded reports a branch nothing says where to push: no recorded

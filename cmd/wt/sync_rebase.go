@@ -223,7 +223,15 @@ func newSyncRebaseCmd() *cobra.Command {
 			"remote branch held when the run began, kept in the run's record. If a\n" +
 			"lease fails, nothing on that remote moves, the run names the branch\n" +
 			"that moved under it, and every local branch stays where the rebase put\n" +
-			"it (wt sync undo still puts the line back). A held layer, and a layer\n" +
+			"it (wt sync undo still puts the line back). A layer with no remote\n" +
+			"branch yet is created in that push where wt sync push-to recorded its\n" +
+			"destination, over a lease that it does not exist (git takes one already\n" +
+			"at the very commit as up to date); the command printed for it pushes to\n" +
+			"the same place over the same lease and sets the upstream wt would. With\n" +
+			"nothing recorded it is left out, told the command that records one, and\n" +
+			"kept for wt sync push <work> --stack. One with no commits of its own, or\n" +
+			"deleted since wt published it, is not created (wt sync push --help). A\n" +
+			"held layer, and a layer\n" +
 			"with nowhere safe to push, are named and left out; a remote that does\n" +
 			"not take --atomic is refused, never pushed branch by branch. Layers\n" +
 			"that push to different remotes get one atomic push each. A line with a\n" +

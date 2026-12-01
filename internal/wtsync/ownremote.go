@@ -178,6 +178,8 @@ type Own struct {
 	// merge is branch.<name>.merge, the upstream as configured whether or
 	// not its ref is there, and pushTo branch.<name>.wtPushTo as written.
 	merge, pushTo map[string]string
+	// pushed is branch.<name>.wtPushed: where wt published each branch.
+	pushed map[string][]string
 	// states is what State answered, until the next Refresh.
 	states map[string]OwnRemote
 	// names is what pushToName answered.
@@ -203,7 +205,7 @@ type ownHead struct{ tip, push, upstream string }
 func ReadOwn(mainRoot, trunk string) (*Own, error) {
 	o := &Own{mainRoot: mainRoot, trunkRef: "refs/remotes/origin/" + trunk,
 		remotes: map[string]*ownRemoteConfig{}, asked: map[string]bool{}, seen: map[string]bool{}, failed: map[string]string{},
-		pushRemote: map[string]string{}, branchRemote: map[string]string{}, merge: map[string]string{}, pushTo: map[string]string{}}
+		pushRemote: map[string]string{}, branchRemote: map[string]string{}, merge: map[string]string{}, pushTo: map[string]string{}, pushed: map[string][]string{}}
 	remote := func(name string) *ownRemoteConfig {
 		if o.remotes[name] == nil {
 			o.remotes[name] = &ownRemoteConfig{}
@@ -213,7 +215,7 @@ func ReadOwn(mainRoot, trunk string) (*Own, error) {
 	// git prints the section and the variable in lower case and leaves the
 	// name between them as it is.
 	out, _, err := gitEnvAllow(mainRoot, nil, nil, 1, "config", "--get-regexp",
-		`^(remote\..*\.(url|fetch|mirror)|remote\.pushdefault|branch\..*\.(pushremote|remote|merge|`+strings.ToLower(repo.PushToVar)+`))$`)
+		`^(remote\..*\.(url|fetch|mirror)|remote\.pushdefault|branch\..*\.(pushremote|remote|merge|`+strings.ToLower(repo.PushToVar)+`|`+strings.ToLower(repo.PushedVar)+`))$`)
 	if err != nil {
 		return nil, err
 	}
@@ -228,6 +230,8 @@ func ReadOwn(mainRoot, trunk string) (*Own, error) {
 				o.merge[b] = value
 			} else if b, ok := strings.CutSuffix(name, "."+strings.ToLower(repo.PushToVar)); ok {
 				o.pushTo[b] = value
+			} else if b, ok := strings.CutSuffix(name, "."+strings.ToLower(repo.PushedVar)); ok {
+				o.pushed[b] = append(o.pushed[b], value)
 			}
 			continue
 		}

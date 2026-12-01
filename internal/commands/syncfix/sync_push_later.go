@@ -126,7 +126,11 @@ func forgetPushRecord(ctx *kit.Context, target repo.Worktree, name string, opts 
 			fmt.Fprintf(w, "  %s: nothing recorded, nothing to drop\n", name)
 		default:
 			runs := rec.Runs()
-			fmt.Fprintf(w, "  %s: %s the push record of %s: %s\n", name, verb, kit.Count(len(runs), "run"), strings.Join(rec.Branches(), ", "))
+			held := strings.Join(rec.Branches(), ", ")
+			if create := layersToCreate(rec); len(create) > 0 {
+				held = strings.TrimPrefix(held+"; kept to create: "+strings.Join(create, ", "), "; ")
+			}
+			fmt.Fprintf(w, "  %s: %s the push record of %s: %s\n", name, verb, kit.Count(len(runs), "run"), held)
 			for _, r := range runs {
 				fmt.Fprintf(w, "    run %d, %s\n", r.Epoch, r.Written.Local().Format("2006-01-02 15:04"))
 			}
@@ -142,11 +146,11 @@ func forgetPushRecord(ctx *kit.Context, target repo.Worktree, name string, opts 
 		if rec == nil && unreadable == nil {
 			return
 		}
-		d := &syncrun.DroppedRecordJSON{Runs: []syncrun.StackRunRef{}, Branches: []string{}, Dropped: !opts.DryRun}
+		d := &syncrun.DroppedRecordJSON{Runs: []syncrun.StackRunRef{}, Branches: []string{}, LayersToCreate: []string{}, Dropped: !opts.DryRun}
 		if unreadable != nil {
 			d.Unreadable = jsonout.Strp(unreadable.Error())
 		} else {
-			d.Branches = rec.Branches()
+			d.Branches, d.LayersToCreate = append(d.Branches, rec.Branches()...), layersToCreate(rec)
 			for _, r := range rec.Runs() {
 				d.Runs = append(d.Runs, syncrun.StackRunRef{Epoch: r.Epoch, Time: r.Written})
 			}
@@ -154,4 +158,14 @@ func forgetPushRecord(ctx *kit.Context, target repo.Worktree, name string, opts 
 		p.DroppedRecord = d
 	})
 	return err
+}
+
+// layersToCreate is the layers the record holds no push for and may still
+// create.
+func layersToCreate(rec *wtsync.PushRecord) []string {
+	out := []string{}
+	for _, a := range rec.Awaiting() {
+		out = append(out, a.Branch)
+	}
+	return out
 }

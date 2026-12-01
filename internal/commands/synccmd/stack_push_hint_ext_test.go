@@ -2,6 +2,7 @@ package synccmd_test
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -66,7 +67,10 @@ func TestRunNamesThePushTargetItsSiblingsImply(t *testing.T) {
 				t.Fatalf("run: %v\n%s", err, human)
 			}
 			// Said under the layer, and again where the run counts what is left.
-			if got := strings.Contains(human, "push-to --branch"); got != c.hint || c.hint && strings.Count(human, want) != 2 {
+			// With no evidence for a destination only the form of the command
+			// is given, never one filled in.
+			named := strings.Count(human, "push-to --branch") - strings.Count(human, recordIt)
+			if got := named > 0; got != c.hint || c.hint && strings.Count(human, want) != 2 {
 				t.Errorf("hint %v, want %v (%s)\n%s", got, c.hint, want, human)
 			}
 			var left string
@@ -100,8 +104,8 @@ func TestRunNamesThePushTargetItsSiblingsImply(t *testing.T) {
 	}
 }
 
-// A run that pushes all its record holds still names the layers it moved that
-// nothing says where to push.
+// A run that pushes everything it can still names the layers it moved that
+// nothing says where to push, and keeps the record that can create them.
 func TestRunThatPushesEverythingStillNamesTheLayersWithNowhereToPush(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
@@ -119,8 +123,9 @@ func TestRunThatPushesEverythingStillNamesTheLayersWithNowhereToPush(t *testing.
 	if err != nil {
 		t.Fatalf("run: %v\n%s", err, human)
 	}
-	if _, kept, _ := wtsync.ReadPushRecord(main, mappedTop); kept {
-		t.Fatalf("the push left a record\n%s", human)
+	rec, kept, _ := wtsync.ReadPushRecord(main, mappedTop)
+	if !kept || len(rec.Branches()) != 0 || !slices.Equal(rec.Owed(), []string{"tmp/layer/d"}) {
+		t.Fatalf("want a record that keeps only tmp/layer/d: %v %+v\n%s", kept, rec, human)
 	}
 	if want := "  ↪ 1 moved layer with nowhere to push: tmp/layer/d (wt sync push-to records where)\n"; !strings.Contains(human, want) {
 		t.Errorf("want %q\n%s", want, human)
