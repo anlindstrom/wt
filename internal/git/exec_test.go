@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -181,6 +183,97 @@ func waitRegistered(t *testing.T, n int) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+// An interrupt that arrives while a command is starting signals what already
+// runs without waiting for that start, and signals the starting one as soon
+// as it is registered, parking its caller like any other.
+func TestInterruptSignalsACommandThatIsStarting(t *testing.T) {
+	// Not parallel: sets beforeTrack, and Interrupt signals every group.
+	held := exec.Command("sleep", "30")
+	before := gittest.Parked()
+	if n := interruptDuringStart(t, held); n != 2 {
+		t.Fatalf("Interrupt signalled %d groups, want the running one and the starting one", n)
+	}
+	gittest.WaitParked(t, before, 2)
+	if err := syscall.Kill(held.Process.Pid, 0); err == nil {
+		t.Fatal("the command that was starting outlived the interrupt")
+	}
+}
+
+// A start that fails under an interrupt must not hand the failure to its
+// caller, which would act on it while the handler cleans up.
+func TestInterruptParksTheCallerOfAStartThatFails(t *testing.T) {
+	// Not parallel: sets beforeTrack, and Interrupt signals every group.
+	before := gittest.Parked()
+	if n := interruptDuringStart(t, exec.Command("wt-no-such-command")); n != 1 {
+		t.Fatalf("Interrupt signalled %d groups, want the running one alone", n)
+	}
+	gittest.WaitParked(t, before, 2)
+}
+
+// interruptDuringStart calls Interrupt while held is between its start and
+// its registration, with another command already running. It releases the
+// start once that command's caller has parked, and returns how many groups
+// Interrupt signalled.
+func interruptDuringStart(t *testing.T, held *exec.Cmd) int {
+	t.Helper()
+	starting, release := make(chan struct{}), make(chan struct{})
+	releaseStart := sync.OnceFunc(func() { close(release) })
+	var interrupt chan struct{}
+	hooked := false
+	t.Cleanup(func() {
+		releaseStart()
+		if interrupt != nil {
+			select {
+			case <-interrupt:
+			case <-time.After(10 * time.Second):
+				t.Error("Interrupt is still running")
+			}
+		}
+		KillRunning()
+		if hooked {
+			beforeTrack = nil
+		}
+	})
+
+	before := gittest.Parked()
+	running := exec.Command("sleep", "30")
+	go func() { _, _, _ = RunBounded(time.Minute, running) }()
+	waitRegistered(t, 1)
+
+	beforeTrack, hooked = func() {
+		close(starting)
+		<-release
+	}, true
+	returned := make(chan struct{})
+	go func() {
+		_, _, _ = RunBounded(time.Minute, held)
+		close(returned)
+	}()
+	select {
+	case <-starting:
+	case <-returned:
+		t.Fatal("the command returned before its start was held")
+	}
+
+	var signalled int
+	interrupt = make(chan struct{})
+	go func(done chan<- struct{}) {
+		signalled = Interrupt()
+		close(done)
+	}(interrupt)
+	gittest.WaitParked(t, before, 1)
+	if left := stillRunning([]int{running.Process.Pid}); len(left) != 0 {
+		t.Fatalf("the running command is still registered: %v", left)
+	}
+	releaseStart()
+	select {
+	case <-interrupt:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Interrupt did not return after the start was released")
+	}
+	return signalled
 }
 
 // A command that handles SIGTERM gets to finish its cleanup before anything
