@@ -34,6 +34,10 @@ var groups = struct {
 	parked map[int]bool
 }{pids: map[int]bool{}, parked: map[int]bool{}}
 
+// beforeTrack, when set, is called between a command's start and its group's
+// registration: how a test interrupts a command that is still starting.
+var beforeTrack func()
+
 // TermGrace is how long KillRunning gives a process group after SIGTERM
 // before SIGKILL: long enough for a git to remove its lock files on the way
 // out, short enough that Ctrl-C still feels immediate.
@@ -132,11 +136,10 @@ func RunBounded(timeout time.Duration, cmd *exec.Cmd) (timedOut bool, code int, 
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = WaitDelay
 	deadline := time.Now().Add(timeout)
-	if err := cmd.Start(); err != nil {
+	pid, err := start(cmd)
+	if err != nil {
 		return false, -1, err
 	}
-	pid := cmd.Process.Pid
-	track(pid)
 	told := Writes(cmd.Args, cmd.Env) && tellReaper('+', pid)
 
 	var mu sync.Mutex
@@ -179,6 +182,19 @@ func RunBounded(timeout time.Duration, cmd *exec.Cmd) (timedOut bool, code int, 
 		code = -1
 	}
 	return timedOut, code, err
+}
+
+// start starts cmd and registers its process group.
+func start(cmd *exec.Cmd) (pid int, err error) {
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	pid = cmd.Process.Pid
+	if beforeTrack != nil {
+		beforeTrack()
+	}
+	track(pid)
+	return pid, nil
 }
 
 // unsigned is NeverSign's: set once, never cleared.
