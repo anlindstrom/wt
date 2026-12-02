@@ -32,7 +32,25 @@ var groups = struct {
 	// parked is the groups Interrupt signalled: the RunBounded waiting on
 	// each parks once its command is reaped, instead of returning.
 	parked map[int]bool
-}{pids: map[int]bool{}, parked: map[int]bool{}}
+	// starting is the commands that may be running already but whose group
+	// is not registered yet.
+	starting map[*startingCommand]bool
+}{pids: map[int]bool{}, parked: map[int]bool{}, starting: map[*startingCommand]bool{}}
+
+// startingCommand is a command between its start and its registration.
+type startingCommand struct {
+	// marked is set by a signalling call that came in during the start, park
+	// when that call was an Interrupt.
+	marked, park bool
+	// registered is closed once the start is over; signalled is then the
+	// group a marked start sent SIGTERM, 0 when none was.
+	registered chan struct{}
+	signalled  int
+}
+
+// beforeTrack, when set, is called between a command's start and its group's
+// registration: how a test interrupts a command that is still starting.
+var beforeTrack func()
 
 // TermGrace is how long KillRunning gives a process group after SIGTERM
 // before SIGKILL: long enough for a git to remove its lock files on the way
@@ -41,25 +59,56 @@ const TermGrace = 200 * time.Millisecond
 
 // KillRunning sends SIGTERM to the process group of every command RunBounded
 // is waiting on, waits up to TermGrace for them to go, then sends SIGKILL to
-// whichever are still running, and reports how many it signalled. Best
-// effort: a group that has already exited is not an error.
+// whichever are still running, and reports how many it signalled. A command
+// being started during the call gets the same once it is registered, and the
+// call does not return before then. Best effort: a group that has already
+// exited is not an error.
 func KillRunning() int { return killRunning(false) }
 
 // Interrupt is KillRunning for a signal handler about to exit the process:
 // the RunBounded waiting on each group it signals parks instead of
 // returning, so the goroutine that ran the command does not go on to report
 // a failure, drop a lock or start another git while the handler cleans up
-// during the grace. A command started after this call is not affected.
+// during the grace. A command whose start begins after this call has listed
+// what to signal is not affected, so the handler can run git.
 func Interrupt() int { return killRunning(true) }
 
 func killRunning(park bool) int {
-	pids := running(park)
+	pids, starting := listed(park)
+	late := make(chan int, len(starting))
+	for _, c := range starting {
+		go func() {
+			<-c.registered
+			if c.signalled == 0 {
+				late <- 0
+				return
+			}
+			finish([]int{c.signalled})
+			late <- 1
+		}()
+	}
+	n := terminate(pids)
+	for range starting {
+		n += <-late
+	}
+	return n
+}
+
+// terminate signals the registered groups pids as KillRunning describes.
+func terminate(pids []int) int {
 	n := 0
 	for _, pid := range pids {
 		if err := syscall.Kill(-pid, syscall.SIGTERM); err == nil {
 			n++
 		}
 	}
+	finish(pids)
+	return n
+}
+
+// finish gives the groups pids, sent SIGTERM, TermGrace to go, then sends
+// SIGKILL to those still registered.
+func finish(pids []int) {
 	deadline := time.Now().Add(TermGrace)
 	for len(stillRunning(pids)) > 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
@@ -67,22 +116,25 @@ func killRunning(park bool) int {
 	for _, pid := range stillRunning(pids) {
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
 	}
-	return n
 }
 
-// running is the process groups registered right now, marked to park when
-// park is set.
-func running(park bool) []int {
+// listed is the process groups registered right now and the commands being
+// started, both marked to park when park is set.
+func listed(park bool) (pids []int, starting []*startingCommand) {
 	groups.Lock()
 	defer groups.Unlock()
-	pids := make([]int, 0, len(groups.pids))
 	for pid := range groups.pids {
 		pids = append(pids, pid)
 		if park {
 			groups.parked[pid] = true
 		}
 	}
-	return pids
+	for c := range groups.starting {
+		starting = append(starting, c)
+		c.marked = true
+		c.park = c.park || park
+	}
+	return pids, starting
 }
 
 // stillRunning is the subset of pids RunBounded has not finished waiting on:
@@ -97,13 +149,6 @@ func stillRunning(pids []int) []int {
 		}
 	}
 	return left
-}
-
-// track registers the process group pid.
-func track(pid int) {
-	groups.Lock()
-	groups.pids[pid] = true
-	groups.Unlock()
 }
 
 // untrack removes the group once its command is reaped, and reports whether
@@ -132,11 +177,15 @@ func RunBounded(timeout time.Duration, cmd *exec.Cmd) (timedOut bool, code int, 
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = WaitDelay
 	deadline := time.Now().Add(timeout)
-	if err := cmd.Start(); err != nil {
+	pid, park, err := start(cmd)
+	if err != nil {
+		if park {
+			// Interrupt came in during the start: the caller must not act
+			// on the failure.
+			select {}
+		}
 		return false, -1, err
 	}
-	pid := cmd.Process.Pid
-	track(pid)
 	told := Writes(cmd.Args, cmd.Env) && tellReaper('+', pid)
 
 	var mu sync.Mutex
@@ -179,6 +228,42 @@ func RunBounded(timeout time.Duration, cmd *exec.Cmd) (timedOut bool, code int, 
 		code = -1
 	}
 	return timedOut, code, err
+}
+
+// start starts cmd and registers its process group. park reports that an
+// Interrupt came in during the start.
+func start(cmd *exec.Cmd) (pid int, park bool, err error) {
+	c := &startingCommand{registered: make(chan struct{})}
+	groups.Lock()
+	groups.starting[c] = true
+	groups.Unlock()
+	if err = cmd.Start(); err == nil {
+		pid = cmd.Process.Pid
+	}
+	if beforeTrack != nil {
+		beforeTrack()
+	}
+	return pid, register(c, pid), err
+}
+
+// register ends c's start, putting the process group pid in the registry
+// unless it is 0, and reports whether c is to park. A marked group is sent
+// SIGTERM here: RunBounded has yet to Wait for it, so the id is still its own.
+func register(c *startingCommand, pid int) (park bool) {
+	groups.Lock()
+	defer groups.Unlock()
+	delete(groups.starting, c)
+	if pid != 0 {
+		groups.pids[pid] = true
+		if c.park {
+			groups.parked[pid] = true
+		}
+		if c.marked && syscall.Kill(-pid, syscall.SIGTERM) == nil {
+			c.signalled = pid
+		}
+	}
+	close(c.registered)
+	return c.park
 }
 
 // unsigned is NeverSign's: set once, never cleared.

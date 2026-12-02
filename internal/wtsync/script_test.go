@@ -353,7 +353,17 @@ func TestKillRunningTakesDownARunningScript(t *testing.T) {
 	dir, wt := stoppedRebaseWithScript(t, "#!/bin/sh\ntouch "+started+"\nexec sleep 30\n")
 	s := Script{Root: dir, Trunk: "origin/main", Run: "bin/resolve", Timeout: time.Minute}
 	done := make(chan error, 1)
-	go func() { done <- s.ResolveInWorktree(wt, "v.txt") }()
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		done <- s.ResolveInWorktree(wt, "v.txt")
+	}()
+	// A failure below must not leave the script, and the directory it runs
+	// from, registered for the next test.
+	t.Cleanup(func() {
+		git.KillRunning()
+		<-finished
+	})
 	waitForFile(t, started)
 	if n := git.KillRunning(); n < 1 {
 		t.Fatal("KillRunning signalled nothing: the script was not registered")
