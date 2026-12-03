@@ -244,6 +244,15 @@ func (d *driver) planCalls() error {
 			}
 		}
 	}
+	// A reordered commit stands on other commits than it was written on: it
+	// is checked where it lands, as a move's source is.
+	if o := d.req.reorder(); o != nil && d.req.EachCommit == EachTargets {
+		for _, c := range o.Span {
+			if len(d.callSteps[c]) > 0 {
+				d.moveSources = append(d.moveSources, c)
+			}
+		}
+	}
 	return nil
 }
 
@@ -554,6 +563,11 @@ func (d *driver) targetsAmong(run []string) ([]bool, error) {
 			pick = ""
 			if len(c) >= 2 {
 				pick = c[1]
+				// A reordered commit stays a place to check, as a fold
+				// target does.
+				if d.req.reorderedSpan(pick) {
+					taken = append(taken, pick)
+				}
 			}
 		case "fixup", "squash":
 			if pick != "" && !slices.Contains(taken, pick) {

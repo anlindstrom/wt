@@ -434,3 +434,109 @@ func TestReadLineAtReadsTheLineAsTheHeadGivenWouldMakeIt(t *testing.T) {
 		t.Errorf("line %+v", line)
 	}
 }
+
+// reorderRequest declares yaml on trunk, reads and checks the line's order!
+// commits, and returns the request a run makes of the result.
+func (r *orderRepo) reorderRequest(yaml string) (*Config, Request, *Reordered) {
+	r.t.Helper()
+	gitIn(r.t, r.dir, "checkout", "-q", "main")
+	r.commit("chore: declare", ".wt-sync.yaml", yaml)
+	gitIn(r.t, r.dir, "checkout", "-q", "feature-a")
+	got, why := r.check(ReorderContext{})
+	if why != "" {
+		r.t.Fatal(why)
+	}
+	cfg, err := LoadFromRef(r.dir, "main")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return cfg, Request{Path: r.dir, Branch: "feature-a", Trunk: "main", Onto: got.Line.Base, Epoch: 5, EachCommit: EachTargets,
+		Stack: &StackRequest{Line: got.Line, Autosquash: true, Reorder: got}}, got
+}
+
+const orderSteps = "each_commit:\n  - run: 'true'\n    paths: [f.txt, v.txt]\n" +
+	"defer:\n  - run: 'true'\n    each: layer\n"
+
+func TestReorderRunRebasesThePlannedLine(t *testing.T) {
+	t.Parallel()
+	r := newOrderRepo(t)
+	m := r.move(r.F, "Before", r.B)
+	cfg, req, got := r.reorderRequest(orderSteps)
+	due, stops, err := RewriteDue(r.dir, cfg, req, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var checked []string
+	for _, s := range stops {
+		if !s.Unchanged {
+			checked = append(checked, s.Commit.SHA)
+		}
+	}
+	if !slices.Equal(checked, []string{r.F, r.B}) || len(due.Deferred) != 1 {
+		t.Errorf("checks due %v, steps %v", checked, due.Deferred)
+	}
+	var log strings.Builder
+	res, err := Rebase(r.dir, cfg, req, &log)
+	if err != nil || res.Left != nil || res.Restored {
+		t.Fatalf("%v %+v\n%s", err, res, log.String())
+	}
+	if s := subjectsOf(t, r.dir, strings.Fields(gitIn(t, r.dir, "rev-list", "--reverse", got.Line.Base+"..HEAD"))); !slices.Equal(s, []string{"feat: first", orderFeature, orderBump}) {
+		t.Errorf("line %q", s)
+	}
+	tips, err := CheckLayers(r.dir, res.NewTip, got.Line.Base, res.Layers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tips[0].New != r.A || tips[1].New != res.NewTip || tips[1].Mapped != MappedTip {
+		t.Errorf("tips %+v", tips)
+	}
+	// Two layers and no tail: layer-b ends the line.
+	if res.Checked != 2 || len(res.LayerSteps) != 2 {
+		t.Errorf("checked %d, layer steps %+v", res.Checked, res.LayerSteps)
+	}
+	for _, d := range res.Emptied {
+		if d.Commit == m {
+			t.Errorf("the order! commit is reported as emptied")
+		}
+	}
+	why, err := VerifyOrder(r.dir, got.Line.Base, res.NewTip, got.Line, nil)
+	if err != nil || why != "" {
+		t.Errorf("order proof: %q %v", why, err)
+	}
+}
+
+func TestReorderOwnershipOnlyMoveOwesTheReceivingLayersStep(t *testing.T) {
+	t.Parallel()
+	r := newOrderRepo(t)
+	gitIn(t, r.dir, "branch", "-f", "layer-b", r.F)
+	r.move(r.B, "After", r.A)
+	cfg, req, _ := r.reorderRequest("defer:\n  - run: 'true'\n    each: layer\n    paths: [v.txt]\n    needs: [docker]\n")
+	due, _, err := RewriteDue(r.dir, cfg, req, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(due.Deferred) != 1 {
+		t.Errorf("due %+v, want layer-a's step: it ends at another commit", due)
+	}
+}
+
+func TestReorderKeepsAnInteriorCommitCheckedAfterAStepFolds(t *testing.T) {
+	t.Parallel()
+	r := newOrderRepo(t)
+	gitIn(t, r.dir, "branch", "-D", "layer-b")
+	g := r.commit("feat: more", "g.txt", "g\n")
+	h := r.commit("feat: last", "h.txt", "h\n")
+	gitIn(t, r.dir, "branch", "layer-b")
+	r.move(h, "Before", g)
+	// The check fails only on h's commit once the step's output is under it.
+	cfg, req, _ := r.reorderRequest("each_commit:\n  - run: test ! -f h.txt || test -f g.txt || ! grep -q regen v.txt\n    paths: [h.txt, v.txt]\n" +
+		"defer:\n  - run: echo regen >> v.txt\n    each: layer\n    paths: [v.txt]\n    fold: owner\n")
+	var log strings.Builder
+	res, err := Rebase(r.dir, cfg, req, &log)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, log.String())
+	}
+	if !slices.ContainsFunc(res.LayerSteps, func(s LayerStep) bool { return strings.Contains(s.Why, "failed at the folded") }) {
+		t.Errorf("layer steps %+v\n%s", res.LayerSteps, log.String())
+	}
+}

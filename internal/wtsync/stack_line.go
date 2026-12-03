@@ -274,6 +274,25 @@ type StackRequest struct {
 	// LeftOut is what LeftOut says of this request, when the caller has read
 	// it; nil has the rebase read it.
 	LeftOut map[string]bool
+	// Reorder is what CheckReorders came to for a line with order! commits,
+	// and Line is then its Line; nil for any other. The rebase takes it as
+	// checked.
+	Reorder *Reordered
+}
+
+// reorder is the request's reorder, nil for a run with none.
+func (r Request) reorder() *Reordered {
+	if r.Stack == nil {
+		return nil
+	}
+	return r.Stack.Reorder
+}
+
+// reorderedSpan is whether the commit id names, whole or abbreviated, is one
+// whose content a reorder changes.
+func (r Request) reorderedSpan(id string) bool {
+	o := r.reorder()
+	return o != nil && slices.ContainsFunc(o.Span, func(c string) bool { return strings.HasPrefix(c, id) })
 }
 
 // StackMapPrefix is where a rebase of a stack held on one line has git

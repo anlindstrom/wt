@@ -707,6 +707,19 @@ func (d *driver) foldInto(r *LayerStep, run, files []string, head string) error 
 			}
 		}
 	}
+	// A reorder's finish proof matches a step's commit under its new id.
+	// A line with no order! commit keeps the ids it had.
+	for i, c := range run {
+		if d.req.reorder() == nil || !d.made[c] {
+			continue
+		}
+		d.made[rewritten[i]] = true
+		for k := range d.res.LayerSteps {
+			if d.res.LayerSteps[k].Commit == c {
+				d.res.LayerSteps[k].Commit = rewritten[i]
+			}
+		}
+	}
 	r.Result, r.Owner, r.OwnerSubject, r.Proof = LayerFolded, rewritten[0], subject, ProofHeld
 	return nil
 }
