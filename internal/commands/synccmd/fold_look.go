@@ -433,15 +433,7 @@ func printFoldLook(w io.Writer, fl *FoldLook) {
 		fmt.Fprintf(w, "  %s in place on the line's own base %s, nothing is rebased onto trunk:\n",
 			kit.Count(len(fl.Reorders), "reorder"), git.ShortID(fl.Base, 7))
 		for _, r := range fl.Reorders {
-			arrow, layer := "↑", r.Layer
-			if r.Place == wtsync.PlaceBefore {
-				arrow = "↓"
-			}
-			if r.FromLayer != r.Layer {
-				layer = "joins " + r.Layer + ", from " + r.FromLayer
-			}
-			fmt.Fprintf(w, "    %s %s  %s %s %s %s  (%s)\n", git.ShortID(r.Moved, 7), kit.OneLine(r.MovedSubject),
-				arrow, r.Place, git.ShortID(r.Anchor, 7), kit.OneLine(r.AnchorSubject), layer)
+			fmt.Fprintf(w, "    %s\n", reorderLine(r))
 		}
 	} else if t := fl.onto; t != nil {
 		fmt.Fprintf(w, "  %s as the line is replayed onto %s:\n", foldVerb(fl.Folds), t.Short())

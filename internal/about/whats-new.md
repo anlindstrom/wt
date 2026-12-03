@@ -10,6 +10,11 @@ would want read out to them; the full story is in git history.
 to the worktree of this repository on its head branch; with none there they name `wt pr checkout`.
 A number is no longer searched for in other repositories.
 
+## 2026-12-03 20:45 — `wt sync order` writes the move for you
+
+`wt sync order <work> <commit> --before <commit>` (or `--after`) checks the move
+as the fold would and writes the `order!` commit. Nothing moves until the fold.
+
 ## 2026-12-03 20:15 — a stack fold can move whole commits
 
 `wt sync rebase <work> --stack --autosquash` now takes empty `order!` commits

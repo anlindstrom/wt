@@ -106,6 +106,44 @@ func HasReorders(dir string, commits []string) (bool, error) {
 	return slices.ContainsFunc(all, func(c moveCommit) bool { return isOrder(c.subject) }), err
 }
 
+// OrderName is the commit of commits, a line's, that name names as an order!
+// commit would: a full id or a whole subject. why says what it names
+// otherwise.
+func OrderName(dir string, commits []string, name string) (sha, subject, why string, err error) {
+	all, err := readMoveCommits(dir, commits)
+	if err != nil {
+		return "", "", "", err
+	}
+	j, why := resolveOperand(all, name)
+	if why != "" {
+		return "", "", why, nil
+	}
+	return all[j].sha, all[j].subject, "", nil
+}
+
+// OrderMessage is the message of an order! commit that moves the commit moved
+// to place of the commit anchor, both full ids.
+func OrderMessage(moved, movedSubject, place, anchor string) string {
+	key := orderBeforeKey
+	if place == PlaceAfter {
+		key = orderAfterKey
+	}
+	return orderPrefix + moved + " " + movedSubject + "\n\n" + key + " " + anchor + "\n"
+}
+
+// NewOrderCommit makes msg an empty commit on head, which no ref yet names.
+func NewOrderCommit(dir, head, msg string) (string, error) {
+	return gitEnv(dir, nil, strings.NewReader(msg), "commit-tree", head+"^{tree}", "-p", head, "-F", "-")
+}
+
+// KeepOrderCommit moves branch to commit, over the tip it was made on.
+func KeepOrderCommit(dir, branch, commit, over string) error {
+	if _, err := gitEnv(dir, nil, nil, "update-ref", "-m", "wt sync order", "refs/heads/"+branch, commit, over); err != nil {
+		return fmt.Errorf("%s moved while the order! commit was written: %w", branch, err)
+	}
+	return nil
+}
+
 // ReadReorders is the order! commits of line, oldest first, each checked on
 // its own: empty, above every layer, and naming two commits below it on the
 // line by full id or whole subject. why is set, and none returned, when one

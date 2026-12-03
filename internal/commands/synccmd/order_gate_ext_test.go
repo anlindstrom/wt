@@ -1,6 +1,7 @@
 package synccmd_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -544,5 +545,49 @@ func TestOrderLookStopsAreTheRunsStops(t *testing.T) {
 				t.Errorf("the run checked %q, the look said %q\n%s", ran, looked, raw)
 			}
 		})
+	}
+}
+
+// The writer leaves out a dirty branch that shares a layer's tip, as the run
+// does: the refusal names the layer, not the stray.
+func TestSyncOrderSkipsAStrayAsTheRunDoes(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	o := newOrdered(t)
+	main := o.ctx.Repo.MainRoot
+	peg := filepath.Join(t.TempDir(), "peg")
+	testkit.GitIn(t, main, "worktree", "add", "-q", "-b", "a-peg", peg, o.first)
+	gittest.WriteFile(t, filepath.Join(peg, "a.txt"), "dirty\n")
+	if f := o.look(t); f.Stack == nil || slices.ContainsFunc(f.Stack.Layers, func(l syncrun.StackLayer) bool { return l.Branch == "a-peg" }) {
+		t.Fatalf("the run takes the stray: %+v", f.Stack)
+	}
+	var out bytes.Buffer
+	err := synccmd.SyncOrder(o.ctx, ordBranch, synccmd.OrderOptions{Moved: ordFirst, Anchor: ordSecond, Place: wtsync.PlaceAfter}, &out)
+	if err == nil || !strings.Contains(err.Error(), "leaves layer-a with no commit of its own") {
+		t.Errorf("err %v\n%s", err, out.String())
+	}
+	if got := testkit.GitOut(t, main, "rev-parse", ordBranch); got != o.top {
+		t.Errorf("a refused order wrote %s", got)
+	}
+}
+
+// The writer reads the line as the run will, with the marker on top: a dirty
+// branch at the old tip is a layer then, and a move that empties it is
+// refused.
+func TestSyncOrderTakesABranchAtTheOldTipForALayer(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	o := newOrdered(t)
+	main := o.ctx.Repo.MainRoot
+	peg := filepath.Join(t.TempDir(), "peg")
+	testkit.GitIn(t, main, "worktree", "add", "-q", "-b", "peg", peg, o.top)
+	gittest.WriteFile(t, filepath.Join(peg, "a.txt"), "dirty\n")
+	var out bytes.Buffer
+	err := synccmd.SyncOrder(o.ctx, ordBranch, synccmd.OrderOptions{Moved: ordTop, Anchor: ordBump, Place: wtsync.PlaceBefore}, &out)
+	if err == nil || !strings.Contains(err.Error(), "leaves peg with no commit of its own") {
+		t.Errorf("err %v\n%s", err, out.String())
+	}
+	if got := testkit.GitOut(t, main, "rev-parse", ordBranch); got != o.top {
+		t.Errorf("a refused order wrote %s", got)
 	}
 }

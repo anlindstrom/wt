@@ -163,6 +163,7 @@ generating types from it:
 | `wt sync --json` | [`schema/sync.v1.json`](../schema/sync.v1.json) | 1.22.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync.v1.json` |
 | `wt sync fixup --json` | [`schema/sync-fixup.v1.json`](../schema/sync-fixup.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-fixup.v1.json` |
 | `wt sync move --json` | [`schema/sync-move.v1.json`](../schema/sync-move.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-move.v1.json` |
+| `wt sync order --json` | [`schema/sync-order.v1.json`](../schema/sync-order.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-order.v1.json` |
 | `wt sync owner --json` | [`schema/sync-owner.v1.json`](../schema/sync-owner.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-owner.v1.json` |
 | `wt sync rebase\|resume\|undo\|steps\|push --json` | [`schema/sync-run.v2.json`](../schema/sync-run.v2.json) | 2.3.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json` |
 | `wt up --json` | [`schema/up.v1.json`](../schema/up.v1.json) | 1.7.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/up.v1.json` |
@@ -2734,6 +2735,34 @@ The fold that makes the move is `wt sync rebase`, and its look is
 | `refusal` | string \| null | yes | Why no commit was written, in the words printed on stderr; null when one was. |
 <!-- json-docs:end -->
 
+## `wt sync order <work> <commit> --before|--after <commit> --json` — the reorder written
+
+One object for the `order!` commit the verb wrote, or for why it wrote none. A
+refusal has a null `commit` and the reason in `refusal`, which stderr carries
+too, and the exit code is 1; no branch, file or index changes. Neither or both
+of `--before` and `--after` prints no object and exits 2. The fold that makes
+the move is `wt sync rebase`, and its look is
+`wt sync <work> --stack --autosquash --json`.
+
+<!-- json-docs:begin sync-order -->
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `schema` | `1` | yes | The major version: a new one only for a change that breaks readers. |
+| `schemaVersion` | string, matching `^1\.[0-9]+\.[0-9]+$` | yes | The full semantic version of this schema that the output follows. |
+| `command` | `"sync order"` | yes |  |
+| `work` | string | yes | The worktree as it was named. |
+| `branch` | string \| null | yes | The worktree's branch, whose top the commit goes on; null when the worktree was not found. |
+| `commit` | object \| null | yes | The order! commit written, now the branch's tip; null when none was written. |
+| `commit.sha` | string, matching `^[0-9a-f]{40,64}$` | yes |  |
+| `commit.message` | string | yes | The whole message: the order! subject and the Before or After line. |
+| `moved` | object \| null | yes | The commit to move, as named on the line; null when it names none, more than one, or the line was not read. |
+| `moved.sha` | string, matching `^[0-9a-f]{40,64}$` | yes |  |
+| `moved.subject` | string | yes |  |
+| `anchor` | object \| null | yes | The commit --before or --after names on the line; null as for moved. Fields as at `moved`. |
+| `place` | `"before"` \| `"after"` | yes | The side of anchor the commit moves to. |
+| `refusal` | string \| null | yes | Why no commit was written, in the words printed on stderr; null when one was. |
+<!-- json-docs:end -->
+
 ## `wt sync owner [<work>] <path>[:<from>-<to>] [--into <rev>] --json` — who owns the lines
 
 One object for the answer, or for why there is none. The lines are those of the
@@ -3633,6 +3662,7 @@ change made it.
 | `sync-run` 2.0.0 | a new major. [The summary](#detail--the-summary-and---full) is the default: `stack.layers`, `stack.sideBranches`, `stack.push.branches` and `layerSteps` hold only the rows that need attention, and `timings.slowest` is empty; `--full` holds every row. New in both forms: `detail`, `stack.counts` and `stack.pushLaterCommand`. The object is written on one line |
 | `sync` 1.20.0 | `analysis`, `fixups`, `appliesAtTarget`, `aheadOfContext`, `conflicts` and `notAnalysed` on the look's `fold`: how many fixups there are and what the analysis finds of each |
 | `sync-run` 2.1.0 | no new field: `stack.push.branches[].old` is the lease the push went over, which is the newest run's, no longer always the oldest's, where [the recorded runs' leases differ](#push--a-stacks-push) and the remote is at the newest |
+| `sync-order` 1.0.0 | `wt sync order --json`, the `order!` commit written or why none was |
 | `sync-owner` 1.0.0 | `wt sync owner --json`, the commits of the line that own some lines, and whether a change there folds into one |
 | `sync-fixup` 1.0.0 | `wt sync fixup <rev> --json`, the fixup committed, the one `--dry-run` would commit, or why none was |
 | `sync` 1.21.0 | `checks` and `hooksNotRun` on the look's `fold`: for `--each-commit=targets`, what each stop's steps come to on a scratch copy of the repository; null without the flag |

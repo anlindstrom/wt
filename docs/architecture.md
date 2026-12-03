@@ -426,6 +426,10 @@ wt's job is to move branches without losing anything. Every change keeps these:
   `resolvedAtStop` too; every other path is held to the merge. A failed guard moves no layer
   and says so; `wt sync undo` puts the folded line back. The result is
   `fold.guard` in `--json`.
+- **A reorder is proved.** For a line with `order!` commits
+  (`wtsync` `order.go`), `syncrun.FinishStack` also holds the run to a replay wt
+  drove itself and to the planned order (`wtsync.VerifyOrder`), before any layer
+  moves or anything is pushed.
 - **The command layer writes no ref or checkout.** Moves go through wtsync,
   behind its guards; `internal/commands/git_writes_test.go` fails on a git
   write in a non-test file there unless the site is on its allowlist, which

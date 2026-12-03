@@ -13,10 +13,9 @@ import (
 // orderRepo is a stack held on one line: A1 (layer-a), B (layer-b) and F on
 // feature-a, over a base on main.
 type orderRepo struct {
-	t        *testing.T
-	dir      string
-	A, B, F  string
-	subjects map[string]string
+	t       *testing.T
+	dir     string
+	A, B, F string
 }
 
 const (
@@ -469,7 +468,7 @@ func TestReorderRunRebasesThePlannedLine(t *testing.T) {
 	var checked []string
 	for _, s := range stops {
 		if !s.Unchanged {
-			checked = append(checked, s.Commit.SHA)
+			checked = append(checked, s.SHA)
 		}
 	}
 	if !slices.Equal(checked, []string{r.F, r.B}) || len(due.Deferred) != 1 {

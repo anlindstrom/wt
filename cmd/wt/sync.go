@@ -233,7 +233,7 @@ func newSyncCmd() *cobra.Command {
 	_ = sync.RegisterFlagCompletionFunc("each-commit", cobra.FixedCompletions([]string{"targets"}, cobra.ShellCompDirectiveNoFileComp))
 	addOntoFlags(sync, &onto, &upstream, "look at the worktree named against <ref> instead of trunk")
 	sel.add(sync, true)
-	sync.AddCommand(newSyncRebaseCmd(), newSyncResumeCmd(), newSyncUndoCmd(), newSyncPushCmd(), newSyncStepsCmd(), newSyncWaitCmd(), newSyncPushToCmd(), newSyncMoveCmd(), newSyncOwnerCmd(), newSyncFixupCmd(), newSyncDoctorCmd(), newSyncKeepCmd())
+	sync.AddCommand(newSyncRebaseCmd(), newSyncResumeCmd(), newSyncUndoCmd(), newSyncPushCmd(), newSyncStepsCmd(), newSyncWaitCmd(), newSyncPushToCmd(), newSyncMoveCmd(), newSyncOrderCmd(), newSyncOwnerCmd(), newSyncFixupCmd(), newSyncDoctorCmd(), newSyncKeepCmd())
 	return sync
 }
 
