@@ -1,6 +1,7 @@
 package wtsync
 
 import (
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -364,5 +365,72 @@ func TestVerifyOrderHoldsTheRebasedLineToThePlan(t *testing.T) {
 		if (why == "") != c.holds {
 			t.Errorf("%s: why %q, holds want %v", name, why, c.holds)
 		}
+	}
+}
+
+// The order stage permutes git's own picks, drops the order! picks and lets
+// the layer markers fall at the new boundaries; a list with any other pick,
+// or without one it moves, is refused.
+func TestTodoEditorReordersPicksAndDropsOrderCommits(t *testing.T) {
+	t.Parallel()
+	list := "pick aaa1111 one\npick bbb2222 bump\npick ccc3333 feature\npick ddd4444 order! x # empty\n# Rebase\n"
+	var b strings.Builder
+	todoEditor(&b, todoPlan{order: []string{fullA, fullC, fullB}, markers: []string{fullD},
+		stack: stackMarks{prefix: "refs/m/", top: 2, layerOf: map[string]int{fullA: 1, fullC: 2, fullB: 2}}})
+	got := runEditor(t, b.String(), list)
+	want := "pick aaa1111 one\nupdate-ref refs/m/1\npick ccc3333 feature\npick bbb2222 bump\n# Rebase\nupdate-ref refs/m/2\n"
+	if got != want {
+		t.Errorf("list:\n%s\nwant:\n%s", got, want)
+	}
+	for name, other := range map[string]string{
+		"a pick of its own": list + "pick eee5555 more\n",
+		"a pick gone":       "pick aaa1111 one\npick bbb2222 bump\n",
+	} {
+		path, cleanup, err := writeScript(b.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		todo := filepath.Join(t.TempDir(), "todo")
+		gittest.WriteFile(t, todo, other)
+		if err := exec.Command("sh", path, todo).Run(); err == nil {
+			t.Errorf("%s: the editor took the list", name)
+		}
+		if why, err := foldRefusal(t.TempDir(), foldsRefused(path)); err != nil || !strings.Contains(why, "list the reorder planned") {
+			t.Errorf("%s: why %q, err %v", name, why, err)
+		}
+	}
+}
+
+func TestPlanLayersMapsASwappedTipAsReordered(t *testing.T) {
+	t.Parallel()
+	r := newOrderRepo(t)
+	// layer-b holds B and F; swapping them leaves F its tip no longer.
+	gitIn(t, r.dir, "branch", "-f", "layer-b", r.F)
+	r.move(r.F, "Before", r.B)
+	got, why := r.check(ReorderContext{})
+	if why != "" {
+		t.Fatal(why)
+	}
+	todo := "pick " + r.A + "\npick " + r.F + "\npick " + r.B + "\n"
+	plans, err := planLayers(r.dir, 1, got.Line, todo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := plans[1]; p.Mapped != MappedReordered || p.After != r.B || p.Subject != orderBump || plans[0].Mapped != MappedTip {
+		t.Errorf("plans %+v", plans)
+	}
+}
+
+func TestReadLineAtReadsTheLineAsTheHeadGivenWouldMakeIt(t *testing.T) {
+	t.Parallel()
+	r := newOrderRepo(t)
+	head := gitIn(t, r.dir, "commit-tree", r.F+"^{tree}", "-p", r.F, "-m", "order! x")
+	line, err := ReadLineAt(r.dir, "feature-a", head, "main", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line.Head != head || line.Subject != "order! x" || len(line.Commits) != 4 || !slices.Equal(layerCounts(line), []int{1, 2}) {
+		t.Errorf("line %+v", line)
 	}
 }

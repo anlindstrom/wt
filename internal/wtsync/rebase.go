@@ -764,6 +764,9 @@ func foldRefusal(dir, path string) (string, error) {
 		return "", fmt.Errorf("why the rebase's list was refused could not be read: %w", err)
 	}
 	f := strings.Fields(string(b))
+	if len(f) == 1 && f[0] == "order" {
+		return "git's list is not the list the reorder planned: the line changed; run the look again", nil
+	}
 	if len(f) != 3 {
 		return "", fmt.Errorf("why the rebase's list was refused does not read: %q", b)
 	}

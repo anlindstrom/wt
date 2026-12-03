@@ -54,6 +54,10 @@ type todoPlan struct {
 	// as a fold target does, so it is checked where it stands and not only
 	// at its layer's tip. Full ids.
 	sources []string
+	// order is the picks of a reorder run in their new order, and markers
+	// the order! commits, whose picks are taken out. Only a run's first list
+	// has them.
+	order, markers []string
 	// folds is the order of an autosquash run's folds, which git's list is
 	// held to; nil holds it to nothing.
 	folds *foldList
@@ -95,7 +99,7 @@ type foldList struct {
 func foldsRefused(script string) string { return script + ".refused" }
 
 func (p todoPlan) edits() bool {
-	return p.folds != nil || p.liftPlan.edits() || len(p.checks) > 0 || p.stack.top > 0 || p.stops || p.edit != "" || p.final || len(p.moves) > 0 || len(p.sources) > 0
+	return len(p.order) > 0 || p.folds != nil || p.liftPlan.edits() || len(p.checks) > 0 || p.stack.top > 0 || p.stops || p.edit != "" || p.final || len(p.moves) > 0 || len(p.sources) > 0
 }
 
 // todoEditor writes the script a run hands git as its sequence editor:
@@ -143,6 +147,9 @@ func todoEditor(w io.Writer, p todoPlan) {
 	fmt.Fprintln(w, "# and mark where each layer of a stack ends")
 	if p.folds != nil {
 		verifyFolds(w, *p.folds)
+	}
+	if len(p.order) > 0 {
+		reorderPicks(w, p.order, p.markers)
 	}
 	fmt.Fprintf(w, "marks='%s'\n", strings.Join(p.marks, " "))
 	fmt.Fprintf(w, "drops='%s'\n", strings.Join(p.drops, " "))
@@ -208,6 +215,19 @@ func todoEditor(w io.Writer, p todoPlan) {
 	fmt.Fprintln(w, `if { [ -n "$tail" ] || [ -n "$final" ]; } && [ -z "$brk" ]; then printf 'break\n'; fi`)
 	fmt.Fprintln(w, `} > "$1.wt" && mv "$1.wt" "$1" && { [ -z "$copy" ] || cp "$1" "$copy"; } &&`)
 	fmt.Fprintf(w, "%s\n", `{ [ -z "$edit" ] || printf '%s\n' "$edit" > "$(dirname "$1")/wt-sync-edit"; }`)
+}
+
+// reorderPicks writes the part of the editor that puts git's own pick lines
+// in order and takes out those of markers, before anything else reads the
+// list. A list without one of order, or with a pick of neither, is refused.
+// It is for a line with no fixup! or squash! commit.
+func reorderPicks(w io.Writer, order, markers []string) {
+	fmt.Fprintf(w, "order='%s'\n", strings.Join(order, " "))
+	fmt.Fprintf(w, "ordered='%s'\n", strings.Join(append(slices.Clone(order), markers...), " "))
+	fmt.Fprintf(w, "%s\n", `(`)
+	fmt.Fprintf(w, "%s\n", `for o in $order; do found=; while IFS= read -r line || [ -n "$line" ]; do case "$line" in "pick "*|"edit "*) id=${line#* }; id=${id%% *}; case "$o" in "$id"*) printf '%s\n' "$line"; found=1 ;; esac ;; esac; done < "$1"; [ -n "$found" ] || exit 1; done`)
+	fmt.Fprintf(w, "%s\n", `while IFS= read -r line || [ -n "$line" ]; do case "$line" in "pick "*|"edit "*) id=${line#* }; id=${id%% *}; found=; for o in $ordered; do case "$o" in "$id"*) found=1 ;; esac; done; [ -n "$found" ] || exit 1 ;; *) printf '%s\n' "$line" ;; esac; done < "$1"`)
+	fmt.Fprintf(w, "%s\n", `) > "$1.order" && mv "$1.order" "$1" || { printf 'order\n' > "$0.refused"; exit 1; }`)
 }
 
 // verifyFolds writes the part of the editor that reads git's list before it
