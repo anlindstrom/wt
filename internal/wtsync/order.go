@@ -41,19 +41,6 @@ type Reorder struct {
 	Layer string `json:"layer"`
 }
 
-// Line is what a person is told about the move.
-func (r Reorder) Line() string {
-	return fmt.Sprintf("%s %s moves %s %s %s %s", git.ShortID(r.Moved, 7), oneLinePlan(r.MovedSubject),
-		arrow(r.Place), r.Place, git.ShortID(r.Anchor, 7), oneLinePlan(r.AnchorSubject))
-}
-
-func arrow(place string) string {
-	if place == PlaceBefore {
-		return "↓"
-	}
-	return "↑"
-}
-
 // ReorderContext is what of a run decides whether it can reorder: whether it
 // has a target of its own (--onto), whether it is an edit, and the branches
 // that hang off the line.
@@ -76,6 +63,41 @@ type Reordered struct {
 	// new order; Prefix, how many commits from the bottom stay as they are.
 	Span   []string
 	Prefix int
+}
+
+// PlanReorder is the reorder of line's order! commits, nil for a line with
+// none; why is set when a run refuses it.
+func PlanReorder(dir string, line Line, ctx ReorderContext) (*Reordered, string, error) {
+	if has, err := HasReorders(dir, line.Commits); err != nil || !has {
+		return nil, "", err
+	}
+	rs, why, err := ReadReorders(dir, line)
+	if err != nil {
+		return nil, "", err
+	}
+	// What the run itself rules out comes first, whatever the commits say.
+	if why != "" && !ctx.Onto && !ctx.Edit {
+		return nil, why, nil
+	}
+	return CheckReorders(dir, line, rs, ctx)
+}
+
+// Apply makes s the request of the reordered line o; nil leaves it.
+func (s *StackRequest) Apply(o *Reordered) {
+	if o != nil {
+		s.Line, s.Reorder = o.Line, o
+	}
+}
+
+// Repoints is whether the layer branch ends at another commit once the
+// reorder is run: its end moved, or a commit at or below its end did.
+func (o *Reordered) Repoints(branch string) bool {
+	for _, l := range o.Line.Layers {
+		if l.Branch == branch {
+			return l.Count == 0 || l.Count > o.Prefix || o.Line.Commits[l.Count-1] != l.Tip
+		}
+	}
+	return true
 }
 
 // HasReorders is whether any of commits, a line's, is an order! commit.

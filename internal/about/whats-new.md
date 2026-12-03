@@ -10,6 +10,13 @@ would want read out to them; the full story is in git history.
 to the worktree of this repository on its head branch; with none there they name `wt pr checkout`.
 A number is no longer searched for in other repositories.
 
+## 2026-12-03 20:15 — a stack fold can move whole commits
+
+`wt sync rebase <work> --stack --autosquash` now takes empty `order!` commits
+that move a commit before or after another, in place, also into another layer.
+`wt sync <work> --stack --autosquash` shows each move and prints the run command
+with `--expect`.
+
 ## 2026-12-02 08:16 — An interrupt also stops a command that is just starting
 
 Ctrl-C, or another signal wt handles, that arrived in the instant a git, script

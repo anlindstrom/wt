@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json",
-  "x-version": "2.2.0",
+  "x-version": "2.3.0",
   "title": "wt sync rebase|resume|undo|steps|push --json",
   "description": "What a wt sync rebase, resume, undo, steps or push did. Printed by `wt sync rebase [<work>...] --json`, `wt sync resume <work> --json`, `wt sync undo <work> --json`, `wt sync steps <work> --json` and `wt sync push <work> --stack --json` on one line, as the only thing on stdout, also when a handled SIGINT or SIGTERM ends it. By default a summary (detail): some arrays hold only the rows that need attention, and stack.counts counts every row; --full prints every row. Schema 2: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
@@ -110,7 +110,7 @@
         "layers": { "type": "array", "items": { "$ref": "#/$defs/layerBranch" }, "description": "Since sync-run 1.15.0: the branches in no worktree on this participant's line, bottom first, that the run moved with its rebase or left, and why. Empty when there are none, and for a participant the run did not rebase." },
         "ownRemoteSync": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/ownRemoteSync" }], "description": "Since 1.2.0. Always an object from wt sync rebase; always null from resume and undo, which do not check: the check ran when the run started." },
         "checked": { "type": "integer", "minimum": 0, "description": "Since 1.5.0: how many replayed commits the each_commit checks ran at, in this run or this resume. 0 when nothing was checked." },
-        "eachCommit": { "enum": ["all", "tips", "targets", "off"], "description": "Since 1.11.0 (targets since 1.19.0): where the run's each_commit checks ran, as wt sync rebase --each-commit named it. all: at every replayed commit that touches a step's paths, the default. tips: only at the tip of each layer of a --stack line, or of the branch; the commits between are not checked and not owed. targets: at each layer's tip and at each commit a fixup, squash or amend! folded into, in an in-place --stack --autosquash fold; the commits between are not checked and not owed. off: no each_commit check ran. A resume says its run's; wt sync undo, which checks nothing, says all. wt sync steps says the mode it ran under: --each-commit's, else the mode of the run that owed the steps (targets reads as tips), else all." },
+        "eachCommit": { "enum": ["all", "tips", "targets", "off"], "description": "Since 1.11.0 (targets since 1.19.0): where the run's each_commit checks ran, as wt sync rebase --each-commit named it. all: at every replayed commit that touches a step's paths, the default. tips: only at the tip of each layer of a --stack line, or of the branch; the commits between are not checked and not owed. targets: at each layer's tip and at each commit a fixup, squash or amend! folded into, in an in-place --stack --autosquash fold, and at each commit an order! commit changes inside a layer; the commits between are not checked and not owed. off: no each_commit check ran. A resume says its run's; wt sync undo, which checks nothing, says all. wt sync steps says the mode it ran under: --each-commit's, else the mode of the run that owed the steps (targets reads as tips), else all." },
         "rechecked": { "type": "integer", "minimum": 0, "description": "Since 1.7.0: how many commits the each_commit checks that read a per-layer step's files ran at again, once the step had folded its output into them or committed it. 0 when none." },
         "checkFailed": {
           "description": "Since 1.5.0: the each_commit check that stopped the rebase: handedOver at that commit, or restored for a stack parent. Null when none failed. The step, the commit (the replayed commit it failed at), its subject and its error. The participant is handedOver at that commit, HEAD the commit, nothing unmerged, and wt sync resume runs the check again there once the fix is amended in or committed; a stack parent is restored instead, and its children notRun.",
@@ -195,13 +195,29 @@
     },
     "fold": {
       "type": "object",
-      "required": ["inPlace", "base", "guard", "moves"],
+      "required": ["inPlace", "base", "guard", "moves", "reorders"],
       "description": "Since 1.18.0: a fold of the line. For a fold in place, the run's `target` and `onto` say only where the declaration is read from and what the line was assessed against: the rebase goes onto `base`.",
       "properties": {
         "inPlace": { "type": "boolean", "description": "The line is folded on its own base, not moved onto a target." },
         "base": { "type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The line's own base: what an in-place fold rebases onto." },
         "guard": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/foldGuard" }], "description": "The tree guard once the rebase finished: oldTip, newTip, onto (the commit a moving fold's old line was merged onto to compare, null for a fold in place), excludedGlobs (the declared per-layer step paths a changed file matched, left out), conflictAllowed (a moving fold only: files that conflicted in that merge and were resolved at a stop, in which every line of the merge outside the conflicting regions must still be, in order; not step paths), resolvedAtStop (since 1.24.0, only when not empty: paths a person resolved at a conflict stop or changed at a check stop, taken as they left them), outcome (passed or failed) and reason (why it failed, else null). Null while the run has not finished, and for an edit." },
-        "moves": { "type": "array", "items": { "$ref": "#/$defs/foldMove" }, "description": "Since 1.28.0: every move! commit the fold folds, oldest first: the part of a source commit moved into an earlier target. Empty for a fold with none, and in a resume or undo of a run whose record predates it." }
+        "moves": { "type": "array", "items": { "$ref": "#/$defs/foldMove" }, "description": "Since 1.28.0: every move! commit the fold folds, oldest first: the part of a source commit moved into an earlier target. Empty for a fold with none, and in a resume or undo of a run whose record predates it." },
+        "reorders": { "type": "array", "items": { "$ref": "#/$defs/reorder" }, "description": "Since 2.3.0: every order! commit the fold folds, oldest first. Empty for a fold with none." }
+      }
+    },
+    "reorder": {
+      "type": "object",
+      "required": ["commit", "moved", "movedSubject", "fromLayer", "anchor", "anchorSubject", "place", "layer"],
+      "description": "Since 2.3.0: one order! commit of a fold: a whole commit of the line moved before or after another, in place.",
+      "properties": {
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The order! commit, as the line had it." },
+        "moved": { "type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The commit that moves, as the line had it." },
+        "movedSubject": { "type": "string" },
+        "fromLayer": { "type": "string", "description": "The layer branch the moved commit is of before, or the line's own branch above the top layer." },
+        "anchor": { "type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The commit it is placed beside, as the line had it." },
+        "anchorSubject": { "type": "string" },
+        "place": { "enum": ["before", "after"] },
+        "layer": { "type": "string", "description": "The anchor's layer, which the moved commit is of afterwards." }
       }
     },
     "foldMove": {
@@ -363,7 +379,7 @@
         "stateDetail": { "type": ["string", "null"], "description": "Who or what holds it: the session, the process, or why it could not be read. The process is named as pid 123 npm run dev." },
         "newTip": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$", "description": "The run's: the layer's new tip, read from the rebase and checked. Null in the look, and when the run moved no layer. Git wrote it as the rebase passed it, and it is checked before any layer moved." },
         "commitsAfter": { "type": ["integer", "null"], "minimum": 0, "description": "The run's: the new tip's commits from the new base: the layer's commits up to it, less those trunk already carries and the fixups folded into an earlier commit." },
-        "mapped": { "oneOf": [{ "type": "null" }, { "enum": ["tip", "tipDropped", "emptied"] }], "description": "The run's: tip (the new tip is its own tip rebased), tipDropped (its tip was left out because trunk already carries it, dropped as empty, or folded into an earlier commit by --autosquash; the new tip is its last commit left), emptied (every commit of it was left out because trunk carries it, dropped as empty, or folded into an earlier commit by --autosquash; it ends where the layer below does)." },
+        "mapped": { "oneOf": [{ "type": "null" }, { "enum": ["tip", "tipDropped", "emptied", "reordered"] }], "description": "The run's: tip (the new tip is its own tip rebased), tipDropped (its tip was left out because trunk already carries it, dropped as empty, or folded into an earlier commit by --autosquash; the new tip is its last commit left), emptied (every commit of it was left out because trunk carries it, dropped as empty, or folded into an earlier commit by --autosquash; it ends where the layer below does), reordered (since 2.3.0: a reorder ends it with another commit than before)." },
         "patch": { "oneOf": [{ "type": "null" }, { "enum": ["same", "changed", "unknown"] }], "description": "The run's: whether what the layer brings to the line is the same patch as before, by git's stable patch-id. Never a refusal." },
         "patchWhy": { "type": ["string", "null"], "description": "The run's: why the patch changed." },
         "result": { "oneOf": [{ "type": "null" }, { "enum": ["moved", "held", "unchanged", "planned", "moving", "needsRecovery"] }], "description": "The run's: moved (the branch is at newTip, its worktree reset with it), held (left where it was; held says why and moveCommand moves it by hand), unchanged (its new tip is its old one), planned (recorded and not moved: the moves stopped before it), moving (its move was under way when the moves stopped: undo puts its ref back), needsRecovery (a move that went part way and could not be put back: held says what to look at, the layer keeps its pins, the run fails, and wt sync undo <line> puts it back)." },

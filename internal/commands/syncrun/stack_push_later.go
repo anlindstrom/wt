@@ -1,6 +1,7 @@
 package syncrun
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -34,6 +35,7 @@ func KeepStackPush(ctx *kit.Context, w io.Writer, s *Stack, targets []PushTarget
 		return
 	}
 	main := ctx.Repo.MainRoot
+	head = cmp.Or(s.provedTip, head)
 	if head == "" {
 		var err error
 		if head, err = git.Run(main, "rev-parse", "--verify", "refs/heads/"+s.Branch); err != nil {

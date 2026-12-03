@@ -122,37 +122,46 @@ func readLookLine(ctx *kit.Context, base, trunkSHA string, target *OntoTarget, l
 	return line, wt.Path, nil
 }
 
+// lookedStack is the look at a line's stack, with what was read to make it.
+type lookedStack struct {
+	stack *syncrun.Stack
+	line  wtsync.Line
+	sides []wtsync.SideBranch
+}
+
 // stackLookAt is the look at the stack held on the line of the worktree
 // look names, read as readLookLine reads it: its layers, bottom first, and
-// what holds each, with the fork points of the side branches read with it.
-func stackLookAt(ctx *kit.Context, base, trunkSHA string, cfg *wtsync.Config, target *OntoTarget, look *StackLook, listed []agents.Agent, progress lookProgress) (stack *syncrun.Stack, forks []string, err error) {
+// what holds each, with the side branches read with it.
+func stackLookAt(ctx *kit.Context, base, trunkSHA string, cfg *wtsync.Config, target *OntoTarget, look *StackLook, listed []agents.Agent, progress lookProgress) (looked lookedStack, err error) {
 	line, path, err := readLookLine(ctx, base, trunkSHA, target, look)
 	if err != nil {
-		return nil, nil, err
+		return looked, err
 	}
 	holders, err := syncrun.ReadHolders(ctx, line, listed)
 	if err != nil {
-		return nil, nil, err
+		return looked, err
 	}
+	looked.line = line
 	s := syncrun.StackOf(line, look.Autosquash, holders, path)
 	if !look.NoSideBranches {
 		progress.phase("reading side branches")
 		sides, err := readSides(ctx, line, trunkSHA, target)
 		if err != nil {
-			return nil, nil, err
+			return looked, err
 		}
 		sideHolders, err := syncrun.ReadSideHolders(ctx, sides, listed)
 		if err != nil {
-			return nil, nil, err
+			return looked, err
 		}
 		syncrun.SetSides(s, sides, sideHolders, aloneSides(look.Alone))
-		forks = wtsync.ForkPoints(sides)
+		looked.sides = sides
 	}
 	if look.Autosquash {
 		progress.phase("analysing fixup context")
 		syncrun.ContextGaps(path, line, nil, s, cfg, target == nil)
 	}
-	return s, forks, nil
+	looked.stack = s
+	return looked, nil
 }
 
 // editOnLine resolves rev, what --edit names, to the one commit of line it

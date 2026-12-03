@@ -1141,15 +1141,7 @@ func ApplyDrops(dir, onto string, plans []LayerPlan, dropped []Dropped, confirme
 // marker has it. A plan with no marker is left as it is, and CheckLayers
 // refuses it.
 func ApplyAdded(dir, onto, tip string, plans []LayerPlan, fixes []CheckFix) ([]LayerPlan, error) {
-	var added []string
-	for _, f := range fixes {
-		switch i := slices.Index(added, f.Stop); {
-		case f.Added != "":
-			added = append(added, f.Added)
-		case i >= 0 && f.Head != "":
-			added[i] = f.Head
-		}
-	}
+	added := AddedAtStops(fixes)
 	if len(added) == 0 {
 		return plans, nil
 	}
@@ -1189,6 +1181,21 @@ func ApplyAdded(dir, onto, tip string, plans []LayerPlan, fixes []CheckFix) ([]L
 		}
 	}
 	return got, nil
+}
+
+// AddedAtStops is the commits a person added at check stops, as the last
+// stop to amend each left it.
+func AddedAtStops(fixes []CheckFix) []string {
+	var added []string
+	for _, f := range fixes {
+		switch i := slices.Index(added, f.Stop); {
+		case f.Added != "":
+			added = append(added, f.Added)
+		case i >= 0 && f.Head != "":
+			added[i] = f.Head
+		}
+	}
+	return added
 }
 
 // addedOnLine is the commit of the line from onto to tip that the commit a,

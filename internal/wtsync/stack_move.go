@@ -230,6 +230,12 @@ type StackRecord struct {
 	// PartMoves is the move! commits the rebase folds, each with the part
 	// it kept; none in a run with no move! commit.
 	PartMoves []PartMove `json:"partMoves,omitempty"`
+	// Reorders is the order! commits the run folds, applied to Line, which
+	// stays as the run found it; none for any other run.
+	Reorders []Reorder `json:"reorders,omitempty"`
+	// Made is the commits the per-layer steps of a reorder run made: all
+	// that may lie between the reordered commits.
+	Made []string `json:"made,omitempty"`
 	// FoldTargets is the commit each fixup of the fold names, read before the
 	// run moved anything: a name a fixup gives by revision is not the same
 	// commit once the rebase moves HEAD, or in another checkout. nil for a run

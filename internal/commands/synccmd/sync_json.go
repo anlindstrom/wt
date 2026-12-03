@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
 	"slices"
@@ -360,20 +361,21 @@ func overviewOf(ctx *kit.Context, opts SyncOptions) (o SyncOverview, outcome err
 		o.Error = jsonout.Strp(err.Error())
 	}
 	if opts.Stack != nil {
-		var forks []string
 		base := sha
 		if target != nil {
 			base = target.cutoff()
 		}
-		if o.Stack, forks, err = stackLookAt(ctx, base, sha, cfg, target, opts.Stack, listed, lookProgress{}); err != nil {
-			o.Error = jsonout.Strp(err.Error())
+		looked, lerr := stackLookAt(ctx, base, sha, cfg, target, opts.Stack, listed, lookProgress{})
+		o.Stack = looked.stack
+		if lerr != nil {
+			o.Error = jsonout.Strp(lerr.Error())
 		} else if opts.Stack.Autosquash {
-			if o.Fold, err = foldLookFor(ctx.Repo.MainRoot, cfg, o.Stack, target, opts.Stack.Alone || opts.Alone); err != nil {
+			if o.Fold, err = foldLookFor(ctx.Repo.MainRoot, cfg, looked, target, opts.Stack.Alone || opts.Alone); err != nil {
 				o.Error = jsonout.Strp(err.Error())
 				return o, nil
 			}
 			if o.Fold != nil {
-				o.Fold.look, o.Fold.forks = opts.Stack, forks
+				o.Fold.look, o.Fold.forks = opts.Stack, wtsync.ForkPoints(looked.sides)
 			} else if opts.Stack.replaysChecks() {
 				usage := noMoveUsage()
 				o.Error = jsonout.Strp(usage.Error())
@@ -386,6 +388,15 @@ func overviewOf(ctx *kit.Context, opts SyncOptions) (o SyncOverview, outcome err
 				o.Needs = dueNeeds(cfg, due, prober)
 				answered, _ := probedNeeds(prober, due)
 				outcome = replayJSON(ctx, &o, opts, sha, cfg, target, answered)
+			}
+			// A reorder's run is bound to the move shown, not to the
+			// overview.
+			if fl := o.Fold; err == nil && fl != nil && fl.reordered != nil {
+				token, terr := reorderToken(ctx, trunk, sha, looked.line, looked.sides, syncrun.OwnStateOf(own, looked.line.Branch), fl.reordered)
+				if terr != nil {
+					o.Error = jsonout.Strp(terr.Error())
+				}
+				o.Token = jsonout.Strp(token)
 			}
 		}
 	}
@@ -430,7 +441,7 @@ func refuseFoldLook(ctx *kit.Context, opts SyncOptions, trunkSHA string, cfg *wt
 		why = needRefusal(prober, due)
 	}
 	if why != "" {
-		fl.refuse(why)
+		fl.refuseAllowed(why, divergedOnly(a))
 	}
 	return due, nil
 }
@@ -453,6 +464,17 @@ type Survey struct {
 	// target is what --onto names, for a survey of one worktree against it;
 	// nil for one against trunk.
 	target *OntoTarget
+}
+
+// divergedOnly is whether a run refuses a for nothing but having diverged
+// from its own remote, which --allow-diverged lifts.
+func divergedOnly(a wtsync.Assessment) bool {
+	if a.Own.State != wtsync.OwnDiverged {
+		return false
+	}
+	a.Own.Allowed = true
+	v, _ := wtsync.Preflight(a)
+	return v == wtsync.Proceed
 }
 
 // SurveyRepo assesses every worktree but the main checkout against trunkSHA
@@ -505,11 +527,8 @@ func survey(ctx *kit.Context, t wtsync.Target, target *OntoTarget, only *repo.Wo
 	sv := Survey{worktrees: worktrees, assessments: assessments, parents: r.parents, ambiguous: r.ambiguous,
 		assessed: r.assessed, Rows: make([]OverviewWorktree, 0, len(worktrees)), divergedOnly: map[string]bool{}, target: target}
 	for i, wt := range worktrees {
-		if a := assessments[i]; wt.Branch != "" && a.Own.State == wtsync.OwnDiverged {
-			a.Own.Allowed = true
-			if v, _ := wtsync.Preflight(a); v == wtsync.Proceed {
-				sv.divergedOnly[wt.Branch] = true
-			}
+		if wt.Branch != "" && divergedOnly(assessments[i]) {
+			sv.divergedOnly[wt.Branch] = true
 		}
 	}
 	byBranch := map[string]repo.Worktree{}
@@ -617,15 +636,10 @@ func (r *RunPlan) overviewRow(wt repo.Worktree, a wtsync.Assessment, byBranch ma
 // declaration git could not look for is an error, not a token: hashed as
 // none, it would match a later read that found one.
 func (sv Survey) Token(ctx *kit.Context, trunk, trunkSHA string) (*string, error) {
-	h := sha256.New()
-	h.Write([]byte("wt-sync-1\x00" + trunk + "\x00"))
-	h.Write(kit.ConfigFingerprint(ctx))
-	// rev-parse --verify --quiet exits 1, saying nothing, for no declaration.
-	decl, err := git.Run(ctx.Repo.MainRoot, "rev-parse", "--verify", "--quiet", trunkSHA+":"+wtsync.ConfigFile)
-	if _, err := git.Answer(err, 1); err != nil {
-		return nil, fmt.Errorf("cannot look for %s on trunk: %w", wtsync.ConfigFile, err)
+	h, err := tokenBase(ctx, "wt-sync-1", trunk, trunkSHA)
+	if err != nil {
+		return nil, err
 	}
-	h.Write([]byte("\x00" + decl))
 	if o := sv.target; o != nil {
 		// Only with --onto: without it the token is what it always was.
 		h.Write([]byte("\x00onto\x01" + o.Ref + "\x01" + o.SHA + "\x01" + o.Upstream))
@@ -657,5 +671,47 @@ func (sv Survey) Token(ctx *kit.Context, trunk, trunkSHA string) (*string, error
 	if eligible+covered == 0 {
 		return nil, nil
 	}
-	return jsonout.Strp("1:" + hex.EncodeToString(h.Sum(nil))[:32]), nil
+	return jsonout.Strp(tokenOf(h)), nil
+}
+
+// tokenBase starts a token of kind with what every token covers: trunk's
+// name, the wt configuration and the declaration on trunk.
+func tokenBase(ctx *kit.Context, kind, trunk, trunkSHA string) (hash.Hash, error) {
+	h := sha256.New()
+	h.Write([]byte(kind + "\x00" + trunk + "\x00"))
+	h.Write(kit.ConfigFingerprint(ctx))
+	// rev-parse --verify --quiet exits 1, saying nothing, for no declaration.
+	decl, err := git.Run(ctx.Repo.MainRoot, "rev-parse", "--verify", "--quiet", trunkSHA+":"+wtsync.ConfigFile)
+	if _, err := git.Answer(err, 1); err != nil {
+		return nil, fmt.Errorf("cannot look for %s on trunk: %w", wtsync.ConfigFile, err)
+	}
+	h.Write([]byte("\x00" + decl))
+	return h, nil
+}
+
+func tokenOf(h hash.Hash) string { return "1:" + hex.EncodeToString(h.Sum(nil))[:32] }
+
+// reorderToken names what a run of a line's reorder starts on, and what the
+// look showed of it: the line's tip and base, every layer and where it ends,
+// the side branches, the commit of a remote the line has diverged from, and
+// each move.
+func reorderToken(ctx *kit.Context, trunk, trunkSHA string, line wtsync.Line, sides []wtsync.SideBranch, own wtsync.OwnRemote, o *wtsync.Reordered) (string, error) {
+	h, err := tokenBase(ctx, "wt-sync-reorder-1", trunk, trunkSHA)
+	if err != nil {
+		return "", err
+	}
+	fmt.Fprintf(h, "\x00line\x01%s\x01%s\x01%s", line.Branch, line.Head, line.Base)
+	for _, l := range line.Layers {
+		fmt.Fprintf(h, "\x00layer\x01%s\x01%s\x01%d", l.Branch, l.Tip, l.Count)
+	}
+	for _, s := range sides {
+		fmt.Fprintf(h, "\x00side\x01%s\x01%s\x01%s", s.Branch, s.Tip, s.Fork)
+	}
+	if own.State == wtsync.OwnDiverged {
+		fmt.Fprintf(h, "\x00diverged\x01%s", own.Commit)
+	}
+	for _, m := range o.Moves {
+		fmt.Fprintf(h, "\x00move\x01%s\x01%s\x01%s\x01%s", m.Commit, m.Moved, m.Anchor, m.Place)
+	}
+	return tokenOf(h), nil
 }

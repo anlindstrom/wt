@@ -256,7 +256,12 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	var stack *syncrun.Stack
 	var fold *FoldLook
 	if look != nil && look.Autosquash {
-		stack, fold, err = foldLookAt(ctx, base, onto, cfg, target, look, listed, progress)
+		var looked lookedStack
+		looked, fold, err = foldLookAt(ctx, base, onto, cfg, target, look, listed, progress)
+		stack = looked.stack
+		if err == nil && fold != nil && fold.reordered != nil {
+			fold.token, err = reorderToken(ctx, ctx.Config.MainBranch, sha, looked.line, looked.sides, remote, fold.reordered)
+		}
 		if err != nil {
 			if target != nil {
 				printDetail(w, work, a)
@@ -301,7 +306,7 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 			}
 		}
 		if fold != nil && refusal != "" {
-			fold.refuse(refusal)
+			fold.refuseAllowed(refusal, divergedOnly(a))
 		}
 	}
 	if fold != nil {
@@ -328,9 +333,11 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	}
 	if opts.Stack != nil {
 		if stack == nil {
-			if stack, _, err = stackLookAt(ctx, base, onto, cfg, target, look, listed, progress); err != nil {
+			looked, err := stackLookAt(ctx, base, onto, cfg, target, look, listed, progress)
+			if err != nil {
 				return err
 			}
+			stack = looked.stack
 		}
 		if refusal != "" || fold != nil && fold.Refusal != nil {
 			syncrun.PrintRefusedLayers(w, stack)
