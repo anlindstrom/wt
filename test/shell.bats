@@ -338,3 +338,49 @@ TYPED
     [ "$status" -eq 0 ]
     [ "${lines[-1]}" = function ]
 }
+
+# A gh that answers one pull request and counts the calls made to it.
+fake_gh() {
+    mkdir -p "$BATS_TEST_TMPDIR/ghbin"
+    GH_CALLS="$BATS_TEST_TMPDIR/gh-calls"
+    : > "$GH_CALLS"
+    printf '#!/bin/sh\necho call >> "%s"\n%s\n' "$GH_CALLS" "$1" > "$BATS_TEST_TMPDIR/ghbin/gh"
+    chmod +x "$BATS_TEST_TMPDIR/ghbin/gh"
+    export PATH="$BATS_TEST_TMPDIR/ghbin:$PATH"
+    git remote add origin https://github.com/acme/demo.git
+}
+
+@test "wt cd '#56' goes to the pull request's worktree" {
+    fake_gh 'echo "{\"number\":56,\"headRefName\":\"fix_wt/login-crash\",\"state\":\"OPEN\"}"'
+    wt cd '#56'
+    [[ "$PWD" == */demo_wt/fix_wt/login-crash ]]
+    [ "$(wc -l < "$GH_CALLS")" -eq 1 ]
+}
+
+@test "a failed wt cd or wt exec asks gh once and says why" {
+    fake_gh 'echo "could not reach github.com" >&2; exit 1'
+    run wt cd 56
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"could not reach github.com"* ]]
+    [ "$(wc -l < "$GH_CALLS")" -eq 1 ]
+    run wt exec 56 pwd
+    [ "$status" -ne 0 ]
+    [ "$(wc -l < "$GH_CALLS")" -eq 2 ]
+}
+
+@test "wt_dir answers with a single worktree whose folder is gone" {
+    path=$(wt_dir login-crash)
+    mv "$path" "$path.moved"
+    run wt_dir login-crash
+    [ "$status" -eq 0 ]
+    [ "$output" = "$path" ]
+}
+
+@test "wt cd and wt exec keep a path that ends in a newline" {
+    git worktree add -q -b fix_wt/odd "$BATS_TEST_TMPDIR/odd"$'\n'
+    wt cd odd
+    [[ "$PWD" == *$'/odd\n' ]]
+    cd "$REPO"
+    run wt exec odd sh -c 'case "$PWD" in *odd?) exit 0 ;; *) exit 1 ;; esac'
+    [ "$status" -eq 0 ]
+}

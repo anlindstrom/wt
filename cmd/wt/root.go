@@ -179,11 +179,14 @@ const sourceShellLayer = session.SourceShellLayer
 func newCdCmd() *cobra.Command {
 	c := newShellCmd("cd [<pattern>]", "Change directory to a worktree (shell)",
 		"Change your shell's directory to a worktree. The pattern is matched the\n"+
-			"way `wt find` matches, so a few letters of the work name are enough.\n\n"+
+			"way `wt find` matches, so a few letters of the work name are enough,\n"+
+			"and 56 or '#56' is the worktree on that pull request. cd creates none.\n\n"+
 			"\".\" is the root of the worktree you are in, the main checkout included;\n"+
 			"\"/\", or no pattern at all, is the repository's main checkout.",
 		"  wt cd login-crash  # jump to that worktree, in this shell\n"+
 			"  wt cd login        # a few letters are enough\n"+
+			"  wt cd 56           # the worktree on pull request 56\n"+
+			"  wt cd '#56'        # the same, only ever a pull request; quote it\n"+
 			"  wt cd .            # the root of the worktree you are in\n"+
 			"  wt cd /            # back to the repository's main checkout\n"+
 			"  wt cd              # the same, with nothing to type")
@@ -196,9 +199,11 @@ func newExecCmd() *cobra.Command {
 		"Run a command inside a worktree (shell)",
 		"Run a command with a worktree as its working directory, in a subshell,\n"+
 			"so your own shell stays where it is and the command's exit code is\n"+
-			"what you get back.",
+			"what you get back. The pattern is matched the way `wt find` matches,\n"+
+			"a pull request number included.",
 		"  wt exec login-crash git status     # run it there, stay here\n"+
 			"  wt exec login-crash make test      # its exit code becomes yours\n"+
+			"  wt exec 56 make test               # on pull request 56's worktree\n"+
 			"  wt exec / git log --oneline -5     # the main checkout\n"+
 			"  wt exec . make test                # the worktree you are in")
 	c.ValidArgsFunction = completeWorkThenCommand

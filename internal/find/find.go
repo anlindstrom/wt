@@ -19,6 +19,8 @@ type Candidate struct {
 	Repo  string
 	Path  string
 	Local bool // in the repository the user is standing in
+	// PR is the pull request number the worktree was found by, else 0.
+	PR int
 }
 
 // Scored is a Candidate that matched, with the tier it matched at.

@@ -46,6 +46,9 @@ var ErrNotInRepo = errors.New("not inside a git repository")
 // desk: standing in one repo, "arch" matches wordsearch_ism and would
 // quietly shadow the feat_wt/arch worktrees that actually exist elsewhere.
 //
+// A pattern that is a pull request number, "56" or "#56", is resolved by
+// findPR within the current repository.
+//
 // ctx may be nil when the caller is not inside a repository.
 func Find(ctx *Context, pattern string) ([]find.Scored, error) {
 	var scored []find.Scored
@@ -74,6 +77,10 @@ func Find(ctx *Context, pattern string) ([]find.Scored, error) {
 			Candidate: candidate(ctx.Repo, wt, ctx.Scheme(), true),
 			Tier:      find.TierExactWork,
 		}}, nil
+	}
+
+	if number, explicit, ok := prPattern(pattern); ok {
+		return findPR(ctx, pattern, number, explicit)
 	}
 
 	if ctx != nil {

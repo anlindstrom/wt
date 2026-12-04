@@ -42,6 +42,8 @@ type AttachOptions struct {
 	// Terminal says wt was typed at a terminal, without the shell layer.
 	Terminal bool
 	In       io.Reader
+	// found is what Pattern resolved to, where Attach already has.
+	found    []find.Scored
 	Out, Err io.Writer
 	// Sessions is the read of claude's sessions; nil reads them.
 	Sessions *ClaudeSessions
@@ -91,7 +93,19 @@ func Attach(ctx *kit.Context, o AttachOptions) error {
 	// A session's id alone, with no worktree named.
 	if o.Pattern != "" && o.Session == "" {
 		if s := sessionWithID(read.all(), o.Pattern); s != nil {
-			if matches, _ := kit.Find(ctx, o.Pattern); len(matches) > 0 {
+			// A pull request number with a worktree wins over a session of
+			// that id; any other worktree the id matches is a tie.
+			matches, err := kit.Find(ctx, o.Pattern)
+			if errors.Is(err, kit.ErrPRUnknown) {
+				return fmt.Errorf("%w\n  %q is also the id of the session %s, so nothing was opened",
+					err, o.Pattern, s.name())
+			}
+			if len(matches) == 0 {
+				return o.open(*s)
+			}
+			if matches[0].PR != 0 {
+				o.found = matches
+			} else {
 				m := matches[0]
 				how := attachCommand(*s)
 				if how == "" {
@@ -103,7 +117,6 @@ func Attach(ctx *kit.Context, o AttachOptions) error {
 					"  The worktree:  wt attach %s/%s",
 					o.Pattern, s.name(), m.Work, how, m.Repo, m.Work)
 			}
-			return o.open(*s)
 		}
 	}
 	t, err := o.target(ctx, read)
@@ -178,7 +191,10 @@ func (o AttachOptions) target(ctx *kit.Context, read *ClaudeSessions) (attachTar
 	if o.Pattern == "" {
 		return o.standing(ctx, read)
 	}
-	matches, err := kit.Find(ctx, o.Pattern)
+	matches, err := o.found, error(nil)
+	if matches == nil {
+		matches, err = kit.Find(ctx, o.Pattern)
+	}
 	if err != nil {
 		return attachTarget{}, err
 	}
@@ -204,7 +220,11 @@ func (o AttachOptions) target(ctx *kit.Context, read *ClaudeSessions) (attachTar
 		}
 		m = matches[n]
 	}
-	t := attachTarget{label: m.Work, arg: o.Pattern, path: m.Path, repo: m.Repo}
+	arg := o.Pattern
+	if strings.HasPrefix(arg, "#") {
+		arg = kit.ShellQuote(arg)
+	}
+	t := attachTarget{label: m.Work, arg: arg, path: m.Path, repo: m.Repo}
 	t.sessions = read.ByWorktree(worktreePaths(m.Path))[m.Path]
 	return t, nil
 }

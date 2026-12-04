@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-04 08:25 — `wt cd 56` goes to a pull request's worktree
+
+`wt cd`, `exec`, `attach` and `find` take a pull request number, `56` or `'#56'`, and resolve it
+to the worktree of this repository on its head branch; with none there they name `wt pr checkout`.
+A number is no longer searched for in other repositories.
+
 ## 2026-12-02 08:16 — An interrupt also stops a command that is just starting
 
 Ctrl-C, or another signal wt handles, that arrived in the instant a git, script

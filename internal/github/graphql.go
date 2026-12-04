@@ -26,7 +26,7 @@ const (
 // names match the JSON `gh pr list --json` produces, so one PR struct decodes
 // both.
 const prFields = `number title headRefName baseRefName headRefOid isDraft state reviewDecision ` +
-	`isCrossRepository url author{login} headRepositoryOwner{login}`
+	`isCrossRepository url author{login} headRepositoryOwner{login} headRepository{name}`
 
 // headRollup is the overall state of the checks on a pull request's last
 // commit: one word per pull request, where gh's statusCheckRollup is every

@@ -45,9 +45,11 @@ text lives here and nowhere else.
 `wt cd`, `wt exec` and `wt attach` start in the shell, since a binary cannot
 change its caller's directory. `wt shell` prints `shell/wt.sh` (embedded by
 `shell/embed.go`), which defines a `wt` function: `cd` and `exec` resolve the
-pattern with `wt find` and act in the shell, `attach` asks
+pattern with `wt find --for-shell` and act in the shell, `attach` asks
 `wt attach --for-shell` what to run, and every other command goes to the
-binary unchanged (`command wt "$@"`), and so to cobra.
+binary unchanged (`command wt "$@"`), and so to cobra. A pattern that is a
+pull request number is resolved by `kit.Find` through `findPR`
+(`internal/commands/kit/find_pr.go`), within the current repository only.
 
 ### The context
 
