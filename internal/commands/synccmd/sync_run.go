@@ -120,6 +120,9 @@ type StackOptions struct {
 	// BeforeRebase is a test's hook between the read of the line and its
 	// rebase, with the worktree locked. Nil in a real run.
 	BeforeRebase func()
+	// AfterExpect is a test's hook between the classifying of --expect's
+	// token and the read of the line. Nil in a real run.
+	AfterExpect func()
 	// BeforePush is a test's hook after every worktree is done and its lock
 	// released, before the run pushes. Nil in a real run.
 	BeforePush func()
@@ -237,6 +240,17 @@ type RunPlan struct {
 	// sides is the branches that hang off that line, for --stack; none with
 	// --no-side-branches.
 	sides []wtsync.SideBranch
+	// reorder is the line as its order! commits leave it, nil for none;
+	// reorderToken is what it was read from, and reorderExpect whether
+	// --expect names such a token.
+	reorder       *wtsync.Reordered
+	reorderToken  string
+	reorderExpect bool
+	// reorderSeen is a line that had an order! commit when it was first
+	// looked at; trunkHeld, that local trunk waits for the line to be read.
+	// proved is a reorder whose finished line was proved and its layers
+	// settled; nothing else of a reorder run may be pushed.
+	reorderSeen, trunkHeld, proved bool
 	// edit is the commit of the line --edit names, resolved; nil without.
 	edit *wtsync.EditStop
 	// foldHeader is the header of a run that folds the line in place, held
@@ -320,6 +334,14 @@ func (r *RunPlan) run(works []string) error {
 		return err
 	}
 	if opts.Expect != "" && !opts.planExpect {
+		r.reorderExpect = r.namesReorder(works)
+		r.reorderSeen = r.reorderExpect
+		// declare set the assessment before this was known.
+		if r.reorderExpect {
+			r.tgt.InPlace = r.assessesInPlace()
+		}
+	}
+	if opts.Expect != "" && !opts.planExpect && !r.reorderExpect {
 		if r.target != nil {
 			if len(works) != 1 {
 				return errors.New("--expect with --onto takes the one worktree wt sync <work> --onto <ref> --json read the token for; name it alone")
@@ -353,8 +375,15 @@ func (r *RunPlan) run(works []string) error {
 			return err
 		}
 	}
+	if opts.Expect == "" {
+		r.reorderSeen = r.namesReorder(works)
+	}
+	// A marker can arrive after a token for a stack's fold or edit was read,
+	// and that run is refused: its trunk waits for the line to be read too.
+	st := opts.Stack
+	r.trunkHeld = r.reorderSeen || opts.Expect != "" && !opts.planExpect && st != nil && (st.Autosquash || st.Edit != "")
 	// wt up's token names the stack, which is only known further down.
-	if opts.Expect == "" || !opts.planExpect {
+	if (opts.Expect == "" || !opts.planExpect) && !r.trunkHeld {
 		r.syncTrunk()
 	}
 	if len(works) == 0 {
@@ -398,8 +427,28 @@ func (r *RunPlan) run(works []string) error {
 	defer func() {
 		syncrun.PrintUnverified(w, r.noted, cmp.Or(r.unverified, "nothing was rebased"))
 	}()
+	if st := opts.Stack; st != nil && st.AfterExpect != nil {
+		st.AfterExpect()
+	}
 	if err := r.readStack(); err != nil {
+		// A line with no marker moves trunk before it fails, as ever.
+		if r.trunkHeld && !r.reorderSeen && !r.namesReorder(works) {
+			r.syncTrunk()
+		}
 		return err
+	}
+	if r.reorder != nil && opts.Expect != "" && !r.reorderExpect {
+		return errors.New("the look changed since it was read (an order! commit is on the line now); nothing is rebased: look again")
+	}
+	if r.reorderExpect {
+		if r.reorderToken != opts.Expect {
+			return errors.New("the look changed since it was read (the line, its layers or the move are not what " +
+				"wt sync " + r.parts[r.branches[0]].work + " --stack --autosquash saw); nothing is rebased: look again")
+		}
+	}
+	// No order! commit on the line: nothing waits for the locked check.
+	if r.trunkHeld && r.reorder == nil {
+		r.syncTrunk()
 	}
 	if err := r.readOwed(); err != nil {
 		return err
@@ -585,7 +634,7 @@ func foldAssessedInPlace(autosquash bool, onto string) bool { return autosquash 
 // overview's replays onto trunk, so a run given either replays.
 func (r *RunPlan) assessesInPlace() bool {
 	st := r.opts.Stack
-	return st != nil && foldAssessedInPlace(st.Autosquash, r.opts.Onto) && !r.opts.IfReady && r.opts.Expect == ""
+	return st != nil && foldAssessedInPlace(st.Autosquash, r.opts.Onto) && !r.opts.IfReady && (r.opts.Expect == "" || r.reorderExpect)
 }
 
 // syncTrunk brings local trunk to the trunk the run fetched, when it did,
@@ -1017,6 +1066,7 @@ func (r *RunPlan) dueOf(b string, p *participant) (wtsync.Due, error) {
 		EachCommit: r.eachCommit}
 	if st := r.opts.Stack; st != nil {
 		req.Stack = &wtsync.StackRequest{Line: r.line, Autosquash: st.Autosquash}
+		req.Stack.Apply(r.reorder)
 		// In place unless --onto names where the line goes.
 		if r.target == nil || r.opts.Steps != nil || r.edit != nil {
 			req.Onto, req.Upstream = r.line.Base, ""
@@ -1215,6 +1265,9 @@ func (r *RunPlan) rebaseOne(b string) {
 			p.refused = p.work + ": " + why
 			r.passOver(b, p)
 			return
+		}
+		if r.reorder != nil && r.trunkHeld {
+			r.syncTrunk()
 		}
 	}
 	req.Closes = len(r.noted) > 0
@@ -1432,6 +1485,7 @@ func (r *RunPlan) request(b string, p *participant) (req wtsync.Request, ontoLab
 	inPlace := false
 	if st := r.opts.Stack; st != nil {
 		req.Stack = &wtsync.StackRequest{Line: r.line, Autosquash: st.Autosquash, Forks: wtsync.ForkPoints(r.sides), Folds: r.folds}
+		req.Stack.Apply(r.reorder)
 		req.Gaps = r.gaps
 		// A fold is in place unless --onto names where the line goes; an
 		// edit always is.
@@ -1664,6 +1718,13 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		return
 	}
 	r.settle("rebased", "", "")
+	if r.reorder != nil && !r.proved {
+		j.Set(b, func(jp *syncrun.UpParticipant) {
+			jp.Result, jp.After = syncrun.ResultRebased, jsonout.Strp(after)
+			jp.PushCommand, jp.NoPushReason = nil, jsonout.Strp(syncrun.UnprovedReorder(p.work))
+		})
+		return
+	}
 	t := syncrun.PushTarget{Work: p.work, Branch: b, Path: p.wt.Path}
 	r.Pushable = append(r.Pushable, t)
 	pushable, tip = []syncrun.PushTarget{t}, after

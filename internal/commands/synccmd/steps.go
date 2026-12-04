@@ -92,6 +92,7 @@ func foldDue(main, path string, cfg *wtsync.Config, s *syncrun.Stack, target *On
 	req := lineRequest(path, s, target, commits)
 	var known *wtsync.Folds
 	if fl != nil {
+		req.Stack.Apply(fl.reordered)
 		known = &fl.analysis
 		req.EachCommit = fl.mode()
 	}
@@ -308,6 +309,7 @@ func lineRequest(path string, s *syncrun.Stack, target *OntoTarget, commits []st
 // foldRequest is lineRequest for the fold fl, under the mode it runs in.
 func foldRequest(path string, s *syncrun.Stack, target *OntoTarget, fl *FoldLook) wtsync.Request {
 	req := lineRequest(path, s, target, fl.commits)
+	req.Stack.Apply(fl.reordered)
 	req.EachCommit = fl.mode()
 	return req
 }

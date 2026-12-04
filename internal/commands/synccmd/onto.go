@@ -327,6 +327,16 @@ func (r *RunPlan) ontoPrecheck(works []string) error {
 	if why := r.target.onLine(ctx, line, r.trunkSHA, kit.BranchWorkName(ctx, named[0])); why != "" {
 		return errors.New(why + "; nothing is rebased")
 	}
+	if r.opts.Stack.Autosquash {
+		// A reorder folds in place: said before anything else --onto rules.
+		_, why, err := wtsync.PlanReorder(ctx.Repo.MainRoot, line, wtsync.ReorderContext{Onto: true})
+		if err != nil {
+			return err
+		}
+		if why != "" {
+			return errors.New(why + "; nothing is rebased")
+		}
+	}
 	if r.eachCommit != wtsync.EachTargets || r.opts.Steps != nil {
 		return nil
 	}

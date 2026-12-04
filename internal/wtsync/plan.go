@@ -79,7 +79,13 @@ type State struct {
 	TodoHash string `json:"todo_hash,omitempty"`
 	// ByHand says an earlier leg of the run was advanced past its handover
 	// stop by hand: the replay is not one wt drove, whatever the later stops.
-	ByHand   bool              `json:"by_hand,omitempty"`
+	ByHand bool `json:"by_hand,omitempty"`
+	// Drove is the tip a resume of a reorder left when wt drove the rebase to
+	// its end: a retry that finds the branch there has no sequencer to be at.
+	Drove string `json:"drove,omitempty"`
+	// Reorder says the run folds order! commits: nothing of it is resumed or
+	// pushed once the record that holds the moves is gone.
+	Reorder  bool              `json:"reorder,omitempty"`
 	Total    int               `json:"total"`
 	Resolved map[string]string `json:"resolved"`
 	Strategy map[string]string `json:"strategy"`

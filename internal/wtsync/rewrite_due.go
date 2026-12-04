@@ -197,6 +197,9 @@ func readRewrite(mainRoot string, cfg *Config, req Request, known *Folds) (*rewr
 			}
 		}
 	}
+	if o := req.reorder(); o != nil {
+		w.sources = append(w.sources, o.Span...)
+	}
 	o, err := ReadOwed(mainRoot, req.Branch)
 	switch {
 	case err != nil:
@@ -233,6 +236,17 @@ func (w *rewrite) readKept() error {
 	lift := w.cfg.liftPatterns()
 	for _, g := range w.groups {
 		owedBelow := slices.ContainsFunc(s.Line.Layers, func(l LineLayer) bool { return l.Count <= g.at && w.owes(l.Branch) })
+		if o := s.Reorder; o != nil && g.at >= o.Prefix {
+			break
+		}
+		// A layer the reorder re-points can have a step commit on it.
+		committed, err := w.committedBelow(g.at)
+		if err != nil {
+			return err
+		}
+		if committed {
+			break
+		}
 		if g.at != w.kept || len(g.members) > 1 || owedBelow {
 			break
 		}
@@ -243,6 +257,53 @@ func (w *rewrite) readKept() error {
 		w.kept++
 	}
 	return nil
+}
+
+// committedBelow is whether a step may commit on a layer below the place at
+// that the reorder re-points.
+func (w *rewrite) committedBelow(at int) (bool, error) {
+	for _, l := range w.req.Stack.Line.Layers {
+		if l.Count > at || !w.relayered(l.Branch, l.Count) {
+			continue
+		}
+		may, err := MayCommitAt(w.req.Path, w.cfg, w.req.reorder(), l.Branch)
+		if may || err != nil {
+			return may, err
+		}
+	}
+	return false, nil
+}
+
+// MayCommitAt is whether a per-layer step may commit at the layer of branch
+// as the reorder o leaves it: one that matches a path of a commit the layer
+// had or gets.
+func MayCommitAt(dir string, cfg *Config, o *Reordered, branch string) (bool, error) {
+	old, prevOld, prev := "", o.Line.Base, 0
+	var commits []string
+	for _, l := range o.Line.Layers {
+		if l.Branch == branch {
+			old, commits = l.Tip, o.Line.Commits[prev:l.Count]
+			break
+		}
+		prevOld, prev = l.Tip, l.Count
+	}
+	if old == "" {
+		return false, nil
+	}
+	had, err := gitEnv(dir, nil, nil, "rev-list", prevOld+".."+old)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range append(strings.Fields(had), commits...) {
+		out, err := gitEnv(dir, nil, nil, "diff-tree", "--no-commit-id", "--no-renames", "--name-only", "-r", c)
+		if err != nil {
+			return false, err
+		}
+		if cfg.mayCommit(strings.Split(out, "\n")) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // owes is whether a per-layer step is owed at the layer of branch.
@@ -277,10 +338,27 @@ func (w *rewrite) layer(at int) (branch string, end int) {
 // untouched is whether the run leaves the layer of branch, ending at end, as
 // it was and runs nothing there.
 func (w *rewrite) untouched(branch string, end int) bool {
-	if w.kept == 0 || end > w.kept {
+	if w.kept == 0 || end > w.kept || w.relayered(branch, end) {
 		return false
 	}
 	return !w.owes(branch)
+}
+
+// relayered is whether a reorder leaves the layer of branch, ending at end,
+// at another commit than it was: one that moved no commit can still take a
+// commit from, or give one to, the layer above.
+func (w *rewrite) relayered(branch string, end int) bool {
+	o := w.req.reorder()
+	if o == nil {
+		return false
+	}
+	old := o.Line.Head
+	for _, l := range o.Line.Layers {
+		if l.Branch == branch {
+			old = l.Tip
+		}
+	}
+	return end == 0 || o.Line.Commits[end-1] != old
 }
 
 // checkStops is every commit the run stops to check, bottom first, and which
@@ -471,6 +549,22 @@ func (w *rewrite) deferredDue() ([]Deferred, error) {
 		}
 		for _, m := range g.members {
 			segments[i].paths = append(segments[i].paths, w.paths[m]...)
+		}
+	}
+	if o := w.req.reorder(); o != nil {
+		// A layer's step also sees what the layer gave up or took, though no
+		// commit of it changed places.
+		for i, l := range o.Line.Layers {
+			old, err := gitEnv(w.req.Path, nil, nil, "rev-list", o.Line.Base+".."+l.Tip)
+			if err != nil {
+				return nil, err
+			}
+			was, is := strings.Fields(old), o.Line.Commits[:l.Count]
+			for _, c := range o.Line.Commits {
+				if slices.Contains(was, c) != slices.Contains(is, c) {
+					segments[i].paths = append(segments[i].paths, w.paths[c]...)
+				}
+			}
 		}
 	}
 	var out []Deferred

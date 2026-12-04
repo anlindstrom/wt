@@ -180,6 +180,15 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, s 
 	if err != nil {
 		return refuse("the tip of " + top.Branch + " could not be read: " + pushReason(err))
 	}
+	if s.provedTip != "" && head != s.provedTip {
+		// No command for the line either: it would send the unproved tip.
+		refuse(top.Branch + " moved since its reorder was proved")
+		targets = slices.DeleteFunc(slices.Clone(targets), func(t PushTarget) bool { return t.Branch == s.Branch })
+		if mode == PushAlways {
+			failed = []string{s.work + " (stack not pushed)"}
+		}
+		return targets, PushNever, nil, failed
+	}
 	items, leftOut, stale, why := s.pushItems(ctx, head, ask.PushLine)
 	if why != "" {
 		return refuse(why)

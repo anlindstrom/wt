@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync.v1.json",
-  "x-version": "1.21.0",
+  "x-version": "1.22.0",
   "title": "wt sync --json",
   "description": "What a rebase onto trunk would do to every worktree of a repository, as `wt sync --json` prints it on stdout: one overview object, or with --all, --roots or --profile an array of them, one per repository. It fetches trunk and each worktree branch's own remote (unless --no-fetch) and writes nothing else; with --each-commit=targets it does not fetch. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "oneOf": [
@@ -64,7 +64,7 @@
         "fetched": { "type": "boolean", "description": "Trunk was fetched first." },
         "fetchError": { "type": ["string", "null"], "description": "The fetch failed: the overview is against trunk as last fetched." },
         "declared": { "type": "boolean", "description": "Trunk declares .wt-sync.yaml. Without it the worktrees are assessed but a run rebases none." },
-        "token": { "type": ["string", "null"], "description": "Names what a run would start on; pass it to wt sync rebase --expect. Since 1.3.0 a worktree refused only for having diverged from its own remote is in it too, with the remote commit, for a run under --allow-diverged. Null when a run would start on nothing." },
+        "token": { "type": ["string", "null"], "description": "Names what a run would start on; pass it to wt sync rebase --expect. Since 1.3.0 a worktree refused only for having diverged from its own remote is in it too, with the remote commit, for a run under --allow-diverged. Null when a run would start on nothing. Since 1.22.0, for a --stack --autosquash look of a line with order! commits that the run takes, it names that reorder instead (the line, its layers and side branches, each move, and the remote commit of a branch that has diverged from it), for the same run with --expect." },
         "error": { "type": ["string", "null"], "description": "Why there is no overview: trunk not known, the repository not readable. The exit code is then non-zero." },
         "sessionsError": { "type": ["string", "null"], "description": "Agent sessions could not be listed; sessions are then empty, not known empty." },
         "eachCommitDeclared": { "type": "array", "items": { "$ref": "#/$defs/declaredStep" }, "description": "Since 1.6.0. The each_commit checks .wt-sync.yaml declares on the trunk commit in onto, in the declared order: each runs after every replayed commit that changes a path its paths match, every commit when it lists none. Empty when trunk declares none." },
@@ -84,7 +84,7 @@
         },
         "worktrees": { "type": "array", "description": "Every worktree but the main checkout, in git's order.", "items": { "$ref": "#/$defs/worktree" } },
         "stack": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/stack" }], "description": "Since 1.7.0: the stack held on the line of the worktree wt sync <work> --stack names: its layers and what holds each. Null without --stack." },
-        "fold": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/foldLook" }], "description": "Since 1.15.0: for --stack --autosquash with no --onto, the fold a run makes in place on the line's own base: which fixup folds into which commit and layer, and which layers change. The worktrees' class, behind, stops and verdict still describe a rebase onto trunk, which that run does not make. Since 1.19.0 also filled for --stack --autosquash --onto when the line has a move! commit: the fold that run makes as it replays the line onto the target (onto). Null for any other look." }
+        "fold": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/foldLook" }], "description": "Since 1.15.0: for --stack --autosquash with no --onto, the fold a run makes in place on the line's own base: which fixup folds into which commit and layer, and which layers change. The worktrees' class, behind, stops and verdict still describe a rebase onto trunk, which that run does not make. Since 1.19.0 also filled for --stack --autosquash --onto when the line has a move! commit (since 1.22.0 or an order! commit, which it refuses): the fold that run makes as it replays the line onto the target (onto). Null for any other look." }
       }
     },
     "worktree": {
@@ -225,10 +225,25 @@
         }
       }
     },
+    "reorder": {
+      "type": "object",
+      "required": ["commit", "moved", "movedSubject", "fromLayer", "anchor", "anchorSubject", "place", "layer"],
+      "description": "Since 1.22.0: one order! commit of a fold: a whole commit of the line moved before or after another, in place.",
+      "properties": {
+        "commit": { "type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The order! commit, as the line had it." },
+        "moved": { "type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The commit that moves, as the line had it." },
+        "movedSubject": { "type": "string" },
+        "fromLayer": { "type": "string", "description": "The layer branch the moved commit is of before, or the line's own branch above the top layer." },
+        "anchor": { "type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The commit it is placed beside, as the line had it." },
+        "anchorSubject": { "type": "string" },
+        "place": { "enum": ["before", "after"] },
+        "layer": { "type": "string", "description": "The anchor's layer, which the moved commit is of afterwards." }
+      }
+    },
     "foldLook": {
       "type": "object",
       "description": "Since 1.15.0: what a fold in place does to the line, read from the line as it is; since 1.19.0 also what a fold with --onto does to a line with a move! commit.",
-      "required": ["base", "refusal", "folds", "analysis", "fixups", "appliesAtTarget", "aheadOfContext", "conflicts", "notAnalysed", "unchanged", "repointed", "held", "checks", "hooksNotRun"],
+      "required": ["base", "refusal", "folds", "analysis", "fixups", "appliesAtTarget", "aheadOfContext", "conflicts", "notAnalysed", "unchanged", "repointed", "mayRepoint", "held", "checks", "hooksNotRun", "reorders"],
       "properties": {
         "base": { "type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The line's own base, which a fold in place stays on: stack.base." },
         "refusal": { "type": ["string", "null"], "description": "Why the run refuses the fold before it moves anything, in the run's own words: a fixup whose name finds no commit or more than one, one for a commit trunk or the line's base already carries, a declaration the line cannot take, or (since 1.17.0) a move! commit the fold cannot take: its target or source does not name one commit below it, a path the source does not change, a range that splits a hunk or selects none (since 1.18.0), a hunk two move! commits take, the whole source in one move, a part that does not apply at the target or would land elsewhere than the source has it, a fold that does not merge clean or would end in another tree with it. Also what keeps the run off the line or its worktree: no layer branch, tracked changes, a busy agent session, its own remote, a need of a step it may run that does not answer. Null when it does not. When it is set, folds, unchanged, repointed and held are all empty, and since 1.20.0 analysis is none and the counts are 0." },
@@ -274,6 +289,7 @@
         "notAnalysed": { "type": "integer", "minimum": 0, "description": "Since 1.20.0: the fixups wt cannot say this of, such as one reached only after a stop, or any on a line with a move! commit. The look's text names each with its reason." },
         "unchanged": { "type": "array", "items": { "type": "string" }, "description": "The layers whose commits all lie below every fold target: the fold leaves them as they are. All layers when there is no fold, none with --alone." },
         "repointed": { "type": "array", "items": { "type": "string" }, "description": "The layers that get new commits, bottom first: not those in held." },
+        "mayRepoint": { "type": "array", "items": { "type": "string" }, "description": "Since 1.22.0: the layers that get new commits only if a per-layer step commits on a layer below them, bottom first: none of repointed or held." },
         "held": {
           "type": "array",
           "description": "The layers the fold would change that the run leaves on their old commits: one a worktree holds (dirty, a process, a rebase), or every layer with --alone.",
@@ -283,6 +299,7 @@
             "properties": { "branch": { "type": "string" }, "why": { "type": "string" } }
           }
         },
+        "reorders": { "type": "array", "items": { "$ref": "#/$defs/reorder" }, "description": "Since 1.22.0: every order! commit the fold folds, oldest first. Empty for a fold with none, and when the fold is refused." },
         "hooksNotRun": {
           "type": ["array", "null"],
           "items": { "type": "string" },
@@ -296,7 +313,7 @@
             "required": ["kind", "target", "targetSubject", "layer", "fixups", "afterStep", "steps"],
             "properties": {
               "kind": { "enum": ["stop", "recheck", "layerStep"], "description": "stop: a stop the rebase made to run each_commit steps. recheck: a commit checked again after a per-layer step folded its output. layerStep: a per-layer step that failed or is owed." },
-              "target": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$", "description": "The commit of the line the visit is for, by the id it has now: folds[].target for a fold target, else a layer's tip or a move's source. Null for a layerStep, and for the recheck of a commit a per-layer step made." },
+              "target": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$", "description": "The commit of the line the visit is for, by the id it has now: folds[].target for a fold target, else a layer's tip, a move's source or a commit a reorder changes inside a layer. Null for a layerStep, and for the recheck of a commit a per-layer step made." },
               "targetSubject": { "type": ["string", "null"], "description": "Its subject, or that of the commit a per-layer step made. Null for a layerStep." },
               "layer": { "type": "string", "description": "The layer branch, or the line's own branch above the top layer." },
               "fixups": { "type": "array", "items": { "type": "string", "pattern": "^[0-9a-f]{40,64}$" }, "description": "The fixup!, squash!, amend! and move! commits folded into target. Empty for a commit nothing is folded into, and for a layerStep." },

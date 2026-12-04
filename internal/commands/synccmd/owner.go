@@ -328,7 +328,7 @@ func newFoldRun(ctx *kit.Context, probes map[string]func() error, wt repo.Worktr
 // neither.
 func (r foldRun) verdict(p wtsync.Prospect) (refused, unrun string, err error) {
 	stack := syncrun.StackOf(p.Line, true, nil, r.path)
-	fl, err := foldLookOf(r.main, r.cfg, stack, nil, false)
+	fl, err := foldLookOf(r.main, r.cfg, lookedStack{stack: stack, line: p.Line}, nil, false)
 	if err != nil {
 		return "", "", err
 	}

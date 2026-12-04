@@ -82,6 +82,11 @@ func (r *RunPlan) readStack() error {
 		r.gapsUnchecked = s.ContextUnchecked
 		r.noted = wtsync.Noted(s.Fixups.Outcomes)
 	}
+	if r.opts.Stack.Autosquash || r.opts.Stack.Edit != "" {
+		if err := r.readReorder(line); err != nil {
+			return err
+		}
+	}
 	syncrun.PrintLayers(r.w, s)
 	if r.opts.Alone {
 		if err := r.layersLeftAlone(b, line); err != nil {
@@ -91,10 +96,77 @@ func (r *RunPlan) readStack() error {
 	r.opts.Journal.SetSync(b, func(jp *syncrun.SyncParticipant) {
 		jp.Stack = s
 		if r.opts.Stack.Autosquash || r.opts.Steps != nil || r.edit != nil {
-			jp.Fold = &syncrun.StackFold{InPlace: r.foldsInPlace(), Base: line.Base, Moves: []syncrun.FoldMove{}}
+			jp.Fold = &syncrun.StackFold{InPlace: r.foldsInPlace(), Base: line.Base, Moves: []syncrun.FoldMove{}, Reorders: []wtsync.Reorder{}}
+			if r.reorder != nil {
+				jp.Fold.Reorders = r.reorder.Moves
+			}
 		}
 	})
 	return nil
+}
+
+// readReorder reads the line's order! commits as the run will fold them, and
+// the token of what it then starts on.
+func (r *RunPlan) readReorder(line wtsync.Line) error {
+	o, why, err := wtsync.PlanReorder(r.parts[r.branches[0]].wt.Path, line,
+		wtsync.ReorderContext{Onto: r.target != nil, Edit: r.opts.Stack.Edit != "", Sides: r.sides})
+	if err != nil {
+		return err
+	}
+	if why != "" {
+		return errors.New(why + "; nothing is rebased")
+	}
+	if o == nil {
+		return nil
+	}
+	r.reorder = o
+	r.reorderToken, err = reorderToken(r.ctx, r.trunk, r.trunkSHA, line, r.sides, syncrun.OwnStateOf(r.own, line.Branch), o)
+	return err
+}
+
+// reorderMoved is why what the reorder was read from is no longer so: a
+// layer or side branch added, moved or gone since, which lineMoved's look at
+// what was already read cannot see. "" when it all holds.
+func (r *RunPlan) reorderMoved(b string) string {
+	line, err := readLine(r.ctx, b, r.trunkSHA, r.opts.Stack.Layers)
+	var sides []wtsync.SideBranch
+	if err == nil && !r.opts.Stack.NoSideBranches {
+		sides, err = readSides(r.ctx, line, r.trunkSHA, r.target)
+	}
+	var now string
+	if err == nil {
+		// Read afresh: r.own answers from before the lock.
+		own := wtsync.ReadOwnOrUnknown(r.ctx.Repo.MainRoot, r.ctx.Config.MainBranch)
+		now, err = reorderToken(r.ctx, r.trunk, r.trunkSHA, line, sides, syncrun.OwnStateOf(own, b), r.reorder)
+	}
+	switch {
+	case err != nil:
+		return "what the reorder was read from could not be read again: " + err.Error() + "; nothing is rebased"
+	case now != r.reorderToken:
+		return "the line's layers or side branches changed since the reorder was read; nothing is rebased: run the look again"
+	}
+	return ""
+}
+
+// namesReorder is whether the run is a fold or edit of the one line named
+// that has an order! commit. It reads only the subjects above trunk, so a line
+// with none fails, and moves local trunk, where it did without this look: what
+// cannot be read here is left for readStack to refuse.
+func (r *RunPlan) namesReorder(works []string) bool {
+	st := r.opts.Stack
+	if st == nil || !st.Autosquash && st.Edit == "" || r.target != nil || len(works) != 1 {
+		return false
+	}
+	wt, err := kit.LocateBranch(r.ctx, works[0])
+	if err != nil {
+		return false
+	}
+	commits, err := git.Lines(r.ctx.Repo.MainRoot, "rev-list", r.trunkSHA+"..refs/heads/"+wt.Branch)
+	if err != nil {
+		return false
+	}
+	marked, err := wtsync.HasReorders(r.ctx.Repo.MainRoot, commits)
+	return err == nil && marked
 }
 
 // noLayerRefusal refuses --stack for the line of work when no layer branch is
@@ -182,6 +254,11 @@ func (r *RunPlan) retargeted(b string, req wtsync.Request) string {
 	if st == nil || !st.Autosquash {
 		return ""
 	}
+	if r.reorder != nil {
+		if why := r.reorderMoved(b); why != "" {
+			return why
+		}
+	}
 	look := &StackLook{Autosquash: true, Layers: st.Layers, Alone: r.opts.Alone, NoSideBranches: st.NoSideBranches,
 		EachCommit: r.opts.EachCommit}
 	again := "nothing is rebased: run the look again: wt sync " + r.parts[b].work + " " + foldFlags(r.target, look)
@@ -254,6 +331,9 @@ func (r *RunPlan) stackRecord(b string, p *participant, req wtsync.Request) (*wt
 		// Before anything moves: the lease of each push is what the remote
 		// held when the run began.
 		Pushes: syncrun.PushesOf(r.own, r.line)}
+	if r.reorder != nil {
+		rec.Reorders = r.reorder.Moves
+	}
 	if st.Autosquash {
 		rec.FoldTargets = r.folds
 	}
@@ -318,7 +398,7 @@ func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result) (rest
 	listed, lerr := r.opts.SessionsAgain(r.ctx, syncrun.RebasedNothing)
 	s, failure, ferr := syncrun.FinishStack(r.ctx, r.w, syncrun.StackFinishFor(rec, res, r.cfg, r.opts.Clock(), listed, lerr, syncrun.StackFinishCaller{
 		OldTip: res.OldTip, Own: r.own, Stopped: wtsync.StopPaths(res.Stops), Confirmed: res.Replay != nil && res.Replay.Confirmed,
-		Gaps: r.gaps, Unchecked: r.gapsUnchecked, AfterMove: st.AfterMove, Between: st.Between}))
+		Gaps: r.gaps, Unchecked: r.gapsUnchecked, AfterMove: st.AfterMove, Between: st.Between, Planned: r.reorder}))
 	r.opts.Journal.SetSync(b, func(jp *syncrun.SyncParticipant) { jp.Stack = s; syncrun.SetFold(jp, s) })
 	r.stack = s
 	restored = s != nil && s.Restored
@@ -331,5 +411,6 @@ func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result) (rest
 	if failure != "" {
 		r.failures = append(r.failures, p.work+" ("+failure+")")
 	}
+	r.proved = s != nil && s.Refusal == nil
 	return restored
 }

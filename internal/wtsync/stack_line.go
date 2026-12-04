@@ -71,12 +71,19 @@ func isFold(subject string) bool {
 // tip is a fixup!, squash! or amend! commit is taken like any other: it ends
 // at the rewrite of its last commit that stands on its own (planLayers).
 func ReadLine(dir, branch, trunk string, named, backups []string) (Line, error) {
-	line := Line{Branch: branch}
+	head, err := gitEnv(dir, nil, nil, "rev-parse", "--verify", "refs/heads/"+branch)
+	if err != nil {
+		return Line{Branch: branch}, err
+	}
+	return ReadLineAt(dir, branch, head, trunk, named, backups)
+}
+
+// ReadLineAt is ReadLine with head, a commit's full id, as the tip of
+// branch: the line a commit not yet on the branch would make.
+func ReadLineAt(dir, branch, head, trunk string, named, backups []string) (Line, error) {
+	line := Line{Branch: branch, Head: head}
 	sweep := config.CompileRefPatterns(backups)
 	var err error
-	if line.Head, err = gitEnv(dir, nil, nil, "rev-parse", "--verify", "refs/heads/"+branch); err != nil {
-		return line, err
-	}
 	if line.Base, err = gitEnv(dir, nil, nil, "merge-base", trunk, line.Head); err != nil {
 		return line, fmt.Errorf("%s has no commit in common with %s: %w", branch, trunk, err)
 	}
@@ -100,15 +107,15 @@ func ReadLine(dir, branch, trunk string, named, backups []string) (Line, error) 
 	if err != nil {
 		return line, err
 	}
+	if line.Subject, err = gitEnv(dir, nil, nil, "log", "-1", "--format=%s", head); err != nil {
+		return line, err
+	}
 	type found struct{ tip, subject string }
 	branches := map[string]found{}
 	for _, r := range strings.Split(refs, "\n") {
 		name, rest, _ := strings.Cut(r, " ")
 		tip, subject, _ := strings.Cut(rest, " ")
-		switch {
-		case name == branch:
-			line.Subject = subject
-		case name != "":
+		if name != "" && name != branch {
 			branches[name] = found{tip, subject}
 		}
 	}
@@ -267,6 +274,25 @@ type StackRequest struct {
 	// LeftOut is what LeftOut says of this request, when the caller has read
 	// it; nil has the rebase read it.
 	LeftOut map[string]bool
+	// Reorder is what CheckReorders came to for a line with order! commits,
+	// and Line is then its Line; nil for any other. The rebase takes it as
+	// checked.
+	Reorder *Reordered
+}
+
+// reorder is the request's reorder, nil for a run with none.
+func (r Request) reorder() *Reordered {
+	if r.Stack == nil {
+		return nil
+	}
+	return r.Stack.Reorder
+}
+
+// reorderedSpan is whether the commit id names, whole or abbreviated, is one
+// whose content a reorder changes.
+func (r Request) reorderedSpan(id string) bool {
+	o := r.reorder()
+	return o != nil && slices.ContainsFunc(o.Span, func(c string) bool { return strings.HasPrefix(c, id) })
 }
 
 // StackMapPrefix is where a rebase of a stack held on one line has git
@@ -285,6 +311,7 @@ const (
 	MappedTip        = "tip"        // after the layer's own tip
 	MappedTipDropped = "tipDropped" // its tip was left out; after its last commit left
 	MappedEmptied    = "emptied"    // none of its commits is left; where the layer below ends
+	MappedReordered  = "reordered"  // its tip is picked, and another commit ends the layer
 )
 
 // LayerPlan is what a rebase of the line planned for one layer, read from
@@ -440,9 +467,14 @@ func planMarks(dir string, line Line, todo string, ref func(int) string) ([]Laye
 			p.Mapped = MappedEmptied
 		case own == 0:
 			// At the same commit as the layer below: it ends where that one does.
+			if i > 0 && plans[i-1].Mapped == MappedReordered {
+				p.Mapped = MappedReordered
+			}
 		case !isStart(entries, l.Tip):
 			p.Mapped = MappedTipDropped
 			p.TipFolded = inTodo[l.Tip]
+		case p.After != l.Tip:
+			p.Mapped = MappedReordered
 		}
 		if p.After != "" {
 			subject, err := plannedSubject(dir, p.After, lastAmend)
@@ -1109,15 +1141,7 @@ func ApplyDrops(dir, onto string, plans []LayerPlan, dropped []Dropped, confirme
 // marker has it. A plan with no marker is left as it is, and CheckLayers
 // refuses it.
 func ApplyAdded(dir, onto, tip string, plans []LayerPlan, fixes []CheckFix) ([]LayerPlan, error) {
-	var added []string
-	for _, f := range fixes {
-		switch i := slices.Index(added, f.Stop); {
-		case f.Added != "":
-			added = append(added, f.Added)
-		case i >= 0 && f.Head != "":
-			added[i] = f.Head
-		}
-	}
+	added := AddedAtStops(fixes)
 	if len(added) == 0 {
 		return plans, nil
 	}
@@ -1157,6 +1181,21 @@ func ApplyAdded(dir, onto, tip string, plans []LayerPlan, fixes []CheckFix) ([]L
 		}
 	}
 	return got, nil
+}
+
+// AddedAtStops is the commits a person added at check stops, as the last
+// stop to amend each left it.
+func AddedAtStops(fixes []CheckFix) []string {
+	var added []string
+	for _, f := range fixes {
+		switch i := slices.Index(added, f.Stop); {
+		case f.Added != "":
+			added = append(added, f.Added)
+		case i >= 0 && f.Head != "":
+			added[i] = f.Head
+		}
+	}
+	return added
 }
 
 // addedOnLine is the commit of the line from onto to tip that the commit a,

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -667,6 +668,9 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 		if plan.stack, err = stackMarksFor(req); err != nil {
 			return early(err)
 		}
+		if o := req.Stack.Reorder; o != nil {
+			plan.order, plan.markers = o.Line.Commits, o.Markers
+		}
 		if req.Stack.Autosquash && req.Stack.Folds != nil {
 			skip := req.Stack.LeftOut
 			if skip == nil {
@@ -764,6 +768,9 @@ func foldRefusal(dir, path string) (string, error) {
 		return "", fmt.Errorf("why the rebase's list was refused could not be read: %w", err)
 	}
 	f := strings.Fields(string(b))
+	if len(f) == 1 && f[0] == "order" {
+		return "git's list is not the list the reorder planned: the line changed; run the look again", nil
+	}
 	if len(f) != 3 {
 		return "", fmt.Errorf("why the rebase's list was refused does not read: %q", b)
 	}
@@ -1237,7 +1244,33 @@ func (d *driver) verifyFinished() error {
 	if d.req.Edit != nil && FinishedUnmoved(d.req.Path, d.req.Branch, d.old) {
 		return nil
 	}
-	return VerifyFinished(d.req.Path, d.req.Branch, d.work(), d.req.Onto, d.old, d.req.Total, d.req.Edit)
+	total := d.req.Total
+	if d.req.reorder() != nil {
+		var err error
+		if total, err = WithStepCommits(d.req.Path, d.req.Onto, total, slices.Collect(maps.Keys(d.made))); err != nil {
+			return err
+		}
+	}
+	return VerifyFinished(d.req.Path, d.req.Branch, d.work(), d.req.Onto, d.old, total, d.req.Edit)
+}
+
+// WithStepCommits is total, the commits a rebase set out to replay (zero for
+// not known), and those of made, the commits its per-layer steps made, that
+// are above onto: what a retry of a reorder's finish may find there.
+func WithStepCommits(wtPath, onto string, total int, made []string) (int, error) {
+	if total <= 0 || len(made) == 0 {
+		return total, nil
+	}
+	out, err := gitEnv(wtPath, rebaseEnv, nil, "rev-list", onto+"..HEAD")
+	if err != nil {
+		return 0, err
+	}
+	for _, c := range strings.Fields(out) {
+		if slices.Contains(made, c) {
+			total++
+		}
+	}
+	return total, nil
 }
 
 // FinishedUnmoved says git finished a rebase of branch that left it on old, as
@@ -1760,6 +1793,10 @@ func stageFile(wtPath, path string, content []byte) error {
 // a reporting failure, not a reason to throw the work away, so nothing here
 // restores.
 func (d *driver) finish() (Result, error) {
+	// What a retry of a reorder's finish goes on from, driving nothing.
+	if d.req.reorder() != nil {
+		d.res.LayerState = d.layerState()
+	}
 	unread := func(err error) (Result, error) {
 		return d.res, fmt.Errorf("rebased but could not read the result: %w; the old tip is %s", err, d.res.Safety.Ref)
 	}
@@ -1802,6 +1839,10 @@ func (d *driver) reportReplay() {
 	in.Line = d.req.ReportLine
 	if s := d.req.Stack; s != nil {
 		in.Line = &s.Line
+	}
+	if o := d.req.reorder(); o != nil {
+		// The run drops the order! commits on purpose.
+		in.Skip = o.Markers
 	}
 	if e := d.req.Edit; e != nil && e.Amended != "" {
 		// The edit reports the commit it amended and the commits the amend

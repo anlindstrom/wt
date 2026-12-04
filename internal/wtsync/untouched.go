@@ -53,12 +53,18 @@ func (d *driver) unchangedLayers() int {
 		}
 	}
 	transparent := func(c string) bool { return c == "update-ref" || c == "break" || c == "exec" }
+	// The line of a reorder is in its new order: what it picks below the
+	// first commit that moved is all that stays.
+	most := len(l.Commits)
+	if o := d.req.reorder(); o != nil {
+		most = o.Prefix
+	}
 	kept := 0
 scan:
 	for i, c := range cmds {
 		switch {
 		case transparent(c[0]):
-		case c[0] == "pick" && len(c) >= 2 && kept < len(l.Commits) && strings.HasPrefix(l.Commits[kept], c[1]):
+		case c[0] == "pick" && len(c) >= 2 && kept < most && strings.HasPrefix(l.Commits[kept], c[1]):
 			for _, next := range cmds[i+1:] {
 				if transparent(next[0]) {
 					continue

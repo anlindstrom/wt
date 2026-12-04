@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -190,6 +192,9 @@ type Stack struct {
 	// Unkept says what a refused edit run's line came to is not all kept, so
 	// the run is left for a resume to keep it.
 	Unkept bool `json:"-"`
+	// provedTip is the tip of a reordered line as it was proved, "" for a run
+	// with no reorder: nothing else of that branch is kept or pushed.
+	provedTip string
 	// kept is the record KeepStackPush wrote for this run, for SettleStackPush.
 	kept *wtsync.PushRecord
 	// nowhere is, for each moved layer nothing says where to push, the
@@ -227,6 +232,9 @@ type StackFold struct {
 	// Moves is the move! commits the fold folds, oldest first, each with
 	// the ref its part is kept under; empty for none.
 	Moves []FoldMove `json:"moves"`
+	// Reorders is the order! commits the fold folds, oldest first; empty
+	// for none.
+	Reorders []wtsync.Reorder `json:"reorders"`
 }
 
 // FoldMove is one move! commit of a fold: the whole paths and line ranges of
@@ -665,6 +673,9 @@ type StackFinish struct {
 	// real run.
 	AfterMove func(wtsync.LayerMove) error
 	Between   func(stage string, m wtsync.LayerMove) error
+	// Planned is the record's reorder as the caller already checked it; nil
+	// has the finish check it from the record.
+	Planned *wtsync.Reordered
 }
 
 // StackFinishCaller is what a run and a resume each decide for themselves
@@ -686,6 +697,15 @@ type StackFinishCaller struct {
 	// AfterMove and Between are a test's hooks; nil in a real run and a resume.
 	AfterMove func(wtsync.LayerMove) error
 	Between   func(stage string, m wtsync.LayerMove) error
+	// Planned is the record's reorder as the caller already checked it; nil
+	// has the finish check it from the record.
+	Planned *wtsync.Reordered
+}
+
+// UnprovedReorder is why a reorder whose finish did not prove the line and
+// settle its layers has no push.
+func UnprovedReorder(work string) string {
+	return "the reorder was not proved and its layers settled; wt sync undo " + work + " puts the line back"
 }
 
 // StackFinishFor builds the StackFinish a run and a resume both write: what
@@ -694,7 +714,7 @@ type StackFinishCaller struct {
 func StackFinishFor(rec *wtsync.StackRecord, res wtsync.Result, cfg *wtsync.Config, now time.Time, listed []agents.Agent, listErr error, c StackFinishCaller) StackFinish {
 	return StackFinish{Head: c.Head, Record: rec, OldTip: c.OldTip, NewTip: res.NewTip,
 		Onto: rec.Onto, Own: c.Own, Listed: listed, ListErr: listErr, Force: rec.Force, Now: now, AfterMove: c.AfterMove, Between: c.Between,
-		Folds: FoldPaths(cfg), Stopped: c.Stopped, Resolved: c.Resolved, Fixed: c.Fixed, Dropped: res.Emptied, Confirmed: c.Confirmed, Gaps: c.Gaps, Unchecked: c.Unchecked}
+		Folds: FoldPaths(cfg), Stopped: c.Stopped, Resolved: c.Resolved, Fixed: c.Fixed, Dropped: res.Emptied, Confirmed: c.Confirmed, Gaps: c.Gaps, Unchecked: c.Unchecked, Planned: c.Planned}
 }
 
 // FinishStack checks every layer's new tip and moves the layers, once the
@@ -738,6 +758,22 @@ func FinishStack(ctx *kit.Context, w io.Writer, in StackFinish) (s *Stack, failu
 		return s, "", fmt.Errorf("the content check of the fold could not be made, and no layer moved: %w; wt sync undo %s puts the line back", f.unchecked, rec.Work)
 	} else if why != "" {
 		return f.refuse(why)
+	}
+	// Before an --alone finish too: what moves no layer still says whether
+	// the line is the one planned.
+	if why := f.guardOrder(); why != "" {
+		s.declined = "the reorder was not proved; wt sync undo " + rec.Work + " puts the line back"
+		ClearAlone(main, rec.Epoch)
+		return f.refuse(why)
+	}
+	if len(rec.Reorders) > 0 {
+		var err error
+		if s.provedTip = in.Head; s.provedTip == "" {
+			s.provedTip, err = git.Run(main, "rev-parse", "--verify", "refs/heads/"+rec.Line.Branch)
+		}
+		if err != nil {
+			return s, "", err
+		}
 	}
 	forks := f.followDrops(rec.Forks)
 	if IsAlone(main, rec.Epoch) {
@@ -853,6 +889,58 @@ func (f *stackFinisher) guardFold() string {
 	g.replayed = res.Replayed
 	fmt.Fprintf(w, "  ✓ %s\n", guardPassed(g))
 	return ""
+}
+
+// guardOrder holds a reorder to the list wt wrote and to the planned order;
+// the reason it does not hold, "" for one that does or a run with none.
+func (f *stackFinisher) guardOrder() string {
+	rec, main, in := f.rec, f.main, f.in
+	if len(rec.Reorders) == 0 {
+		return ""
+	}
+	undo := "; wt sync undo " + rec.Work + " puts the line back"
+	if !in.Confirmed {
+		return "the reorder's list was changed by hand" + undo
+	}
+	planned, why := in.Planned, ""
+	var err error
+	if planned == nil {
+		planned, why, err = wtsync.CheckReorders(main, rec.Line, rec.Reorders, wtsync.ReorderContext{})
+	}
+	if err == nil && why == "" {
+		why, err = wtsync.VerifyOrder(main, in.Onto, in.NewTip, planned.Line, append(slices.Clone(rec.Made), wtsync.AddedAtStops(in.Fixed)...))
+	}
+	if err != nil {
+		why = "the line's order could not be read: " + err.Error()
+	}
+	if why != "" {
+		return "the line does not have the planned order: " + why + undo
+	}
+	fmt.Fprintf(f.w, "  ✓ the line has the planned order (%s)\n", kit.Count(len(planned.Line.Commits), "commit"))
+	return ""
+}
+
+// reorderWhy is what a reorder did to the layer of branch, "" for a run
+// with none.
+func reorderWhy(rec *wtsync.StackRecord, branch string) string {
+	if len(rec.Reorders) == 0 {
+		return ""
+	}
+	var moved []string
+	for _, r := range rec.Reorders {
+		what := git.ShortID(r.Moved, 7) + " " + strconv.Quote(r.MovedSubject)
+		switch {
+		case r.Layer == r.FromLayer:
+		case r.Layer == branch:
+			moved = append(moved, "the reorder moved "+what+" into it")
+		case r.FromLayer == branch:
+			moved = append(moved, "the reorder moved "+what+" out of it")
+		}
+	}
+	if len(moved) == 0 {
+		return "the reorder changed the order of its commits"
+	}
+	return strings.Join(moved, "; ")
 }
 
 // followDrops is a set of plans as they are once the rebase dropped and
@@ -986,6 +1074,8 @@ func (f *stackFinisher) reportLayers(tips []wtsync.LayerTip) (held, moved int) {
 			patch, why = "changed", carrier+" already carries all of its commits"
 		case t.LeftOut > 0:
 			patch, why = "changed", fmt.Sprintf("%s already carries %s of it", carrier, kit.Count(t.LeftOut, "commit"))
+		case len(rec.Reorders) > 0:
+			patch, why = "changed", reorderWhy(rec, t.Branch)
 		case rec.Autosquash:
 			patch, why = "changed", "a fixup was folded into it"
 		default:
@@ -997,6 +1087,9 @@ func (f *stackFinisher) reportLayers(tips []wtsync.LayerTip) (held, moved int) {
 		}
 		mapped := map[string]string{wtsync.MappedTip: "", wtsync.MappedTipDropped: ", tip dropped: " + carrier + " carries it",
 			wtsync.MappedEmptied: ", emptied: " + carrier + " carries every commit of it"}[t.Mapped]
+		if t.Mapped == wtsync.MappedReordered {
+			mapped = ", reordered: another commit ends it"
+		}
 		if len(t.Emptied) > 0 && rec.Edit == nil && rec.Upstream == "" {
 			mapped = emptiedClause(main, t, tips, i)
 		}
@@ -1236,6 +1329,9 @@ func StackAfterRebase(ctx *kit.Context, rec *wtsync.StackRecord, res wtsync.Resu
 		return nil
 	}
 	rec.Plans, rec.Replay, rec.Forks = res.Layers, res.Replay, res.Forks
+	if len(rec.Reorders) > 0 {
+		rec.Made = StepCommits(res.LayerSteps)
+	}
 	if res.Moves != nil {
 		rec.PartMoves = res.Moves
 	}
@@ -1286,7 +1382,19 @@ func FoldOf(rec *wtsync.StackRecord) *StackFold {
 	if !rec.Autosquash && !rec.InPlace && rec.Edit == nil {
 		return nil
 	}
-	return &StackFold{InPlace: rec.Onto == rec.Line.Base, Base: rec.Line.Base, Moves: FoldMoves(rec.PartMoves)}
+	return &StackFold{InPlace: rec.Onto == rec.Line.Base, Base: rec.Line.Base, Moves: FoldMoves(rec.PartMoves),
+		Reorders: append([]wtsync.Reorder{}, rec.Reorders...)}
+}
+
+// StepCommits is the commits the per-layer steps made.
+func StepCommits(steps []wtsync.LayerStep) []string {
+	var out []string
+	for _, s := range steps {
+		if s.Result == wtsync.LayerCommitted && s.Commit != "" {
+			out = append(out, s.Commit)
+		}
+	}
+	return out
 }
 
 // FoldMoves is the move! commits of a fold as --json names them; empty for
