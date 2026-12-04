@@ -66,7 +66,7 @@ func (c CLI) Authenticated(host string) error {
 // spelling. It matches prFields, so one PR struct decodes both answers.
 var listFields = []string{
 	"number", "title", "author", "headRefName", "baseRefName", "headRefOid", "isDraft", "state",
-	"reviewDecision", "isCrossRepository", "headRepositoryOwner", "url",
+	"reviewDecision", "isCrossRepository", "headRepositoryOwner", "headRepository", "url",
 }
 
 // OpenWithChecks reads the repository's open pull requests and what the checks
@@ -90,8 +90,12 @@ func (c CLI) OpenWithChecks(dir string, limit int) ([]PR, error) {
 
 // View reads one pull request by number, whatever state it is in.
 func (c CLI) View(dir string, number int) (PR, error) {
-	out, err := c.run(dir, readDeadline, "pr", "view", fmt.Sprint(number),
-		"--json", strings.Join(listFields, ","))
+	return c.view(dir, number)
+}
+
+func (c CLI) view(dir string, number int, flags ...string) (PR, error) {
+	args := append([]string{"pr", "view", fmt.Sprint(number)}, flags...)
+	out, err := c.run(dir, readDeadline, append(args, "--json", strings.Join(listFields, ","))...)
 	if err != nil {
 		return PR{}, err
 	}
@@ -100,6 +104,12 @@ func (c CLI) View(dir string, number int) (PR, error) {
 		return PR{}, fmt.Errorf("gh pr view --json: %w", err)
 	}
 	return pr, nil
+}
+
+// ViewIn is View of the pull request of r's repository, whatever GH_REPO or
+// gh's own reading of the remotes would choose.
+func (c CLI) ViewIn(dir string, r Remote, number int) (PR, error) {
+	return c.view(dir, number, "--repo", r.Host+"/"+r.Slug)
 }
 
 // OpenWeb asks gh to open a pull request in a browser. Nothing is written to
@@ -213,6 +223,12 @@ func firstLine(s string) string {
 		}
 	}
 	return ""
+}
+
+// NoSuchPR reports whether a call failed because GitHub has no pull request
+// of the number asked about, as opposed to not answering.
+func NoSuchPR(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "Could not resolve to a PullRequest with the number of")
 }
 
 // loginWanted is how gh says it holds no credentials for the host. Each

@@ -55,6 +55,7 @@ The day goes look, work, tidy.
 ```sh
 wt new fix/login-crash    # branch fix_wt/login-crash, its worktree, provisioned
 wt cd login-crash         # go there, in this shell
+wt cd 56                  # to the worktree on pull request 56
 wt list                   # every worktree, with its pull request and Claude session
 wt status                 # each worktree's standing against trunk
 wt up                     # rebase onto trunk, if it goes through without you

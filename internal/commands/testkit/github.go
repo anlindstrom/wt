@@ -170,7 +170,7 @@ func viewCase(t *testing.T, prs []github.PR) string {
 		}
 		fmt.Fprintf(&b, "    %d) cat <<'JSON'\n%s\nJSON\n    ;;\n", pr.Number, one)
 	}
-	b.WriteString("    *) echo 'no pull requests found' >&2; exit 1 ;;\n  esac")
+	b.WriteString("    *) echo \"GraphQL: Could not resolve to a PullRequest with the number of $3. (repository.pullRequest)\" >&2; exit 1 ;;\n  esac")
 	return b.String()
 }
 

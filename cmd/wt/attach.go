@@ -37,7 +37,8 @@ func newAttachCmd() *cobra.Command {
 		Use:   "attach [<pattern>] [<session>]",
 		Short: "Open the Claude session in a worktree (shell)",
 		Long: "Open the Claude Code session that is in a worktree, in this terminal.\n" +
-			"The worktree is matched the way `wt find` matches. With no pattern it is\n" +
+			"The worktree is matched the way `wt find` matches, a pull request number\n" +
+			"included. With no pattern it is\n" +
 			"the one you are in, and from the main checkout it is every worktree of\n" +
 			"this repository. `wt list` shows the sessions in its SESSION column.\n\n" +
 			"One background session is opened with `claude attach`; leaving it does\n" +
@@ -48,7 +49,8 @@ func newAttachCmd() *cobra.Command {
 			"be opened from another.\n\n" +
 			"A session's id works in place of the pattern too, the short one or the\n" +
 			"full one. When the same text also matches a worktree, wt opens neither\n" +
-			"and says how to name each.\n\n" +
+			"and says how to name each; a pull request number with a worktree wins\n" +
+			"over a session of that id.\n\n" +
 			"--resume continues a conversation in the worktree instead. What stands\n" +
 			"before --resume names the worktree, as above; what stands after it is\n" +
 			"the conversation, handed to claude as it is:\n" +
@@ -64,6 +66,7 @@ func newAttachCmd() *cobra.Command {
 			"is started and wt prints the command to run. Enable it with:\n" +
 			"    " + sourceShellLayer,
 		Example: "  wt attach login-crash           # the session there; asks when several\n" +
+			"  wt attach 56                    # the session on pull request 56\n" +
 			"  wt attach login-crash review    # the one with \"review\" in its name\n" +
 			"  wt attach 3f9a1c20              # a session by its id, wherever it is\n" +
 			"  wt attach                       # this worktree's, or the repository's\n" +

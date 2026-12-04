@@ -26,8 +26,9 @@ type PR struct {
 	IsCrossRepository bool   `json:"isCrossRepository"`
 	URL               string `json:"url"`
 
-	Author              Account `json:"author"`
-	HeadRepositoryOwner Account `json:"headRepositoryOwner"`
+	Author              Account    `json:"author"`
+	HeadRepositoryOwner Account    `json:"headRepositoryOwner"`
+	HeadRepository      Repository `json:"headRepository"`
 
 	// StatusCheckRollup is the checks on the head commit, empty unless they
 	// were asked for.
@@ -48,6 +49,11 @@ type ReviewRequests struct {
 	Nodes []struct {
 		RequestedReviewer Account `json:"requestedReviewer"`
 	} `json:"nodes"`
+}
+
+// Repository is a repository's name, without its owner.
+type Repository struct {
+	Name string `json:"name"`
 }
 
 // Account is a GitHub login.

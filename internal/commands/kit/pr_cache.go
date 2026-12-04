@@ -75,6 +75,19 @@ func (c PRCache) Fresh(branch string, now time.Time, checks bool) (pr github.PR,
 	return *e.PR, e.Fetched, true
 }
 
+// FreshNumber is the pull request of that number as the cache holds it under
+// any branch, read less than PRCacheTTL ago. A fork's without its head
+// repository's name cannot be matched to a branch, and is left out.
+func (c PRCache) FreshNumber(number int, now time.Time) (github.PR, bool) {
+	for branch := range c.Branches {
+		if pr, _, ok := c.Fresh(branch, now, false); ok && pr.Number == number &&
+			(!pr.IsCrossRepository || pr.HeadRepository.Name != "") {
+			return pr, true
+		}
+	}
+	return github.PR{}, false
+}
+
 // Merged is the pull request the cache holds for branch, at any age, when
 // GitHub had already merged it.
 //

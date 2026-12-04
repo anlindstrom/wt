@@ -26,29 +26,30 @@ _wt_require() {
     return 1
 }
 
-# _wt_resolve prints one path. When several candidates tie it opens fzf if this
+# _wt_resolve sets _wt_resolved to one path: printing it for $(…) would drop
+# the newlines a path ends in. When several candidates tie it opens fzf if this
 # is an interactive terminal, and otherwise fails with the list — so a script or
 # an agent never runs in a worktree it did not mean.
 _wt_resolve() {
     _wt_require || return 1
     [ -n "$1" ] || { echo "wt: no pattern given" >&2; return 2; }
 
-    local resolved
-    if resolved=$(wt find "$1" 2>/dev/null); then
-        printf '%s\n' "$resolved"
+    # One call, since a pull request number may ask GitHub. Its stderr passes
+    # through: it carries the reason when nothing is printed.
+    local found nl='
+'
+    found=$(wt find --for-shell "$1") || return 1
+    # The count, a path a line, then a line saying `end`.
+    local candidates="${found#*"$nl"}"
+    candidates="${candidates%"$nl"end}"
+    if [ "${found%%"$nl"*}" = 1 ]; then
+        _wt_resolved=$candidates
         return 0
     fi
 
-    local candidates
-    candidates=$(wt find --candidates "$1" 2>/dev/null)
-    if [ -z "$candidates" ]; then
-        wt find "$1" >/dev/null   # re-run for its error message on stderr
-        return 1
-    fi
-
     if [ -t 0 ] && [ -t 2 ] && command -v fzf >/dev/null 2>&1; then
-        printf '%s\n' "$candidates" |
-            fzf --preview-window=hidden --height=40% --reverse --prompt='worktree> '
+        _wt_resolved=$(printf '%s\n' "$candidates" |
+            fzf --preview-window=hidden --height=40% --reverse --prompt='worktree> ')
         return $?
     fi
     echo "wt: '$1' is ambiguous:" >&2
@@ -59,15 +60,15 @@ _wt_resolve() {
 # NB: the local is wt_path, not path — in zsh `path` is tied to PATH, so
 # `local path` inside a function empties PATH for everything it calls.
 wt_dir() {
-    local wt_path
-    wt_path=$(_wt_resolve "$1") || return $?
-    printf '%s\n' "$wt_path"
+    local _wt_resolved
+    _wt_resolve "$1" || return $?
+    printf '%s\n' "$_wt_resolved"
 }
 
 wt_cd() {
-    local wt_path
-    wt_path=$(_wt_resolve "$1") || return $?
-    cd "$wt_path"
+    local _wt_resolved
+    _wt_resolve "$1" || return $?
+    cd "$_wt_resolved"
 }
 
 # Runs in a subshell, so your own shell stays where it is and the command's exit
@@ -80,9 +81,9 @@ wt_exec() {
         return 2
     fi
     local pattern="$1"; shift
-    local wt_path
-    wt_path=$(_wt_resolve "$pattern") || return $?
-    ( cd "$wt_path" && "$@" )
+    local _wt_resolved
+    _wt_resolve "$pattern" || return $?
+    ( cd "$_wt_resolved" && "$@" )
 }
 
 # Opening a session is the shell's to do because `claude` may be a shell

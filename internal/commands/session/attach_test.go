@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -493,5 +494,47 @@ func TestAttachResumeHintFitsTheSession(t *testing.T) {
 	o.Pattern = "nothing-like-it"
 	if _, _, err := attach(t, ctx, o, ""); err == nil || err.Error() != `no worktree matches "nothing-like-it"` {
 		t.Errorf("with --resume a pattern is only ever a worktree, got %v", err)
+	}
+}
+
+// A PR number that is also a session's id: the PR wins where it has a
+// worktree, and the session otherwise.
+func TestAttachPRNumberThatIsAlsoASessionID(t *testing.T) {
+	t.Parallel()
+	ctx, _, wt := attachFixture(t)
+	testkit.ClaudeLists(ctx,
+		testkit.Background("far away", "56", "working", t.TempDir()),
+		testkit.Background("on the pr", "3f9a1c20", "blocked", wt))
+
+	testkit.FakeGitHub(t, ctx, testkit.OpenPR(56, "feat_wt/elsewhere", "No worktree"))
+	plan, shown, err := attach(t, ctx, forShell("56"), "")
+	if err != nil || plan != attachPlan("56") {
+		t.Errorf("want the session, got %q, %v\n%s", plan, err, shown)
+	}
+
+	log := testkit.FakeGitHub(t, ctx, testkit.OpenPR(56, "feat_wt/thing", "Here"))
+	plan, shown, err = attach(t, ctx, forShell("56"), "")
+	if err != nil || plan != attachPlan("3f9a1c20") {
+		t.Errorf("want the PR worktree's session, got %q, %v\n%s", plan, err, shown)
+	}
+	if data, _ := os.ReadFile(log); strings.Count(string(data), "\n") != 1 {
+		t.Errorf("want one gh call, got:\n%s", data)
+	}
+
+	testkit.FakeGitHubWith(t, ctx, `echo 'could not reach github.com' >&2; exit 1`)
+	plan, _, err = attach(t, ctx, forShell("56"), "")
+	if plan != "" || err == nil || !strings.Contains(err.Error(), "could not reach github.com") {
+		t.Errorf("a failed lookup opened something: %q, %v", plan, err)
+	}
+}
+
+// bash reads an unquoted #56 as a comment, so a hint quotes it.
+func TestAttachHintQuotesAPRNumber(t *testing.T) {
+	t.Parallel()
+	ctx, _, _ := attachFixture(t)
+	testkit.ClaudeLists(ctx)
+	testkit.FakeGitHub(t, ctx, testkit.OpenPR(56, "feat_wt/thing", "Here"))
+	if _, _, err := attach(t, ctx, forShell("#56"), ""); err == nil || !strings.Contains(err.Error(), "wt attach '#56' --resume") {
+		t.Errorf("err = %v", err)
 	}
 }
