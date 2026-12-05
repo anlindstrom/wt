@@ -73,6 +73,8 @@ type HandoverInput struct {
 	Tracker *RebaseTracker
 	// NoPush is the run's --no-push, kept for every resume of it.
 	NoPush bool
+	// Stack says the run is a --stack run, whose resume needs its record.
+	Stack bool
 }
 
 // PrintFollowUps prints the commands that move the worktrees stacked on
@@ -163,6 +165,7 @@ func HandOver(ctx *kit.Context, w io.Writer, in HandoverInput) error {
 		Context:     in.Res.Left.Context,
 		TrunkCopy:   in.Res.Left.TrunkCopy,
 		NoPush:      in.NoPush,
+		Stack:       in.Stack,
 	}
 	if in.Found != "" && in.Found != in.Res.OldTip {
 		st.Found = in.Found

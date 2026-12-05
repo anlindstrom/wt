@@ -210,6 +210,9 @@ func TestSyncResumeOfAStackWithoutLayerStepsNamesTheLayerTips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if st := handover(t, tmp); !st.Stack {
+		t.Errorf("the second handover does not say it is a stack run's")
+	}
 	if plan := readFile(t, wtsync.PlanPath(gitDir)); !strings.Contains(plan, "the tip of each layer only") {
 		t.Errorf("the plan of the second stop:\n%s", plan)
 	}

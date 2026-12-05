@@ -305,8 +305,8 @@ func TestExplicitPushOnAResumeOfANoPushRunPushesEveryMovedLayer(t *testing.T) {
 		}
 	}
 	line := synccmdtest.Participant(t, res, gittest.StackTmp)
-	if line.Pushed || line.PushCommand == nil {
-		t.Errorf("the line, left out of the push, says pushed %v with push command %v", line.Pushed, line.PushCommand)
+	if line.Pushed || line.PushCommand != nil || line.NoPushReason == nil || !strings.Contains(*line.NoPushReason, "--stack") {
+		t.Errorf("the line, left out of the push, says pushed %v with push command %v and reason %v", line.Pushed, line.PushCommand, line.NoPushReason)
 	}
 	if line.Stack == nil || line.Stack.Push == nil {
 		t.Fatalf("no stack push in the JSON\n%s", human)

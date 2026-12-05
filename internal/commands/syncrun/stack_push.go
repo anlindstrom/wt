@@ -141,7 +141,7 @@ func (s *Stack) HasPush() bool {
 func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, s *Stack, targets []PushTarget) (rest []PushTarget, restMode PushMode, pushed, failed []string) {
 	rest, restMode = targets, mode
 	// Whatever way this ends, what is left to print or ask about.
-	defer func() { rest = s.withoutUnwanted(ctx, w, ask.PushLine, rest) }()
+	defer func() { rest = s.withoutLine(ctx, w, rest) }()
 	asking := mode == PushAsk && ask.ConfirmPush != nil
 	if s == nil || mode == PushNever || mode == PushAsk && !asking {
 		return
@@ -163,12 +163,12 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, s 
 		}
 	}
 	switch {
+	case s.declined != "":
+		return refuse(s.declined)
 	case top == nil:
 		// finishRebase did not offer the line: a deferred step failed, a
 		// check is owed, or the completion errored.
 		return refuse("the line " + s.Branch + " was not left pushable: a step or check of it failed or is owed")
-	case s.declined != "":
-		return refuse(s.declined)
 	case s.top == nil || !s.top.Pushes():
 		why := "no lease was recorded"
 		if s.top != nil {
@@ -182,7 +182,12 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, s 
 	}
 	if s.provedTip != "" && head != s.provedTip {
 		// No command for the line either: it would send the unproved tip.
-		refuse(top.Branch + " moved since its reorder was proved")
+		since := " moved since the run left it"
+		if s.reordered {
+			since = " moved since its reorder was proved"
+		}
+		s.moved = top.Branch + since
+		refuse(s.moved)
 		targets = slices.DeleteFunc(slices.Clone(targets), func(t PushTarget) bool { return t.Branch == s.Branch })
 		if mode == PushAlways {
 			failed = []string{s.work + " (stack not pushed)"}
@@ -333,27 +338,19 @@ func (s *Stack) keepCreations(ctx *kit.Context, items []stackItem) error {
 	return err
 }
 
-// withoutUnwanted is targets without the line's own branch when a push of it
-// could create a remote branch nobody asked for: the run did not see one,
-// nothing records where it goes, and --push-line was not given. A run with no
-// record to name it says so here.
-func (s *Stack) withoutUnwanted(ctx *kit.Context, w io.Writer, pushLine bool, targets []PushTarget) []PushTarget {
-	if s == nil || pushLine {
+// withoutLine is targets without the line's own branch where it would get a
+// git push of its own: wt sync push sends a stack's line. With no record kept
+// for that, it says so.
+func (s *Stack) withoutLine(ctx *kit.Context, w io.Writer, targets []PushTarget) []PushTarget {
+	if s == nil {
 		return targets
 	}
 	return slices.DeleteFunc(slices.Clone(targets), func(t PushTarget) bool {
-		if t.Branch != s.Branch {
-			return false
-		}
-		to := PushOf(ctx, t)
-		if to.Remote == "" || to.Rule == "recorded" {
-			return false
-		}
-		if endpoint, err := wtsync.PushEndpoint(ctx.Repo.MainRoot, to.Remote); err == nil && s.top != nil && s.top.SawAt(to.Remote, to.Branch, endpoint) {
+		if t.Branch != s.Branch || PushOf(ctx, t).Remote == "" {
 			return false
 		}
 		if s.kept == nil {
-			fmt.Fprintf(w, "  = %s not pushed, and no push of it is printed: the run saw no remote branch %s; --push-line on a run, or wt sync %s, says to push it\n", t.Branch, to.Ref(), PushToName)
+			fmt.Fprintf(w, "  = %s not pushed, and no push of it is printed: no record of it was kept for wt sync push --stack\n", t.Branch)
 		}
 		return true
 	})

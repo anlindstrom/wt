@@ -4,6 +4,14 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-05 12:15 — a stack that was not verified is not pushed
+
+A `--stack` run or resume pushes the line, now or later, only when its finish verified it: not
+after a failed finish, a refused content check, a lost stack record or a commit made since. A
+resume whose record is gone refuses before it replays anything, and names the `wt sync undo`
+that fits. A stack's line is no longer offered as a `git push` of its own: `wt sync push <work>
+--stack` pushes it, from what the run recorded.
+
 ## 2026-12-04 08:25 — `wt cd 56` goes to a pull request's worktree
 
 `wt cd`, `exec`, `attach` and `find` take a pull request number, `56` or `'#56'`, and resolve it

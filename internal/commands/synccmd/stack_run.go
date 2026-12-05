@@ -357,8 +357,8 @@ func (r *RunPlan) stackRecord(b string, p *participant, req wtsync.Request) (*wt
 
 // finishStack checks and moves the layers once the line's rebase has
 // finished, and records what came of them. restored says an edit run's line
-// was put back at the tip the run found.
-func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result) (restored bool) {
+// was put back at the tip the run found; ferr is the finish's own error.
+func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result, head string) (restored bool, ferr error) {
 	st := r.opts.Stack
 	if st == nil {
 		return
@@ -381,7 +381,7 @@ func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result) (rest
 		if err != nil {
 			why = err.Error()
 		}
-		fmt.Fprintf(r.w, "  ✗ no layer moved: %s\n", why)
+		fmt.Fprintf(r.w, "  ✗ no layer moved: %s; wt sync undo %s puts the line back\n", why, p.work)
 		r.unverified = "no layer moved"
 		r.failures = append(r.failures, p.work+" (no layer moved)")
 		return
@@ -397,7 +397,7 @@ func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result) (rest
 	// listed holds every layer in a worktree.
 	listed, lerr := r.opts.SessionsAgain(r.ctx, syncrun.RebasedNothing)
 	s, failure, ferr := syncrun.FinishStack(r.ctx, r.w, syncrun.StackFinishFor(rec, res, r.cfg, r.opts.Clock(), listed, lerr, syncrun.StackFinishCaller{
-		OldTip: res.OldTip, Own: r.own, Stopped: wtsync.StopPaths(res.Stops), Confirmed: res.Replay != nil && res.Replay.Confirmed,
+		Head: head, OldTip: res.OldTip, Own: r.own, Stopped: wtsync.StopPaths(res.Stops), Confirmed: res.Replay != nil && res.Replay.Confirmed,
 		Gaps: r.gaps, Unchecked: r.gapsUnchecked, AfterMove: st.AfterMove, Between: st.Between, Planned: r.reorder}))
 	r.opts.Journal.SetSync(b, func(jp *syncrun.SyncParticipant) { jp.Stack = s; syncrun.SetFold(jp, s) })
 	r.stack = s
@@ -411,6 +411,5 @@ func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result) (rest
 	if failure != "" {
 		r.failures = append(r.failures, p.work+" ("+failure+")")
 	}
-	r.proved = s != nil && s.Refusal == nil
-	return restored
+	return restored, nil
 }
