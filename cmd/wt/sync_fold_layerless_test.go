@@ -15,6 +15,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
+	"github.com/anlindstrom/wt/internal/gittest"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
@@ -778,5 +779,94 @@ func TestLayerlessFoldDirtyAndAmbiguous(t *testing.T) {
 	}
 	if !strings.Contains(run, why) || strings.Count(run, "nothing is rebased") != 1 {
 		t.Errorf("run:\n%s", run)
+	}
+}
+
+func printedFold(t *testing.T, look string) []string {
+	t.Helper()
+	m := printedCommand.FindStringSubmatch(look)
+	if m == nil {
+		t.Fatalf("the look prints no fold command:\n%s", look)
+	}
+	return strings.Fields(m[1])
+}
+
+// The printed command carries no token and assesses in place, so a line
+// divergent from trunk folds; with a survey token added it is assessed against
+// trunk and refused, as a stack is.
+func TestLayerlessFoldPrintedCommandAssessesInPlace(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration: real repositories and worktrees")
+	}
+	var main string
+	synccmdtest.OpenLine(t, func(root, wtDir string) {
+		main = root
+		write := func(file, content string) { gittest.WriteFile(t, filepath.Join(root, file), content) }
+		commit := func(subject string) {
+			gittest.Git(t, root, "add", "-A")
+			gittest.Git(t, root, "commit", "-q", "--no-verify", "-m", subject)
+		}
+		// Both sides change the path /a, which openapi refuses.
+		spec := func(version, x string) {
+			write("spec.json", `{"openapi":"3.1.0","info":{"title":"T","version":"`+version+`"},"tags":[],"paths":{"/a":{"get":{"x":`+x+`}}},"components":{"schemas":{}}}`)
+		}
+		spec("1.0.0", "0")
+		write(".wt-sync.yaml", "conflicts:\n  - paths: [spec.json]\n    strategy: openapi\n")
+		commit("base")
+		gittest.Git(t, root, "checkout", "-q", "-b", work)
+		spec("1.0.1", "2")
+		commit("feat: spec")
+		write("b.txt", "b\n")
+		commit("feat: b")
+		write("b.txt", "b fixed\n")
+		commit("fixup! feat: b")
+		// A worktree a run would take, so the overview has a token.
+		gittest.Git(t, root, "checkout", "-q", "-b", "tmp/other", "main")
+		write("other.txt", "other\n")
+		commit("feat: other")
+		gittest.Git(t, root, "checkout", "-q", "main")
+		spec("1.0.5", "1")
+		commit("feat: trunk's spec")
+		gittest.Git(t, root, "remote", "add", "origin", root)
+		gittest.Git(t, root, "fetch", "-q", "origin")
+		for _, b := range []string{work, "tmp/other"} {
+			gittest.Git(t, root, "worktree", "add", "-q", filepath.Join(wtDir, strings.ReplaceAll(b, "/", "_")), b)
+		}
+	})
+	builtWt(t)
+	t.Chdir(main)
+
+	look, err := wtRun("sync", work, "--stack", "--autosquash")
+	if err != nil {
+		t.Fatal(look)
+	}
+	command := printedFold(t, look)
+	for _, arg := range command {
+		if arg == "--expect" {
+			t.Errorf("the printed command carries a token: %v", command)
+		}
+	}
+	var overview struct{ Token string }
+	out, err := runStreams("sync", "--json")
+	if err == nil {
+		err = json.Unmarshal([]byte(out), &overview)
+	}
+	if err != nil || overview.Token == "" {
+		t.Fatalf("no token: %v\n%s", err, out)
+	}
+	command = append(command, "--no-push", "--yes")
+	before := testkit.GitOut(t, main, "rev-parse", work)
+	run, err := wtRun(append(command, "--expect", overview.Token)...)
+	if err == nil || !strings.Contains(run, "refused: "+work+": divergent") {
+		t.Errorf("the run with a token: %v\n%s", err, run)
+	}
+	if got := testkit.GitOut(t, main, "rev-parse", work); got != before {
+		t.Fatalf("a refused run moved the line")
+	}
+	if run, err := wtRun(command...); err != nil {
+		t.Fatal(run)
+	}
+	if got := testkit.GitOut(t, main, "rev-parse", work); got == before {
+		t.Errorf("the printed command did not fold")
 	}
 }
