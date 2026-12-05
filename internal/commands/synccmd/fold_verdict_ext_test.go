@@ -294,7 +294,7 @@ func TestOntoFoldLookNamesTheCommandThatFolds(t *testing.T) {
 				Stack: &synccmd.StackLook{Work: "tmp/low", Autosquash: true}}, &look); err != nil {
 				t.Fatalf("%v\n%s", err, look.String())
 			}
-			if want := "wt sync rebase tmp/low --stack --autosquash --onto main folds the line"; !strings.Contains(look.String(), want) {
+			if want := "wt sync rebase tmp/low --stack --autosquash --onto main\n          folds the line"; !strings.Contains(look.String(), want) {
 				t.Errorf("the look lacks %q:\n%s", want, look.String())
 			}
 			old := testkit.GitOut(t, ctx.Repo.MainRoot, "rev-parse", "tmp/low")
@@ -318,7 +318,7 @@ func TestOntoFoldLookAppliesTheRunsStackChecks(t *testing.T) {
 		steps, why string
 		noLayer    bool
 	}{
-		"no layer":    {steps: need, why: "no layer branch", noLayer: true},
+		"no layer":    {steps: need, why: "does not take --onto", noLayer: true},
 		"declaration": {steps: need + "  - run: 'true'\n    fold: owner\n    paths: [low.txt]\n", why: "each: layer"},
 	} {
 		t.Run(name, func(t *testing.T) {

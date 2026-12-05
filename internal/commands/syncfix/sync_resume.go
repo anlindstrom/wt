@@ -490,7 +490,7 @@ func (r *resume) verify() error {
 				return fmt.Errorf("%s: %w; nothing is resumed", name, err)
 			}
 		}
-		if err := wtsync.VerifyFinished(r.target.Path, st.Branch, name, st.Onto, st.OldTip, total, st.Edit); err != nil {
+		if err := wtsync.VerifyFinished(r.target.Path, st.Branch, name, st.Onto, st.OldTip, total, st.Edit, st.Again); err != nil {
 			if _, _, perr := r.proveAdopt(); perr == nil {
 				// The one shape --adopt can prove: said, and still refused
 				// here, since a plain resume cannot tell whose the commits are.
@@ -663,7 +663,7 @@ func (r *resume) rebase() (wtsync.Result, error) {
 	// plan file than with a refusal whose only remedy is undo.
 	req := wtsync.Request{
 		Path: r.target.Path, Branch: st.Branch, Trunk: st.Trunk,
-		Onto: st.Onto, Upstream: st.Upstream, Epoch: st.Epoch, Work: name, Total: st.Total,
+		Onto: st.Onto, Upstream: st.Upstream, Epoch: st.Epoch, Work: name, Again: st.Again, Total: st.Total,
 		Unavailable: r.unavailable, Answered: r.answered, HandedAt: st.Stop, HandedHead: st.Head,
 	}
 	if c := st.Check; c != nil {
@@ -821,7 +821,7 @@ func (r *resume) handOverAgain(res wtsync.Result) error {
 		Work: name, Branch: st.Branch, Path: r.target.Path, TrunkRef: st.TrunkRef, TrunkSHA: st.Trunk, OntoRef: st.OntoRef,
 		Onto: st.Onto, Upstream: st.Upstream, Epoch: st.Epoch, Cfg: r.cfg, Res: res, Lock: r.lock,
 		Found: st.Found, Earlier: st.Stopped, EarlierResolved: r.resolutions(), EarlierFixed: r.fixes(), Tracker: r.tracker, FollowUps: st.FollowUps, ByHand: st.ByHand || !r.confirmed,
-		NoPush: st.NoPush, Stack: r.stacked,
+		NoPush: st.NoPush, Stack: r.stacked, Again: st.Again,
 	})
 	if herr != nil {
 		fmt.Fprintf(w, "  ✗ failed: %v\n", herr)
@@ -1482,7 +1482,7 @@ func verifyHandover(wtPath string, st wtsync.State, dropping []string, w io.Writ
 		}
 	}
 	add := wtsync.WayOut(wtsync.Way{Work: st.Work, Plan: true, Rebasing: true, OwesAdd: true})
-	undo := wtsync.WayOut(wtsync.Way{Work: st.Work, Plan: true, Rebasing: true, Restart: true})
+	undo := wtsync.WayOut(wtsync.Way{Work: st.Work, Plan: true, Rebasing: true, Restart: true, Again: st.Again})
 	if len(unstaged) > 0 {
 		return fmt.Errorf("changed but not staged: %s; git refuses to continue over that, so %s", strings.Join(unstaged, ", "), add)
 	}

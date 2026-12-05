@@ -57,6 +57,9 @@ type OwnRemote struct {
 	// Blocks is why a run may not go on, "" when it may: diverged, or behind
 	// and not safe to fast-forward.
 	Blocks string
+	// Uncompared is the remote's commit for an unknown that is only a failed
+	// comparison with it.
+	Uncompared string
 	// Allowed is a diverged branch a run was told to rebase as it stands.
 	Allowed bool
 	// FetchFailed is why this command could not fetch the branch's own
@@ -319,6 +322,28 @@ func (o *Own) Refresh() error {
 		}
 	}
 	return nil
+}
+
+// Reread reads the repository again, keeping what this reading's fetch said
+// of each tracking ref that still holds what it held.
+func (o *Own) Reread() (*Own, error) {
+	n, err := ReadOwn(o.mainRoot, strings.TrimPrefix(o.trunkRef, "refs/remotes/origin/"))
+	if err != nil {
+		return nil, err
+	}
+	for ref := range o.asked {
+		if n.tracking[ref] != o.tracking[ref] {
+			continue
+		}
+		n.asked[ref] = true
+		if o.seen[ref] {
+			n.seen[ref] = true
+		}
+		if why, ok := o.failed[ref]; ok {
+			n.failed[ref] = why
+		}
+	}
+	return n, nil
 }
 
 // ownDest is where a push of one branch lands.
@@ -828,7 +853,7 @@ func (o *Own) compare(branch string, d ownDest) OwnRemote {
 	out, err := gitEnv(o.mainRoot, nil, nil, "rev-list", "--left-right", "--count", own.Local+"..."+commit, "--")
 	fields := strings.Fields(out)
 	if err != nil || len(fields) != 2 {
-		own.State, own.Commit = OwnUnknown, ""
+		own.State, own.Commit, own.Uncompared = OwnUnknown, "", commit
 		own.Why = "cannot compare it with " + short
 		return own
 	}

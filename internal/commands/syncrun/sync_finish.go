@@ -75,6 +75,8 @@ type HandoverInput struct {
 	NoPush bool
 	// Stack says the run is a --stack run, whose resume needs its record.
 	Stack bool
+	// Again is the command that starts the run over, for its recovery advice.
+	Again string
 }
 
 // PrintFollowUps prints the commands that move the worktrees stacked on
@@ -166,6 +168,7 @@ func HandOver(ctx *kit.Context, w io.Writer, in HandoverInput) error {
 		TrunkCopy:   in.Res.Left.TrunkCopy,
 		NoPush:      in.NoPush,
 		Stack:       in.Stack,
+		Again:       in.Again,
 	}
 	if in.Found != "" && in.Found != in.Res.OldTip {
 		st.Found = in.Found

@@ -71,7 +71,7 @@ func SyncFixup(ctx *kit.Context, opts FixupOptions, w io.Writer) error {
 		return syncByOwner(ctx, opts, w)
 	}
 	res := newFixupResult(opts)
-	work, err := writeFixup(ctx, opts, &res)
+	fold, err := writeFixup(ctx, opts, &res)
 	if err != nil {
 		return refuseFixup(w, opts, res, err)
 	}
@@ -87,8 +87,8 @@ func SyncFixup(ctx *kit.Context, opts FixupOptions, w io.Writer) error {
 	for _, f := range res.Files {
 		fmt.Fprintf(w, "  %s %s\n", f.Status, f.Path)
 	}
-	if work != "" && res.Commit.SHA != nil {
-		fmt.Fprintf(w, "  nothing is folded yet: wt sync rebase %s --stack --autosquash\n", work)
+	if fold != "" && res.Commit.SHA != nil {
+		fmt.Fprintf(w, "  nothing is folded yet: %s\n", fold)
 	}
 	return nil
 }
@@ -165,20 +165,30 @@ func notMidOperation(wtPath string) error {
 	return err
 }
 
-// foldHint is the name a fold of line takes, "" when it has no layer for
-// --stack to run on.
+// foldHint is the command that folds line once a fixup is on it, "" when a
+// run would not take it.
 func foldHint(ctx *kit.Context, wt repo.Worktree, line wtsync.Line) string {
-	if len(line.Layers) == 0 || wt.IsMain {
+	if wt.IsMain {
 		return ""
 	}
-	return kit.WorktreeName(ctx, line.Branch, wt.Path)
+	work := kit.WorktreeName(ctx, line.Branch, wt.Path)
+	if len(line.Layers) == 0 {
+		_, _, cfg, err := SyncDeclaration(ctx)
+		if err != nil || cfg == nil {
+			return ""
+		}
+		if why, err := layerlessRefusal(wt.Path, cfg, work, line, nil, false); err != nil || why != "" {
+			return ""
+		}
+	}
+	return foldCommand(work, nil, &StackLook{Autosquash: true}, false)
 }
 
 // writeFixup commits, unless opts.DryRun, and records in res what it learns on
 // the way; a commit in res with an error is on the branch although git
-// reported a failure. work is the name a fold of the line takes, "" when the
-// line has no layer for --stack to run on.
-func writeFixup(ctx *kit.Context, opts FixupOptions, res *fixupResult) (work string, err error) {
+// reported a failure. fold is the command that folds the line, "" when a run
+// would not take it.
+func writeFixup(ctx *kit.Context, opts FixupOptions, res *fixupResult) (fold string, err error) {
 	nothing := nothingCommitted
 	wt, guard, done, err := fixupStart(ctx, opts)
 	if err != nil {
@@ -235,16 +245,16 @@ func writeFixup(ctx *kit.Context, opts FixupOptions, res *fixupResult) (work str
 	if why != "" {
 		return "", nothing(why)
 	}
-	work = foldHint(ctx, wt, line)
+	fold = foldHint(ctx, wt, line)
 	if opts.DryRun {
 		res.Commit = &fixupCommit{Subject: fixup}
-		return work, nil
+		return fold, nil
 	}
 	sha, err := wtsync.CommitStaged(wt.Path, held, line.Branch, line.Head, fixup, guard.proceed)
 	if sha != "" {
 		res.Commit, res.Head = &fixupCommit{SHA: &sha, Subject: fixup}, &sha
 	}
-	return work, err
+	return fold, err
 }
 
 // fixupGuard is what a signal during a fixup needs: the index to let go of,

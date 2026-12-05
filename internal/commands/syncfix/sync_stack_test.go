@@ -261,12 +261,14 @@ func TestSyncUndoRemovesARecordTheRunCouldNotRemove(t *testing.T) {
 	ctx, s := synccmdtest.StackLine(t, "conflicts: []\n")
 	dir := filepath.Join(ctx.Repo.MainRoot, ".git", "wt-sync-stack")
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	// pre-rebase runs after the record is written and before the plan is.
+	hook := filepath.Join(ctx.Repo.MainRoot, ".git", "hooks", "pre-rebase")
+	gittest.WriteFile(t, hook, "#!/bin/sh\nchmod 500 '"+dir+"'\n")
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	opts := synccmdtest.NoAgents()
-	opts.Stack = &synccmd.StackOptions{BeforeRebase: func() {
-		if err := os.Chmod(dir, 0o500); err != nil {
-			t.Error(err)
-		}
-	}}
+	opts.Stack = &synccmd.StackOptions{}
 	if _, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts); err == nil {
 		t.Fatalf("the run went on:\n%s", human)
 	}

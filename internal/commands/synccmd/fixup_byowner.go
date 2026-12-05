@@ -63,9 +63,9 @@ func RevAmong(ctx *kit.Context, paths []string) (string, bool) {
 // the changed lines, and leaves the rest.
 func syncByOwner(ctx *kit.Context, opts FixupOptions, w io.Writer) error {
 	res := newFixupResult(opts)
-	work, err := writeByOwner(ctx, opts, &res)
+	fold, err := writeByOwner(ctx, opts, &res)
 	if !opts.JSON {
-		printByOwner(w, res, work)
+		printByOwner(w, res, fold)
 	}
 	if err != nil {
 		return refuseFixup(w, opts, res, err)
@@ -77,9 +77,9 @@ func syncByOwner(ctx *kit.Context, opts FixupOptions, w io.Writer) error {
 }
 
 // writeByOwner commits, unless opts.DryRun, and records in res what it learns
-// on the way. res.Commits holds what is on the branch, or would be; work is as
+// on the way. res.Commits holds what is on the branch, or would be; fold is as
 // for writeFixup.
-func writeByOwner(ctx *kit.Context, opts FixupOptions, res *fixupResult) (work string, err error) {
+func writeByOwner(ctx *kit.Context, opts FixupOptions, res *fixupResult) (fold string, err error) {
 	wt, guard, done, err := fixupStart(ctx, opts)
 	if err != nil {
 		return "", err
@@ -142,10 +142,10 @@ func writeByOwner(ctx *kit.Context, opts FixupOptions, res *fixupResult) (work s
 			commits[i].Fold.Why = &f.Fold.Why
 		}
 	}
-	work = foldHint(ctx, wt, line)
+	fold = foldHint(ctx, wt, line)
 	if opts.DryRun {
 		res.Commits = commits
-		return work, nil
+		return fold, nil
 	}
 	published, err := publishFixups(wt.Path, guard, line, drift, fixups)
 	if published != nil {
@@ -154,7 +154,7 @@ func writeByOwner(ctx *kit.Context, opts FixupOptions, res *fixupResult) (work s
 		}
 		res.Commits, res.Head = commits, &published[len(published)-1]
 	}
-	return work, err
+	return fold, err
 }
 
 // refsOf reads the commit at a place in line.
@@ -246,7 +246,7 @@ func publishFixups(wtPath string, guard *fixupGuard, line wtsync.Line, drift *wt
 	return shas, err
 }
 
-func printByOwner(w io.Writer, res fixupResult, work string) {
+func printByOwner(w io.Writer, res fixupResult, fold string) {
 	for _, c := range res.Commits {
 		if c.SHA != nil {
 			fmt.Fprintf(w, "committed %s %s\n", git.ShortID(*c.SHA, 7), kit.OneLine(c.Subject))
@@ -276,12 +276,12 @@ func printByOwner(w io.Writer, res fixupResult, work string) {
 			fmt.Fprintf(w, "    owned by %s\n", refLine(o))
 		}
 	}
-	if work != "" && res.Head != nil {
+	if fold != "" && res.Head != nil {
 		first := ""
 		if len(res.Unassigned) > 0 {
 			first = "commit or set aside what is left, then "
 		}
-		fmt.Fprintf(w, "nothing is folded yet: %swt sync rebase %s --stack --autosquash\n", first, work)
+		fmt.Fprintf(w, "nothing is folded yet: %s%s\n", first, fold)
 	}
 }
 

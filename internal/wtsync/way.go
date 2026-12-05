@@ -27,6 +27,7 @@ type Way struct {
 	Unproven bool   // an old sidecar: whether commits were made inside cannot be told
 	Foreign  bool   // the rebase in progress is not the one the handover describes
 	Restart  bool   // the stop cannot be continued as it stands: undo, then run again
+	Again    string // what starts the run again; "" for wt sync rebase <work>
 }
 
 // HandoverWay reads where a worktree's handover stands, touching nothing:
@@ -42,7 +43,7 @@ func HandoverWay(wtPath string, st State) (Way, error) {
 	if err != nil {
 		return Way{}, err
 	}
-	w := Way{Plan: true, Rebasing: busy}
+	w := Way{Plan: true, Rebasing: busy, Again: st.Again}
 	if busy {
 		return w, nil
 	}
@@ -59,7 +60,7 @@ func HandoverWay(wtPath string, st State) (Way, error) {
 	switch {
 	case head == st.OldTip:
 		w.Aborted = true
-	case VerifyFinished(wtPath, st.Branch, st.Work, st.Onto, st.OldTip, st.Total, st.Edit) == nil:
+	case VerifyFinished(wtPath, st.Branch, st.Work, st.Onto, st.OldTip, st.Total, st.Edit, st.Again) == nil:
 		w.Finished = true
 	default:
 		w.Moved = true
@@ -77,6 +78,9 @@ func WayOut(w Way) string {
 		undo += " " + w.Work
 		force += " " + w.Work
 		rebase += " " + w.Work
+	}
+	if w.Again != "" {
+		rebase = w.Again
 	}
 	abort := "git rebase --abort"
 	if w.Path != "" {

@@ -127,7 +127,7 @@ func TestFoldLookCommandKeepsTheLooksOptions(t *testing.T) {
 	skipShort(t)
 	ctx := builtLine(t, "conflicts: []\n", twoLayers, nil)
 	got := lookOf(t, ctx, synccmd.SyncOptions{Stack: &synccmd.StackLook{Layers: []string{"low1"}, Alone: true, NoSideBranches: true}})
-	wantAll(t, got, "wt sync rebase tmp/low --stack --autosquash --layer 'low1' --alone --no-side-branches folds the line")
+	wantAll(t, got, "wt sync rebase tmp/low --stack --autosquash --layer 'low1' --alone --no-side-branches\n          folds the line")
 }
 
 // wt sync steps runs its steps on a branch behind its own remote, so their

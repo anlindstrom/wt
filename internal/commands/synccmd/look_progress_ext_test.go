@@ -134,7 +134,7 @@ func TestFoldLookNamesAnAmbiguousFixupAhead(t *testing.T) {
 			prepare: func(t *testing.T, _, tmp string) {
 				testkit.GitIn(t, tmp, "commit", "-q", "--no-verify", "--allow-empty", "-m", "move! feat: x")
 			}},
-		{name: "no layer", second: "feat: a", refusal: "no layer branch", noLook: true, prepare: func(t *testing.T, main, _ string) {
+		{name: "no layer", second: "feat: a", notice: true, refusal: "names more than one commit", prepare: func(t *testing.T, main, _ string) {
 			testkit.GitIn(t, main, "branch", "-q", "-D", "low1")
 		}},
 		{name: "dirty", second: "feat: a", refusal: "tracked changes", prepare: func(t *testing.T, _, tmp string) {
@@ -214,8 +214,8 @@ func TestPlainLookReplaysTheLineOntoTrunk(t *testing.T) {
 }
 
 // The last layer leaving the line after the early look at the fixup targets is
-// seen: the look reads the line as it is afterwards, and refuses it as the run
-// does.
+// seen: the look reads the line as it is afterwards, and folds the line with no
+// layer as the run does.
 func TestFoldLookReadsTheLayersAfterTheEarlyRead(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
@@ -225,15 +225,13 @@ func TestFoldLookReadsTheLayersAfterTheEarlyRead(t *testing.T) {
 		testkit.GitIn(t, ctx.Repo.MainRoot, "branch", "-q", "-f", "low1", "main")
 	})
 	opts := synccmd.SyncOptions{NoFetch: true, Progress: progress, Stack: &synccmd.StackLook{Work: "tmp/low", Autosquash: true}}
-	lookErr := synccmd.SyncWorktree(ctx, "tmp/low", opts, &look)
-	if lookErr == nil {
-		t.Fatalf("the look promises a fold of a line with no layer:\n%s", look.String())
+	if err := synccmd.SyncWorktree(ctx, "tmp/low", opts, &look); err != nil || !strings.Contains(look.String(), "folds the line in place") {
+		t.Fatalf("the look: %v\n%s", err, look.String())
 	}
 	run := synccmdtest.NoAgents()
 	run.Stack = &synccmd.StackOptions{Autosquash: true}
-	_, human, err := synccmdtest.StackRun(t, ctx, "tmp/low", run)
-	if err == nil || err.Error() != lookErr.Error() || !strings.Contains(err.Error(), "no layer branch") {
-		t.Errorf("the look refuses with %q, the run with %v\n%s", lookErr, err, human)
+	if _, human, err := synccmdtest.StackRun(t, ctx, "tmp/low", run); err != nil {
+		t.Errorf("the run: %v\n%s", err, human)
 	}
 }
 

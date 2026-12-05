@@ -124,6 +124,8 @@ func readLookLine(ctx *kit.Context, base, trunkSHA string, target *OntoTarget, l
 
 // lookedStack is the look at a line's stack, with what was read to make it.
 type lookedStack struct {
+	// work is what a person calls the line's worktree.
+	work  string
 	stack *syncrun.Stack
 	line  wtsync.Line
 	sides []wtsync.SideBranch
@@ -142,6 +144,11 @@ func stackLookAt(ctx *kit.Context, base, trunkSHA string, cfg *wtsync.Config, ta
 		return looked, err
 	}
 	looked.line = line
+	wt, err := kit.Locate(ctx, look.Work)
+	if err != nil {
+		return looked, err
+	}
+	looked.work = kit.WorktreeName(ctx, wt.Branch, wt.Path)
 	s := syncrun.StackOf(line, look.Autosquash, holders, path)
 	if !look.NoSideBranches {
 		progress.phase("reading side branches")

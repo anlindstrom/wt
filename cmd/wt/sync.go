@@ -281,7 +281,7 @@ func (f runFlags) check(look bool) error {
 	case len(f.layers) > 0 && !f.stack:
 		return usagef("--layer needs --stack")
 	case f.autosquash && !f.stack:
-		return usagef("--autosquash needs --stack")
+		return usagef("--autosquash needs --stack: wt sync rebase <work> --stack --autosquash folds the line in place, layers or none")
 	case f.noSides && !f.stack:
 		return usagef("--no-side-branches needs --stack")
 	case f.edit != "" && !f.stack:

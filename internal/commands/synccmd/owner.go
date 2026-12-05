@@ -267,9 +267,9 @@ func probeInto(ctx *kit.Context, opts OwnerOptions, wt repo.Worktree, line wtsyn
 
 // foldRun is what the look and the run make of a fold of one worktree's line.
 type foldRun struct {
-	main, path string
-	cfg        *wtsync.Config
-	probes     map[string]func() error
+	main, path, work string
+	cfg              *wtsync.Config
+	probes           map[string]func() error
 	// standing is why a run refuses the fold of the line as it is, "" when it
 	// does not.
 	standing string
@@ -278,7 +278,7 @@ type foldRun struct {
 // newFoldRun reads what a fold of wt's line is refused for before any change
 // is put on it. locked is that the caller has judged the run's lock itself.
 func newFoldRun(ctx *kit.Context, probes map[string]func() error, wt repo.Worktree, line wtsync.Line, locked bool) (foldRun, error) {
-	run := foldRun{main: ctx.Repo.MainRoot, path: wt.Path, probes: probes}
+	run := foldRun{main: ctx.Repo.MainRoot, path: wt.Path, work: kit.WorktreeName(ctx, wt.Branch, wt.Path), probes: probes}
 	refused := func(why string) (foldRun, error) {
 		run.standing = why
 		return run, nil
@@ -297,7 +297,7 @@ func newFoldRun(ctx *kit.Context, probes map[string]func() error, wt repo.Worktr
 	if err != nil {
 		return refused(err.Error())
 	}
-	work := kit.WorktreeName(ctx, wt.Branch, wt.Path)
+	work := run.work
 	if !locked {
 		gitDir, err := wtsync.GitDir(wt.Path)
 		if err != nil {
@@ -307,6 +307,13 @@ func newFoldRun(ctx *kit.Context, probes map[string]func() error, wt repo.Worktr
 			return run, err
 		} else if held != "" {
 			return refused(work + ": locked: " + held)
+		}
+	}
+	if len(line.Layers) == 0 {
+		if why, err := layerlessRefusal(wt.Path, cfg, work, line, nil, false); err != nil {
+			return run, err
+		} else if why != "" {
+			return refused(why)
 		}
 	}
 	if moves, err := wtsync.HasMoves(run.main, line.Commits); err != nil {
@@ -319,7 +326,7 @@ func newFoldRun(ctx *kit.Context, probes map[string]func() error, wt repo.Worktr
 	// The change asked about is yet to be committed: that the worktree holds
 	// uncommitted changes now is no refusal of it.
 	a.Dirty = false
-	return refused(stackRefusal(cfg, syncrun.StackOf(line, true, nil, wt.Path), work, a))
+	return refused(stackRefusal(cfg, syncrun.StackOf(line, true, nil, wt.Path), a))
 }
 
 // verdict is what keeps a fold of p's line, the one read with a change on top
@@ -328,7 +335,7 @@ func newFoldRun(ctx *kit.Context, probes map[string]func() error, wt repo.Worktr
 // neither.
 func (r foldRun) verdict(p wtsync.Prospect) (refused, unrun string, err error) {
 	stack := syncrun.StackOf(p.Line, true, nil, r.path)
-	fl, err := foldLookOf(r.main, r.cfg, lookedStack{stack: stack, line: p.Line}, nil, false)
+	fl, err := foldLookOf(r.main, r.cfg, lookedStack{stack: stack, line: p.Line, work: r.work}, nil, false)
 	if err != nil {
 		return "", "", err
 	}
