@@ -152,7 +152,11 @@ type Assessment struct {
 // its stop, finished or aborted by hand, or moved past what resume will
 // certify. Work and Path are left for the caller, which may have neither.
 func (a Assessment) Way() Way {
-	return Way{Plan: a.Paused, Rebasing: a.Rebasing, Aborted: a.Aborted, Moved: a.Moved,
+	var again string
+	if a.Handover != nil {
+		again = a.Handover.Again
+	}
+	return Way{Again: again, Plan: a.Paused, Rebasing: a.Rebasing, Aborted: a.Aborted, Moved: a.Moved,
 		Finished: a.Paused && !a.Rebasing && !a.Aborted && !a.Moved}
 }
 

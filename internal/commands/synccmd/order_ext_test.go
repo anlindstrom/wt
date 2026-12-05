@@ -133,8 +133,7 @@ func printedToken(t *testing.T, look string) string {
 	if !ok {
 		t.Fatalf("the look prints no run command with --expect:\n%s", look)
 	}
-	token, _, _ := strings.Cut(rest, " ")
-	return token
+	return strings.Fields(rest)[0]
 }
 
 // The look names the move and what it does to each layer, the run does just

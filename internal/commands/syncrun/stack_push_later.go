@@ -184,7 +184,11 @@ func undoCommand(work string) string {
 
 // workArg is a work name as a printed command takes it: quoted where a shell
 // would read it as anything but itself.
-func workArg(work string) string {
+func workArg(work string) string { return ShellArg(work) }
+
+// ShellArg is s as a printed command takes it: quoted where a shell would
+// read it as anything but itself.
+func ShellArg(work string) string {
 	plain := func(r rune) bool {
 		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_./@+=:,-", r)
 	}

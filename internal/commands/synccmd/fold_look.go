@@ -18,6 +18,8 @@ import (
 // onto trunk; with --onto it is made only for a line with a move! commit,
 // replayed onto the target. Null in --json for any other look.
 type FoldLook struct {
+	// ofLine is a refusal made from a line with no layer itself.
+	ofLine bool
 	// onto is the target of a fold that moves the line, nil in place.
 	onto *OntoTarget
 	// analysis is the line's folds, for what a run of it may run.
@@ -237,11 +239,17 @@ func noticeFixupRefusal(ctx *kit.Context, base, trunkSHA string, cfg *wtsync.Con
 
 // runStopsAhead is whether the run of the fold of line, checked out at path,
 // is refused before it checks the fixups' targets, as far as that is known
-// without the assessment: no declaration or one that refuses the fold, no
-// layer, a handover, a rebase, tracked changes, a busy session, or its own
+// without the assessment: no declaration or one that refuses the fold, a
+// line with no layer it does not take, a handover, a rebase, tracked changes, a busy session, or its own
 // remote.
 func runStopsAhead(cfg *wtsync.Config, line wtsync.Line, path string, listed []agents.Agent, own wtsync.OwnRemote) bool {
-	if cfg == nil || cfg.StackFoldRefusal() != "" || len(line.Layers) == 0 || own.State == wtsync.OwnBehind || own.FetchFailed != "" {
+	if cfg == nil || own.State == wtsync.OwnBehind || own.FetchFailed != "" {
+		return true
+	}
+	if len(line.Layers) > 0 && cfg.StackFoldRefusal() != "" {
+		return true
+	}
+	if why, err := layerlessRefusal(path, cfg, "", line, nil, true); err != nil || why != "" {
 		return true
 	}
 	gitDir, err := wtsync.GitDir(path)
@@ -328,7 +336,12 @@ func foldLookOf(main string, cfg *wtsync.Config, looked lookedStack, target *Ont
 	if target != nil {
 		fl.onto, onto, upstream = target, target.SHA, target.Upstream
 	}
-	why := cfg.StackFoldRefusal()
+	var why string
+	if len(s.Layers) > 0 {
+		why = cfg.StackFoldRefusal()
+	} else if why, err = layerlessRefusal(dir, cfg, looked.work, looked.line, target, true); err != nil {
+		return nil, err
+	}
 	var reordered *wtsync.Reordered
 	if why == "" {
 		if reordered, why, err = wtsync.PlanReorder(dir, looked.line, wtsync.ReorderContext{Onto: target != nil, Sides: looked.sides}); err != nil {
@@ -347,7 +360,7 @@ func foldLookOf(main string, cfg *wtsync.Config, looked lookedStack, target *Ont
 		}
 	}
 	if why != "" {
-		fl.Refusal = &why
+		fl.Refusal, fl.ofLine = &why, len(s.Layers) == 0
 		return fl, nil
 	}
 	pairs, err := wtsync.FoldPairs(dir, commits)
@@ -536,7 +549,7 @@ func stackRunLine(work string, a wtsync.Assessment, mode verdictMode, target *On
 	case v != wtsync.Proceed:
 		return "refused: " + why
 	case mode.rewrites:
-		return foldCommand(work, target, look, false) + asksFirst(a)
+		return foldCommand(work, target, look, false) + proseLine + foldDoes(target) + asksFirst(a)
 	}
 	return runVerdict(work, a)
 }
@@ -546,9 +559,9 @@ func stackRunLine(work string, a wtsync.Assessment, mode verdictMode, target *On
 func foldFlags(target *OntoTarget, look *StackLook) string {
 	flags := "--stack --autosquash"
 	if t := target; t != nil {
-		flags += " --onto " + t.Ref
+		flags += " --onto " + syncrun.ShellArg(t.Ref)
 		if t.UpstreamRef != "" {
-			flags += " --upstream " + t.UpstreamRef
+			flags += " --upstream " + syncrun.ShellArg(t.UpstreamRef)
 		}
 	}
 	if look != nil {
@@ -569,16 +582,33 @@ func foldFlags(target *OntoTarget, look *StackLook) string {
 }
 
 // foldCommand is the command that runs a fold of work's line, onto target
-// when not nil, and what it does.
-func foldCommand(work string, target *OntoTarget, look *StackLook, moves bool) string {
-	flags, does := foldFlags(target, look), "folds the line in place"
-	if t := target; t != nil {
-		does = "folds the line and moves it onto " + t.Ref
-	}
+// when not nil, with more flags after the fold's own.
+func foldCommand(work string, target *OntoTarget, look *StackLook, moves bool, more ...string) string {
+	flags := foldFlags(target, look)
 	if moves && !look.replaysChecks() {
 		flags += " --each-commit=targets"
 	}
-	return fmt.Sprintf("wt sync rebase %s %s %s", work, flags, does)
+	return rebaseCommand(work, append([]string{flags}, more...)...)
+}
+
+// rebaseCommand is wt sync rebase of work with flags, as printed for pasting
+// into a shell. A work name that reads as a flag goes last, after --.
+func rebaseCommand(work string, flags ...string) string {
+	if strings.HasPrefix(work, "-") {
+		return "wt sync rebase " + strings.Join(flags, " ") + " -- " + syncrun.ShellArg(work)
+	}
+	return "wt sync rebase " + syncrun.ShellArg(work) + " " + strings.Join(flags, " ")
+}
+
+// proseLine starts the line under a run line's command.
+const proseLine = "\n          "
+
+// foldDoes is what a run of foldCommand does, for a verdict.
+func foldDoes(target *OntoTarget) string {
+	if target != nil {
+		return "folds the line and moves it onto " + target.Ref
+	}
+	return "folds the line in place"
 }
 
 func asksFirst(a wtsync.Assessment) string {
@@ -612,6 +642,9 @@ func (fl *FoldLook) refuse(why string) {
 func foldVerdict(work string, a wtsync.Assessment, fl *FoldLook) string {
 	_, v, why := verdictMode{stack: true, rewrites: true}.verdict(a)
 	switch {
+	case fl.ofLine && fl.Refusal != nil:
+		// The run refuses the line before it assesses the worktree.
+		return "refused: the fold: " + kit.OneLine(*fl.Refusal)
 	case v == wtsync.SkipRun:
 		return "skipped: " + why
 	case v != wtsync.Proceed:
@@ -619,12 +652,13 @@ func foldVerdict(work string, a wtsync.Assessment, fl *FoldLook) string {
 	case fl.Refusal != nil:
 		return "refused: the fold: " + kit.OneLine(*fl.Refusal)
 	}
-	verdict := foldCommand(work, fl.onto, fl.look, slices.ContainsFunc(fl.Folds, func(p FoldLookPair) bool { return p.Move != nil }))
+	verdict := foldCommand(work, fl.onto, fl.look, slices.ContainsFunc(fl.Folds, func(p FoldLookPair) bool { return p.Move != nil })) +
+		proseLine + foldDoes(fl.onto)
 	switch {
 	case fl.token != "":
-		verdict = fmt.Sprintf("wt sync rebase %s %s --expect %s folds the line in place", work, foldFlags(fl.onto, fl.look), fl.token)
+		verdict = rebaseCommand(work, foldFlags(fl.onto, fl.look), "--expect "+fl.token) + proseLine + "folds the line in place"
 	case len(fl.Folds) == 0 && len(fl.Reorders) == 0:
-		verdict = fmt.Sprintf("wt sync rebase %s --stack --autosquash has no fixup to fold", work)
+		verdict = rebaseCommand(work, "--stack --autosquash") + proseLine + "has no fixup to fold"
 	}
 	return verdict + asksFirst(a)
 }

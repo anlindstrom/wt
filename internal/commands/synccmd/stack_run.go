@@ -3,6 +3,7 @@ package synccmd
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
@@ -19,15 +20,26 @@ func (r *RunPlan) readStack() error {
 	if r.opts.Stack == nil {
 		return nil
 	}
-	if why := r.cfg.StackFoldRefusal(); why != "" {
-		return errors.New(why)
-	}
 	b := r.branches[0]
+	declared := r.cfg.StackFoldRefusal()
 	base := r.trunkSHA
 	if r.target != nil {
 		base = r.target.cutoff()
 	}
 	line, err := readLine(r.ctx, b, base, r.opts.Stack.Layers)
+	r.layered = err == nil && len(line.Layers) > 0
+	if r.layered && r.trunkAfterRead {
+		// Read again: local trunk may have been one of the layers, and the
+		// run works on the line as it is once trunk has moved.
+		r.syncTrunk()
+		line, err = readLine(r.ctx, b, base, r.opts.Stack.Layers)
+	}
+	r.layerless = err == nil && len(line.Layers) == 0
+	r.alone = r.layerless && r.opts.Stack.Autosquash
+	// A fold of a line with no layer has its own rule for the declaration.
+	if declared != "" && !r.alone {
+		return errors.New(declared)
+	}
 	if err != nil {
 		return err
 	}
@@ -36,7 +48,22 @@ func (r *RunPlan) readStack() error {
 			return errors.New(why + "; nothing is rebased")
 		}
 	}
-	if len(line.Layers) == 0 {
+	switch {
+	case r.alone:
+		why, err := layerlessRefusal(r.parts[b].wt.Path, r.cfg, r.parts[b].work, line, r.target, true)
+		if err != nil {
+			return err
+		}
+		if why == "" {
+			// The rebase refuses these too, but only once trunk has moved.
+			if why, err = wtsync.FixupOfCarried(r.parts[b].wt.Path, line.Base, "", line.Branch, line.Commits); err != nil {
+				return err
+			}
+		}
+		if why != "" {
+			return errors.New(why)
+		}
+	case len(line.Layers) == 0:
 		return noLayerRefusal(r.parts[b].work)
 	}
 	if rev := r.opts.Stack.Edit; rev != "" {
@@ -87,6 +114,7 @@ func (r *RunPlan) readStack() error {
 			return err
 		}
 	}
+	r.shape = lineShape(line, r.sides)
 	syncrun.PrintLayers(r.w, s)
 	if r.opts.Alone {
 		if err := r.layersLeftAlone(b, line); err != nil {
@@ -103,6 +131,91 @@ func (r *RunPlan) readStack() error {
 		}
 	})
 	return nil
+}
+
+// lineShape is the layers and side branches of a line as the run reads them,
+// to tell one added, moved or gone.
+func lineShape(line wtsync.Line, sides []wtsync.SideBranch) string {
+	var b strings.Builder
+	for _, l := range line.Layers {
+		fmt.Fprintf(&b, "layer %s %s %d\n", l.Branch, l.Tip, l.Count)
+	}
+	for _, s := range sides {
+		fmt.Fprintf(&b, "side %s %s %s %s %q %s\n", s.Branch, s.Tip, s.Fork, s.On, s.Left, s.With)
+	}
+	return b.String()
+}
+
+// lockedLine is the line, its side branches and its own remote as they stand
+// under the lock.
+type lockedLine struct {
+	line  wtsync.Line
+	sides []wtsync.SideBranch
+	own   *wtsync.Own
+	err   error
+}
+
+func (r *RunPlan) readLocked(b string) lockedLine {
+	var now lockedLine
+	// What the run's fetch said of a ref that has not moved since still holds.
+	if now.own, now.err = rereadOwn(r.own); now.err != nil {
+		return now
+	}
+	base := r.trunkSHA
+	if r.target != nil {
+		base = r.target.cutoff()
+	}
+	now.line, now.err = readLine(r.ctx, b, base, r.opts.Stack.Layers)
+	if now.err == nil && !r.opts.Stack.NoSideBranches {
+		now.sides, now.err = readSides(r.ctx, now.line, r.trunkSHA, r.target)
+	}
+	return now
+}
+
+var rereadOwn = (*wtsync.Own).Reread
+
+// changedSinceRead is why the line's layers, its side branches or its own
+// remote are no longer what the run read; "" when they are.
+func (r *RunPlan) changedSinceRead(b string, now lockedLine) string {
+	if now.err != nil {
+		return "the line and its own remote could not be read again: " + now.err.Error() + "; nothing is rebased"
+	}
+	own := syncrun.OwnStateOf(now.own, b)
+	was := syncrun.OwnStateOf(r.own, b)
+	if own.Uncompared != "" && own.Uncompared != was.Commit && own.Uncompared != was.Uncompared {
+		return own.Why + ", which changed since it was read; nothing is rebased: run it again"
+	}
+	if (own.State == wtsync.OwnBehind || own.State == wtsync.OwnDiverged) &&
+		(own.State != was.State || own.Commit != was.Commit) {
+		return "its own remote (" + own.Ref + ") changed since it was read; nothing is rebased: run it again"
+	}
+	if lineShape(now.line, now.sides) != r.shape {
+		return "the line's layers or side branches changed since they were read; nothing is rebased: run it again"
+	}
+	return ""
+}
+
+// again is the command that starts a --stack --autosquash run of work over,
+// with the scope it was given; "" for any other run.
+func (r *RunPlan) again(work string) string {
+	st := r.opts.Stack
+	if st == nil || !st.Autosquash {
+		return ""
+	}
+	var flags []string
+	if r.opts.EachCommit != "" {
+		flags = append(flags, "--each-commit="+r.eachCommit)
+	}
+	for _, f := range []struct {
+		set  bool
+		flag string
+	}{{r.opts.Push == syncrun.PushNever, "--no-push"}, {r.opts.NoFetch, "--no-fetch"},
+		{r.opts.NoFFTrunk, "--no-ff-trunk"}, {r.opts.AllowDiverged, "--allow-diverged"}} {
+		if f.set {
+			flags = append(flags, f.flag)
+		}
+	}
+	return foldCommand(work, r.target, &StackLook{Autosquash: true, Layers: st.Layers, Alone: r.opts.Alone, NoSideBranches: st.NoSideBranches}, false, flags...)
 }
 
 // readReorder reads the line's order! commits as the run will fold them, and
@@ -127,22 +240,16 @@ func (r *RunPlan) readReorder(line wtsync.Line) error {
 // reorderMoved is why what the reorder was read from is no longer so: a
 // layer or side branch added, moved or gone since, which lineMoved's look at
 // what was already read cannot see. "" when it all holds.
-func (r *RunPlan) reorderMoved(b string) string {
-	line, err := readLine(r.ctx, b, r.trunkSHA, r.opts.Stack.Layers)
-	var sides []wtsync.SideBranch
-	if err == nil && !r.opts.Stack.NoSideBranches {
-		sides, err = readSides(r.ctx, line, r.trunkSHA, r.target)
-	}
-	var now string
+func (r *RunPlan) reorderMoved(b string, now lockedLine) string {
+	var token string
+	err := now.err
 	if err == nil {
-		// Read afresh: r.own answers from before the lock.
-		own := wtsync.ReadOwnOrUnknown(r.ctx.Repo.MainRoot, r.ctx.Config.MainBranch)
-		now, err = reorderToken(r.ctx, r.trunk, r.trunkSHA, line, sides, syncrun.OwnStateOf(own, b), r.reorder)
+		token, err = reorderToken(r.ctx, r.trunk, r.trunkSHA, now.line, now.sides, syncrun.OwnStateOf(now.own, b), r.reorder)
 	}
 	switch {
 	case err != nil:
 		return "what the reorder was read from could not be read again: " + err.Error() + "; nothing is rebased"
-	case now != r.reorderToken:
+	case token != r.reorderToken:
 		return "the line's layers or side branches changed since the reorder was read; nothing is rebased: run the look again"
 	}
 	return ""
@@ -249,13 +356,13 @@ func (r *RunPlan) lineMoved(b, path string) string {
 // retargeted is why the run does not go on with the targets it analysed: a
 // tag or another ref a fixup names may have moved while the run asked and
 // waited for the lock. "" when each fixup req replays names what it did.
-func (r *RunPlan) retargeted(b string, req wtsync.Request) string {
+func (r *RunPlan) retargeted(b string, req wtsync.Request, locked lockedLine) string {
 	st := r.opts.Stack
 	if st == nil || !st.Autosquash {
 		return ""
 	}
 	if r.reorder != nil {
-		if why := r.reorderMoved(b); why != "" {
+		if why := r.reorderMoved(b, locked); why != "" {
 			return why
 		}
 	}

@@ -328,8 +328,20 @@ func (r *RunPlan) ontoPrecheck(works []string) error {
 		return errors.New(why + "; nothing is rebased")
 	}
 	if r.opts.Stack.Autosquash {
+		wt, err := kit.LocateBranch(ctx, named[0])
+		if err != nil {
+			return err
+		}
+		// A run with no declaration on trunk says so itself.
+		why, err := layerlessRefusal(wt.Path, r.cfg, kit.BranchWorkName(ctx, named[0]), line, r.target, true)
+		if err != nil {
+			return err
+		}
+		if why != "" {
+			return errors.New(why)
+		}
 		// A reorder folds in place: said before anything else --onto rules.
-		_, why, err := wtsync.PlanReorder(ctx.Repo.MainRoot, line, wtsync.ReorderContext{Onto: true})
+		_, why, err = wtsync.PlanReorder(ctx.Repo.MainRoot, line, wtsync.ReorderContext{Onto: true})
 		if err != nil {
 			return err
 		}

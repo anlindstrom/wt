@@ -4,6 +4,14 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-05 14:45 — fixups fold in place on a branch with no layers
+
+`wt sync rebase <work> --stack --autosquash` now folds a plain branch's `fixup!`, `squash!` and
+`amend!` commits in place, with the checks, guard, resume, undo and push of a stack fold. The
+look shows what it will do. A line with nothing to fold, a `move!` or `order!` commit, a
+`fold: owner` step or `--onto` is refused before anything moves. Restart advice after a stop now
+repeats the fold command you ran.
+
 ## 2026-12-05 12:15 — a stack that was not verified is not pushed
 
 A `--stack` run or resume pushes the line, now or later, only when its finish verified it: not

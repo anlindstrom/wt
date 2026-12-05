@@ -266,6 +266,11 @@ func newSyncRebaseCmd() *cobra.Command {
 			"layer: the way to fold review fixes into a stack without rebasing it. A\n" +
 			"check runs at each target with its fixups folded in. The line's content\n" +
 			"must come out the same outside the per-layer steps' paths, or no layer moves.\n" +
+			"A line with no layer branch folds the same way: only <work>'s branch moves\n" +
+			"(and its side branches), with --stack naming the line. It takes no --onto, no\n" +
+			"move! or order! commit and no fold: owner step, and a line with nothing to\n" +
+			"fold is refused. The look's command promises the same line it looked at: a\n" +
+			"layer added meanwhile makes the run an ordinary stack run.\n" +
 			"--autosquash alone folds in place: a check whose script the replayed tree\n" +
 			"predates is not run there, and is owed. --stack --autosquash --onto <ref>\n" +
 			"folds and rebases onto <ref> (trunk: main) in one run, so the checks run with\n" +

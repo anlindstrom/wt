@@ -636,13 +636,13 @@ func TestVerifyFinishedRefusesMoreCommitsThanTheRunReplayed(t *testing.T) {
 	}
 	finishedByHand(t, wt, 1)
 	onto := gitIn(t, dir, "rev-parse", "origin/main")
-	err = VerifyFinished(wt, "feature", "feature", onto, res.OldTip, res.Left.Total, nil)
+	err = VerifyFinished(wt, "feature", "feature", onto, res.OldTip, res.Left.Total, nil, "")
 	if err == nil || !strings.Contains(err.Error(), "committed inside") || !strings.Contains(err.Error(), "wt sync undo --force feature") {
 		t.Fatalf("err %v; want the extra commit refused and the forced undo named", err)
 	}
 	// Zero means the caller did not know the total, and the count is not
 	// checked: a run never reaches here with a rebase finished by hand.
-	if err := VerifyFinished(wt, "feature", "feature", onto, res.OldTip, 0, nil); err != nil {
+	if err := VerifyFinished(wt, "feature", "feature", onto, res.OldTip, 0, nil, ""); err != nil {
 		t.Fatalf("err %v with no total to check against", err)
 	}
 }
@@ -666,7 +666,7 @@ func TestVerifyFinishedAcceptsAPickDroppedAsEmpty(t *testing.T) {
 	if n := gitIn(t, wt, "rev-list", "--count", onto+"..HEAD"); n != "1" {
 		t.Fatalf("%s commits on top of onto; the pick was not dropped and the test is vacuous", n)
 	}
-	if err := VerifyFinished(wt, "feature", "feature", onto, res.OldTip, 2, nil); err != nil {
+	if err := VerifyFinished(wt, "feature", "feature", onto, res.OldTip, 2, nil, ""); err != nil {
 		t.Fatalf("err %v; a dropped pick is not a person's commit", err)
 	}
 }

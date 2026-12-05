@@ -1,6 +1,7 @@
 package synccmd
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -354,8 +355,17 @@ func overviewOf(ctx *kit.Context, opts SyncOptions) (o SyncOverview, outcome err
 	o.EachCommitDeclared = eachCommitSteps(cfg)
 	prober := opts.prober(cfg)
 	// A look that replays checks needs what its own run needs, and no more.
+	// The rows' needs are probed once the fold is known not to be refused for
+	// something that needs no probe.
+	refusedEarly := false
 	if !opts.Stack.replaysChecks() {
-		o.Needs = needProbes(cfg, sv.dues, prober)
+		defer func() {
+			dues := sv.dues
+			if refusedEarly {
+				dues = nil
+			}
+			o.Needs = needProbes(cfg, dues, prober)
+		}()
 	}
 	if o.Token, err = sv.Token(ctx, trunk, sha); err != nil {
 		o.Error = jsonout.Strp(err.Error())
@@ -368,6 +378,8 @@ func overviewOf(ctx *kit.Context, opts SyncOptions) (o SyncOverview, outcome err
 		looked, lerr := stackLookAt(ctx, base, sha, cfg, target, opts.Stack, listed, lookProgress{})
 		o.Stack = looked.stack
 		if lerr != nil {
+			// The fold failed before its needs: nothing is probed for it.
+			refusedEarly = true
 			o.Error = jsonout.Strp(lerr.Error())
 		} else if opts.Stack.Autosquash {
 			if o.Fold, err = foldLookFor(ctx.Repo.MainRoot, cfg, looked, target, opts.Stack.Alone || opts.Alone); err != nil {
@@ -380,8 +392,18 @@ func overviewOf(ctx *kit.Context, opts SyncOptions) (o SyncOverview, outcome err
 				usage := noMoveUsage()
 				o.Error = jsonout.Strp(usage.Error())
 				return o, usage
+			} else if why, err := layerlessRefusal(lineDir(ctx.Repo.MainRoot, o.Stack), cfg, looked.work, looked.line, target, true); err != nil || why != "" {
+				// A fold onto a target with no move has no fold object to
+				// hold it.
+				if err != nil {
+					why = err.Error()
+				}
+				o.Error = jsonout.Strp(why)
+				refusedEarly = len(o.Stack.Layers) == 0
+				return o, nil
 			}
-			due, err := refuseFoldLook(ctx, opts, sha, cfg, o.Stack, target, sv, listed, own, prober, o.Fold)
+			due, early, err := refuseFoldLook(ctx, opts, sha, cfg, o.Stack, target, sv, listed, own, prober, o.Fold)
+			refusedEarly = early && len(o.Stack.Layers) == 0
 			if err != nil {
 				o.Error = jsonout.Strp(err.Error())
 			} else if opts.Stack.replaysChecks() {
@@ -420,30 +442,35 @@ func replayJSON(ctx *kit.Context, o *SyncOverview, opts SyncOptions, trunkSHA st
 // refuseFoldLook puts on fl why the run refuses the fold's worktree: the
 // run's verdict, which for a fold in place is not the survey's, as it never
 // meets trunk. The rows and the token stay the survey's.
-func refuseFoldLook(ctx *kit.Context, opts SyncOptions, trunkSHA string, cfg *wtsync.Config, s *syncrun.Stack, target *OntoTarget, sv Survey, listed []agents.Agent, own *wtsync.Own, prober *syncrun.Prober, fl *FoldLook) (wtsync.Due, error) {
-	var due wtsync.Due
+func refuseFoldLook(ctx *kit.Context, opts SyncOptions, trunkSHA string, cfg *wtsync.Config, s *syncrun.Stack, target *OntoTarget, sv Survey, listed []agents.Agent, own *wtsync.Own, prober *syncrun.Prober, fl *FoldLook) (due wtsync.Due, early bool, err error) {
 	if fl == nil {
-		return due, nil
+		return due, false, nil
 	}
 	wt, err := kit.LocateBranch(ctx, opts.Stack.Work)
 	if err != nil {
-		return due, err
+		return due, false, err
 	}
 	a, ok := sv.assessed[wt.Branch]
 	if target == nil || !ok {
 		a = wtsync.AssessTo(ctx.Repo.MainRoot, wtsync.Target{Onto: trunkSHA, InPlace: true}, cfg, wt, listed, syncrun.OwnStateOf(own, wt.Branch))
 	}
-	why := stackRefusal(cfg, s, kit.BranchWorkName(ctx, wt.Branch), a)
+	why := cmp.Or(layerlessFoldRefusal(s, fl), stackRefusal(cfg, s, a))
 	if why == "" && fl.Refusal == nil {
+		if why, err = lockedOut(wt.Path); err != nil {
+			return due, false, err
+		}
+	}
+	early = why != "" || fl.Refusal != nil
+	if !early {
 		if due, _, _, err = foldDue(ctx.Repo.MainRoot, wt.Path, cfg, s, target, fl); err != nil {
-			return due, err
+			return due, false, err
 		}
 		why = needRefusal(prober, due)
 	}
 	if why != "" {
 		fl.refuseAllowed(why, divergedOnly(a))
 	}
-	return due, nil
+	return due, early, nil
 }
 
 // Survey is every worktree of a repository assessed against one trunk

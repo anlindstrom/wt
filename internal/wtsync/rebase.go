@@ -155,6 +155,9 @@ type Request struct {
 	// in front of them: every other line of wt sync names the work, not the
 	// branch. Empty falls back to the branch.
 	Work string
+	// Again is the command that starts the run over; "" for wt sync rebase
+	// <work>.
+	Again string
 	// Stacked says this branch has descendants in the same run. A stop a
 	// person owns is then restored rather than handed over: a parent left
 	// mid-rebase strands every child on a base that is about to be
@@ -1251,7 +1254,7 @@ func (d *driver) verifyFinished() error {
 			return err
 		}
 	}
-	return VerifyFinished(d.req.Path, d.req.Branch, d.work(), d.req.Onto, d.old, total, d.req.Edit)
+	return VerifyFinished(d.req.Path, d.req.Branch, d.work(), d.req.Onto, d.old, total, d.req.Edit, d.req.Again)
 }
 
 // WithStepCommits is total, the commits a rebase set out to replay (zero for
@@ -1299,9 +1302,9 @@ func FinishedUnmoved(wtPath, branch, old string) bool {
 // never made, and certifying it would let a later undo discard them. work
 // is the name the refusals give undo. Resume checks it itself; a caller
 // that must refuse before it takes a lock checks it first.
-func VerifyFinished(wtPath, branch, work, onto, old string, total int, edit *EditStop) error {
-	restart := WayOut(Way{Work: work, Plan: true, Rebasing: true, Restart: true})
-	aborted := WayOut(Way{Work: work, Plan: true, Aborted: true})
+func VerifyFinished(wtPath, branch, work, onto, old string, total int, edit *EditStop, again string) error {
+	restart := WayOut(Way{Work: work, Plan: true, Rebasing: true, Restart: true, Again: again})
+	aborted := WayOut(Way{Work: work, Plan: true, Aborted: true, Again: again})
 	moved := WayOut(Way{Work: work, Plan: true, Moved: true})
 	if ref, on := repo.OnBranch(wtPath, branch); !on {
 		return fmt.Errorf("HEAD is %q, not %s: this is not the rebase that was left here; %s", ref, branch, restart)

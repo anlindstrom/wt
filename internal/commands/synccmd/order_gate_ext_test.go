@@ -364,9 +364,9 @@ func TestOrderRefusalsOfAMarkedLineLeaveLocalTrunk(t *testing.T) {
 	}
 }
 
-// A line with no marker that the run cannot read as a stack still has local
-// trunk brought up first, as without reorders.
-func TestStackRunOfAnUnmarkedMergeStillMovesLocalTrunk(t *testing.T) {
+// A line the run cannot read as a stack, so cannot tell has a layer, leaves
+// local trunk where it was.
+func TestStackRunOfAnUnmarkedMergeLeavesLocalTrunk(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
 	o := newOrdered(t)
@@ -381,8 +381,8 @@ func TestStackRunOfAnUnmarkedMergeStillMovesLocalTrunk(t *testing.T) {
 	if _, out, err := o.run(t, opts); err == nil {
 		t.Fatalf("a line with a merge was taken\n%s", out)
 	}
-	if got := testkit.GitOut(t, o.ctx.Repo.MainRoot, "rev-parse", "main"); got == behind {
-		t.Errorf("local trunk stayed at %s", got)
+	if got := testkit.GitOut(t, o.ctx.Repo.MainRoot, "rev-parse", "main"); got != behind {
+		t.Errorf("a refused run moved local trunk to %s", got)
 	}
 }
 

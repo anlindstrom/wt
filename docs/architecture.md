@@ -240,7 +240,10 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    `wt-sync-stack/<epoch>.json` in the common git dir, and per-layer steps
    (`each: layer`, `fold: owner`) run at each layer's tip inside the rebase.
    `--autosquash` folds fixups; `--each-commit=targets` checks at each layer
-   tip and each fold target.
+   tip and each fold target. A fold also takes a line with no layer branch
+   (`layerlessRefusal` says what it does not); local trunk then waits for the
+   checks under the lock, which read the layers, side branches and own remote
+   again (`changedSinceRead`).
 4. **Finish.** `syncrun.FinishStack` (`internal/commands/syncrun/stack.go`;
    its phases are `guardEdit`, `guardFold`, `verifyTips`, `moveLayers`,
    `reportLayers`, `moveSides`) checks every new tip, runs the tree guard

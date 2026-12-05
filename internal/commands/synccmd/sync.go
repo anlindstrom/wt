@@ -255,6 +255,7 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	a := wtsync.AssessTo(ctx.Repo.MainRoot, tgt, cfg, wt, listed, remote, progress.replay(against))
 	var stack *syncrun.Stack
 	var fold *FoldLook
+	var alone string
 	if look != nil && look.Autosquash {
 		var looked lookedStack
 		looked, fold, err = foldLookAt(ctx, base, onto, cfg, target, look, listed, progress)
@@ -271,10 +272,13 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 		if fold == nil && look.replaysChecks() {
 			return noMoveUsage()
 		}
-		// The run refuses a line with no layer after the declaration and
-		// before anything it assesses.
-		if tgt.InPlace && cfg != nil && cfg.StackFoldRefusal() == "" && len(stack.Layers) == 0 {
-			return noLayerRefusal(kit.BranchWorkName(ctx, wt.Branch))
+		// The run refuses what a line with no layer holds after the
+		// declaration and before anything it assesses.
+		if alone, err = layerlessRefusal(wt.Path, cfg, looked.work, looked.line, target, true); err != nil {
+			return err
+		}
+		if tgt.InPlace && alone != "" {
+			return errors.New(alone)
 		}
 	}
 	// What the fold may run is read before it is shown: an unmet need
@@ -286,7 +290,12 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	var answered []string
 	var checks checkView
 	if look != nil && look.Autosquash {
-		refusal = stackRefusal(cfg, stack, kit.BranchWorkName(ctx, wt.Branch), a)
+		refusal = cmp.Or(alone, layerlessFoldRefusal(stack, fold), stackRefusal(cfg, stack, a))
+		if refusal == "" {
+			if refusal, err = lockedOut(wt.Path); err != nil {
+				return err
+			}
+		}
 		if refusal == "" && (fold == nil || fold.Refusal == nil) {
 			progress.phase("reading each_commit checks and needs")
 			var stops []wtsync.FoldStop

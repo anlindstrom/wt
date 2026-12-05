@@ -246,6 +246,14 @@ type RunPlan struct {
 	reorder       *wtsync.Reordered
 	reorderToken  string
 	reorderExpect bool
+	// alone is a fold of a line with no layer branch; shape the layers and
+	// side branches as the line was read.
+	alone bool
+	// layered and layerless are a line read with layers and with none, both
+	// false for one that could not be read; trunkAfterRead is a local trunk
+	// that moves once the line is read, and trunkSynced one already seen to.
+	layered, layerless, trunkAfterRead, trunkSynced bool
+	shape                                           string
 	// reorderSeen is a line that had an order! commit when it was first
 	// looked at; trunkHeld, that local trunk waits for the line to be read.
 	reorderSeen, trunkHeld bool
@@ -380,6 +388,10 @@ func (r *RunPlan) run(works []string) error {
 	// and that run is refused: its trunk waits for the line to be read too.
 	st := opts.Stack
 	r.trunkHeld = r.reorderSeen || opts.Expect != "" && !opts.planExpect && st != nil && (st.Autosquash || st.Edit != "")
+	// A fold or edit moves trunk only once its line is read: one with no
+	// layer is refused, or checked under the lock, first.
+	r.trunkAfterRead = !r.trunkHeld && st != nil && (st.Autosquash || st.Edit != "")
+	r.trunkHeld = r.trunkHeld || r.trunkAfterRead
 	// wt up's token names the stack, which is only known further down.
 	if (opts.Expect == "" || !opts.planExpect) && !r.trunkHeld {
 		r.syncTrunk()
@@ -429,8 +441,9 @@ func (r *RunPlan) run(works []string) error {
 		st.AfterExpect()
 	}
 	if err := r.readStack(); err != nil {
-		// A line with no marker moves trunk before it fails, as ever.
-		if r.trunkHeld && !r.reorderSeen && !r.namesReorder(works) {
+		// A line with layers and no marker moves trunk before it fails, as
+		// ever; one that could not be read leaves it.
+		if r.trunkHeld && r.layered && !r.reorderSeen && !r.namesReorder(works) {
 			r.syncTrunk()
 		}
 		return err
@@ -445,7 +458,7 @@ func (r *RunPlan) run(works []string) error {
 		}
 	}
 	// No order! commit on the line: nothing waits for the locked check.
-	if r.trunkHeld && r.reorder == nil {
+	if r.trunkHeld && !r.trunkAfterRead && r.reorder == nil && !r.layerless {
 		r.syncTrunk()
 	}
 	if err := r.readOwed(); err != nil {
@@ -644,9 +657,10 @@ func (r *RunPlan) assessesInPlace() bool {
 // and says what came of it. It runs once an --expect has held: a refused
 // run touches nothing, local trunk included.
 func (r *RunPlan) syncTrunk() {
-	if r.opts.NoFetch {
+	if r.opts.NoFetch || r.trunkSynced {
 		return
 	}
+	r.trunkSynced = true
 	ts := syncrun.SyncLocalTrunk(r.ctx, r.trunkSHA, syncrun.TrunkSyncOptions{Apply: true,
 		OptedOut: r.opts.NoFFTrunk || !r.ctx.UserConfig().FFTrunk,
 		Agents:   r.listAgents})
@@ -1244,7 +1258,7 @@ func (r *RunPlan) rebaseOne(b string) {
 		r.passOver(b, p)
 		return
 	}
-	rec, rerr := r.stackRecord(b, p, req)
+	var rec *wtsync.StackRecord
 	if r.opts.Stack != nil {
 		if hook := r.opts.Stack.BeforeRebase; hook != nil {
 			hook()
@@ -1254,22 +1268,29 @@ func (r *RunPlan) rebaseOne(b string) {
 		// against commits that are not there.
 		why := r.lineMoved(b, p.wt.Path)
 		if why == "" {
-			why = r.retargeted(b, req)
+			now := r.readLocked(b)
+			if why = r.retargeted(b, req, now); why == "" {
+				why = r.changedSinceRead(b, now)
+			}
 		}
-		if rerr != nil {
-			why = "the stack's record could not be written: " + rerr.Error() + "; nothing is rebased"
+		// Written only now, and before the first ref moves.
+		if why == "" {
+			var err error
+			if rec, err = r.stackRecord(b, p, req); err != nil {
+				why = "the stack's record could not be written: " + err.Error() + "; nothing is rebased"
+				if err := wtsync.ForgetStack(r.ctx.Repo.MainRoot, r.epoch); err != nil {
+					// Nothing pins this run yet for undo to find it by: the
+					// record is named so it can go by hand.
+					why += fmt.Sprintf("; the stack's record could not be removed (%v): delete it by hand", err)
+				}
+			}
 		}
 		if why != "" {
-			if err := wtsync.ForgetStack(r.ctx.Repo.MainRoot, r.epoch); err != nil {
-				// Nothing pins this run yet for undo to find it by: the
-				// record is named so it can go by hand.
-				why += fmt.Sprintf("; the stack's record could not be removed (%v): delete it by hand", err)
-			}
 			p.refused = p.work + ": " + why
 			r.passOver(b, p)
 			return
 		}
-		if r.reorder != nil && r.trunkHeld {
+		if (r.reorder != nil || r.alone) && r.trunkHeld {
 			r.syncTrunk()
 		}
 	}
@@ -1450,7 +1471,8 @@ func (m verdictMode) verdict(a wtsync.Assessment) (wtsync.Assessment, wtsync.Ver
 		why = stepsDivergedRefusal(a.Own)
 	}
 	if m.stack && v == wtsync.Proceed && a.Own.FastForwards() {
-		v, why = wtsync.RefuseRun, "behind its own remote ("+a.Own.Ref+"): the layers were read from the line as it is here; bring it up to date first"
+		v, why = wtsync.RefuseRun, "behind its own remote ("+a.Own.Ref+"): the layers were read from the line as it is here; bring it up to date first: git -C "+
+			kit.ShellQuote(a.Path)+" merge --ff-only "+a.Own.Ref
 	}
 	return a, v, why
 }
@@ -1477,6 +1499,7 @@ func (r *RunPlan) request(b string, p *participant) (req wtsync.Request, ontoLab
 	w, j := r.w, r.opts.Journal
 	req = wtsync.Request{Path: p.wt.Path, Branch: b, Trunk: r.trunkSHA, Onto: r.tgt.Onto, Upstream: r.tgt.Upstream, Epoch: r.epoch, Work: p.work, Unavailable: p.unavailable, Answered: p.answered,
 		EachCommit: r.eachCommit}
+	req.Again = r.again(p.work)
 	if line := syncrun.AllowedOwedLine(p.unavailable); line != "" {
 		fmt.Fprintf(w, "  %s\n", line)
 	}
@@ -1576,7 +1599,7 @@ func (r *RunPlan) handOver(b string, p *participant, req wtsync.Request, res wts
 		Work: p.work, Branch: b, Path: p.wt.Path, TrunkRef: r.onto, TrunkSHA: r.trunkSHA, OntoRef: r.ontoRef(),
 		Onto: req.Onto, Upstream: req.Upstream, Epoch: r.epoch, Cfg: r.cfg, Res: res, Lock: p.lock,
 		Found: p.found, Tracker: r.tracker, FollowUps: r.followUpLines(b, p, res), NoPush: r.opts.Push == syncrun.PushNever,
-		Stack: r.opts.Stack != nil,
+		Stack: r.opts.Stack != nil, Again: r.again(p.work),
 	})
 	if herr != nil {
 		fmt.Fprintf(w, "  ✗ failed: %v\n", herr)

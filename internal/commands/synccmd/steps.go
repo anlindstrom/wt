@@ -46,13 +46,11 @@ func stepsDueIn(mode verdictMode, t wtsync.Target, cfg *wtsync.Config, parents m
 
 // stackRefusal is why a run refuses the --stack fold of s, checked out as
 // work's worktree assessed as a, before it plans anything; "" when it goes.
-func stackRefusal(cfg *wtsync.Config, s *syncrun.Stack, work string, a wtsync.Assessment) string {
-	if cfg != nil {
+func stackRefusal(cfg *wtsync.Config, s *syncrun.Stack, a wtsync.Assessment) string {
+	// A line with no layer is refused by its own rule: layerlessRefusal.
+	if cfg != nil && len(s.Layers) > 0 {
 		if why := cfg.StackFoldRefusal(); why != "" {
 			return why
-		}
-		if len(s.Layers) == 0 {
-			return noLayerRefusal(work).Error()
 		}
 	}
 	if _, v, why := (verdictMode{stack: true, rewrites: true}).verdict(a); v != wtsync.Proceed {
@@ -310,6 +308,8 @@ func lineRequest(path string, s *syncrun.Stack, target *OntoTarget, commits []st
 func foldRequest(path string, s *syncrun.Stack, target *OntoTarget, fl *FoldLook) wtsync.Request {
 	req := lineRequest(path, s, target, fl.commits)
 	req.Stack.Apply(fl.reordered)
+	// git's list is wt's to edit for a fold, though no marker or check asks.
+	req.Stack.Folds = wtsync.TargetsOf(fl.analysis.Pairs)
 	req.EachCommit = fl.mode()
 	return req
 }

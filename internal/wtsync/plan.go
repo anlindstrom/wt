@@ -86,6 +86,10 @@ type State struct {
 	// Stack says the run is a --stack run: nothing of it is resumed once its
 	// record is gone. A sidecar without it is not known to be one.
 	Stack bool `json:"stack,omitempty"`
+	// Again is the command that starts the run over with the scope it was
+	// given; empty for a run `wt sync rebase <work>` starts, and in an older
+	// sidecar.
+	Again string `json:"again,omitempty"`
 	// Reorder says the run folds order! commits: nothing of it is resumed or
 	// pushed once the record that holds the moves is gone.
 	Reorder  bool              `json:"reorder,omitempty"`
