@@ -83,6 +83,9 @@ type State struct {
 	// Drove is the tip a resume of a reorder left when wt drove the rebase to
 	// its end: a retry that finds the branch there has no sequencer to be at.
 	Drove string `json:"drove,omitempty"`
+	// Stack says the run is a --stack run: nothing of it is resumed once its
+	// record is gone. A sidecar without it is not known to be one.
+	Stack bool `json:"stack,omitempty"`
 	// Reorder says the run folds order! commits: nothing of it is resumed or
 	// pushed once the record that holds the moves is gone.
 	Reorder  bool              `json:"reorder,omitempty"`

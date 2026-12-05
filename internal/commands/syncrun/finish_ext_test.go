@@ -50,7 +50,7 @@ func (f finishFixture) input(events *[]string, layers func() (bool, string), set
 			*events = append(*events, "complete")
 			return syncrun.CompleteInput{Branch: f.branch, Epoch: 7, Res: f.res, TrunkName: "main"}
 		},
-		Layers: func() (bool, string) {
+		Layers: func(string) (bool, string) {
 			*events = append(*events, "layers")
 			return layers()
 		},

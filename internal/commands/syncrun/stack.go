@@ -192,9 +192,13 @@ type Stack struct {
 	// Unkept says what a refused edit run's line came to is not all kept, so
 	// the run is left for a resume to keep it.
 	Unkept bool `json:"-"`
-	// provedTip is the tip of a reordered line as it was proved, "" for a run
-	// with no reorder: nothing else of that branch is kept or pushed.
+	// provedTip is the tip of the line as its finish verified it: nothing else
+	// of that branch is kept or pushed. reordered says it was proved against a
+	// reorder.
 	provedTip string
+	reordered bool
+	// moved is why the push refused a line that is no longer at provedTip.
+	moved string
 	// kept is the record KeepStackPush wrote for this run, for SettleStackPush.
 	kept *wtsync.PushRecord
 	// nowhere is, for each moved layer nothing says where to push, the
@@ -702,6 +706,40 @@ type StackFinishCaller struct {
 	Planned *wtsync.Reordered
 }
 
+// Pushable is whether the finish that returned s and finishErr verified the
+// stack, which alone lets its line be pushed, now or later.
+func (s *Stack) Pushable(finishErr error) bool {
+	return s != nil && finishErr == nil && s.Refusal == nil && !s.Restored
+}
+
+// OfferJSON is PushJSON of t, read now, for a run or resume whose stack is s,
+// nil for none. A stack's line has no git push of its own to offer: only
+// wt sync push holds it to the tip, lease, address and upstream of the run.
+func (s *Stack) OfferJSON(ctx *kit.Context, t PushTarget) (command []string, noPush *string, fix []string) {
+	command, noPush, fix = PushJSON(t, PushOf(ctx, t))
+	if s == nil || command == nil {
+		return command, noPush, fix
+	}
+	flags := []string{}
+	if s.top != nil && s.top.Creates() {
+		flags = append(flags, "--push-line")
+	}
+	return nil, jsonout.Strp("a stack's line is pushed by " + stackPushCommand(s.work, flags...) + ", from the record the run kept"), nil
+}
+
+// Moved is why PushStack refused the line for having moved, "" when it did not.
+func (s *Stack) Moved() string {
+	if s == nil {
+		return ""
+	}
+	return s.moved
+}
+
+// Unverified is why a stack that is not Pushable has no push command.
+func Unverified(work string) string {
+	return "the stack was not verified; wt sync undo " + work + " puts the line back"
+}
+
 // UnprovedReorder is why a reorder whose finish did not prove the line and
 // settle its layers has no push.
 func UnprovedReorder(work string) string {
@@ -766,12 +804,10 @@ func FinishStack(ctx *kit.Context, w io.Writer, in StackFinish) (s *Stack, failu
 		ClearAlone(main, rec.Epoch)
 		return f.refuse(why)
 	}
-	if len(rec.Reorders) > 0 {
+	s.reordered = len(rec.Reorders) > 0
+	if s.provedTip = in.Head; s.provedTip == "" {
 		var err error
-		if s.provedTip = in.Head; s.provedTip == "" {
-			s.provedTip, err = git.Run(main, "rev-parse", "--verify", "refs/heads/"+rec.Line.Branch)
-		}
-		if err != nil {
+		if s.provedTip, err = git.Run(main, "rev-parse", "--verify", "refs/heads/"+rec.Line.Branch); err != nil {
 			return s, "", err
 		}
 	}

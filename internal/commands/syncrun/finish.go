@@ -43,9 +43,9 @@ type FinishInput struct {
 	// error leaves the layers as they are.
 	BeforeLayers func(head string, owed []string) error
 	// Layers finishes the stack when the rebase was of one, after the
-	// deferred steps ran. restored says an edit run's line was put back;
+	// deferred steps ran, with head the tip they left. restored says an edit run's line was put back;
 	// failure is the failure the stack ended with, empty for none.
-	Layers func() (restored bool, failure string)
+	Layers func(head string) (restored bool, failure string)
 	// Settle is what the caller does once the layers are settled and
 	// before the report: loose layers, the tips an adopted finish left
 	// unchecked. It returns the checks it owes. head and cerr are what
@@ -109,7 +109,7 @@ func Finish(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTracker,
 	var restored bool
 	var stackFailure string
 	if in.BeforeLayers == nil || cerr == nil {
-		restored, stackFailure = in.Layers()
+		restored, stackFailure = in.Layers(head)
 	}
 	tipOwed := in.Settle(head, cerr, restored)
 	// What the rebase did to its commits is told once the layers are

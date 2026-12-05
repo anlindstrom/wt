@@ -248,9 +248,7 @@ type RunPlan struct {
 	reorderExpect bool
 	// reorderSeen is a line that had an order! commit when it was first
 	// looked at; trunkHeld, that local trunk waits for the line to be read.
-	// proved is a reorder whose finished line was proved and its layers
-	// settled; nothing else of a reorder run may be pushed.
-	reorderSeen, trunkHeld, proved bool
+	reorderSeen, trunkHeld bool
 	// edit is the commit of the line --edit names, resolved; nil without.
 	edit *wtsync.EditStop
 	// foldHeader is the header of a run that folds the line in place, held
@@ -507,11 +505,16 @@ func (r *RunPlan) run(works []string) error {
 	r.Pushed = pushed
 	for _, t := range r.Pushable {
 		opts.Journal.Set(t.Branch, func(jp *syncrun.UpParticipant) {
-			// An answer to the push question may have given it a destination.
-			if jp.NoPushReason != nil {
-				jp.PushCommand, jp.NoPushReason, jp.FixCommand = syncrun.PushJSON(t, syncrun.PushOf(r.ctx, t))
+			if moved := r.stack.Moved(); moved != "" && t.Branch == r.stack.Branch {
+				jp.PushCommand, jp.NoPushReason, jp.FixCommand = nil, jsonout.Strp(moved), nil
+			} else if jp.NoPushReason != nil {
+				// An answer to the push question may have given it a destination.
+				jp.PushCommand, jp.NoPushReason, jp.FixCommand = r.stack.OfferJSON(r.ctx, t)
 			}
 			jp.Pushed = slices.Contains(pushed, t.Work)
+			if jp.Pushed && r.stack != nil {
+				jp.NoPushReason = nil
+			}
 		})
 	}
 	r.failures = append(r.failures, pushFailed...)
@@ -1573,6 +1576,7 @@ func (r *RunPlan) handOver(b string, p *participant, req wtsync.Request, res wts
 		Work: p.work, Branch: b, Path: p.wt.Path, TrunkRef: r.onto, TrunkSHA: r.trunkSHA, OntoRef: r.ontoRef(),
 		Onto: req.Onto, Upstream: req.Upstream, Epoch: r.epoch, Cfg: r.cfg, Res: res, Lock: p.lock,
 		Found: p.found, Tracker: r.tracker, FollowUps: r.followUpLines(b, p, res), NoPush: r.opts.Push == syncrun.PushNever,
+		Stack: r.opts.Stack != nil,
 	})
 	if herr != nil {
 		fmt.Fprintf(w, "  ✗ failed: %v\n", herr)
@@ -1667,6 +1671,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		line += fmt.Sprintf(", %s dropped", kit.Count(res.SignaturesDropped, "signature"))
 	}
 	var after string
+	var finishErr error
 	out := syncrun.Finish(ctx, w, r.cfg, r.tracker, j, syncrun.FinishInput{
 		Work: p.work, Path: p.wt.Path, Branch: b, Epoch: r.epoch, Res: res,
 		Headline: line, Layered: r.opts.Stack != nil,
@@ -1681,7 +1686,11 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 				Unavailable: p.unavailable, Steps: r.stepSet, ForceSteps: r.opts.Steps != nil,
 			}
 		},
-		Layers: func() (bool, string) { return r.finishStack(b, p, res), "" },
+		Layers: func(head string) (bool, string) {
+			restored, err := r.finishStack(b, p, res, head)
+			finishErr = err
+			return restored, ""
+		},
 		Settle: func(head string, _ error, _ bool) []string {
 			p.head = head
 			r.moveLoose(b, p, res)
@@ -1718,10 +1727,14 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		return
 	}
 	r.settle("rebased", "", "")
-	if r.reorder != nil && !r.proved {
+	if r.opts.Stack != nil && !r.stack.Pushable(finishErr) {
+		why := syncrun.Unverified(p.work)
+		if r.reorder != nil {
+			why = syncrun.UnprovedReorder(p.work)
+		}
 		j.Set(b, func(jp *syncrun.UpParticipant) {
 			jp.Result, jp.After = syncrun.ResultRebased, jsonout.Strp(after)
-			jp.PushCommand, jp.NoPushReason = nil, jsonout.Strp(syncrun.UnprovedReorder(p.work))
+			jp.PushCommand, jp.NoPushReason = nil, jsonout.Strp(why)
 		})
 		return
 	}
@@ -1730,7 +1743,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 	pushable, tip = []syncrun.PushTarget{t}, after
 	j.Set(b, func(jp *syncrun.UpParticipant) {
 		jp.Result, jp.After = syncrun.ResultRebased, jsonout.Strp(after)
-		jp.PushCommand, jp.NoPushReason, jp.FixCommand = syncrun.PushJSON(t, syncrun.PushOf(ctx, t))
+		jp.PushCommand, jp.NoPushReason, jp.FixCommand = r.stack.OfferJSON(ctx, t)
 	})
 }
 

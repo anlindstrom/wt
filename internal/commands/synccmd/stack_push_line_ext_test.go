@@ -43,15 +43,14 @@ func (m *mappedLine) noPush(t *testing.T, edit func(o *synccmd.RunOptions)) stri
 	return human
 }
 
-// A --stack --no-push run ends with the push of its record. The line's own
-// branch gets a git push of its own only where one creates nothing nobody
-// asked for.
+// A --stack --no-push run ends with the push of its record, and never with a
+// git push of the line's own branch.
 func TestNoPushStackRunEndsWithTheStackPush(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
 	const later = "push: wt sync push tmp/x --stack"
 	raw := func(line string) bool {
-		return strings.HasPrefix(line, "push: git -C ") && strings.Contains(line, "refs/heads/tmp/x:")
+		return strings.HasPrefix(line, "push: git -C ")
 	}
 	t.Run("a local line", func(t *testing.T) {
 		t.Parallel()
@@ -98,8 +97,10 @@ func TestNoPushStackRunEndsWithTheStackPush(t *testing.T) {
 	for name, c := range map[string]struct {
 		setup func(t *testing.T, m *mappedLine)
 		edit  func(o *synccmd.RunOptions)
+		// creates is whether pushing the line would create its remote branch.
+		creates bool
 	}{
-		"--push-line": {edit: func(o *synccmd.RunOptions) { o.PushLine = true }},
+		"--push-line": {creates: true, edit: func(o *synccmd.RunOptions) { o.PushLine = true }},
 		"a recorded destination": {setup: func(t *testing.T, m *mappedLine) {
 			testkit.GitIn(t, m.ctx.Repo.MainRoot, "config", "branch.tmp/x.wtPushTo", "origin feat_wt/x")
 		}},
@@ -116,8 +117,9 @@ func TestNoPushStackRunEndsWithTheStackPush(t *testing.T) {
 			human := m.noPush(t, c.edit)
 			got := pushLines(human)
 			advice := strings.Index(human, "↪ ")
-			if len(got) != 2 || !raw(got[0]) || got[1] != later || advice < 0 || advice > strings.Index(human, got[0]) {
-				t.Errorf("push lines %q, want the advice, the line's git push, then %q\n%s", got, later, human)
+			if len(got) != 1 || got[0] != later || advice < 0 || advice > strings.Index(human, got[0]) ||
+				c.creates && !strings.Contains(human, "--push-line") {
+				t.Errorf("push lines %q, want the advice, then %q alone\n%s", got, later, human)
 			}
 		})
 	}
@@ -181,9 +183,8 @@ func TestNoPushStackRunQuotesTheWorkName(t *testing.T) {
 	}
 }
 
-// A resume of a --no-push run ends the same way: with the line's git push
-// before it where the line is pushed somewhere, and alone where layers it
-// held end the resume early.
+// A resume of a --no-push run ends the same way, also where layers it held
+// end it early.
 func TestNoPushResumeEndsWithTheStackPush(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
@@ -205,8 +206,8 @@ func TestNoPushResumeEndsWithTheStackPush(t *testing.T) {
 		testkit.GitIn(t, main, "config", "branch.tmp/stack.wtPushTo", "origin feat/line")
 		_, human, err := p.noPushRunResumed(t, yesFlag())
 		got := pushLines(human)
-		if err != nil || len(got) != 2 || !strings.HasPrefix(got[0], "push: git -C ") || got[1] != later ||
-			strings.Index(human, "↪ ") > strings.Index(human, got[0]) {
+		advice := strings.Index(human, "↪ ")
+		if err != nil || len(got) != 1 || got[0] != later || advice < 0 || advice > strings.Index(human, got[0]) {
 			t.Errorf("err %v, push lines %q\n%s", err, got, human)
 		}
 	})

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
@@ -371,6 +372,63 @@ func (u *undo) checkBranches(all []Safety, force bool) error {
 		u.pins = append(u.pins, Pin{Branch: s.Branch, Safety: tip, Result: s.Tip})
 	}
 	return nil
+}
+
+// UndoWouldTake runs undo's own checks of the handover st in the worktree at
+// wtPath, changing nothing: force is whether it takes the run only with
+// --force, and err why it takes it neither way.
+func UndoWouldTake(mainRoot string, worktrees []repo.Worktree, wtPath string, st State) (force bool, err error) {
+	run, all, err := newestRun(mainRoot, st.Branch)
+	if err != nil {
+		return false, err
+	}
+	gitDir, err := GitDir(wtPath)
+	if err != nil {
+		return false, err
+	}
+	stand := RecheckGit(wtPath, gitDir)
+	if stand.Err != nil {
+		return false, stand.Err
+	}
+	if !stand.Rebasing && stand.Dirty {
+		return false, fmt.Errorf("%s has tracked changes", st.Branch)
+	}
+	// The line's own last: its rebase may have left it detached.
+	wt := repo.Worktree{Path: wtPath, Branch: st.Branch}
+	worktrees = append(slices.Clone(worktrees), wt)
+	others := newUndo(mainRoot, run, worktrees, time.Time{})
+	for _, s := range run {
+		other, ok := others.byBranch[s.Branch]
+		if !ok || s.Branch == st.Branch {
+			continue
+		}
+		dir, err := GitDir(other.Path)
+		if err != nil {
+			return false, err
+		}
+		switch at := RecheckGit(other.Path, dir); {
+		case at.Err != nil:
+			return false, at.Err
+		case at.Rebasing:
+			return false, fmt.Errorf("%s is mid-rebase", s.Branch)
+		case at.Dirty:
+			return false, fmt.Errorf("%s has tracked changes", s.Branch)
+		}
+	}
+	for _, force = range []bool{false, true} {
+		u := newUndo(mainRoot, run, worktrees, time.Time{})
+		u.states[st.Branch] = st
+		if stand.Rebasing {
+			i := slices.IndexFunc(run, func(s Safety) bool { return s.Branch == st.Branch })
+			if err = u.checkHandover(run[i], wt, st, true, force); err != nil {
+				continue
+			}
+		}
+		if err = u.checkBranches(all, force); err == nil {
+			return force, nil
+		}
+	}
+	return false, err
 }
 
 // movedRefusal is a plain undo's answer to a branch that is neither where

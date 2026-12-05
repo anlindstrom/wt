@@ -247,7 +247,9 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    (`wtsync.TreeGuard`) on a fold, and moves each layer
    branch; a layer checked out in a worktree is moved there too, its files
    with it. A layer a holder holds is left, and named.
-5. **Push.** With `--push` (or a yes), `syncrun.PushStack` pushes the moved
+5. **Push.** A `--stack` line is offered to a push, now or later, only when
+   `syncrun.Stack.Pushable` says its finish verified it, and only at the tip the
+   finish left. With `--push` (or a yes), `syncrun.PushStack` pushes the moved
    layers and the line's branch in one `git push --atomic` per remote, each
    ref over a `--force-with-lease` on the commit the record holds for it
    (`StackRecord.Pushes`, read from `Own` before anything moved, so a resume
@@ -262,10 +264,9 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    the item (`PushRecordItem.MarkOwed`) until it is, and does not push it again.
    A run holds the line's worktree lock from its push's last reading to the
    settling of its record (`Stack.HoldLine`). What it leaves out goes to
-   `OfferPush` as before, less the line's own branch where a push of it would
-   create a remote branch nothing asked for (the run saw no remote branch
-   at that remote, name and push URL, `BranchPush.SawAt`; nothing recorded; no
-   `--push-line`); with `--no-push` or nobody to ask it pushes
+   `OfferPush` as before, less the line's own branch: no run or resume offers a
+   `git push` of a stack's line (`Stack.withoutLine`, `Stack.OfferJSON`), so it
+   goes only over the lease, endpoint and destination in the record; with `--no-push` or nobody to ask it pushes
    nothing. A run or resume that leaves a record ends with `push: wt sync push
    <work> --stack` (`syncrun.SayPushLater`). A moved layer with nowhere to push
    whose siblings' records follow one pattern is told the `wt sync push-to`
