@@ -60,21 +60,6 @@ func TestSyncOrderWritesOnlyAMoveTheFoldTakes(t *testing.T) {
 		t.Fatalf("a refused order wrote %s", got)
 	}
 
-	// A line with no layer is one the run refuses: nothing is written on it.
-	for _, l := range s.Layers {
-		testkit.GitIn(t, main, "branch", "-m", l, "backup/"+l)
-	}
-	out, err = runStreams("sync", "order", gittest.MoveTmp, gittest.MoveAfter, "--before", desk, "--json")
-	if o = decodeOrder(t, out); err == nil || o.Commit != nil || o.Refusal == nil || !strings.Contains(*o.Refusal, "no layer branch") {
-		t.Errorf("err %v, json %s", err, out)
-	}
-	if got := testkit.GitOut(t, main, "rev-parse", gittest.MoveTmp); got != old {
-		t.Fatalf("a refused order wrote %s", got)
-	}
-	for _, l := range s.Layers {
-		testkit.GitIn(t, main, "branch", "-m", "backup/"+l, l)
-	}
-
 	out, err = runStreams("sync", "order", gittest.MoveTmp, gittest.MoveAfter, "--before", desk, "--json")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)

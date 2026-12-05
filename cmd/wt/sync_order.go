@@ -11,11 +11,12 @@ func newSyncOrderCmd() *cobra.Command {
 	var before, after string
 	order := &cobra.Command{
 		Use:   "order <work> <commit> (--before | --after) <commit>",
-		Short: "Write an order! commit: move a whole commit of a stack",
+		Short: "Write an order! commit: move a whole commit of a line",
 		Long: "Write the order! commit that moves one whole commit of the line before\n" +
 			"or after another, at the top of the line, and nothing else: no file, no\n" +
 			"index and no other branch changes, and nothing is rebased. The moved\n" +
-			"commit joins the layer of the commit it is moved next to. The fold makes\n" +
+			"commit joins the layer of the commit it is moved next to; a line needs no\n" +
+			"layer branch. The fold makes\n" +
 			"the move, in place on the line's own base: wt sync <work> --stack\n" +
 			"--autosquash shows it, and the run it prints makes it.\n\n" +
 			"The commit is an empty one, which can also be written by hand:\n\n" +
