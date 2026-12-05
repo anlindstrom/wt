@@ -417,19 +417,23 @@ nor the run without `--expect` or `--if-ready` replays the line onto it: a
 conflict with trunk is not shown, and a line divergent from trunk folds. A run
 given either does replay, and refuses as a plain run does. The `--json` look
 still surveys every worktree against trunk, so it can say divergent; the
-`--expect` token comes from that survey.
+`--expect` token comes from that survey. A reorder is the exception: the token of
+a line with `order!` commits names the reorder, and the run given it is assessed
+in place.
 
 A line with no layer branch is folded the same way:
 `wt sync rebase <work> --stack --autosquash` folds the branch's own `fixup!`,
-`squash!` and `amend!` commits on its own base, with the tree guard, the checks,
-the deferred steps, side branches, `wt sync resume`, `wt sync undo` and
+`squash!` and `amend!` commits, or reorders it by its `order!` commits, on its
+own base, with the tree guard, the checks, the deferred steps, side branches, `wt sync resume`, `wt sync undo` and
 `wt sync push <work> --stack` of a stack's fold. Without `--stack`,
 `--autosquash` is refused. On such a line the look and the run refuse, before
 anything is written and local trunk moves only once the run's checks under the
 lock pass:
 
 - a line with nothing to fold;
-- a `move!` or `order!` commit;
+- a `move!` commit;
+- an `order!` commit beside a `fixup!`, `squash!` or `amend!` commit, as on a
+  stack: fold those first, then write the reorder with `wt sync order`;
 - a step with `fold: owner`;
 - `--onto` and `--upstream`: fold first, then `wt sync rebase <work> --onto <ref>`;
 - a branch behind or diverged from its own remote, as on a stack
@@ -438,7 +442,8 @@ lock pass:
 
 The command a look prints is promised for the line it looked at. A layer branch
 added between the look and the run makes it an ordinary stack run, which moves
-that layer. What changes while a run waits for its lock (a layer, a side branch,
+that layer; a reorder's command carries an `--expect` token, which refuses it
+instead. What changes while a run waits for its lock (a layer, a side branch,
 the branch's own remote) refuses it. A handed-over fold's recovery advice names
 the command that started it, with its scope.
 

@@ -50,11 +50,16 @@ func (r *RunPlan) readStack() error {
 	}
 	switch {
 	case r.alone:
-		why, err := layerlessRefusal(r.parts[b].wt.Path, r.cfg, r.parts[b].work, line, r.target, true)
+		why, found, err := layerlessMarked(r.parts[b].wt.Path, r.cfg, r.parts[b].work, line, r.target, true)
 		if err != nil {
 			return err
 		}
-		if why == "" {
+		if why != "" {
+			return errors.New(why)
+		}
+		// A line with an order! commit takes no fixup: readReorder says so,
+		// as the look does.
+		if !found.Order {
 			// The rebase refuses these too, but only once trunk has moved.
 			if why, err = wtsync.FixupOfCarried(r.parts[b].wt.Path, line.Base, "", line.Branch, line.Commits); err != nil {
 				return err

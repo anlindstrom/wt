@@ -522,3 +522,37 @@ func TestOrderIsProvedAroundTheCommitsOfLayerSteps(t *testing.T) {
 		t.Errorf("the line is %q, want %q with the steps' commits among them\n%s", got, want, human)
 	}
 }
+
+// A reorder's run with the look's token is assessed in place: a line with no
+// layer that a replay onto trunk finds divergent is reordered.
+func TestOrderTokenRunOfALayerlessLineDivergentFromTrunk(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	ctx := collidingLine(t)
+	main := ctx.Repo.MainRoot
+	wt, err := kit.LocateBranch(ctx, "tmp/low")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testkit.GitIn(t, main, "branch", "-D", "low1")
+	testkit.GitIn(t, wt.Path, "reset", "-q", "--hard", "HEAD~1")
+	gittest.WriteFile(t, filepath.Join(wt.Path, "c.txt"), "c\n")
+	testkit.GitIn(t, wt.Path, "add", "c.txt")
+	testkit.GitIn(t, wt.Path, "commit", "-q", "--no-verify", "-m", "feat: c")
+	testkit.GitIn(t, wt.Path, "commit", "-q", "--no-verify", "--allow-empty", "-m", "order! feat: c", "-m", "Before: feat: b")
+
+	look := synccmdtest.OverviewJSONWith(t, ctx, synccmd.SyncOptions{NoFetch: true, Work: "tmp/low",
+		Stack: &synccmd.StackLook{Work: "tmp/low", Autosquash: true}})
+	if look.Token == nil || look.Fold == nil || look.Fold.Refusal != nil {
+		t.Fatalf("token %s, fold %+v", jsonString(look.Token), look.Fold)
+	}
+	opts := synccmdtest.NoAgents()
+	opts.Stack = &synccmd.StackOptions{Autosquash: true}
+	opts.Expect = *look.Token
+	if _, out, err := synccmdtest.StackRun(t, ctx, "tmp/low", opts); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := testkit.GitOut(t, main, "log", "--reverse", "--format=%s", "-3", "tmp/low"); got != "feat: c\nfeat: b\nfeat: a" {
+		t.Errorf("the line is %q", got)
+	}
+}

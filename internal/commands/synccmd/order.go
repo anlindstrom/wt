@@ -131,9 +131,6 @@ func writeOrder(ctx *kit.Context, work string, opts OrderOptions, res *orderResu
 	if cfg == nil {
 		return none, fmt.Errorf("%s declares no %s: wt sync rebase rebases nothing here; nothing is written", onto, wtsync.ConfigFile)
 	}
-	if why := cfg.StackFoldRefusal(); why != "" {
-		return none, fmt.Errorf("%s; nothing is written", why)
-	}
 	line, err := wtsync.ReadLine(main, wt.Branch, trunkSHA, nil, backupPatterns(ctx))
 	if err != nil {
 		return none, err
@@ -174,8 +171,31 @@ func writeOrder(ctx *kit.Context, work string, opts OrderOptions, res *orderResu
 	if err != nil {
 		return none, err
 	}
-	if len(with.Layers) == 0 {
-		return none, fmt.Errorf("%w; nothing is written", noLayerRefusal(work))
+	// The rule the run will apply, which depends on whether the line it will
+	// read has a layer.
+	var refusal string
+	if len(with.Layers) > 0 {
+		refusal = cfg.StackFoldRefusal()
+	} else {
+		var found wtsync.Markers
+		if refusal, found, err = layerlessMarked(wt.Path, cfg, work, with, nil, true); err != nil {
+			return none, err
+		}
+		// The mix may come of this marker beside a move! already there: then
+		// the way out is the move's, not dropping an order! never written.
+		var had wtsync.Markers
+		if refusal != "" && found.Move && found.Order {
+			if had, err = wtsync.LineMarkers(wt.Path, line.Commits); err != nil {
+				return none, err
+			}
+		}
+		if had.Move && !had.Order {
+			refusal = "a move! commit is on the line of " + work + ", and an order! commit is not folded beside it: " +
+				"fold the move first (it needs a layer: mark one with a branch on the line), or drop it"
+		}
+	}
+	if refusal != "" {
+		return none, fmt.Errorf("%s; nothing is written", refusal)
 	}
 	sides, err := readSides(ctx, with, trunkSHA, nil)
 	if err != nil {

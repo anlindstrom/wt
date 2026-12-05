@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-05 17:50 — a branch with no layers can be reordered
+
+`wt sync order` now takes a plain branch, and `wt sync rebase <work> --stack --autosquash` moves
+the commit in place, with the look, token, checks, resume, undo and push of a stack's reorder.
+As on a stack, a line with an `order!` commit takes no `fixup!` or `move!` beside it.
+
 ## 2026-12-05 14:45 — fixups fold in place on a branch with no layers
 
 `wt sync rebase <work> --stack --autosquash` now folds a plain branch's `fixup!`, `squash!` and

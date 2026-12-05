@@ -19,14 +19,23 @@ func layerlessFoldRefusal(s *syncrun.Stack, fold *FoldLook) string {
 
 // layerlessRefusal is why an --autosquash fold does not take line, one with
 // no layer branch, checked out at dir as work; "" when it does, or when the
-// line has a layer. Without needsMarker a line with nothing to fold yet is
-// taken: what is asked about is a fixup still to be committed.
+// line has a layer. Without needsMarker what is asked about is a fixup still
+// to be committed: a line with nothing to fold yet is taken, and one with an
+// order! commit, which a fixup cannot fold beside, is not.
 func layerlessRefusal(dir string, cfg *wtsync.Config, work string, line wtsync.Line, target *OntoTarget, needsMarker bool) (string, error) {
+	why, _, err := layerlessMarked(dir, cfg, work, line, target, needsMarker)
+	return why, err
+}
+
+// layerlessMarked is layerlessRefusal with the line's markers, read only when
+// nothing ahead of them refused.
+func layerlessMarked(dir string, cfg *wtsync.Config, work string, line wtsync.Line, target *OntoTarget, needsMarker bool) (string, wtsync.Markers, error) {
+	var found wtsync.Markers
 	if cfg == nil || len(line.Layers) > 0 {
-		return "", nil
+		return "", found, nil
 	}
-	refused := func(why, way string) (string, error) {
-		return why + "; nothing is rebased: " + way, nil
+	refused := func(why, way string) (string, wtsync.Markers, error) {
+		return why + "; nothing is rebased: " + way, found, nil
 	}
 	fold := foldCommand(work, nil, &StackLook{Autosquash: true}, false)
 	if target != nil {
@@ -44,16 +53,20 @@ func layerlessRefusal(dir string, cfg *wtsync.Config, work string, line wtsync.L
 					wtsync.ConfigFile, git.ShortID(line.Base, 7)))
 		}
 	}
-	found, err := wtsync.LineMarkers(dir, line.Commits)
+	var err error
+	found, err = wtsync.LineMarkers(dir, line.Commits)
 	switch {
 	case err != nil:
-		return "", err
+		return "", found, err
+	case found.Move && found.Order:
+		return refused("move! and order! commits are both on the line of "+work+", which no run folds together",
+			"drop the move! commit to reorder; or drop the order! commit and mark a layer with a branch on the line to fold the move")
 	case found.Move:
 		return refused("a move! commit on a line with no layer branch is not folded yet", "drop it, or mark a layer with a branch on the line")
-	case found.Order:
-		return refused("an order! commit on a line with no layer branch is not folded yet", "drop it, or mark a layer with a branch on the line")
-	case needsMarker && !found.Fold:
-		return refused("nothing to fold on "+work+": no fixup!, squash! or amend! commit on its line", "commit one with wt sync fixup <rev>")
+	case !needsMarker && found.Order:
+		return refused("an order! commit is on the line of "+work+", which a fixup cannot be folded beside", "fold the reorder first ("+fold+")")
+	case needsMarker && !found.Fold && !found.Order:
+		return refused("nothing to fold on "+work+": no fixup!, squash!, amend! or order! commit on its line", "commit one with wt sync fixup <rev> or wt sync order")
 	}
-	return "", nil
+	return "", found, nil
 }

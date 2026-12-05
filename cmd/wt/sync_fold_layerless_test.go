@@ -257,7 +257,6 @@ func TestLayerlessFoldRefusals(t *testing.T) {
 	}{
 		"no marker":              {yaml: need, why: "nothing to fold on tmp/line"},
 		"move":                   {yaml: need, subject: "move! feat: x", fixups: true, why: "a move! commit on a line with no layer branch"},
-		"order":                  {yaml: need, subject: "order! x", why: "an order! commit on a line with no layer branch"},
 		"owner":                  {yaml: need + "  - run: 'true'\n    fold: owner\n    paths: [parse.txt]\n", fixups: true, why: "has fold: owner, which a fold"},
 		"owner, each layer":      {yaml: need + "  - run: 'true'\n    fold: owner\n    each: layer\n    paths: [parse.txt]\n", fixups: true, why: "has fold: owner, which a fold"},
 		"onto":                   {yaml: need, fixups: true, why: "does not take --onto", flags: []string{"--onto", "main"}},
@@ -732,6 +731,19 @@ func TestLayerlessFoldHints(t *testing.T) {
 	testkit.GitIn(t, l.Path, "add", "f1.txt")
 	if out, err = wtRun("sync", "fixup", "HEAD~10"); err != nil || strings.Contains(out, "nothing is folded yet") {
 		t.Errorf("with a move!: %v\n%s", err, out)
+	}
+}
+
+// A fixup cannot be folded beside an order! commit, so none is offered.
+func TestLayerlessFixupHintOnAReorderedLine(t *testing.T) {
+	l := layerless(t, "", false)
+	markOrder(t, l)
+	t.Chdir(l.Path)
+	testkit.WriteFile(t, l.Path, "f1.txt", "y\n")
+	testkit.GitIn(t, l.Path, "add", "f1.txt")
+	out, err := wtRun("sync", "fixup", "HEAD~10")
+	if err != nil || strings.Contains(out, "nothing is folded yet") {
+		t.Errorf("%v\n%s", err, out)
 	}
 }
 

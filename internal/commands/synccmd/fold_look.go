@@ -223,6 +223,10 @@ func noticeFixupRefusal(ctx *kit.Context, base, trunkSHA string, cfg *wtsync.Con
 		return
 	}
 	main := ctx.Repo.MainRoot
+	// A line with an order! commit is not refused for its fixups' targets.
+	if reorders, err := wtsync.HasReorders(main, line.Commits); err != nil || reorders {
+		return
+	}
 	onto, upstream := line.Base, ""
 	if target != nil {
 		if moves, err := wtsync.HasMoves(main, line.Commits); err != nil || !moves {
