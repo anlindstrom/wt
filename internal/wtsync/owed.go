@@ -24,6 +24,10 @@ type Owed struct {
 	// the branch at. Both are empty for a record an older build wrote.
 	Base string `json:"base,omitempty"`
 	Tip  string `json:"tip,omitempty"`
+	// Unfinished says the run that wrote this could not read the branch it
+	// left, so no range is known to replay from: wt sync steps refuses to
+	// guess one unless --all asks for every step.
+	Unfinished bool `json:"unfinished,omitempty"`
 }
 
 // OwedStep is one deferred step owed: at a layer of a stack, or for the

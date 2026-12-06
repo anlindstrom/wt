@@ -24,7 +24,7 @@ func TestRecordOwedKeepsTheStepsAFailureLeftUnrun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordOwed(dir, "b", 1, wtsync.Result{}, ran); err != nil {
+	if err := RecordOwed(dir, "b", 1, "", "", wtsync.Result{}, ran); err != nil {
 		t.Fatal(err)
 	}
 	owed, err := wtsync.ReadOwed(dir, "b")
@@ -33,5 +33,29 @@ func TestRecordOwedKeepsTheStepsAFailureLeftUnrun(t *testing.T) {
 	}
 	if s := owed.Steps[1]; s.Step != "true" || s.Why != "not run: an earlier step failed: exit 3" {
 		t.Errorf("the second step is owed as %+v", s)
+	}
+}
+
+// A finish that could not read the branch it left records no base: what is
+// owed is kept, marked unfinished, for wt sync steps to refuse to guess a
+// range from.
+func TestRecordOwedWithNoTipKeepsNoBase(t *testing.T) {
+	t.Parallel()
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := gittest.NewRepo(t, parent, "repo")
+	head := gittest.Git(t, dir, "rev-parse", "HEAD")
+	ran, err := wtsync.RunDeferred(dir, []wtsync.Deferred{{Run: "exit 3"}}, head, head, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RecordOwed(dir, "b", 1, head, "", wtsync.Result{}, ran); err != nil {
+		t.Fatal(err)
+	}
+	owed, err := wtsync.ReadOwed(dir, "b")
+	if err != nil || owed == nil || owed.Base != "" || !owed.Unfinished {
+		t.Fatalf("owed %+v %v, want no base and unfinished", owed, err)
 	}
 }

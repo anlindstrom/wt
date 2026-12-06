@@ -94,6 +94,9 @@ type StepsOptions struct {
 	// EachCommit is --each-commit: where the each_commit checks run. Empty
 	// keeps the mode of the run that owed the steps.
 	EachCommit string
+	// AfterSelect is a test's hook between the choice of the branch and the
+	// read of what is owed. Nil in a real run.
+	AfterSelect func()
 }
 
 // StackOptions is a run of a stack held on one line (--stack).
@@ -283,6 +286,9 @@ type RunPlan struct {
 	// stepSet is the steps wt sync steps runs, by their run line: what the
 	// last run left owed, or nil for every one (--all).
 	stepSet map[string]bool
+	// steps is the base wt sync steps replays a plain branch from, as
+	// preflight read it.
+	steps stepsBase
 }
 
 // SyncRebase rebases the named worktrees (and the stacks they belong to) onto
@@ -602,6 +608,8 @@ func (r *RunPlan) declare(works []string) error {
 		r.target, r.tgt = &target, target.Target(trunkSHA)
 		fmt.Fprintf(r.w, "%s  onto %s %s\n", label, target.Short(), how)
 		fmt.Fprintf(r.w, "the declaration and its scripts are read from trunk, %s %s %s\n", onto, git.ShortID(trunkSHA, 7), fetched)
+	} else if r.opts.Steps != nil && r.opts.Stack == nil {
+		fmt.Fprintf(r.w, "%s  the declaration is read from trunk, %s %s %s\n", label, onto, git.ShortID(trunkSHA, 7), fetched)
 	} else if r.foldsInPlace() {
 		// Said once the line is read and its own base is known; as the plain
 		// header if the run stops before that.
@@ -650,6 +658,10 @@ func foldAssessedInPlace(autosquash bool, onto string) bool { return autosquash 
 // overview's replays onto trunk, so a run given either replays.
 func (r *RunPlan) assessesInPlace() bool {
 	st := r.opts.Stack
+	if r.opts.Steps != nil && r.opts.Stack == nil {
+		// Replayed above the base it chose: trunk's changes are not met.
+		return true
+	}
 	return st != nil && foldAssessedInPlace(st.Autosquash, r.opts.Onto) && !r.opts.IfReady && (r.opts.Expect == "" || r.reorderExpect)
 }
 
@@ -889,6 +901,10 @@ func (r *RunPlan) selectBranches(works []string) error {
 		}
 		named = append(named, wt.Branch)
 	}
+	if r.parents == nil && r.opts.Steps != nil {
+		// The one branch is run alone: the map below would be cleared unread.
+		r.parents, r.ambiguous = map[string]string{}, map[string][]string{}
+	}
 	if r.parents == nil {
 		r.parents, r.ambiguous, err = wtsync.Parents(ctx.Repo.MainRoot, r.trunkSHA, worktrees)
 		if err != nil {
@@ -1093,11 +1109,7 @@ func (r *RunPlan) dueOf(b string, p *participant) (wtsync.Due, error) {
 	if r.opts.Steps != nil {
 		req.ForceSteps, req.Steps = true, r.stepSet
 		if r.opts.Stack == nil {
-			base, err := git.Run(r.ctx.Repo.MainRoot, "merge-base", r.trunkSHA, "refs/heads/"+b)
-			if err != nil {
-				return wtsync.Due{}, err
-			}
-			req.Onto = base
+			req.Onto = r.steps.sha
 		}
 	}
 	due, _, err := wtsync.RewriteDue(r.ctx.Repo.MainRoot, r.cfg, req, nil)
@@ -1351,6 +1363,9 @@ func (r *RunPlan) readOwed() error {
 	if r.opts.Steps == nil {
 		return nil
 	}
+	if hook := r.opts.Steps.AfterSelect; hook != nil {
+		hook()
+	}
 	if len(r.branches) != 1 {
 		r.settleStepsMode(nil)
 		return nil
@@ -1366,13 +1381,27 @@ func (r *RunPlan) readOwed() error {
 	if r.opts.Steps.All {
 		// Every step runs, but the mode is still the owing run's.
 		r.settleStepsMode(owed)
-		return nil
+		return r.readPlainStepsBase(b, owed)
 	}
 	if owed == nil {
 		return fmt.Errorf("nothing is owed for %s: the last run ran every step it had to; --all runs every step declared", r.parts[b].work)
 	}
 	r.stepSet = owed.StepSet()
 	r.settleStepsMode(owed)
+	return r.readPlainStepsBase(b, owed)
+}
+
+// readPlainStepsBase reads the base wt sync steps replays b from, unless
+// --stack names the line, whose own base it is.
+func (r *RunPlan) readPlainStepsBase(b string, owed *wtsync.Owed) error {
+	if r.opts.Stack != nil {
+		return nil
+	}
+	sb, err := r.readStepsBase(b, r.parts[b].wt.Path, owed)
+	if err != nil {
+		return fmt.Errorf("%s: %w", r.parts[b].work, err)
+	}
+	r.steps = sb
 	return nil
 }
 
@@ -1527,13 +1556,18 @@ func (r *RunPlan) request(b string, p *participant) (req wtsync.Request, ontoLab
 	if r.opts.Steps != nil {
 		req.ForceSteps, req.Steps = true, r.stepSet
 		if r.opts.Stack == nil {
-			base, err := git.Run(r.ctx.Repo.MainRoot, "merge-base", r.trunkSHA, "refs/heads/"+b)
-			if err != nil {
-				p.refused = p.work + ": its base on trunk could not be read: " + err.Error()
+			sb, why := r.lockedStepsBase(b, p)
+			if why != "" {
+				p.refused = p.work + ": " + why
 				r.passOver(b, p)
 				return req, ontoLabel, false
 			}
-			req.Onto, ontoLabel = base, "its own base "+git.ShortID(base, 7)
+			req.Onto, ontoLabel = sb.sha, sb.label+" "+git.ShortID(sb.sha, 7)
+			if sb.fellBack != "" {
+				fmt.Fprintf(w, "  %s: replaying from %s instead\n", sb.fellBack, ontoLabel)
+			} else {
+				fmt.Fprintf(w, "  replays only what sits after %s\n", ontoLabel)
+			}
 		}
 	}
 	if parent, ok := r.parents[b]; ok {
@@ -1696,7 +1730,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 	var after string
 	var finishErr error
 	out := syncrun.Finish(ctx, w, r.cfg, r.tracker, j, syncrun.FinishInput{
-		Work: p.work, Path: p.wt.Path, Branch: b, Epoch: r.epoch, Res: res,
+		Work: p.work, Path: p.wt.Path, Branch: b, Epoch: r.epoch, Onto: onto, Res: res,
 		Headline: line, Layered: r.opts.Stack != nil,
 		Complete: func() syncrun.CompleteInput {
 			// What the deferred steps compare and the undo line names is the tip

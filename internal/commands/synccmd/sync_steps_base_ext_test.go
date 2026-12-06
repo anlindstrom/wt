@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
@@ -25,28 +26,30 @@ mkdir -p generated
 // sources of layer-b's commits. layer-a is then rewritten, so a rebase of
 // layer-b onto it runs the step.
 type stepsBase struct {
-	ctx            *kit.Context
-	main, bPath    string
-	oldA, newA     string
-	block          string
-	aCommits       []string
-	oldB           string
-	step, subject  string
-	rewrittenOnTop func(string)
+	ctx           *kit.Context
+	main          string
+	aPath, bPath  string
+	oldA, newA    string
+	block         string
+	oldB          string
+	step, subject string
 }
 
-func newStepsBase(t *testing.T, aWorktree bool) *stepsBase {
+func newStepsBase(t *testing.T, aWorktree bool, extraYAML string) *stepsBase {
+	t.Helper()
+	return newStepsBaseWith(t, aWorktree, "    each: layer\n    fold: owner\n", extraYAML)
+}
+
+func newStepsBaseWith(t *testing.T, aWorktree bool, perLayer, extraYAML string) *stepsBase {
 	t.Helper()
 	s := &stepsBase{block: filepath.Join(t.TempDir(), "down"), subject: "chore: regenerate after rebase"}
 	s.step = "test ! -e " + s.block + " && ./gen.sh"
 	if err := os.WriteFile(s.block, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "defer:\n  - run: " + s.step + "\n    paths: [generated/**]\n    each: layer\n    fold: owner\n" +
-		"    commit: \"" + s.subject + "\"\n"
-	wtDir := ""
+	yaml := "defer:\n  - run: " + s.step + "\n    paths: [generated/**]\n" + perLayer +
+		"    commit: \"" + s.subject + "\"\n" + extraYAML
 	s.ctx, s.main = synccmdtest.OpenLine(t, func(main, dir string) {
-		wtDir = dir
 		write := func(rel, content string) { gittest.WriteFile(t, filepath.Join(main, rel), content) }
 		commit := func(msg string) {
 			gittest.Git(t, main, "add", "-A")
@@ -82,11 +85,10 @@ func newStepsBase(t *testing.T, aWorktree bool) *stepsBase {
 		s.bPath = filepath.Join(dir, "layer-b")
 		gittest.Git(t, main, "worktree", "add", "-q", s.bPath, "layer-b")
 		if aWorktree {
-			gittest.Git(t, main, "worktree", "add", "-q", filepath.Join(dir, "layer-a"), "layer-a")
+			s.aPath = filepath.Join(dir, "layer-a")
+			gittest.Git(t, main, "worktree", "add", "-q", s.aPath, "layer-a")
 		}
 	})
-	_ = wtDir
-	s.aCommits = strings.Fields(gittest.Git(t, s.main, "rev-list", "main.."+s.newA))
 	return s
 }
 
@@ -112,7 +114,9 @@ func (s *stepsBase) steps(t *testing.T, opts synccmd.RunOptions) (string, error)
 		t.Fatal(err)
 	}
 	opts.Now = func() time.Time { return time.Unix(0, 500) }
-	opts.Steps = &synccmd.StepsOptions{}
+	if opts.Steps == nil {
+		opts.Steps = &synccmd.StepsOptions{}
+	}
 	var human strings.Builder
 	err := synccmd.SyncRebase(s.ctx, []string{"layer-b"}, opts, &human)
 	return human.String(), err
@@ -143,7 +147,7 @@ func (s *stepsBase) assertInside(t *testing.T, human string) {
 func TestSyncStepsKeepsTheOutputAboveTheBaseTheLastRunUsed(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
-	s := newStepsBase(t, false)
+	s := newStepsBase(t, false, "")
 	owed := s.rebaseOwed(t)
 	if owed.Base != s.newA {
 		t.Fatalf("owed base %q, want layer-a's new tip %s", owed.Base, s.newA)
@@ -159,4 +163,240 @@ func TestSyncStepsKeepsTheOutputAboveTheBaseTheLastRunUsed(t *testing.T) {
 	if !strings.Contains(human, "the base the last run rebased onto "+s.newA[:7]) {
 		t.Errorf("the run does not name its base:\n%s", human)
 	}
+}
+
+// The record names a base the branch no longer has under it (it was reset to
+// before the rebase): wt sync steps falls back to the stack parent's
+// merge-base, and says so.
+func TestSyncStepsSaysWhenTheRecordedBaseIsGone(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	s := newStepsBase(t, true, "")
+	s.rebaseOwed(t)
+	gittest.Git(t, s.bPath, "reset", "-q", "--hard", s.oldB)
+	human, err := s.steps(t, synccmdtest.NoAgents())
+	if err != nil {
+		t.Fatalf("steps: %v\n%s", err, human)
+	}
+	// layer-b is no longer on layer-a, so no stack parent is known: trunk's.
+	for _, want := range []string{"the branch no longer extends what the last run left", "replaying from its own base on trunk"} {
+		if !strings.Contains(human, want) {
+			t.Errorf("output lacks %q:\n%s", want, human)
+		}
+	}
+}
+
+// A record an older build wrote has no base: a branch with a stack parent
+// replays from its merge-base with it.
+func TestSyncStepsTakesTheParentMergeBaseWhenNoBaseWasRecorded(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	s := newStepsBase(t, true, "")
+	owed := s.rebaseOwed(t)
+	owed.Base, owed.Tip = "", ""
+	if err := wtsync.WriteOwed(s.main, owed); err != nil {
+		t.Fatal(err)
+	}
+	human, err := s.steps(t, synccmdtest.NoAgents())
+	if err != nil {
+		t.Fatalf("steps: %v\n%s", err, human)
+	}
+	s.assertInside(t, human)
+	if !strings.Contains(human, "its merge-base with layer-a "+s.newA[:7]) {
+		t.Errorf("the run does not name the parent's merge-base:\n%s", human)
+	}
+}
+
+// layer-a gains a commit after the rebase and layer-b is restacked onto it by
+// hand: the recorded base is still under layer-b, but the commits above it are
+// not the ones the run replayed, so the output must not go into layer-a's new
+// commit.
+func TestSyncStepsDoesNotFoldIntoAParentCommitAddedBeforeARestack(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	s := newStepsBase(t, true, "")
+	owed := s.rebaseOwed(t)
+	gittest.WriteFile(t, filepath.Join(s.aPath, "generated/x.json"), "4\n")
+	gittest.Git(t, s.aPath, "commit", "-q", "--no-verify", "-a", "-m", "feat(a): three")
+	a3 := gittest.Git(t, s.aPath, "rev-parse", "HEAD")
+	gittest.Git(t, s.bPath, "rebase", "-q", "--onto", "layer-a", owed.Base, "layer-b")
+	s.newA = a3
+	human, err := s.steps(t, synccmdtest.NoAgents())
+	if err != nil {
+		t.Fatalf("steps: %v\n%s", err, human)
+	}
+	s.assertInside(t, human)
+	if !strings.Contains(human, "the branch no longer extends what the last run left") {
+		t.Errorf("the run does not say the record was not trusted:\n%s", human)
+	}
+}
+
+// A need that only a parent's commit would trigger is asked of nobody: the
+// preflight (dueOf feeds the need probe) and the run replay the same commits,
+// layer-b's own.
+func TestSyncStepsNeedsNothingOnlyTheParentsCommitsWouldTrigger(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	s := newStepsBaseWith(t, false, "", "each_commit:\n  - run: 'true'\n    paths: [src/a.txt]\n    needs: [docker]\n")
+	s.rebaseOwed(t)
+	docker := synccmdtest.DockerDown()
+	opts := synccmdtest.NoAgents()
+	opts.Probes = docker.Probes()
+	human, err := s.steps(t, opts)
+	if err != nil {
+		t.Fatalf("steps: %v\n%s", err, human)
+	}
+	if n := docker.Calls(); n != 0 {
+		t.Errorf("docker was asked %d times, for a commit layer-a made\n%s", n, human)
+	}
+	if !strings.Contains(human, "rebased 3 commits") {
+		t.Errorf("the run did not replay layer-b's three commits:\n%s", human)
+	}
+}
+
+func (s *stepsBase) tipOf(t *testing.T, branch string) string {
+	t.Helper()
+	return gittest.Git(t, s.main, "rev-parse", branch)
+}
+
+// refused runs wt sync steps with before run between triage and the lock
+// (the second listing of sessions), and returns what it printed once it has
+// checked that it refused and moved nothing.
+func (s *stepsBase) refused(t *testing.T, before func()) string {
+	t.Helper()
+	tip := s.tipOf(t, "layer-b")
+	opts := synccmdtest.NoAgents()
+	opts.Relist = func() ([]agents.Agent, error) {
+		if before != nil {
+			before()
+		}
+		return []agents.Agent{}, nil
+	}
+	human, err := s.steps(t, opts)
+	if err == nil {
+		t.Fatalf("steps went ahead\n%s", human)
+	}
+	if got := s.tipOf(t, "layer-b"); got != tip {
+		t.Errorf("a refused run moved layer-b from %s to %s\n%s", tip, got, human)
+	}
+	return human + "\n" + err.Error()
+}
+
+// The worktree is switched to another branch between triage and the lock:
+// the run acts on whatever HEAD is on, so it refuses.
+func TestSyncStepsRefusesWhenTheCheckoutSwitchesBeforeTheLock(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	s := newStepsBase(t, false, "")
+	s.rebaseOwed(t)
+	out := s.refused(t, func() { gittest.Git(t, s.bPath, "checkout", "-q", "-b", "elsewhere") })
+	if !strings.Contains(out, "run wt sync steps again") {
+		t.Errorf("no way out in:\n%s", out)
+	}
+}
+
+// The worktree is already on another branch when the run first reads it, which
+// happens between choosing the branch and reading what is owed: the run would
+// rebase that branch, so it refuses and moves neither.
+func TestSyncStepsRefusesAWorktreeThatSwitchedBeforeTheFirstRead(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	s := newStepsBase(t, false, "")
+	s.rebaseOwed(t)
+	tip := s.tipOf(t, "layer-b")
+	opts := synccmdtest.NoAgents()
+	opts.Steps = &synccmd.StepsOptions{AfterSelect: func() {
+		gittest.Git(t, s.bPath, "checkout", "-q", "-b", "elsewhere")
+	}}
+	human, err := s.steps(t, opts)
+	if err == nil || !strings.Contains(human+err.Error(), "run wt sync steps again") {
+		t.Fatalf("steps went ahead on the replacement branch: %v\n%s", err, human)
+	}
+	for _, b := range []string{"layer-b", "elsewhere"} {
+		if got := s.tipOf(t, b); got != tip {
+			t.Errorf("%s moved from %s to %s", b, tip, got)
+		}
+	}
+}
+
+// A record with a base and no tip is a finish that never read the branch, not
+// an older wt's: no range is known, so wt sync steps refuses to guess one,
+// and --all, which asks for every step, goes on from the fallback.
+func TestSyncStepsRefusesARecordWithABaseAndNoTip(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	s := newStepsBase(t, true, "")
+	owed := s.rebaseOwed(t)
+	owed.Tip = ""
+	if err := wtsync.WriteOwed(s.main, owed); err != nil {
+		t.Fatal(err)
+	}
+	out := s.refused(t, nil)
+	if !strings.Contains(out, "--all") {
+		t.Errorf("no way out in:\n%s", out)
+	}
+	opts := synccmdtest.NoAgents()
+	opts.Steps = &synccmd.StepsOptions{All: true}
+	if human, err := s.steps(t, opts); err != nil {
+		t.Fatalf("steps --all: %v\n%s", err, human)
+	}
+}
+
+// layer-b merged trunk after the owing run: the range from the recorded base
+// holds a merge, which a replay would flatten, so the run refuses.
+func TestSyncStepsRefusesAMergeAboveTheRecordedBase(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	s := newStepsBase(t, false, "")
+	s.rebaseOwed(t)
+	gittest.WriteFile(t, filepath.Join(s.main, "trunk.txt"), "trunk\n")
+	gittest.Git(t, s.main, "add", "-A")
+	gittest.Git(t, s.main, "commit", "-q", "--no-verify", "-m", "feat: trunk's own")
+	gittest.Git(t, s.bPath, "merge", "-q", "--no-edit", "main")
+	out := s.refused(t, nil)
+	if !strings.Contains(out, "merge commit") || !strings.Contains(out, "rebase the branch first") {
+		t.Errorf("no merge refusal with a way out in:\n%s", out)
+	}
+}
+
+// With no base recorded the parent is found again under the lock: a nearer
+// ancestor checked out in another worktree since triage is a different base.
+func TestSyncStepsRefusesWhenTheFallbackParentChangedBeforeTheLock(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	s := newStepsBase(t, true, "")
+	owed := s.rebaseOwed(t)
+	owed.Base, owed.Tip = "", ""
+	if err := wtsync.WriteOwed(s.main, owed); err != nil {
+		t.Fatal(err)
+	}
+	out := s.refused(t, func() {
+		gittest.Git(t, s.main, "branch", "mid", "layer-b~2")
+		gittest.Git(t, s.main, "worktree", "add", "-q", filepath.Join(filepath.Dir(s.bPath), "mid"), "mid")
+	})
+	if !strings.Contains(out, "run wt sync steps again") {
+		t.Errorf("no way out in:\n%s", out)
+	}
+}
+
+// A plain steps run is assessed in place: trunk's conflicting change to a file
+// layer-b adds is not a stop the run reaches, so it neither refuses nor
+// announces one.
+func TestSyncStepsIsAssessedOnItsOwnBaseNotTrunk(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	s := newStepsBase(t, false, "")
+	s.rebaseOwed(t)
+	gittest.WriteFile(t, filepath.Join(s.main, "src/b1.txt"), "trunk's b1\n")
+	gittest.Git(t, s.main, "add", "-A")
+	gittest.Git(t, s.main, "commit", "-q", "--no-verify", "-m", "feat: trunk's b1")
+	gittest.Git(t, s.main, "fetch", "-q", "origin")
+	human, err := s.steps(t, synccmdtest.NoAgents())
+	if err != nil {
+		t.Fatalf("steps: %v\n%s", err, human)
+	}
+	if strings.Contains(human, "contested") {
+		t.Errorf("the run announces a stop trunk would make:\n%s", human)
+	}
+	s.assertInside(t, human)
 }

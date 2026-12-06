@@ -19,6 +19,9 @@ type FinishInput struct {
 	// is the run's.
 	Work, Path, Branch string
 	Epoch              int64
+	// Onto is the full SHA the rebase put the branch on, recorded with what
+	// is owed.
+	Onto string
 	// Res is the rebase's result as the caller has it.
 	Res wtsync.Result
 	// Headline is the "rebased N commits" line, Layered says the rebase
@@ -96,7 +99,7 @@ func Finish(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTracker,
 		head, before = s.Head, s.Owed
 	} else {
 		head, ran, cerr = CompleteRun(ctx, w, cfg, t, in.Work, in.Path, in.Complete)
-		if err := RecordOwed(ctx.Repo.MainRoot, in.Branch, in.Epoch, res, ran); err != nil {
+		if err := RecordOwed(ctx.Repo.MainRoot, in.Branch, in.Epoch, in.Onto, head, res, ran); err != nil {
 			fmt.Fprintf(w, "  note: what is owed could not be recorded for wt sync steps: %v\n", err)
 		}
 	}

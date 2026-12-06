@@ -23,7 +23,10 @@ func newSyncStepsCmd() *cobra.Command {
 			"whose need did not answer, or that failed. Each run records that for the\n" +
 			"branch, and this clears what it settles. --all runs every declared step.\n" +
 			"Nothing owed and no --all is a refusal that moves nothing.\n\n" +
-			"The branch is rebased in place, onto its own base on trunk, with\n" +
+			"The branch is rebased in place, onto the base the last run rebased it\n" +
+			"onto (else its merge-base with its stack parent, else with trunk; the run\n" +
+			"says which, and why when the recorded base no longer holds), through the\n" +
+			"branch's current tip, commits added since included, with\n" +
 			"everything a run does: the safety ref, the each_commit checks, the steps\n" +
 			"and wt sync undo. It replays nothing new, so nothing moves but what the\n" +
 			"steps write. A step runs at every layer whatever changed there. A step\n" +
