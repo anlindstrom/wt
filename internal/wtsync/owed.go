@@ -19,6 +19,11 @@ type Owed struct {
 	// EachCommit is the --each-commit mode of the run that left these steps
 	// owed, which wt sync steps keeps. Empty for a record an older build wrote.
 	EachCommit string `json:"eachCommit,omitempty"`
+	// Base is the commit the owing run rebased the branch onto, as a full
+	// SHA: the commits it replayed sit on it. Tip is the commit that run left
+	// the branch at. Both are empty for a record an older build wrote.
+	Base string `json:"base,omitempty"`
+	Tip  string `json:"tip,omitempty"`
 }
 
 // OwedStep is one deferred step owed: at a layer of a stack, or for the
