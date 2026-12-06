@@ -4,6 +4,11 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-06 09:45 — wt sync --help lists wt sync order
+
+The overview now names `wt sync order`, which moves a whole commit of a `--stack`
+line next to another, into that commit's layer, on the next fold.
+
 ## 2026-12-05 17:50 — a branch with no layers can be reordered
 
 `wt sync order` now takes a plain branch, and `wt sync rebase <work> --stack --autosquash` moves

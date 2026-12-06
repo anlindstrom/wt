@@ -74,7 +74,11 @@ func newSyncCmd() *cobra.Command {
 			"          wt sync move <work> [<path>...] --from <c> --into <c>\n" +
 			"                                    write a move! commit, which the\n" +
 			"                                    next fold makes\n" +
-			"          wt sync doctor            what a run needs, and --fix / --prune\n" +
+			"          wt sync order <work> <c> --before <c>\n" +
+			"                                    write an order! commit: the next fold\n" +
+			"                                    moves a whole commit next to another,\n" +
+			"                                    into that commit's layer\n" +
+			"          wt sync doctor           what a run needs, and --fix / --prune\n" +
 			"  keep    wt sync keep start        a launchd job that runs wt sync keep\n" +
 			"                                    once every 30m: every ready worktree\n" +
 			"                                    with nobody in it, then push\n" +
