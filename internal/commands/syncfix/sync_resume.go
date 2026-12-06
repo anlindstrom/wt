@@ -897,7 +897,7 @@ func (r *resume) complete(res wtsync.Result) error {
 	}
 	out := syncrun.Finish(r.ctx, r.w, r.cfg, r.tracker, r.j, syncrun.FinishInput{
 		Settled: st.Settle, BeforeLayers: settling,
-		Work: name, Path: r.target.Path, Branch: st.Branch, Epoch: st.Epoch, Res: res,
+		Work: name, Path: r.target.Path, Branch: st.Branch, Epoch: st.Epoch, Onto: st.Onto, Res: res,
 		Headline: line, Layered: res.Layered, Extra: extra, Adopt: adopt,
 		Complete: func() syncrun.CompleteInput {
 			// As a run does: the tip the run found is what the deferred steps

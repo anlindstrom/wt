@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-06 10:55 — wt sync steps keeps a step's output inside the branch
+
+`wt sync steps` replays from the base the last run rebased onto, not from trunk, so a branch cut from
+another branch no longer folds a step's output into that branch's commits. It names the base it uses
+before it replays, and says when it fell back to the stack parent's or trunk's merge-base.
+
 ## 2026-12-06 09:45 — wt sync --help lists wt sync order
 
 The overview now names `wt sync order`, which moves a whole commit of a `--stack`

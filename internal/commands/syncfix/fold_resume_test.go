@@ -83,6 +83,9 @@ func TestSyncResumeKeepsTheLayerStepsOfTheRunItResumes(t *testing.T) {
 	if rerr != nil || !owed.StepSet()[first] {
 		t.Errorf("resume: owed on disk %+v %v, want %q", owed, rerr, first)
 	}
+	if trunk, tip := testkit.GitOut(t, main, "rev-parse", "origin/main"), testkit.GitOut(t, main, "rev-parse", gittest.FoldTmp); owed == nil || owed.Base != trunk || owed.Tip != tip {
+		t.Errorf("resume: owed base/tip on disk %+v, want base %s and tip %s", owed, trunk, tip)
+	}
 	for _, l := range p.Stack.Layers {
 		if tip := deref(l.NewTip); tip == "" || !regenerates(t, main, tip) {
 			t.Errorf("resume: %s's new tip %q does not regenerate to itself", l.Branch, tip)

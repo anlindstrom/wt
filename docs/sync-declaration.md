@@ -849,7 +849,25 @@ owed the steps, which the record keeps, and the first lines name it
 overrides it. It checks the commits it replays unchanged too. `targets` reads as `tips` there, since steps folds no fixup and
 says so. A record an older wt wrote names no mode, so it runs under `all`,
 and the line says that. `--all` runs every step and keeps the recorded mode
-too; only with no record to take one from does it run under `all`. The JSON says, per layer and step, whether it ran and why,
+too; only with no record to take one from does it run under `all`.
+
+Without `--stack` it replays from its base through the branch's current tip,
+so a branch cut from another branch keeps that branch's commits as they are
+and a step's output lands among its own. Commits added to the branch since the
+owing run are in the range and get the checks and the folded output too. It
+is assessed on that base, not on trunk: trunk's changes are not met.
+Its base is, in order: the base the owing
+run rebased onto, recorded with the tip that run left, while the branch has
+only grown since; else the merge-base with the branch's stack parent, when wt
+knows one; else the merge-base with trunk. A branch reset or restacked by hand
+no longer holds the recorded base, and the run says it fell back and to what.
+A range that holds a merge commit is refused, since a replay would flatten it:
+rebase the branch first.
+The run names its base before it replays, and refuses, nothing moved, when the
+record, the checked-out branch, its tip or the base changed between its look
+and its lock, and, when the fallback chose the base through a stack parent, when
+that parent changed. A record whose run could not read the branch it left names
+no range: the run refuses it, and `--all` goes on from the fallback. The JSON says, per layer and step, whether it ran and why,
 the commit it folded into, its commit, what is owed, and the proof
 (`layerSteps`, docs/json.md).
 
