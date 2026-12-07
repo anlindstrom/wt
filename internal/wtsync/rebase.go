@@ -34,6 +34,23 @@ const (
 // rebaseEnv keeps every rebase step from ever prompting.
 var rebaseEnv = []string{"GIT_EDITOR=true", "GIT_SEQUENCE_EDITOR=true"}
 
+// sequencerEnv is rebaseEnv for git rebase itself, which writes into commit
+// messages: its messages are untranslated. Not for a step or a check, which
+// runs in the person's locale.
+var sequencerEnv = append(slices.Clone(rebaseEnv), untranslated(os.Getenv)...)
+
+// untranslated is the locale that has git write the English lines TemplateLeaks
+// reads, in the caller's charset. LC_ALL would override it, so it is emptied
+// and its charset kept in LC_CTYPE. LANG is set too: Homebrew's git on macOS
+// translates by LANG whatever LC_MESSAGES says.
+func untranslated(getenv func(string) string) []string {
+	env := []string{"LC_ALL=", "LANG=C", "LC_MESSAGES=C"}
+	if ctype := cmp.Or(getenv("LC_ALL"), getenv("LC_CTYPE"), getenv("LANG")); ctype != "" {
+		env = append(env, "LC_CTYPE="+ctype)
+	}
+	return env
+}
+
 // rebaseConfig pins the behaviour the loop is written against, whatever the
 // user's configuration says: the merge backend (rebase-merge bookkeeping),
 // no merge preservation, no autostash, no ref updating.
@@ -444,7 +461,11 @@ type driver struct {
 
 func (d *driver) git(args ...string) (string, error) {
 	d.trace(args...)
-	return gitEnv(d.req.Path, rebaseEnv, nil, args...)
+	env := rebaseEnv
+	if args[0] == "rebase" {
+		env = sequencerEnv
+	}
+	return gitEnv(d.req.Path, env, nil, args...)
 }
 
 // trace prints a git call under WT_SYNC_TRACE.
@@ -690,7 +711,7 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 			plan.folds = &foldList{after: req.Stack.Folds.listedAfter(req.Stack.Line.Commits, skip), skip: skip}
 		}
 	}
-	env := rebaseEnv
+	env := sequencerEnv
 	refused := ""
 	if plan.edits() {
 		var b strings.Builder
@@ -700,7 +721,7 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 			return early(err)
 		}
 		defer cleanup()
-		env = append(slices.Clone(rebaseEnv), "GIT_SEQUENCE_EDITOR="+shellQuote(script))
+		env = append(slices.Clone(sequencerEnv), "GIT_SEQUENCE_EDITOR="+shellQuote(script))
 		refused = foldsRefused(script)
 	}
 	args := append(append([]string{}, rebaseConfig...), "rebase", "--interactive", "--empty=drop")
@@ -1274,7 +1295,7 @@ func editTodo(temp func(pattern string) (string, func(), error), wtPath, script 
 		return err
 	}
 	defer cleanup()
-	env := append(slices.Clone(rebaseEnv), "GIT_SEQUENCE_EDITOR="+shellQuote(path))
+	env := append(slices.Clone(sequencerEnv), "GIT_SEQUENCE_EDITOR="+shellQuote(path))
 	args := append(append([]string{}, rebaseConfig...), "rebase", "--edit-todo")
 	if _, err := gitEnv(wtPath, env, nil, args...); err != nil {
 		return fmt.Errorf("editing the rebase's list: %w", err)

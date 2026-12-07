@@ -9,6 +9,13 @@ would want read out to them; the full story is in git history.
 `wt sync <top> --stack --layer ...` takes the line's own branch among the named layers, so naming every
 layer, the top included, says "exactly these". Before, it said the top was no such local branch.
 
+## 2026-12-07 10:24 — a fold keeps its commits' messages when git drops a group's last fixup
+
+A fixup that ends up empty, because a stop's resolution or trunk already has its change, no longer
+leaves git's squash template ("# This is a combination of 2 commits.") as the message of the commit
+it folds into. A fold that still ends with such a message is refused before any layer moves or push.
+git's own messages during a run's rebase are now in English.
+
 ## 2026-12-07 10:13 — a fold tells a fixup's moved context from a change it needs
 
 When a fixup folded low on the line lacks only its context there, and the lines it changes are at its

@@ -125,6 +125,43 @@ func TestFoldTheGuardRefusesIsNotPushed(t *testing.T) {
 	assertUnverified(t, p, remote, human)
 }
 
+// A fold that leaves git's squash template as a commit's message, its content
+// untouched, is refused before anything is pushed, naming the commit.
+func TestFoldLeavingTheSquashTemplateIsNotPushed(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	p := newPushedLine(t)
+	main, tmp := p.ctx.Repo.MainRoot, p.s.Paths[gittest.StackTmp]
+	testkit.WriteFile(t, tmp, "e3.txt", "folded\n")
+	testkit.GitIn(t, tmp, "commit", "-q", "--no-verify", "-am", "fixup! feat(s5): e3.txt")
+	p.s.Tips[gittest.StackTmp] = p.localTip(t, gittest.StackTmp)
+	remote := bareRefs(t, p.bare)
+	template := filepath.Join(t.TempDir(), "template")
+	gittest.WriteFile(t, template, "# This is a combination of 2 commits.\n# This is the 1st commit message:\n\nfeat(s5): e3.txt\n\n"+
+		"# The commit message #2 will be skipped:\n\n# fixup! feat(s5): e3.txt\n")
+	hook := filepath.Join(main, ".git", "hooks", "post-rewrite")
+	gittest.WriteExecutable(t, hook, "#!/bin/sh\n[ \"$1\" = rebase ] || exit 0\n"+
+		"git commit -q --amend --no-verify --cleanup=verbatim -F '"+template+"'\n")
+	opts := synccmdtest.PushAlways()
+	opts.Stack = &synccmd.StackOptions{Autosquash: true}
+	res, human, err := synccmdtest.StackRun(t, p.ctx, gittest.StackTmp, opts)
+	if err := os.Remove(hook); err != nil {
+		t.Fatal(err)
+	}
+	leaked := testkit.GitOut(t, tmp, "rev-parse", "--short=7", "HEAD")
+	want := "the fold left git's squash template as the message of " + leaked + ` "# This is a combination of 2 commits."`
+	if err == nil || !strings.Contains(human, want) {
+		t.Fatalf("err %v, want the fold refused with %q\n%s", err, want, human)
+	}
+	if fold := synccmdtest.Participant(t, res, gittest.StackTmp).Fold; fold == nil || fold.Guard == nil || fold.Guard.Outcome != "passed" {
+		t.Errorf("fold %+v, want the tree guard passed: only the message changed", fold)
+	}
+	if w := synccmdtest.Participant(t, res, gittest.StackTmp); w.PushCommand != nil {
+		t.Errorf("an unverified line is offered: %v", w.PushCommand)
+	}
+	assertUnverified(t, p, remote, human)
+}
+
 // undo puts the line and every layer back.
 func (p *pushedLine) undo(t *testing.T, force bool) {
 	t.Helper()
