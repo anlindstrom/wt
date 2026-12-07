@@ -2,7 +2,6 @@ package wtsync
 
 import (
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -67,7 +66,7 @@ func readSequencerList(wtPath, file string) ([]seqCommand, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(filepath.Join(dir, file))
+	data, err := readList(dir, file)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +132,7 @@ func partedFolds(wtPath string) []string {
 	var ids []string
 	parted := false
 	for _, file := range []string{"done", "git-rebase-todo"} {
-		data, err := os.ReadFile(filepath.Join(dir, file))
+		data, err := readList(dir, file)
 		if err != nil {
 			continue
 		}
@@ -209,7 +208,7 @@ func rawDone(wtPath string) (int, string) {
 	if err != nil {
 		return 0, ""
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "done"))
+	data, err := readList(dir, "done")
 	if err != nil {
 		return 0, ""
 	}

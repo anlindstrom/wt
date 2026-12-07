@@ -622,6 +622,7 @@ func abortRebase(wt repo.Worktree) error {
 	} else if busy {
 		return fmt.Errorf("%s is still mid-rebase after the abort", wt.Branch)
 	}
+	releaseFoldEnd(wt.Path)
 	return nil
 }
 

@@ -366,6 +366,15 @@ In `wt sync rebase <work> --stack --autosquash`, which folds a line's
 fixups are folded in. `.wt-sync.yaml` has no key for `--stack`: a stack
 held on one line is rebased with the same declaration as any branch.
 
+Behind two or more folds of one commit the run lists one more `fixup`, of an
+empty commit of its own (`wt sync: end of a fold`), so that git finishes the
+folded message even when it drops the last of them as empty. A post-rewrite
+hook gets one more pair for it: that commit and the folded one. The ref
+`refs/worktree/wt-sync/fold-end` holds that commit while the rebase runs. wt
+removes it when its run, resume or abort ends. After a rebase you finish or
+abort by hand with git, the ref stays until the next wt run in that worktree,
+so `git log --all` shows the commit until then. It does no harm.
+
 The layers of a `--stack` line are the local branches, other than the line's
 own, whose tips are on the line, bottom first. A branch with a backup name
 (`wt refs sweep`'s backup patterns and `ref_keep_patterns`) is listed as not

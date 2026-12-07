@@ -554,6 +554,7 @@ func (d *driver) fail(err error) (Result, error) {
 // children. An error is a git failure, after a restore to the safety ref,
 // or a restore that could not be verified.
 func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, error) {
+	defer releaseFoldEnd(req.Path)
 	mode, err := EachCommitMode(req.EachCommit)
 	if err != nil {
 		return Result{Branch: req.Branch}, err
@@ -664,6 +665,11 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 	}
 	d.liftMarks = lift.marks
 	plan := todoPlan{liftPlan: lift, checks: d.checks, tips: atTips(req.EachCommit), targets: req.EachCommit == EachTargets}
+	if req.Stack != nil && req.Stack.Autosquash {
+		if plan.foldEnd, err = foldEnd(req.Path); err != nil {
+			return early(err)
+		}
+	}
 	plan.stops, plan.tail = d.layerStops()
 	plan.edit, plan.final = d.editMarks()
 	plan.moves, plan.sources = d.moves, d.moveSources
@@ -694,7 +700,7 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 			return early(err)
 		}
 		defer cleanup()
-		env = []string{"GIT_EDITOR=true", "GIT_SEQUENCE_EDITOR=" + shellQuote(script)}
+		env = append(slices.Clone(rebaseEnv), "GIT_SEQUENCE_EDITOR="+shellQuote(script))
 		refused = foldsRefused(script)
 	}
 	args := append(append([]string{}, rebaseConfig...), "rebase", "--interactive", "--empty=drop")
@@ -922,6 +928,7 @@ func targetsRefusedFor(req Request) (string, error) {
 // and certifying it would let a later undo discard commits the run never
 // made.
 func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety, log io.Writer) (Result, error) {
+	defer releaseFoldEnd(req.Path)
 	mode, err := EachCommitMode(req.EachCommit)
 	if err != nil {
 		return Result{Branch: req.Branch}, err
@@ -1169,12 +1176,44 @@ func (d *driver) markTodo() error {
 	if plan.carry, err = d.tipCarry(); err != nil {
 		return err
 	}
+	if d.req.Stack != nil && d.req.Stack.Autosquash {
+		if plan.foldEnd, plan.openFolds, err = d.foldsLeft(); err != nil {
+			return err
+		}
+	}
 	if !plan.edits() {
 		return nil
 	}
 	var b strings.Builder
 	todoEditor(&b, plan)
 	return editTodo(tempDir, d.req.Path, b.String())
+}
+
+// foldsLeft is, for a list with a fold still to run, the commit that closes a
+// group and the folds of the open group already run; "" for a list with none.
+func (d *driver) foldsLeft() (end string, open int, err error) {
+	dir, err := rebaseDir(d.req.Path)
+	if err != nil {
+		return "", 0, err
+	}
+	// The lists as they are: the closing line says the group is closed, and one
+	// left to run is written again.
+	list := func(name string) ([][]string, error) {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		return listCommands(data), err
+	}
+	todo, err := list("git-rebase-todo")
+	if err != nil || !slices.ContainsFunc(todo, isFoldCommand) {
+		return "", 0, err
+	}
+	done, err := list("done")
+	if err != nil {
+		return "", 0, err
+	}
+	if end, err = foldEnd(d.req.Path); err != nil {
+		return "", 0, err
+	}
+	return end, openFolds(done), nil
 }
 
 // StripMarks takes the run's own stops out of the rest of a rebase's list:
@@ -1195,7 +1234,7 @@ func stripMarks(wtPath string, temp func(pattern string) (string, func(), error)
 	if err != nil {
 		return err
 	}
-	todo, err := os.ReadFile(filepath.Join(dir, "git-rebase-todo"))
+	todo, err := readList(dir, "git-rebase-todo")
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -1235,7 +1274,7 @@ func editTodo(temp func(pattern string) (string, func(), error), wtPath, script 
 		return err
 	}
 	defer cleanup()
-	env := []string{"GIT_EDITOR=true", "GIT_SEQUENCE_EDITOR=" + shellQuote(path)}
+	env := append(slices.Clone(rebaseEnv), "GIT_SEQUENCE_EDITOR="+shellQuote(path))
 	args := append(append([]string{}, rebaseConfig...), "rebase", "--edit-todo")
 	if _, err := gitEnv(wtPath, env, nil, args...); err != nil {
 		return fmt.Errorf("editing the rebase's list: %w", err)

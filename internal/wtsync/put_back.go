@@ -75,6 +75,7 @@ func PutBackLine(main string, rec *StackRecord, finished, why string) (_ string,
 // with the tip the run found before it calls the worktree put back.
 func AbortRebase(path string) (head string, busy bool, abortErr error) {
 	_, abortErr = git.Run(path, "rebase", "--abort")
+	releaseFoldEnd(path)
 	busy, _ = RebaseInProgress(path)
 	head, _ = git.Run(path, "rev-parse", "HEAD")
 	return head, busy, abortErr

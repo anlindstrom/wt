@@ -61,6 +61,11 @@ type todoPlan struct {
 	// folds is the order of an autosquash run's folds, which git's list is
 	// held to; nil holds it to nothing.
 	folds *foldList
+	// foldEnd is the commit listed as one more fixup after a group of two or
+	// more folds (see foldEnd), "" for a run that folds nothing; openFolds is
+	// how many of those folds the list starts after.
+	foldEnd   string
+	openFolds int
 }
 
 // stackMarks is where a run rebasing a stack held on one line puts each
@@ -99,7 +104,7 @@ type foldList struct {
 func foldsRefused(script string) string { return script + ".refused" }
 
 func (p todoPlan) edits() bool {
-	return len(p.order) > 0 || p.folds != nil || p.liftPlan.edits() || len(p.checks) > 0 || p.stack.top > 0 || p.stops || p.edit != "" || p.final || len(p.moves) > 0 || len(p.sources) > 0
+	return len(p.order) > 0 || p.folds != nil || p.liftPlan.edits() || len(p.checks) > 0 || p.stack.top > 0 || p.stops || p.edit != "" || p.final || len(p.moves) > 0 || len(p.sources) > 0 || p.foldEnd != ""
 }
 
 // todoEditor writes the script a run hands git as its sequence editor:
@@ -172,13 +177,15 @@ func todoEditor(w io.Writer, p todoPlan) {
 	fmt.Fprintf(w, "targets=%s\n", map[bool]string{true: "1"}[p.tips && p.targets])
 	fmt.Fprintf(w, "due=%s\n", map[bool]string{true: "1"}[p.tips && p.carry])
 	grouped := p.open && p.due
+	fmt.Fprintf(w, "foldend=%s; folds=%d\n", shellQuote(p.foldEnd), p.openFolds)
 	fmt.Fprintf(w, "pend=%s; gc=%s; open=%s; marked=0; forked=0; brk=; mv=\n", map[bool]string{true: "1"}[grouped && (!p.targets || p.folded)], map[bool]string{true: "1"}[p.targets && grouped], map[bool]string{true: "1"}[p.open])
 	fmt.Fprintf(w, "%s\n", `close_group() { if [ -n "$pend" ]; then if [ -n "$1" ] && [ -n "$tips" ] && [ -n "$due" ]; then pend=; else printf 'break\n'; pend=; brk=1; fi; fi; }`)
 	fmt.Fprintf(w, "%s\n", `tipbreak() { if [ -n "$tips" ] && [ -n "$due" ]; then printf 'break\n'; due=; brk=1; fi; }`)
 	fmt.Fprintf(w, "%s\n", `stop() { [ -z "$stops" ] || [ -n "$brk" ] || printf 'break\n'; brk=; }`)
 	fmt.Fprintf(w, "%s\n", `flush() { while [ "$marked" -lt "$1" ]; do marked=$((marked+1)); tipbreak; stop; printf 'update-ref %s%s\n' "$mapref" "$marked"; done; }`)
-	fmt.Fprintf(w, "%s\n", `fold_line() { fid=${1#* }; case "$fid" in -[Cc]\ *) fid=${fid#* } ;; esac; fid=${fid%% *}; for fm in $checks; do case "$fm" in "$fid"*) if [ -n "$open" ]; then if [ -n "$tips" ]; then due=1; [ -z "$targets" ] || gc=1; else pend=1; fi; fi; break ;; esac; done; [ -z "$targets" ] || [ -z "$gc" ] || [ -z "$open" ] || pend=1; printf '%s\n' "$1"; brk=; }`)
+	fmt.Fprintf(w, "%s\n", `fold_line() { fid=${1#* }; case "$fid" in -[Cc]\ *) fid=${fid#* } ;; esac; fid=${fid%% *}; for fm in $checks; do case "$fm" in "$fid"*) if [ -n "$open" ]; then if [ -n "$tips" ]; then due=1; [ -z "$targets" ] || gc=1; else pend=1; fi; fi; break ;; esac; done; [ -z "$targets" ] || [ -z "$gc" ] || [ -z "$open" ] || pend=1; printf '%s\n' "$1"; folds=$((folds+1)); brk=; }`)
 	fmt.Fprintf(w, "%s\n", `end_moves() { for x in $mv; do fold_line "fixup ${x%%:*}"; fold_line "fixup ${x#*:}"; done; mv=; }`)
+	fmt.Fprintf(w, "%s\n", `end_group() { end_moves; if [ -n "$foldend" ] && [ "$folds" -ge 2 ]; then printf 'fixup %s # `+foldEndSubject+`\n' "$foldend"; fi; folds=0; }`)
 	fmt.Fprintf(w, "%s\n", `fflush() { while [ "$forked" -lt "$1" ]; do forked=$((forked+1)); printf 'update-ref %s%s\n' "$forkref" "$forked"; brk=; done; }`)
 	fmt.Fprintln(w, `{`)
 	fmt.Fprintln(w, `while IFS= read -r line || [ -n "$line" ]; do`)
@@ -191,7 +198,7 @@ func todoEditor(w io.Writer, p todoPlan) {
 	fmt.Fprintln(w, `      for m in $moved; do case "$m" in "$id"*) out=""; break ;; esac; done`)
 	fmt.Fprintln(w, `      for m in $checks; do case "$m" in "$id"*) check=1; break ;; esac; done`)
 	fmt.Fprintln(w, `      if [ -n "$out" ]; then`)
-	fmt.Fprintln(w, `        end_moves`)
+	fmt.Fprintln(w, `        end_group`)
 	fmt.Fprintln(w, `        layer=$((top+1))`)
 	fmt.Fprintln(w, `        for l in $layers; do case "${l%%=*}" in "$id"*) layer=${l#*=}; break ;; esac; done`)
 	fmt.Fprintln(w, `        fb=0; for l in $forkat; do case "${l%%=*}" in "$id"*) fb=${l#*=}; break ;; esac; done`)
@@ -203,15 +210,15 @@ func todoEditor(w io.Writer, p todoPlan) {
 	fmt.Fprintln(w, `        [ -z "$targets" ] || for m in $sources; do case "$m" in "$id"*) due=1; gc=1; pend=1; break ;; esac; done`)
 	fmt.Fprintln(w, `      fi ;;`)
 	fmt.Fprintln(w, `    "fixup "*|"squash "*)`)
-	fmt.Fprintf(w, "%s\n", `      [ -n "$gone" ] || fold_line "$line" ;;`)
-	fmt.Fprintf(w, "%s\n", `    "update-ref `+ForkMapPrefix+`"*) end_moves; close_group; printf '%s\n' "$line"; brk= ;;`)
-	fmt.Fprintf(w, "%s\n", `    "update-ref "*) end_moves; close_group 1; tipbreak; stop; printf '%s\n' "$line" ;;`)
-	fmt.Fprintf(w, "%s\n", `    "break"|"break "*) end_moves; close_group; printf '%s\n' "$line"; brk=1 ;;`)
-	fmt.Fprintf(w, "%s\n", `    ""|"#"*) end_moves; printf '%s\n' "$line" ;;`)
-	fmt.Fprintf(w, "%s\n", `    *) end_moves; printf '%s\n' "$line"; brk= ;;`)
+	fmt.Fprintf(w, "%s\n", `      case "$line" in *" `+foldEndSubject+`") ;; *) [ -n "$gone" ] || fold_line "$line" ;; esac ;;`)
+	fmt.Fprintf(w, "%s\n", `    "update-ref `+ForkMapPrefix+`"*) end_group; close_group; printf '%s\n' "$line"; brk= ;;`)
+	fmt.Fprintf(w, "%s\n", `    "update-ref "*) end_group; close_group 1; tipbreak; stop; printf '%s\n' "$line" ;;`)
+	fmt.Fprintf(w, "%s\n", `    "break"|"break "*) end_group; close_group; printf '%s\n' "$line"; brk=1 ;;`)
+	fmt.Fprintf(w, "%s\n", `    ""|"#"*) end_group; printf '%s\n' "$line" ;;`)
+	fmt.Fprintf(w, "%s\n", `    *) end_group; printf '%s\n' "$line"; brk= ;;`)
 	fmt.Fprintln(w, `  esac`)
 	fmt.Fprintln(w, `done < "$1"`)
-	fmt.Fprintln(w, `end_moves; close_group 1; flush "$top"; fflush "$forks"; tipbreak`)
+	fmt.Fprintln(w, `end_group; close_group 1; flush "$top"; fflush "$forks"; tipbreak`)
 	fmt.Fprintln(w, `if { [ -n "$tail" ] || [ -n "$final" ]; } && [ -z "$brk" ]; then printf 'break\n'; fi`)
 	fmt.Fprintln(w, `} > "$1.wt" && mv "$1.wt" "$1" && { [ -z "$copy" ] || cp "$1" "$copy"; } &&`)
 	fmt.Fprintf(w, "%s\n", `{ [ -z "$edit" ] || printf '%s\n' "$edit" > "$(dirname "$1")/wt-sync-edit"; }`)
