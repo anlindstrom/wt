@@ -9,6 +9,13 @@ would want read out to them; the full story is in git history.
 `wt sync <top> --stack --layer ...` takes the line's own branch among the named layers, so naming every
 layer, the top included, says "exactly these". Before, it said the top was no such local branch.
 
+## 2026-12-07 10:13 — a fold tells a fixup's moved context from a change it needs
+
+When a fixup folded low on the line lacks only its context there, and the lines it changes are at its
+target, the look, the stop and the plan say so and offer the resolution: keep the fixup's lines on the
+target's context. Moving the hunk to the later commit stays "not a resolution" only where that commit adds
+a line the hunk changes; where wt cannot tell, it says so. `--json` has it as `change` on each gap.
+
 ## 2026-12-06 10:55 — wt sync steps keeps a step's output inside the branch
 
 `wt sync steps` replays from the base the last run rebased onto, not from trunk, so a branch cut from

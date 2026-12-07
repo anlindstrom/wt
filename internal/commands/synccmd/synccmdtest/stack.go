@@ -169,6 +169,20 @@ func ContextLine(t *testing.T, both bool) (*kit.Context, *gittest.ContextLine) {
 	return ctx, s
 }
 
+// SignatureLine is gittest's SignatureLine in a repository wt opens, with
+// an each_commit check on trunk that fails where FooTest.java calls make(x)
+// as Foo.java no longer takes it, and otherwise appends the subject it
+// passed at to the returned log.
+func SignatureLine(t *testing.T) (ctx *kit.Context, s *gittest.SignatureLine, logPath string) {
+	t.Helper()
+	logPath = filepath.Join(t.TempDir(), "checked.log")
+	yaml := "each_commit:\n  - run: |\n" +
+		"      if grep -q 'make(x, extra)' Foo.java && grep -q 'make(x);' FooTest.java; then exit 1; fi\n" +
+		"      git log -1 --format=%s >> '" + logPath + "'\n"
+	ctx, _ = OpenLine(t, func(main, wtDir string) { s = gittest.NewSignatureLine(t, main, wtDir, yaml) })
+	return ctx, s, logPath
+}
+
 // MoveLine is gittest's MoveLine in a repository wt opens, with an
 // each_commit step on trunk that appends the subject it ran at to the
 // returned log; between makes the commit between target and source change

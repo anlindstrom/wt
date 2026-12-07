@@ -296,6 +296,8 @@ type StackContextGap struct {
 	Needs         string `json:"needs"`
 	NeedsSubject  string `json:"needsSubject"`
 	Message       string `json:"message"`
+	// Change is what of the hunk Needs is needed for: wtsync.GapChange.
+	Change string `json:"change"`
 }
 
 // StackEdit is the commit a --edit run stopped at, what it was amended to,
@@ -491,7 +493,7 @@ func GapsJSON(gaps []wtsync.ContextGap) []StackContextGap {
 	out := []StackContextGap{}
 	for _, g := range gaps {
 		out = append(out, StackContextGap{Fixup: g.Fixup, FixupSubject: g.FixupSubject, Target: g.Target,
-			TargetSubject: g.TargetSubject, Path: g.Path, Lines: g.Lines, Needs: g.Needs, NeedsSubject: g.NeedsSubject, Message: g.Line()})
+			TargetSubject: g.TargetSubject, Path: g.Path, Lines: g.Lines, Needs: g.Needs, NeedsSubject: g.NeedsSubject, Message: g.Line(), Change: string(g.Kind())})
 	}
 	return out
 }
@@ -557,21 +559,28 @@ func printLayers(w io.Writer, s *Stack, refused bool) {
 	if refused {
 		return
 	}
-	stops := false
+	stops, kept, unsure := false, false, false
 	for _, g := range s.ContextGaps {
 		here := ""
 		if s.applied[g.Fixup] {
 			here = "; the fold in place applies this fixup"
 		} else {
 			stops = true
+			kept = kept || g.Change == string(wtsync.GapContextOnly)
+			unsure = unsure || g.Change == string(wtsync.GapUnsure)
 		}
 		fmt.Fprintf(w, "  ⚠ %s %q: %s%s\n", git.ShortID(g.Fixup, 7), g.FixupSubject, g.Message, here)
 	}
 	switch {
+	case kept:
+		fmt.Fprintf(w, "    the fold stops there or loses the hunk: a hunk whose changed lines are at the target resolves at the stop with its lines kept on the target's context; move any other into a fixup of the commit named, or resolve the stop with it kept\n")
 	case stops:
 		fmt.Fprintf(w, "    the fold stops there or loses the hunk: move each hunk into a fixup of the commit named, or resolve the stop with it kept\n")
 	case len(s.ContextGaps) > 0:
 		fmt.Fprintf(w, "    this fold does not stop there; a run onto another base may, and checks the hunk if it does\n")
+	}
+	if unsure {
+		fmt.Fprintf(w, "    wt cannot tell, for some hunk, whether a resolution holds: one that keeps the fixup's lines on its target's context may\n")
 	}
 	for _, n := range s.ContextUnchecked {
 		fmt.Fprintf(w, "  note: %s\n", n)

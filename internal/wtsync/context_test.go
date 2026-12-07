@@ -30,7 +30,8 @@ func ContextGaps(dir string, commits []string, cfg *Config) ([]ContextGap, []str
 
 // Both fixups of the case are named, each with its hunk and the first later
 // commit that carries its context; the hunk of the first fixup whose context
-// its target has (size:) is not.
+// its target has (size:) is not. open: is a line the later commit adds, and
+// the placement test is an insertion, which removes nothing to place.
 func TestContextGapsNameEveryFixupAheadOfItsContext(t *testing.T) {
 	t.Parallel()
 	s, commits := contextLine(t, true)
@@ -40,9 +41,9 @@ func TestContextGapsNameEveryFixupAheadOfItsContext(t *testing.T) {
 	}
 	want := []ContextGap{
 		{Fixup: s.Commits[gittest.CtxFixState], FixupSubject: gittest.CtxFixState, Target: s.Commits[gittest.CtxSize], TargetSubject: gittest.CtxSize,
-			Path: "src/state.ts", Lines: "13", Needs: s.Commits[gittest.CtxOpen], NeedsSubject: gittest.CtxOpen},
+			Path: "src/state.ts", Lines: "13", Needs: s.Commits[gittest.CtxOpen], NeedsSubject: gittest.CtxOpen, Change: GapNeedsLater},
 		{Fixup: s.Commits[gittest.CtxFixTest], FixupSubject: gittest.CtxFixTest, Target: s.Commits[gittest.CtxSizeTest], TargetSubject: gittest.CtxSizeTest,
-			Path: "src/page.test.ts", Lines: "10", Needs: s.Commits[gittest.CtxPlacement], NeedsSubject: gittest.CtxPlacement},
+			Path: "src/page.test.ts", Lines: "10", Needs: s.Commits[gittest.CtxPlacement], NeedsSubject: gittest.CtxPlacement, Change: GapUnsure},
 	}
 	if len(gaps) != len(want) {
 		t.Fatalf("gaps %+v, want %+v", gaps, want)
