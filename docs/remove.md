@@ -24,7 +24,8 @@ git itself would still do (the kept name on the remote, a refspec without `+`)
 is said: git refuses a push that is not a fast-forward unless forced. A refspec
 with `+` would force it, and the setting is shared, so the removal refuses and
 changes nothing; delete the branch with `git branch -D` after checking it is an
-old copy, or remove the refspec. Level with or ahead of its remote, or with no
+old copy, or remove the refspec. A push setting git cannot read is not one
+that is absent: the removal refuses then too. Level with or ahead of its remote, or with no
 remote-tracking ref, the branch is kept as it always was; the commits are kept
 either way.
 

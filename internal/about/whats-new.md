@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 20:00 — wt remove refuses when it cannot read where a kept branch pushes
+
+Keeping an unmerged branch, `wt remove` checks whether the kept copy would push over a remote
+branch that has moved on. A push setting git could not read counted as no setting, which turned the
+check off. The removal now refuses, with the problem `staleRoutesUnknown` in `--json`.
+
 ## 2026-12-10 19:58 — wt restore keeps a lock it cannot explain
 
 A worktree locked for a `--move-to` folder with no `recovery.json` was unlocked on that alone. When

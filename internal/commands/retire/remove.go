@@ -218,7 +218,10 @@ type Plan struct {
 	// staleDrop is the branch's own settings the rename then removes.
 	Stale     []StaleRoute
 	staleDrop []string
-	Reason    string // why an outcome of BranchUntouched was reached
+	// StaleError is why Stale may not be every route: a push setting or a
+	// remote-tracking ref git could not read.
+	StaleError string
+	Reason     string // why an outcome of BranchUntouched was reached
 	// Dirty is anything uncommitted in the checkout, its submodules
 	// included, read so that no configuration can hide it. StatusError is
 	// why it could not be read, which refuses rather than reads as clean.
@@ -739,6 +742,10 @@ func (p Plan) problems() []problem {
 	}
 	if why := staleRefusal(p.Stale, p.KeepAs); why != "" {
 		add(ProblemStaleForcedPush, why, 0)
+	}
+	if p.StaleError != "" {
+		add(ProblemStaleRoutesUnknown, "cannot tell where the kept copy "+p.KeepAs+" would push ("+p.StaleError+
+			"); nothing was changed", 0)
 	}
 	if p.QuarantineError != "" {
 		add(ProblemQuarantineUnusable, "it cannot be moved aside: "+p.QuarantineError, 0)

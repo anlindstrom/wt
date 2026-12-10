@@ -221,7 +221,7 @@ func hashRemove(t *jsonout.Token, ctx *kit.Context, p Plan) *jsonout.Token {
 	}
 	t.Str("Path", p.Path).Str("AdminDir", p.AdminDir).Str("Head", p.Head).Str("Branch", p.Branch).Str("Tip", p.Tip).
 		Str("Outcome", outcomeNames[p.Outcome]).Str("KeepAs", p.KeepAs)
-	t.Int("Stale", int64(len(p.Stale)))
+	t.Int("Stale", int64(len(p.Stale))).Str("StaleError", p.StaleError)
 	for _, r := range p.Stale {
 		t.Str("Stale.Ref", r.Ref).Str("Stale.Tip", r.Tip).Str("Stale.Via", r.Via).Str("Stale.Refspec", r.Refspec).
 			Bool("Stale.Forces", r.Forces).Bool("Stale.Dropped", r.Dropped)
