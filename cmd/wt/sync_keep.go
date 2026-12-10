@@ -65,7 +65,7 @@ func newSyncKeepRunCmd() *cobra.Command {
 		Long: "What the keeper's job runs every interval, and what to run from cron\n" +
 			"where there is no launchd. Fetch trunk; when its tip is the one the last\n" +
 			"pass recorded, say so and exit 0. Otherwise rebase every ready worktree\n" +
-			"as wt sync rebase --yes would, except that a worktree with any Claude\n" +
+			"as wt sync rebase --yes would, except that a worktree with any agent\n" +
 			"session in it is left alone and named with the session as the reason,\n" +
 			"and push each worktree that finished with nothing owed, with\n" +
 			"--force-with-lease --force-if-includes. A branch behind its own remote\n" +
