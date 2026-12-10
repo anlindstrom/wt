@@ -981,12 +981,8 @@ func stopGaps(dir string, blobs blobCache, all []lineCommit, j, i int, tree stri
 	var read []gapHunk
 	var whole laterFile
 	blob := func(rev string) (string, error) {
-		// An absent path is exit 1 under --quiet: absence, not an error.
-		out, code, err := gitEnvAllow(dir, nil, nil, 1, "rev-parse", "--verify", "--quiet", rev)
-		if err != nil || code != 0 {
-			return "", err
-		}
-		return out, nil
+		id, _, err := blobAt(dir, rev)
+		return id, err
 	}
 	for _, path := range conflicted {
 		hunks, err := fixupHunks(dir, all[i].sha, path)
@@ -1422,9 +1418,50 @@ func (b blobCache) file(tree, path string) (*string, error) {
 	var s *string
 	if code == 0 {
 		s = &out
+	} else if err := b.absent(tree, path); err != nil {
+		return nil, err
 	}
 	b.got[key] = s
 	return s, nil
+}
+
+// absent is nil when tree has no file at path: no entry there, or a
+// submodule's, which names a commit of another repository. Any other entry
+// is a file cat-file could not print.
+func (b blobCache) absent(tree, path string) error {
+	mode, err := entryMode(b.dir, tree, path)
+	if err != nil || mode == "" || mode == gitlink {
+		return err
+	}
+	return fmt.Errorf("%s:%s could not be read", tree, path)
+}
+
+// entryMode is the mode of the entry rev has at path, "" when it has none
+// or rev is not there. A git that fails is an error, never an absence.
+func entryMode(dir, rev, path string) (string, error) {
+	out, lerr := gitEnv(dir, nil, nil, "ls-tree", "--full-tree", rev, "--", path)
+	if lerr != nil {
+		// ls-tree fails alike for a rev that is not there and a tree it
+		// cannot read.
+		if _, there, err := blobAt(dir, rev+"^{object}"); err != nil || !there {
+			return "", err
+		}
+		return "", lerr
+	}
+	mode, _, _ := strings.Cut(out, " ")
+	return mode, nil
+}
+
+// blobAt is the id of what rev names (a path in a commit or a tree, an
+// entry of the index); ok is false when nothing is there. A git that fails
+// is an error, never an absence.
+func blobAt(dir, rev string) (id string, ok bool, err error) {
+	// An absent path is exit 1 under --quiet.
+	out, code, err := gitEnvAllow(dir, nil, nil, 1, "rev-parse", "--verify", "--quiet", rev)
+	if err != nil || code != 0 {
+		return "", false, err
+	}
+	return out, true, nil
 }
 
 // has is whether path in tree holds lines, one after the other.
@@ -1720,12 +1757,8 @@ func DroppedGaps(wtPath, fixup string, drops []HunkDrop, gaps []ContextGap) ([]C
 // back only when its own change writes that blob.
 func binaryDrop(wtPath, fixup, oldTip, p, at string, later []string, names map[string][]string, rp string) (*HunkDrop, string, error) {
 	blob := func(rev string) (string, error) {
-		// An absent path is exit 1 under --quiet: absence, not an error.
-		out, code, err := gitEnvAllow(wtPath, nil, nil, 1, "rev-parse", "--verify", "--quiet", rev)
-		if err != nil || code != 0 {
-			return "", err
-		}
-		return out, nil
+		id, _, err := blobAt(wtPath, rev)
+		return id, err
 	}
 	mine, err := blob(fixup + ":" + p)
 	if err != nil {
