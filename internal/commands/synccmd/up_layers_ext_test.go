@@ -88,7 +88,8 @@ func TestUpMovesLayerBranchesBetweenTwoWorktrees(t *testing.T) {
 }
 
 // The run says which layer branches it moved and which it left, and why; a
-// branch at a commit autosquash would fold stays where it was.
+// branch at a commit autosquash would fold stays where it was. They are the
+// ones the status plan said it moves and leaves.
 func TestUpJSONListsTheLayerBranchesItMovedAndLeft(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -96,6 +97,12 @@ func TestUpJSONListsTheLayerBranchesItMovedAndLeft(t *testing.T) {
 	}
 	f, _ := layerStack(t, true)
 	oldFix := testkit.GitOut(t, f.Main, "rev-parse", "loose-fix")
+	planned := map[string]bool{}
+	for _, m := range synccmdtest.PlanOfWork(t, f.Ctx, "top").Stack {
+		for _, l := range m.Layers {
+			planned[l.Branch] = l.Left == nil
+		}
+	}
 	r, err := synccmdtest.UpJSON(t, f.Ctx, "top", synccmdtest.NoAgents())
 	if err != nil {
 		t.Fatalf("up: %v", err)
@@ -110,6 +117,14 @@ func TestUpJSONListsTheLayerBranchesItMovedAndLeft(t *testing.T) {
 		}
 		for _, l := range p.Layers {
 			got[l.Branch] = l
+		}
+	}
+	if len(planned) != len(got) {
+		t.Errorf("the plan lists %d layer branches, the run %d", len(planned), len(got))
+	}
+	for b, l := range got {
+		if moves, listed := planned[b]; !listed || moves != (l.Result == syncrun.LayerMoved) {
+			t.Errorf("%s: the plan said it moves: %v (listed: %v), the run came to %s", b, moves, listed, l.Result)
 		}
 	}
 	for _, b := range []string{"loose-one", "loose-two"} {
