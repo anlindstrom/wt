@@ -2,6 +2,7 @@ package quarantine
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -133,32 +135,53 @@ func (p *PurgePlan) problem(code, format string, args ...any) {
 	p.Problems = append(p.Problems, Problem{Code: code, Text: fmt.Sprintf(format, args...)})
 }
 
-// Fingerprint names everything the purge turns on: the folder by path and
-// identity, its state, its record byte for byte, every path in it, each pin
-// and where it is, and what would be lost. "" when the purge would refuse.
+// Fingerprint names everything the purge turns on, as Fields lists it. ""
+// when the purge would refuse. DoPurge compares it under the folder's lock,
+// and the --expect token is made from it, so the two cannot name different
+// plans.
 func (p PurgePlan) Fingerprint() string {
 	if p.Refusal() != "" {
 		return ""
 	}
 	h := sha256.New()
-	field := func(name string, v any) { fmt.Fprintf(h, "%s=%v\x00", name, v) }
-	field("wt-quarantine-purge", 1)
-	field("dir", p.Dir)
-	field("identity", fmt.Sprint(p.Identity.Device, p.Identity.Inode))
-	field("state", p.State)
-	sum := sha256.Sum256(p.Data)
-	field("record", hex.EncodeToString(sum[:]))
-	field("entries", strings.Join(p.Entries, "\x01"))
-	field("tree", p.Tree)
+	var n [binary.MaxVarintLen64]byte
+	put := func(s string) {
+		h.Write(n[:binary.PutUvarint(n[:], uint64(len(s)))])
+		h.Write([]byte(s))
+	}
+	put("wt-quarantine-purge 2")
+	p.Fields(func(name string, values ...string) {
+		put(name)
+		h.Write(n[:binary.PutUvarint(n[:], uint64(len(values)))])
+		for _, v := range values {
+			put(v)
+		}
+	})
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Fields calls add with each field the purge turns on, under the field's
+// name: the folder by path and identity, its state, its record byte for
+// byte, every path in it, each pin and where it is, and what would be lost.
+func (p PurgePlan) Fields(add func(name string, values ...string)) {
+	add("Dir", p.Dir)
+	add("Identity.Device", strconv.FormatUint(p.Identity.Device, 10))
+	add("Identity.Inode", strconv.FormatUint(p.Identity.Inode, 10))
+	add("State", p.State)
+	add("Data", string(p.Data))
+	add("Entries", p.Entries...)
+	add("Tree", p.Tree)
 	for _, pin := range p.Pins {
-		field("pin", pin.Ref+" "+pin.OID)
+		add("Pins.Ref", pin.Ref)
+		add("Pins.OID", pin.OID)
 	}
 	for _, l := range p.Lost {
-		field("lost", fmt.Sprint(l.Kind, l.OID, l.Count))
+		add("Lost.Kind", l.Kind)
+		add("Lost.OID", l.OID)
+		add("Lost.Count", strconv.Itoa(l.Count))
 	}
-	field("reachError", p.ReachError)
-	field("repoGone", p.RepoGone)
-	return hex.EncodeToString(h.Sum(nil))
+	add("ReachError", p.ReachError)
+	add("RepoGone", strconv.FormatBool(p.RepoGone))
 }
 
 // PlanPurge reads the folder at dir and everything its purge turns on,

@@ -8,13 +8,15 @@ import (
 	"github.com/anlindstrom/wt/internal/quarantine"
 )
 
-// Every field of a plan is in its token or left out on purpose, with why:
-// a field added to the plan fails here until someone decides.
+// Every field of a plan is in its fingerprint, which its token is made
+// from, or left out on purpose, with why: a field added to the plan fails
+// here until someone decides.
 func TestPurgeTokenCoversEveryPlanField(t *testing.T) {
 	t.Parallel()
 	p := quarantine.PurgePlan{Dir: "/q", Pins: []quarantine.PurgePin{{Ref: "refs/x", OID: "o"}},
 		Lost: []quarantine.PurgeLost{{Kind: "tip", OID: "o", Count: 1}}}
-	tok := purgeTokenOf(p)
+	tok := jsonout.NewToken("", "")
+	p.Fields(func(name string, values ...string) { tok.List(name, values...) })
 	gaps := jsonout.TokenGaps(tok, quarantine.PurgePlan{}, "", map[string]string{
 		"Record":   "Data is the record byte for byte",
 		"Bytes":    "Tree has every file's size",
@@ -26,6 +28,6 @@ func TestPurgeTokenCoversEveryPlanField(t *testing.T) {
 	})...)
 	gaps = append(gaps, jsonout.TokenGaps(tok, quarantine.PurgeLost{}, "Lost.", nil)...)
 	if len(gaps) > 0 {
-		t.Errorf("decide each, in purgeTokenOf or here:\n%s", strings.Join(gaps, "\n"))
+		t.Errorf("decide each, in PurgePlan.Fields or here:\n%s", strings.Join(gaps, "\n"))
 	}
 }
