@@ -119,7 +119,9 @@ A fold whose recheck cannot put HEAD back at the folded tip now fails there, nam
 going on from the commit the last check ran at. A resume that finds no note of where a layer above the
 first starts stops with that, instead of folding as if the layer were every commit replayed so far. With
 an owed record that cannot be read, `wt sync steps` and the needs asked before a run count every per-layer
-step, as the run itself runs every one.
+step, as the run itself runs every one. A run, a look or a resume that cannot read git's rebase list, a
+commit's tree or part of a fixup's fold says so and stops, where it used to go on as if the list were
+empty or the file absent.
 
 ## 2026-12-10 20:30 — wt up --expect holds without --json
 

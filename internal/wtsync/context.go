@@ -532,10 +532,8 @@ func lineGaps(dir string, blobs blobCache, all []lineCommit, targetOf map[int]in
 		if !tainted {
 			conflicted[j] = i
 		}
-		if kept, err := cleanPart(dir, tree, cur, conflicts); err == nil {
-			folded[j] = kept
-		} else {
-			folded[j] = cur
+		if folded[j], err = cleanPart(dir, tree, cur, conflicts); err != nil {
+			return nil, err
 		}
 		// Everything that lacks its context behind the target and is found
 		// later is at risk: the files, the hunks and the commits that add
@@ -566,15 +564,13 @@ func lineGaps(dir string, blobs blobCache, all []lineCommit, targetOf map[int]in
 				// foldedHas is whether this hunk's context is in commit t's
 				// tree with its fixups folded in so far: what that commit
 				// comes to in the rebase, not the tree of the fixup that
-				// holds the context in the line. A tree that cannot be read
-				// has nothing.
-				foldedHas := func(t int) bool {
+				// holds the context in the line.
+				foldedHas := func(t int) (bool, error) {
 					tree, ok := folded[t]
 					if !ok {
 						tree = all[t].sha + "^{tree}"
 					}
-					has, err := blobs.has(tree, c.Path, h.before)
-					return err == nil && has
+					return blobs.has(tree, c.Path, h.before)
 				}
 				for k := j + 1; k < i; k++ {
 					later := all[k]
@@ -602,11 +598,15 @@ func lineGaps(dir string, blobs blobCache, all []lineCommit, targetOf map[int]in
 						// fixup's share of it cannot be told.
 						t, ok := targetOf[k]
 						laterFold := ok && t > j && cleanFold[k]
-						if laterFold && foldedHas(t) {
-							needs = t
-							break
-						}
 						if laterFold {
+							has, err := foldedHas(t)
+							if err != nil {
+								return nil, err
+							}
+							if has {
+								needs = t
+								break
+							}
 							// The context may be what that fold and the
 							// commits up to a later one come to together.
 							if !replayDone {
