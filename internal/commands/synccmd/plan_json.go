@@ -319,18 +319,16 @@ func (pl *upPlanner) readStack() {
 	}
 	stack := []string{wt.Branch}
 	all, err := ctx.Repo.Worktrees()
+	var parents map[string]string
 	if err == nil && pl.base != "" {
-		if parents, _, err := wtsync.Parents(ctx.Repo.MainRoot, pl.base, all); err == nil {
+		var perr error
+		if parents, _, perr = wtsync.Parents(ctx.Repo.MainRoot, pl.base, all); perr == nil {
 			stack = wtsync.Order(parents, wtsync.Members(parents, wt.Branch))
 		}
 	}
 	byBranch := map[string]repo.Worktree{}
 	for _, o := range all {
 		byBranch[o.Branch] = o
-	}
-	var parents map[string]string
-	if err == nil && pl.base != "" {
-		parents, _, _ = wtsync.Parents(ctx.Repo.MainRoot, pl.base, all)
 	}
 	for _, b := range stack {
 		o := byBranch[b]
