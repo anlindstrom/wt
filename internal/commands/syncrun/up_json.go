@@ -149,7 +149,8 @@ type SyncParticipant struct {
 	PlanFile         *string  `json:"planFile"`
 	// Checked is how many replayed commits the each_commit checks ran at.
 	Checked int `json:"checked"`
-	// EachCommit is where the run's each_commit checks ran: all, tips, off.
+	// EachCommit is where the run's each_commit checks ran: all, tips,
+	// targets or off.
 	EachCommit string `json:"eachCommit"`
 	// CheckFailed is the check that stopped the rebase; nil when none did.
 	CheckFailed *CheckFailed `json:"checkFailed"`
