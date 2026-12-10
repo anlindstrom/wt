@@ -3,6 +3,7 @@ package wtsync
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -75,6 +76,17 @@ func (t Target) behindAhead(mainRoot, branch string) (behind, ahead int, err err
 // target already carries comes out empty when it is replayed (Replay.Emptied).
 func (t Target) commits(dir, branch string, args ...string) ([]commitPaths, error) {
 	return logWithPaths(dir, append(args, t.cutoff()+"..."+branch, "--")...)
+}
+
+// replayed is commits less those the rebase leaves out before it applies
+// them (commitPaths.carried), in the order args ask for.
+func (t Target) replayed(dir, branch string, cfg *Config, args ...string) ([]commitPaths, error) {
+	all, err := t.commits(dir, branch, args...)
+	if err != nil {
+		return nil, err
+	}
+	lift := cfg.liftPatterns()
+	return slices.DeleteFunc(all, func(c commitPaths) bool { return c.carried(lift) }), nil
 }
 
 // base is the commit the replayed range starts from: the upstream, or the

@@ -116,7 +116,7 @@ func readRewrite(mainRoot string, cfg *Config, req Request, known *Folds) (*rewr
 	replayed := map[string]bool{}
 	for _, c := range listed {
 		w.subjects[c.SHA], w.paths[c.SHA] = c.Subject, c.Paths
-		if c.OnTrunk && !touchesAny(lift, c.Paths) {
+		if c.carried(lift) {
 			continue
 		}
 		replayed[c.SHA] = true

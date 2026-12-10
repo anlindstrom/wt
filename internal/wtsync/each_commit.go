@@ -135,18 +135,14 @@ func checksDue(wtPath string, cfg *Config, t Target, branch string) ([]Commit, [
 	if cfg == nil || len(cfg.EachCommit) == 0 {
 		return nil, nil, nil
 	}
-	commits, err := t.commits(wtPath, branch, "--right-only", "--no-merges")
+	commits, err := t.replayed(wtPath, branch, cfg, "--right-only", "--no-merges")
 	if err != nil {
 		return nil, nil, err
 	}
-	lift := cfg.liftPatterns()
 	ran := make([]bool, len(cfg.EachCommit))
 	var out []Commit
 	for i := len(commits) - 1; i >= 0; i-- {
 		c := commits[i]
-		if c.OnTrunk && !touchesAny(lift, c.Paths) {
-			continue
-		}
 		checked := false
 		for j, s := range cfg.EachCommit {
 			if len(s.Paths) == 0 || touchesAny(s.Paths, c.Paths) {
@@ -210,17 +206,13 @@ func (d *driver) planCalls() error {
 	if atTips(d.req.EachCommit) && d.req.Edit != nil {
 		return errors.New("--each-commit=tips cannot be combined with --edit: the checks of an edit run sit at the commits above the edit")
 	}
-	commits, err := d.req.target().commits(d.req.Path, d.req.Branch, "--right-only", "--no-merges")
+	commits, err := d.req.target().replayed(d.req.Path, d.req.Branch, cfg, "--right-only", "--no-merges")
 	if err != nil {
 		return err
 	}
-	lift := cfg.liftPatterns()
 	d.callSteps = map[string][]int{}
 	for i := len(commits) - 1; i >= 0; i-- {
 		c := commits[i]
-		if c.OnTrunk && !touchesAny(lift, c.Paths) {
-			continue
-		}
 		var called []int
 		for j, s := range cfg.EachCommit {
 			if len(s.Paths) == 0 || touchesAny(s.Paths, c.Paths) {
