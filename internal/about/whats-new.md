@@ -4,51 +4,51 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
-## 2026-12-10 19:20 — wt remove puts a lock back when the removal fails
+## 2026-12-10 19:09 — wt remove puts a lock back when the removal fails
 
 `wt remove` releases a stale git lock, or one `--force` breaks, before it removes a checkout. When git
 then refuses the removal, the lock goes back with the reason it had. Before, the worktree stayed, unlocked.
 
-## 2026-12-10 21:10 — a --stack stop with no plan for its layers is put back
+## 2026-12-10 19:04 — a --stack stop with no plan for its layers is put back
 
 A `--stack` rebase that stops at a conflict after its own copy of the rebase list was lost is now put
 back, and says the list could not be read back. Before, it was handed over with no plan for the
 layers, and `wt sync resume` could only refuse it.
 
-## 2026-12-10 20:45 — a held side branch gives the real reason
+## 2026-12-10 19:01 — a held side branch gives the real reason
 
 When a `--stack` run cannot work out where the rebase put the commit a side branch forks from, the
 branch is held for that reason. Before, it said the rebase had planned no marker for the fork.
 
-## 2026-12-10 20:20 — a damaged lock file still holds its worktree
+## 2026-12-10 18:59 — a damaged lock file still holds its worktree
 
 A `wt-sync.lock` that does not say when it was taken now holds its worktree for 30 minutes from when
 the file was written, and the refusal says so. Before, it read as expired and the next run broke it
 at once.
 
-## 2026-12-10 20:00 — a held layer says when its pin was left behind
+## 2026-12-10 18:57 — a held layer says when its pin was left behind
 
 A `--stack` run that holds a layer drops the pin it wrote for it. When git would not delete that pin,
 the layer's reason now names the refs to delete. Before, nothing said so, and a later `wt sync undo`
 took the layer for one the run had moved.
 
-## 2026-12-10 19:40 — a run refuses a branch that moved after it was assessed
+## 2026-12-10 18:55 — a run refuses a branch that moved after it was assessed
 
 `wt sync rebase`, `wt up` and `wt sync` refuse a branch that got a commit between the row the run
 printed for it and the run's lock: "changed since triage: <branch> moved". Before, the run rebased
 the new tip under the old row's counts and verdict, so `wt up` could meet a conflict it had ruled out.
-
-## 2026-12-10 19:25 — wt sync undo resets only the branch it means
-
-`wt sync undo` reads the worktrees again once it holds their locks and undoes nothing when a branch
-of the run is no longer where it was: switched away in its worktree, or checked out in one meanwhile.
-Before, it could hard-reset whatever branch the worktree had been switched to.
 
 ## 2026-12-10 18:55 — a fold of a plain branch runs fold: owner steps
 
 `wt sync rebase <work> --stack --autosquash` no longer refuses a branch with no layer branches because
 trunk declares a `fold: owner` step. The step runs over the whole line, and an owed one names
 `wt sync steps <work>`.
+
+## 2026-12-10 18:54 — wt sync undo resets only the branch it means
+
+`wt sync undo` reads the worktrees again once it holds their locks and undoes nothing when a branch
+of the run is no longer where it was: switched away in its worktree, or checked out in one meanwhile.
+Before, it could hard-reset whatever branch the worktree had been switched to.
 
 ## 2026-12-10 18:50 — a run rebases only the branch it selected
 
