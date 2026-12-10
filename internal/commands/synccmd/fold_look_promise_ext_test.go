@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
@@ -349,5 +350,52 @@ func TestFoldLookHoldsALayerAnotherRunHasLocked(t *testing.T) {
 	}
 	if testkit.GitOut(t, main, "rev-parse", "low1") != old {
 		t.Errorf("the run moved a locked layer\n%s", human)
+	}
+}
+
+// A line with no fixup has nothing to fold: the look says the fold changes
+// nothing, and the run moves no ref.
+func TestFoldLookOfALineWithNoFixupChangesNothing(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	ctx := builtLine(t, "conflicts: []\n", func(g gitLine) {
+		g.commit("feat: low", "low.txt")
+		g.git("branch", "low1")
+		g.commit("feat: top", "top.txt")
+	}, nil)
+	main := ctx.Repo.MainRoot
+	wantAll(t, foldLook(t, ctx, "tmp/low", false), "has no fixup to fold", "the fold changes nothing")
+	before := tipsOf(t, main, "low1", "tmp/low")
+	if _, human, err := synccmdtest.StackRun(t, ctx, "tmp/low", foldRun()); err != nil {
+		t.Fatalf("%v\n%s", err, human)
+	}
+	for b, tip := range tipsOf(t, main, "low1", "tmp/low") {
+		if tip != before[b] {
+			t.Errorf("%s moved from %s to %s", b, before[b], tip)
+		}
+	}
+}
+
+// With an idle session in the worktree the look says the run asks first, and
+// the run asks before it folds anything.
+func TestFoldLookSaysTheRunAsksFirstUnderAnIdleSession(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	ctx := builtLine(t, "conflicts: []\n", twoLayers, nil)
+	main := ctx.Repo.MainRoot
+	parked := agents.Agent{ID: "p1", Name: "parked-1", Kind: "interactive", Status: "idle", Cwd: worktreeOf(t, ctx, "tmp/low")}
+	testkit.ListedSessions(ctx, parked)
+	wantAll(t, foldLook(t, ctx, "tmp/low", false), "folds the line in place; asks first: session parked-1 (idle) is in it")
+	before := tipsOf(t, main, "tmp/low")
+	run := foldRun()
+	run.Agents = []agents.Agent{parked}
+	var asked []string
+	run.Confirm = func(works []string) bool { asked = works; return false }
+	_, human, err := synccmdtest.StackRun(t, ctx, "tmp/low", run)
+	if err != nil || len(asked) != 1 || asked[0] != "tmp/low" {
+		t.Fatalf("the run asked about %v and ended %v\n%s", asked, err, human)
+	}
+	if after := tipsOf(t, main, "tmp/low"); after["tmp/low"] != before["tmp/low"] {
+		t.Errorf("the run folded the line after a no:\n%s", human)
 	}
 }
