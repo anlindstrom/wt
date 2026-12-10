@@ -323,3 +323,17 @@ func TestResumePushTellsYesFromPush(t *testing.T) {
 		}
 	}
 }
+
+// --alone with nothing named is refused with the command the caller was
+// running: the look's own, not the run's.
+func TestAloneWithNothingNamedPointsAtTheCommandThatWasRun(t *testing.T) {
+	t.Parallel()
+	for want, args := range map[string][]string{
+		"--alone looks at one worktree without the rest of its stack: name the one (wt sync <work> --alone)":       {"sync", "--alone"},
+		"--alone rebases one worktree without the rest of its stack: name the one (wt sync rebase <work> --alone)": {"sync", "rebase", "--alone"},
+	} {
+		if _, err := runCmd(t, args...); errString(err) != want {
+			t.Errorf("%v: error %q, want %q", args, errString(err), want)
+		}
+	}
+}

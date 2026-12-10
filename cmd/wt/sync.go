@@ -195,7 +195,7 @@ func newSyncCmd() *cobra.Command {
 		if err := f.checkOnto(args, sel.selection()); err != nil {
 			return err
 		}
-		if err := f.checkAlone(args, sel.selection()); err != nil {
+		if err := f.checkAlone(true, args, sel.selection()); err != nil {
 			return err
 		}
 		if f.stack && (sel.selection().Any() || len(args) != 1) {
@@ -322,20 +322,26 @@ func validEachCommit(mode string) bool {
 	return err == nil
 }
 
-// checkOnto refuses --onto where it has no piece of work to go with: a
-// target is chosen per piece of work.
-func (f runFlags) checkAlone(args []string, sel reposel.Selection) error {
+// checkAlone refuses --alone without the one worktree it is about. look is
+// the overview of wt sync, whose refusal names its own command.
+func (f runFlags) checkAlone(look bool, args []string, sel reposel.Selection) error {
+	does, command := "rebases", "wt sync rebase <work> --alone"
+	if look {
+		does, command = "looks at", "wt sync <work> --alone"
+	}
 	switch {
 	case !f.alone:
 		return nil
 	case sel.Any():
-		return usagef("--alone rebases one worktree of one repository; leave out --all, --roots and --profile")
+		return usagef("--alone %s one worktree of one repository; leave out --all, --roots and --profile", does)
 	case len(args) != 1:
-		return usagef("--alone rebases one worktree without the rest of its stack: name the one (wt sync rebase <work> --alone)")
+		return usagef("--alone %s one worktree without the rest of its stack: name the one (%s)", does, command)
 	}
 	return nil
 }
 
+// checkOnto refuses --onto where it has no piece of work to go with: a
+// target is chosen per piece of work.
 func (f runFlags) checkOnto(args []string, sel reposel.Selection) error {
 	switch {
 	case f.onto == "":
