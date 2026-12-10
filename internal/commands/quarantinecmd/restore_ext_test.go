@@ -617,3 +617,32 @@ func TestRestoreUnlocksAnOrphanWhoseFolderIsGone(t *testing.T) {
 		t.Error("the lock must be gone")
 	}
 }
+
+// A lock with no recovery.json says nothing moved only while the checkout
+// is at its path: with the checkout gone, unlocking would hand the
+// registration to git's prune.
+func TestRestoreKeepsAnOrphanLockWhoseCheckoutIsNotAtItsPath(t *testing.T) {
+	t.Parallel()
+	ctx, path := provisiontest.SafetyWorktree(t, "fix/orphan-moved")
+	dir := testkit.TrashFor(t, ctx)
+	var buf bytes.Buffer
+	err := retire.RemoveAt(ctx, path, retire.RemoveOptions{Quarantine: dir, QuarantineHooks: testkit.CrashAt("moveCheckout:done")}, &buf)
+	if !errors.Is(err, testkit.ErrCrash) {
+		t.Fatalf("%v\n%s", err, buf.String())
+	}
+	if err := os.Remove(filepath.Join(dir, quarantine.FileName)); err != nil {
+		t.Fatal(err)
+	}
+
+	buf.Reset()
+	if err := quarantinecmd.Restore(ctx, dir, quarantinecmd.RestoreOptions{}, &buf); err == nil {
+		t.Errorf("Restore = <nil>, want a refusal\n%s", buf.String())
+	}
+	if strings.Contains(buf.String(), "its lock comes off") {
+		t.Errorf("the plan promises an unlock the restore refuses:\n%s", buf.String())
+	}
+	list, _ := ctx.Repo.Worktrees()
+	if wt, _ := list.ByPath(path); !wt.Locked {
+		t.Error("the lock must stay")
+	}
+}

@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 19:58 — wt restore keeps a lock it cannot explain
+
+A worktree locked for a `--move-to` folder with no `recovery.json` was unlocked on that alone. When
+its checkout or git dir is not where git has it, the record was lost after a move: `wt restore` now
+refuses and leaves the lock, which is what keeps `git worktree prune` off the worktree.
+
 ## 2026-12-10 19:56 — a failed --move-to says what it left behind
 
 When `wt remove --move-to` or `wt sweep --move-to` failed before the worktree moved, it took its

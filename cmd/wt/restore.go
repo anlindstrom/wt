@@ -39,7 +39,8 @@ func newRestoreCmd() *cobra.Command {
 			"restore — or a removal — stopped anywhere is finished by running\n" +
 			"wt restore <dir> again. A worktree locked for a removal into <dir>\n" +
 			"with no recovery.json was stopped before anything moved: restore\n" +
-			"unlocks it. The folder itself is left as it is, empty but for\n" +
+			"unlocks it, and refuses when its checkout or git dir is not in\n" +
+			"place. The folder itself is left as it is, empty but for\n" +
 			"recovery.json; wt purge <dir> deletes it. With the\n" +
 			"Superset integration on, the worktree is registered there again,\n" +
 			"the way wt new registers one, and on macOS its folder is excluded\n" +
