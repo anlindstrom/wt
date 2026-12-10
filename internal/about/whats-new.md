@@ -11,6 +11,11 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 20:30 — wt up --expect holds without --json
+
+Without `--json`, `wt up --expect <token>` took the token and ignored it. It now refuses a run whose plan is
+no longer the one `wt status --json` gave the token for, as it does with `--json`.
+
 ## 2026-12-10 20:21 — wt sweep keeps a worktree nothing was committed on
 
 Trunk contains a branch from the moment it is cut, so `wt sweep` took a worktree made a minute ago

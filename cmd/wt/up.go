@@ -98,6 +98,7 @@ func newUpCmd() *cobra.Command {
 			if !asJSON {
 				return withContext(func(cmd *cobra.Command, _ []string, ctx *kit.Context) error {
 					opts, _ := runOptions(cmd, f, false)
+					opts.Expect = expect
 					return synccmd.Up(ctx, work, opts, cmd.OutOrStdout())
 				})(cmd, args)
 			}
