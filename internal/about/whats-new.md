@@ -11,43 +11,43 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
-## 2026-12-10 21:35 — wt migrate lands where it says
+## 2026-12-10 19:51 — wt migrate lands where it says
 
 `wt migrate` into a destination that already existed as an empty folder put the worktree inside it,
 then failed with the branch already renamed. The empty folder is now removed first. Its plan also
 says when the worktree's status could not be read, where it said "clean".
 
-## 2026-12-10 21:15 — a tag named like the branch no longer confuses wt remove
+## 2026-12-10 19:50 — a tag named like the branch no longer confuses wt remove
 
 With a tag of the same name as a worktree's branch, `wt remove` read the branch as `heads/<name>`,
 said it was "already gone" and left it behind. It now reads the branch's real name, as do the port
 and Superset registration of a worktree.
 
-## 2026-12-10 21:05 — wt config set no longer breaks a multi-line value
+## 2026-12-10 19:50 — wt config set no longer breaks a multi-line value
 
 `wt config set` and `unset` refuse, writing nothing, when the key's value spans several lines in
 `config.toml`: they edit line by line and used to leave a file that no longer parsed, and exit 0. The
 file is now replaced by a rename, so an interrupted write leaves the old one.
 
-## 2026-12-10 20:50 — a second Ctrl-C ends a wt that is stuck cleaning up
+## 2026-12-10 19:48 — a second Ctrl-C ends a wt that is stuck cleaning up
 
 After Ctrl-C or SIGTERM, wt cleans up and exits. A second signal now ends it at once, with 128+signal,
 where before it was dropped and a stuck cleanup needed SIGKILL. Each git the cleanup runs gets 30
 seconds, not ten minutes.
 
-## 2026-12-10 20:25 — removal leaves a worktree a wt sync run holds
+## 2026-12-10 19:46 — removal leaves a worktree a wt sync run holds
 
 `wt remove` refuses, and `wt sweep` keeps, a worktree whose `wt-sync.lock` is live: a run between two
 of its steps showed no git operation and its worktree could be removed under it. `--force=lock` goes
 past it. `wt migrate` refuses too. In `--json` the reason is the new code `syncRun`.
 
-## 2026-12-10 19:55 — wt sweep leaves a quarantine's pins alone
+## 2026-12-10 19:40 — wt sweep leaves a quarantine's pins alone
 
 `wt sweep` no longer drops the pins of a `--move-to` folder it does not find at its recorded path. It
 took a folder that was only moved for one that was deleted, and the pins were all that held the
 branch's commits. They now go with `wt restore` or `wt purge` only.
 
-## 2026-12-10 19:40 — the sweeps refuse on a config they cannot read
+## 2026-12-10 19:38 — the sweeps refuse on a config they cannot read
 
 `wt sweep` and `wt refs sweep` delete nothing while `~/.config/wt/config.toml`, or a `ref_*` key in
 it, cannot be read. Before, they swept on the default patterns, so a branch your own
