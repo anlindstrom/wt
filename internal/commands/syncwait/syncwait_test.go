@@ -19,14 +19,24 @@ import (
 func run(t *testing.T, pid int, start time.Time, log string) (gitDir string) {
 	t.Helper()
 	gitDir = t.TempDir()
+	point(t, gitDir, pid, start, log)
+	return gitDir
+}
+
+// point makes log the run gitDir points at, in one rename as a run does.
+func point(t *testing.T, gitDir string, pid int, start time.Time, log string) {
+	t.Helper()
 	b, err := json.Marshal(runlog.Pointer{Log: log, PID: pid, Start: start.Unix()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(gitDir, runlog.PointerName), b, 0o644); err != nil {
+	tmp := filepath.Join(t.TempDir(), runlog.PointerName)
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return gitDir
+	if err := os.Rename(tmp, filepath.Join(gitDir, runlog.PointerName)); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func logFile(t *testing.T, content string) string {
@@ -136,7 +146,7 @@ func TestTheWritersOwnLockIsNotANewerRun(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(gitDir, "wt-sync.lock"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	opts := Options{Poll: 10 * time.Millisecond, Running: func(p int, _ time.Time) bool { return p == pid }}
+	opts := Options{Last: true, Poll: 10 * time.Millisecond, Running: func(p int, _ time.Time) bool { return p == pid }}
 	if err := follows(t, 3*time.Second, gitDir, opts, io.Discard); err != nil {
 		t.Errorf("got %v, want the run's 0", err)
 	}
@@ -184,11 +194,101 @@ func TestAFinishedRunIsNeverReportedAs124(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitDir := run(t, 4242, time.Now().Add(-time.Hour), log)
-	opts := Options{Timeout: 200 * time.Millisecond, TimeoutLabel: "200ms", Poll: 10 * time.Millisecond,
+	opts := Options{Last: true, Timeout: 200 * time.Millisecond, TimeoutLabel: "200ms", Poll: 10 * time.Millisecond,
 		Resolve: func(string) (string, string, error) { return gitDir, "w", nil },
 		Running: func(int, time.Time) bool { return false }}
 	err := waits(t, 5*time.Second, "w", opts, slowWriter{20 * time.Millisecond})
 	if got := exitCode(err); got != 7 {
 		t.Errorf("exit %d (%v), want the run's 7", got, err)
+	}
+}
+
+// A run that ended before the wait began is not the run the caller started
+// and is waiting for: the wait prints none of it, says at once when it ended
+// and with what, and refuses when the timeout passes with no run taking a
+// lock. --last follows it all the same.
+func TestAWaitDoesNotFollowARunThatEndedBeforeItBegan(t *testing.T) {
+	log := logFile(t, "yesterday's run\n")
+	if err := os.WriteFile(runlog.EndPath(log), []byte("0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ended := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(runlog.EndPath(log), ended, ended); err != nil {
+		t.Fatal(err)
+	}
+	gitDir := run(t, 4242, ended.Add(-time.Minute), log)
+	opts := Options{Timeout: 200 * time.Millisecond, TimeoutLabel: "200ms", Poll: 10 * time.Millisecond,
+		Running: func(int, time.Time) bool { return false }}
+	var out strings.Builder
+	err := follows(t, 3*time.Second, gitDir, opts, &out)
+	end := "ended at " + ended.Format("2006-01-02 15:04:05") + " with exit 0"
+	if err == nil || is124(err) || !strings.Contains(err.Error(), "no run took a lock in w in the 200ms") ||
+		!strings.Contains(err.Error(), end) || !strings.Contains(err.Error(), "wt sync wait w --last") {
+		t.Errorf("got %v, want a refusal naming the run's end and --last", err)
+	}
+	if got := out.String(); !strings.HasPrefix(got, "… the last run in w "+end) || strings.Count(got, "\n") != 1 {
+		t.Errorf("want one line saying what the wait holds on for, and none of the ended run's log:\n%s", got)
+	}
+	out.Reset()
+	opts.Last = true
+	if err := follows(t, 3*time.Second, gitDir, opts, &out); err != nil || out.String() != "yesterday's run\n" {
+		t.Errorf("--last: got %v and %q, want the run's log and its 0", err, out.String())
+	}
+}
+
+// The run a wait is started for fetches and asks before its first lock, so
+// the worktree still points at the run before it: the wait holds on for the
+// new run's lock and follows that one.
+func TestAWaitStartedBeforeTheRunsFirstLockFollowsThatRun(t *testing.T) {
+	old := logFile(t, "yesterday's run\n")
+	if err := os.WriteFile(runlog.EndPath(old), []byte("0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ended := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(runlog.EndPath(old), ended, ended); err != nil {
+		t.Fatal(err)
+	}
+	gitDir := run(t, 4242, ended.Add(-time.Minute), old)
+	locked := make(chan struct{})
+	go func() {
+		defer close(locked)
+		time.Sleep(100 * time.Millisecond)
+		log := logFile(t, "today's run\n")
+		if err := os.WriteFile(runlog.EndPath(log), []byte("3\n"), 0o644); err != nil {
+			t.Error(err)
+		}
+		point(t, gitDir, 5151, time.Now(), log)
+	}()
+	opts := Options{Timeout: 3 * time.Second, TimeoutLabel: "3s", Poll: 10 * time.Millisecond,
+		Running: func(int, time.Time) bool { return false }}
+	var out strings.Builder
+	err := follows(t, 5*time.Second, gitDir, opts, &out)
+	<-locked
+	if exitCode(err) != 3 || !strings.Contains(out.String(), "today's run\n") || strings.Contains(out.String(), "yesterday's run") {
+		t.Errorf("got %v and %q, want the new run's log and its 3", err, out.String())
+	}
+}
+
+// A worktree's first logged run fetches before its first lock too: with no
+// run seen there yet, the wait holds on for one and follows it.
+func TestAWaitStartedBeforeAWorktreesFirstRunLocksFollowsThatRun(t *testing.T) {
+	gitDir := t.TempDir()
+	locked := make(chan struct{})
+	go func() {
+		defer close(locked)
+		time.Sleep(100 * time.Millisecond)
+		log := logFile(t, "the first run\n")
+		if err := os.WriteFile(runlog.EndPath(log), []byte("3\n"), 0o644); err != nil {
+			t.Error(err)
+		}
+		point(t, gitDir, 5151, time.Now(), log)
+	}()
+	opts := Options{Timeout: 3 * time.Second, TimeoutLabel: "3s", Poll: 10 * time.Millisecond,
+		Running: func(int, time.Time) bool { return false }}
+	var out strings.Builder
+	err := follows(t, 5*time.Second, gitDir, opts, &out)
+	<-locked
+	if exitCode(err) != 3 || !strings.Contains(out.String(), "the first run\n") {
+		t.Errorf("got %v and %q, want the first run's log and its 3", err, out.String())
 	}
 }

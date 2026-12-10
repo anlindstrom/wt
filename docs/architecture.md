@@ -445,8 +445,12 @@ which writes `wt-sync-run.json` in that worktree's git dir, pointing at the log.
 `Execute` writes the exit code with `runlog.EndActive` into the `.end` file
 beside the log. `syncwait.Wait` reads the pointer, prints the log as it grows,
 and exits with the code from the end file; a log with no end whose process is
-gone (`wtsync.ProcessRunning`) is a run that died. It takes no lock and writes
-nothing.
+gone (`wtsync.ProcessRunning`) is a run that died. A run whose end file is
+older than the wait's own start is not followed unless `--last`
+(`endedBefore`): the pointer stays after its run ends, and a later run writes
+one only at its first lock, so the wait polls the pointer for that run, also
+in a worktree with none, until its timeout (a minute without one) and refuses
+when none came. It takes no lock and writes nothing.
 
 ## The safety model
 

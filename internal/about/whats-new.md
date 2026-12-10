@@ -11,6 +11,15 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 20:48 — wt sync wait no longer follows a run that already ended
+
+`wt sync wait <work>` used to replay the last run the worktree ever saw and exit with its code, so a wait
+started before the new run took its lock reported the old one as done. The wait now says when that run ended
+and with what code, holds on for a run to take a lock in the worktree and follows that one; with none by
+`--timeout`, or in a minute without one, it exits 1. A worktree no run has been seen in is held on for the same
+way. `wt sync wait <work> --last` prints the ended run and exits with its code. The
+"newer run" refusal names the runs that keep no log (`wt up`, undo, push, fixup, the keeper).
+
 ## 2026-12-10 20:45 — a hangup ends a run cleanly
 
 A closed terminal or a dropped connection (SIGHUP) now ends every command as Ctrl-C does: git is stopped,

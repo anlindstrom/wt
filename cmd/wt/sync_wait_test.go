@@ -284,7 +284,7 @@ func TestSyncLookAndRefusalWriteNoLog(t *testing.T) {
 func TestSyncWaitWithNoRunSeen(t *testing.T) {
 	t.Parallel()
 	dir, tmp, gate := pacedFold(t)
-	out, code := wtOut(t, dir, gate, "sync", "wait", tmp)
+	out, code := wtOut(t, dir, gate, "sync", "wait", tmp, "--timeout", "1s")
 	if code != 1 || !strings.Contains(out, "no run has been seen") {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
@@ -306,8 +306,13 @@ func TestSyncWaitTimeoutLeavesTheRunAlone(t *testing.T) {
 	if code := run.exit(t); code != 0 {
 		t.Fatalf("run exited %d:\n%s", code, run.out.String())
 	}
-	if out, code := wtOut(t, dir, gate, "sync", "wait", tmp); code != 0 {
+	// The run has ended: it is not one a new wait can be waiting for, unless
+	// --last asks for it.
+	if out, code := wtOut(t, dir, gate, "sync", "wait", tmp, "--timeout", "1s"); code != 1 || !strings.Contains(out, "no run took a lock") {
 		t.Fatalf("wait after the end exited %d:\n%s", code, out)
+	}
+	if out, code := wtOut(t, dir, gate, "sync", "wait", tmp, "--last"); code != 0 {
+		t.Fatalf("wait --last after the end exited %d:\n%s", code, out)
 	}
 }
 
@@ -394,7 +399,7 @@ func TestSyncWaitAfterAnInterruptedRun(t *testing.T) {
 	if got, want := read(t, logs[0]), run.out.String(); got != want {
 		t.Errorf("log is not what the run printed\nlog:\n%s\nrun:\n%s", got, want)
 	}
-	out, code := wtOut(t, dir, gate, "sync", "wait", tmp)
+	out, code := wtOut(t, dir, gate, "sync", "wait", tmp, "--last")
 	if code != 130 {
 		t.Fatalf("wait exited %d:\n%s", code, out)
 	}
