@@ -82,7 +82,7 @@ func (r *Record) recordedDir() string {
 	return filepath.Dir(r.Checkout.Quarantined)
 }
 
-// Relink writes the checkout's .git, wherever the checkout is now, to name
+// relink writes the checkout's .git, wherever the checkout is now, to name
 // the admin dir wherever it is now: the quarantined one while quarantined,
 // so a new worktree that takes the id is never the one git in the
 // quarantine works on, and the original .git file once back.
