@@ -267,12 +267,12 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
 
 ### A stack run (`--stack`)
 
-1. **Read the line.** `readLine` (`synccmd/stack.go`) calls `wtsync.ReadLine`
-   (`internal/wtsync/stack_line.go`): every local branch whose tip is on the
-   line, or the `--layer` names and patterns, minus backup names; without
-   `--layer`, `skipStrays` moves to Skipped a branch with no commits of its own
-   that has uncommitted changes in another worktree. `readSides` adds the side
-   branches (`wtsync.ReadSides`).
+1. **Read the line.** `syncrun.ReadLine` (`syncrun/line.go`) calls
+   `wtsync.ReadLine` (`internal/wtsync/stack_line.go`): every local branch
+   whose tip is on the line, or the `--layer` names and patterns, minus backup
+   names; without `--layer`, `SkipStrays` moves to Skipped a branch with no
+   commits of its own that has uncommitted changes in another worktree.
+   `readSides` adds the side branches (`wtsync.ReadSides`).
 2. **Plan.** `RunPlan.readStack` reads each layer's holder
    (`syncrun.ReadHolders` → `wtsync.ReadHolder`), builds the `syncrun.Stack`
    (`StackOf`, `SetSides`), the context gaps a fold would open, and prints it

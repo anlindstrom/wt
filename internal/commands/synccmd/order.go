@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
+	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/repo"
@@ -166,7 +167,7 @@ func writeOrder(ctx *kit.Context, work string, opts OrderOptions, res *orderResu
 	// the old tip is a layer.
 	with, err := wtsync.ReadLineAt(main, wt.Branch, commit, trunkSHA, nil, backupPatterns(ctx))
 	if err == nil {
-		with, err = skipStrays(ctx, with)
+		with, err = syncrun.SkipStrays(ctx, with)
 	}
 	if err != nil {
 		return none, err
