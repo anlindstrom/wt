@@ -143,7 +143,10 @@ type SyncParticipant struct {
 	SafetyRef   *string        `json:"safetyRef"`
 	Deferred    []DeferredStep `json:"deferred"`
 	UndoCommand []string       `json:"undoCommand"`
-	PlanFile    *string        `json:"planFile"`
+	// OwedStepsCommand runs the deferred steps a fold of a line with no
+	// layer left owed; null otherwise.
+	OwedStepsCommand []string `json:"owedStepsCommand"`
+	PlanFile         *string  `json:"planFile"`
 	// Checked is how many replayed commits the each_commit checks ran at.
 	Checked int `json:"checked"`
 	// EachCommit is where the run's each_commit checks ran: all, tips, off.

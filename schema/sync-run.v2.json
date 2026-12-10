@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json",
-  "x-version": "2.5.0",
+  "x-version": "2.6.0",
   "title": "wt sync rebase|resume|undo|steps|push --json",
   "description": "What a wt sync rebase, resume, undo, steps or push did. Printed by `wt sync rebase [<work>...] --json`, `wt sync resume <work> --json`, `wt sync undo <work> --json`, `wt sync steps <work> --json` and `wt sync push <work> --stack --json` on one line, as the only thing on stdout, also when a handled SIGINT or SIGTERM ends it. By default a summary (detail): some arrays hold only the rows that need attention, and stack.counts counts every row; --full prints every row. Schema 2: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
@@ -72,7 +72,7 @@
     },
     "participant": {
       "type": "object",
-      "required": ["work", "branch", "path", "result", "reason", "before", "after", "failedSteps", "recovery", "pushCommand", "pushed", "noPushReason", "fixCommand", "safetyRef", "deferred", "undoCommand", "planFile", "ownRemoteSync", "layers", "checked", "eachCommit", "checkFailed", "rechecked", "stack", "fold", "layerSteps", "emptied", "testsOnly", "adopted", "timings", "droppedRecord"],
+      "required": ["work", "branch", "path", "result", "reason", "before", "after", "failedSteps", "recovery", "pushCommand", "pushed", "noPushReason", "fixCommand", "safetyRef", "deferred", "undoCommand", "owedStepsCommand", "planFile", "ownRemoteSync", "layers", "checked", "eachCommit", "checkFailed", "rechecked", "stack", "fold", "layerSteps", "emptied", "testsOnly", "adopted", "timings", "droppedRecord"],
       "properties": {
         "work": { "type": "string", "description": "The work name, as wt list prints it."  },
         "branch": { "type": "string", "description": "The worktree's branch."  },
@@ -106,6 +106,7 @@
           }
         },
         "undoCommand": { "$ref": "#/$defs/argvOrNull", "description": "What puts it back where the run found it, as an argv; null when there is nothing to undo. For example [\"wt\", \"sync\", \"undo\", work]." },
+        "owedStepsCommand": { "$ref": "#/$defs/argvOrNull", "description": "Since 2.6.0: for a --stack run or resume of a line with no layer branch that left deferred steps owed, the command that runs them, as an argv: wt sync steps <work> (without --stack, which needs a layer), with --all when the run could not read the branch it left. Null for every other run." },
         "planFile": { "type": ["string", "null"], "description": "For handedOver: the plan file saying what is yours." },
         "layers": { "type": "array", "items": { "$ref": "#/$defs/layerBranch" }, "description": "Since sync-run 1.15.0: the branches in no worktree on this participant's line, bottom first, that the run moved with its rebase or left, and why. Empty when there are none, and for a participant the run did not rebase." },
         "ownRemoteSync": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/ownRemoteSync" }], "description": "Since 1.2.0. Always an object from wt sync rebase; always null from resume and undo, which do not check: the check ran when the run started." },

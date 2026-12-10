@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/jsonout"
@@ -38,6 +39,9 @@ type FinishInput struct {
 	// rebase's own. It prints what it has to say itself. Nil when the caller
 	// has none.
 	Adopt func() []wtsync.LayerStep
+	// StepsCommand runs what the run leaves owed of its deferred steps, for a
+	// caller whose run line does not name it; nil for the others.
+	StepsCommand []string
 	// Complete builds CompleteRun's input. It is asked only once the
 	// tracker says rebased.
 	Complete func() CompleteInput
@@ -131,13 +135,36 @@ func Finish(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTracker,
 		printReplayReport(w, res)
 	}
 	PrintUnchecked(w, res.Unchecked)
+	stepsCommand := owedStepsCommand(w, ctx.Repo.MainRoot, in)
 	owed = append(owed, tipOwed...)
 	j.SetSync(in.Branch, func(p *SyncParticipant) {
 		p.SafetyRef, p.UndoCommand, p.Deferred = jsonout.Strp(res.Safety.Ref), UndoCommand(in.Work), DeferredSteps(ran)
 		p.LayerSteps = LayerStepsOf(res.LayerSteps)
+		p.OwedStepsCommand = stepsCommand
 		if !restored {
 			setReplayReport(p, res)
 		}
 	})
 	return FinishOutcome{Head: head, Ran: ran, Err: cerr, Restored: restored, StackFailure: stackFailure, Owed: owed, OwedFailures: owedBy(in.Work, owed)}
+}
+
+// StepsCommand is the argv that runs what work was left owed.
+func StepsCommand(work string) []string { return []string{"wt", "sync", "steps", work} }
+
+// owedStepsCommand is in.StepsCommand when the record of owed steps has any
+// for the branch, with --all for an unfinished record, and says so.
+func owedStepsCommand(w io.Writer, mainRoot string, in FinishInput) []string {
+	if in.StepsCommand == nil {
+		return nil
+	}
+	o, err := wtsync.ReadOwed(mainRoot, in.Branch)
+	if err != nil || o == nil {
+		return nil
+	}
+	command := in.StepsCommand
+	if o.Unfinished {
+		command = append(slices.Clone(command), "--all")
+	}
+	fmt.Fprintf(w, "  ↻ owed steps: %s runs them\n", strings.Join(command, " "))
+	return command
 }

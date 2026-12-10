@@ -1737,10 +1737,14 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 	if r.opts.Stack != nil && r.opts.Steps != nil {
 		owing = syncrun.ReadOwing(ctx, w, p.work, b, p.foundTip(res))
 	}
+	var stepsCommand []string
+	if r.opts.Stack != nil && len(r.line.Layers) == 0 {
+		stepsCommand = syncrun.StepsCommand(p.work)
+	}
 	out := syncrun.Finish(ctx, w, r.cfg, r.tracker, j, syncrun.FinishInput{
 		Owing: owing,
 		Work:  p.work, Path: p.wt.Path, Branch: b, Epoch: r.epoch, Onto: onto, Res: res,
-		Headline: line, Layered: r.opts.Stack != nil,
+		Headline: line, Layered: r.opts.Stack != nil, StepsCommand: stepsCommand,
 		Complete: func() syncrun.CompleteInput {
 			// What the deferred steps compare and the undo line names is the tip
 			// the run found, the commits a fast-forward brought included.

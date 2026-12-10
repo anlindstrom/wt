@@ -443,11 +443,15 @@ lock pass:
 - a `move!` commit;
 - an `order!` commit beside a `fixup!`, `squash!` or `amend!` commit, as on a
   stack: fold those first, then write the reorder with `wt sync order`;
-- a step with `fold: owner`;
 - `--onto` and `--upstream`: fold first, then `wt sync rebase <work> --onto <ref>`;
 - a branch behind or diverged from its own remote, as on a stack
   (`--allow-diverged` folds a diverged one);
 - `--edit` and `wt sync steps --stack`, which need a layer.
+
+A step with `fold: owner`, with or without `each: layer`, takes the whole line
+as one layer: its output goes into the last commit of the line that changed one
+of its `paths`. One left owed is run by `wt sync steps <work>`, which the run
+and its `--json` (`owedStepsCommand`) name.
 
 The command a look prints is promised for the line it looked at. A layer branch
 added between the look and the run makes it an ordinary stack run, which moves
@@ -855,8 +859,8 @@ output as a commit of its own at its tip, with the `commit` message; with no
 `each: layer` step commits its output that way at every layer. `fold: owner`
 without `each: layer` takes everything the rebase replayed as one layer; a
 `--stack` run refuses it before anything moves, since it would rewrite
-commits under the layers' markers. On a line with no layer branch a fold refuses
-any `fold: owner` step, with or without `each: layer`.
+commits under the layers' markers. A line with no layer branch has no marker,
+so a fold of it takes such a step.
 
 A step that fails at a layer, changes a tracked file outside its `paths`, or
 whose fold is not proved is owed at that layer and every layer above, where

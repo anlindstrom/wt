@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-10 18:55 — a fold of a plain branch runs fold: owner steps
+
+`wt sync rebase <work> --stack --autosquash` no longer refuses a branch with no layer branches because
+trunk declares a `fold: owner` step. The step runs over the whole line, and an owed one names
+`wt sync steps <work>`.
+
 ## 2026-12-10 18:40 — wt up moves a stacked branch with nothing of its own
 
 With `--onto` a branch other than trunk, a branch with no commits of its own that is behind it is now

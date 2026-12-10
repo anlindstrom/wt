@@ -257,8 +257,6 @@ func TestLayerlessFoldRefusals(t *testing.T) {
 	}{
 		"no marker":              {yaml: need, why: "nothing to fold on tmp/line"},
 		"move":                   {yaml: need, subject: "move! feat: x", fixups: true, why: "a move! commit on a line with no layer branch"},
-		"owner":                  {yaml: need + "  - run: 'true'\n    fold: owner\n    paths: [parse.txt]\n", fixups: true, why: "has fold: owner, which a fold"},
-		"owner, each layer":      {yaml: need + "  - run: 'true'\n    fold: owner\n    each: layer\n    paths: [parse.txt]\n", fixups: true, why: "has fold: owner, which a fold"},
 		"onto":                   {yaml: need, fixups: true, why: "does not take --onto", flags: []string{"--onto", "main"}},
 		"onto with a move":       {yaml: need, subject: "move! feat: x", fixups: true, why: "does not take --onto", flags: []string{"--onto", "main"}},
 		"onto, nothing to fold ": {yaml: need, why: "does not take --onto", flags: []string{"--onto", "main"}},
@@ -361,20 +359,6 @@ func TestLayerlessMoveOwnershipAdvice(t *testing.T) {
 	out, _ := wtRun("sync", "owner", "retry.txt:1-1", "--into", "HEAD~10")
 	if strings.Contains(out, "--each-commit=targets") || !strings.Contains(out, "a move! commit on a line with no layer branch") {
 		t.Errorf("%s", out)
-	}
-}
-
-// The fold: owner refusal's remedy leaves a declaration the fold takes.
-func TestLayerlessFoldOwnerRemedy(t *testing.T) {
-	l := layerless(t, "defer:\n  - run: 'true'\n    fold: owner\n    paths: [parse.txt]\n", true)
-	out, err := wtRun("sync", "rebase", work, "--stack", "--autosquash", "--yes")
-	if err == nil || !strings.Contains(out, "take fold: owner out of that step") {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	testkit.WriteFile(t, l.Main, ".wt-sync.yaml", "defer:\n  - run: 'true'\n    paths: [parse.txt]\n")
-	testkit.GitIn(t, l.Main, "commit", "-q", "--no-verify", "-am", "chore: drop fold owner")
-	if out, err = wtRun("sync", "rebase", work, "--stack", "--autosquash", "--no-push", "--yes"); err != nil {
-		t.Fatal(out)
 	}
 }
 

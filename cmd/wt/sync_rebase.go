@@ -268,11 +268,12 @@ func newSyncRebaseCmd() *cobra.Command {
 			"check runs at each target with its fixups folded in. The line's content\n" +
 			"must come out the same outside the per-layer steps' paths, or no layer moves.\n" +
 			"A line with no layer branch folds the same way: only <work>'s branch moves\n" +
-			"(and its side branches), with --stack naming the line. It takes no --onto, no\n" +
-			"move! commit and no fold: owner step, and a line with nothing to fold is\n" +
-			"refused; its order! commits reorder it. The look's command promises the\n" +
-			"same line it looked at: a layer added meanwhile makes the run an ordinary\n" +
-			"stack run, except that a reorder's --expect token refuses it.\n" +
+			"(and its side branches), with --stack naming the line. It takes no --onto and\n" +
+			"no move! commit, and a line with nothing to fold is refused; its order!\n" +
+			"commits reorder it. A fold: owner step takes the whole line as one layer,\n" +
+			"and what it leaves owed wt sync steps <work> runs. The look's command\n" +
+			"promises the same line it looked at: a layer added meanwhile makes the run\n" +
+			"an ordinary stack run, except that a reorder's --expect token refuses it.\n" +
 			"--autosquash alone folds in place: a check whose script the replayed tree\n" +
 			"predates is not run there, and is owed. --stack --autosquash --onto <ref>\n" +
 			"folds and rebases onto <ref> (trunk: main) in one run, so the checks run with\n" +

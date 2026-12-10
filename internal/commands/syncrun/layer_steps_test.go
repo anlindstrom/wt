@@ -1,7 +1,9 @@
 package syncrun
 
 import (
+	"io"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/anlindstrom/wt/internal/gittest"
@@ -57,5 +59,10 @@ func TestRecordOwedWithNoTipKeepsNoBase(t *testing.T) {
 	owed, err := wtsync.ReadOwed(dir, "b")
 	if err != nil || owed == nil || owed.Base != "" || !owed.Unfinished {
 		t.Fatalf("owed %+v %v, want no base and unfinished", owed, err)
+	}
+	// wt sync steps refuses such a record without --all, so the run names it.
+	got := owedStepsCommand(io.Discard, dir, FinishInput{Branch: "b", StepsCommand: StepsCommand("w")})
+	if !slices.Equal(got, []string{"wt", "sync", "steps", "w", "--all"}) {
+		t.Errorf("the command is %q", got)
 	}
 }
