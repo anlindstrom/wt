@@ -1,6 +1,8 @@
 package wtsync
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"slices"
 	"strings"
@@ -249,15 +251,16 @@ func (w *foldWatch) confirmedAt(list []seqCommand, i int) bool {
 
 // look reads the sequencer's lists and counts the folds it has run, and
 // notes the ones it will have run when the rebase wt drives ends. A list that
-// cannot be read counts nothing.
+// is not there counts nothing: the rebase has gone on to its end. One that
+// cannot be read is an error.
 func (w *foldWatch) look(wtPath string) error {
 	done, err := readSequencerList(wtPath, "done")
 	if err != nil {
-		return nil
+		return listGone(err)
 	}
 	todo, err := readSequencerList(wtPath, "git-rebase-todo")
 	if err != nil {
-		return nil
+		return listGone(err)
 	}
 	w.seen, w.seenLast = rawDone(wtPath)
 	w.part(partedFolds(wtPath)...)
@@ -283,6 +286,15 @@ func (w *foldWatch) look(wtPath string) error {
 	return nil
 }
 
+// listGone is nil for the error of a sequencer list that is not there, and
+// err for any other.
+func listGone(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 // settle counts what the rebase carried out to its end.
 func (w *foldWatch) settle() {
 	for _, id := range w.inFlight {
@@ -302,7 +314,7 @@ func startAt(wtPath string, plan *ReplayPlan) (*foldWatch, error) {
 	w.floor, w.parted = plan.Floor, slices.Clone(plan.Parted)
 	done, err := readSequencerList(wtPath, "done")
 	if err != nil {
-		return w, nil
+		return w, listGone(err)
 	}
 	if n, last := rawDone(wtPath); n != plan.Seen || last != plan.SeenLast {
 		// The rebase is not where wt left it: a person moved it, and

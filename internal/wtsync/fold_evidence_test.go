@@ -264,3 +264,25 @@ func busyNo(dir string) bool {
 	busy, err := RebaseInProgress(dir)
 	return err != nil || !busy
 }
+
+// A list that is there and cannot be read is an error: counting nothing, the
+// watch would keep what it saw at the stop before and count it at the end.
+func TestAWatchFailsOnAListItCannotRead(t *testing.T) {
+	t.Parallel()
+	dir, _, _, plan := foldRepo(t, true, false, false)
+	w := watchAt(t, dir, plan)
+	sequencer, err := rebaseDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := filepath.Join(sequencer, "done")
+	if err := os.Rename(done, done+".was"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(done, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.look(dir); err == nil {
+		t.Fatal("look read a done list that is a directory")
+	}
+}
