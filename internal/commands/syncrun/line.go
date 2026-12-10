@@ -3,6 +3,7 @@ package syncrun
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/wtsync"
@@ -41,7 +42,7 @@ func SkipStrays(ctx *kit.Context, line wtsync.Line) (wtsync.Line, error) {
 	dirty := map[string]string{}
 	stays := map[string]bool{line.Head: true}
 	for _, l := range line.Layers {
-		h := wtsync.ReadHolder(l.Branch, worktrees, nil, nil, nil)
+		h := wtsync.ReadHolder(l.Branch, worktrees, nil, nil, nil, time.Now())
 		if h.State == wtsync.HolderDirty && h.Path != top.Path {
 			dirty[l.Branch] = h.Path
 			continue

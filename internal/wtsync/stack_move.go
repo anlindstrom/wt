@@ -29,6 +29,8 @@ const (
 	HolderUnknown  = "unknown"  // where it stands could not be read
 	// HolderBisecting is a branch a bisect in another worktree started from.
 	HolderBisecting = "bisecting"
+	// HolderLocked is a worktree another run's live lock holds.
+	HolderLocked = "locked"
 )
 
 // LayerHolder is where a layer branch is checked out and what holds it.
@@ -85,10 +87,10 @@ func (h LayerHolder) Forcible() bool { return h.State == HolderIdle || h.State =
 func (h LayerHolder) Holds() bool { return h.State != HolderNone && h.State != HolderClean }
 
 // ReadHolder reads where branch is checked out among worktrees and what
-// holds it: a rebase, tracked changes, a busy session, a process working
-// in it (scan; scanErr is why there is none), an idle session, in that
-// order. What cannot be read holds it.
-func ReadHolder(branch string, worktrees []repo.Worktree, listed []agents.Agent, scan *agents.ProcessScan, scanErr error) LayerHolder {
+// holds it: a rebase, tracked changes, another run's lock that is live at
+// now, a busy session, a process working in it (scan; scanErr is why there is
+// none), an idle session, in that order. What cannot be read holds it.
+func ReadHolder(branch string, worktrees []repo.Worktree, listed []agents.Agent, scan *agents.ProcessScan, scanErr error, now time.Time) LayerHolder {
 	h := LayerHolder{Branch: branch, State: HolderNone}
 	use, ok := repo.Worktrees(worktrees).Users()[branch]
 	if !ok {
@@ -104,7 +106,19 @@ func ReadHolder(branch string, worktrees []repo.Worktree, listed []agents.Agent,
 		h.State, h.Detail = HolderUnknown, err.Error()
 		return h
 	}
-	return holderAt(h, gitDir, listed, scan, scanErr)
+	h = holderAt(h, gitDir, listed, scan, scanErr)
+	switch h.State {
+	case HolderUnknown, HolderRebasing, HolderDirty:
+		return h
+	}
+	var held *LockHeld
+	switch err := Held(gitDir, now); {
+	case errors.As(err, &held):
+		return LayerHolder{Branch: h.Branch, Path: h.Path, State: HolderLocked, Detail: held.Error()}
+	case err != nil:
+		return LayerHolder{Branch: h.Branch, Path: h.Path, State: HolderUnknown, Detail: "its lock could not be read: " + err.Error()}
+	}
+	return h
 }
 
 // heldBy is the holder state of a branch an operation in another worktree

@@ -84,7 +84,7 @@ func (r *RunPlan) readStack() error {
 	if err != nil {
 		return err
 	}
-	holders, err := syncrun.ReadHolders(r.ctx, line, listed)
+	holders, err := syncrun.ReadHolders(r.ctx, line, listed, r.opts.Clock())
 	if err != nil {
 		return err
 	}
@@ -93,7 +93,7 @@ func (r *RunPlan) readStack() error {
 		if r.sides, err = readSides(r.ctx, line, r.trunkSHA, r.target); err != nil {
 			return fmt.Errorf("the branches off the line of %s could not be read: %w; --no-side-branches leaves them out", r.parts[b].work, err)
 		}
-		sideHolders, err := syncrun.ReadSideHolders(r.ctx, r.sides, listed)
+		sideHolders, err := syncrun.ReadSideHolders(r.ctx, r.sides, listed, r.opts.Clock())
 		if err != nil {
 			return err
 		}

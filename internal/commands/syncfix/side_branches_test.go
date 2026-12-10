@@ -2,11 +2,14 @@ package syncfix
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
@@ -43,6 +46,29 @@ func sidesOf(s *syncrun.Stack) map[string]syncrun.StackSide {
 		out[x.Branch] = x
 	}
 	return out
+}
+
+// lookedSides is the side branches of the line as the look of it lists them.
+func lookedSides(t *testing.T, ctx *kit.Context) map[string]syncrun.StackSide {
+	t.Helper()
+	return sidesOf(synccmdtest.OverviewJSONWith(t, ctx, synccmd.SyncOptions{NoFetch: true, Stack: &synccmd.StackLook{Work: gittest.StackTmp}}).Stack)
+}
+
+// wantAsLooked fails for a side branch the run did not treat as looked said
+// it would: moved where the look carries it, held where it does not.
+func wantAsLooked(t *testing.T, looked, ran map[string]syncrun.StackSide, human string) {
+	t.Helper()
+	if len(looked) != len(ran) {
+		t.Errorf("the look lists %d side branches, the run %d", len(looked), len(ran))
+	}
+	for _, b := range slices.Sorted(maps.Keys(ran)) {
+		if l, x := looked[b], ran[b]; l.Carry != (deref(x.Result) == wtsync.MoveMoved) {
+			t.Errorf("%s: the look said carry %v (%s), the run came to %s (%s)", b, l.Carry, deref(l.Left), deref(x.Result), deref(x.Held))
+		}
+	}
+	if t.Failed() {
+		t.Log(human)
+	}
 }
 
 // commitWith is the commit of from..to whose subject is subject, "" for none.

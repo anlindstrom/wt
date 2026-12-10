@@ -222,3 +222,31 @@ func TestFoldLookRefusesAnUnresolvedFixup(t *testing.T) {
 		t.Error("a refused run moved the line")
 	}
 }
+
+// A layer whose worktree another run has locked is held by the run, clean as
+// it is: the look names it held, in the run's words, and promises it no move.
+func TestFoldLookHoldsALayerAnotherRunHasLocked(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	ctx, tmp := lowLine(t)
+	main := ctx.Repo.MainRoot
+	low1 := filepath.Join(filepath.Dir(tmp), "low1")
+	testkit.GitIn(t, main, "worktree", "add", "-q", low1, "low1")
+	holdLock(t, low1)
+	fold := synccmdtest.OverviewJSONWith(t, ctx, summaryLook()).Fold
+	if len(fold.Held) != 1 || fold.Held[0].Branch != "low1" || len(fold.Repointed) != 0 {
+		t.Fatalf("the look holds %+v and re-points %v, want low1 held", fold.Held, fold.Repointed)
+	}
+	old := testkit.GitOut(t, main, "rev-parse", "low1")
+	res, human, err := synccmdtest.StackRun(t, ctx, "tmp/low", foldRun())
+	if err == nil || !strings.Contains(err.Error(), "1 layer held") {
+		t.Fatalf("err %v, want the held layer\n%s", err, human)
+	}
+	layers := synccmdtest.Participant(t, res, "tmp/low").Stack.Layers
+	if len(layers) != 1 || layers[0].Held == nil || *layers[0].Held != fold.Held[0].Why {
+		t.Errorf("the run holds %+v, the look said %q\n%s", layers, fold.Held[0].Why, human)
+	}
+	if testkit.GitOut(t, main, "rev-parse", "low1") != old {
+		t.Errorf("the run moved a locked layer\n%s", human)
+	}
+}

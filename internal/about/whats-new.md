@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 21:50 — the look sees another run's lock on a layer's worktree
+
+A layer or side branch whose worktree another run has locked is held by a run. `wt sync <work> --stack` now
+shows it as `locked` and lists it as held; before, the look said it would be re-pointed or carried, and the
+run then held it and ended "not completed". In `--json` the state is `locked`.
+
 ## 2026-12-10 21:30 — the fold look no longer calls a layer unchanged where an owed step may move it
 
 `wt sync <work> --stack --autosquash` listed a layer below every fixup's target as unchanged even when the

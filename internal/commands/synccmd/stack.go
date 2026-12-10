@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -80,7 +81,7 @@ func stackLookAt(ctx *kit.Context, base, trunkSHA string, cfg *wtsync.Config, ta
 	if err != nil {
 		return looked, err
 	}
-	holders, err := syncrun.ReadHolders(ctx, line, listed)
+	holders, err := syncrun.ReadHolders(ctx, line, listed, time.Now())
 	if err != nil {
 		return looked, err
 	}
@@ -97,7 +98,7 @@ func stackLookAt(ctx *kit.Context, base, trunkSHA string, cfg *wtsync.Config, ta
 		if err != nil {
 			return looked, err
 		}
-		sideHolders, err := syncrun.ReadSideHolders(ctx, sides, listed)
+		sideHolders, err := syncrun.ReadSideHolders(ctx, sides, listed, time.Now())
 		if err != nil {
 			return looked, err
 		}

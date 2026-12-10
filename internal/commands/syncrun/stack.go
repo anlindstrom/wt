@@ -432,12 +432,12 @@ func SetSides(s *Stack, sides []wtsync.SideBranch, holders []wtsync.LayerHolder,
 
 // ReadSideHolders reads what holds each of sides, as ReadHolders does for
 // the layers.
-func ReadSideHolders(ctx *kit.Context, sides []wtsync.SideBranch, listed []agents.Agent) ([]wtsync.LayerHolder, error) {
+func ReadSideHolders(ctx *kit.Context, sides []wtsync.SideBranch, listed []agents.Agent, now time.Time) ([]wtsync.LayerHolder, error) {
 	branches := make([]string, len(sides))
 	for i, x := range sides {
 		branches[i] = x.Branch
 	}
-	return readHolders(ctx, branches, listed)
+	return readHolders(ctx, branches, listed, now)
 }
 
 // ContextGaps is, for a fold of line read in dir, its worktree, under the
@@ -496,18 +496,19 @@ func GapsJSON(gaps []wtsync.ContextGap) []StackContextGap {
 }
 
 // ReadHolders reads what holds each layer of line: its worktree, and in it
-// tracked changes, a rebase, a session or a process.
-func ReadHolders(ctx *kit.Context, line wtsync.Line, listed []agents.Agent) ([]wtsync.LayerHolder, error) {
+// tracked changes, a rebase, another run's lock that is live at now, a
+// session or a process.
+func ReadHolders(ctx *kit.Context, line wtsync.Line, listed []agents.Agent, now time.Time) ([]wtsync.LayerHolder, error) {
 	branches := make([]string, len(line.Layers))
 	for i, l := range line.Layers {
 		branches[i] = l.Branch
 	}
-	return readHolders(ctx, branches, listed)
+	return readHolders(ctx, branches, listed, now)
 }
 
 // readHolders reads what holds each of branches, in their order. The
 // processes are scanned once, and only when a branch has a worktree.
-func readHolders(ctx *kit.Context, branches []string, listed []agents.Agent) ([]wtsync.LayerHolder, error) {
+func readHolders(ctx *kit.Context, branches []string, listed []agents.Agent, now time.Time) ([]wtsync.LayerHolder, error) {
 	worktrees, err := ctx.Repo.Worktrees()
 	if err != nil {
 		return nil, err
@@ -522,7 +523,7 @@ func readHolders(ctx *kit.Context, branches []string, listed []agents.Agent) ([]
 	}
 	holders := make([]wtsync.LayerHolder, len(branches))
 	for i, b := range branches {
-		holders[i] = wtsync.ReadHolder(b, worktrees, listed, scan, scanErr)
+		holders[i] = wtsync.ReadHolder(b, worktrees, listed, scan, scanErr, now)
 	}
 	return holders, nil
 }
