@@ -2000,9 +2000,10 @@ func todoCommits(wtPath string) ([]string, error) {
 				id = f[2]
 			}
 			sha, err := gitEnv(wtPath, nil, nil, "rev-parse", "--verify", "--quiet", id+"^{commit}")
-			if err == nil && sha != "" {
-				out = append(out, sha)
+			if err != nil {
+				return nil, fmt.Errorf("the rebase's list names %s, which is no commit here: %w", id, err)
 			}
+			out = append(out, sha)
 		}
 	}
 	return out, nil
