@@ -100,8 +100,11 @@ type GraphOverlap struct {
 // Assessment is everything wt sync knows about one worktree, computed with
 // nothing touched.
 type Assessment struct {
-	Path      string
-	Branch    string
+	Path   string
+	Branch string
+	// Tip is the branch's commit, read before anything else is read of the
+	// branch: a branch at another commit is not the one assessed.
+	Tip       string
 	Class     Class
 	Behind    int
 	Ahead     int
@@ -249,6 +252,10 @@ func AssessTo(mainRoot string, t Target, cfg *Config, wt repo.Worktree, listed [
 		if why != "" {
 			a.Own.Why = why
 		}
+	}
+	if a.Tip, err = gitEnv(mainRoot, nil, nil, "rev-parse", "--verify", "refs/heads/"+wt.Branch); err != nil {
+		a.Err = fmt.Errorf("tip: %w", err)
+		return a
 	}
 	// What the run rebases: the branch, or the commit it is fast-forwarded
 	// to first.

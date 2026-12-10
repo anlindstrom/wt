@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-10 19:40 — a run refuses a branch that moved after it was assessed
+
+`wt sync rebase`, `wt up` and `wt sync` refuse a branch that got a commit between the row the run
+printed for it and the run's lock: "changed since triage: <branch> moved". Before, the run rebased
+the new tip under the old row's counts and verdict, so `wt up` could meet a conflict it had ruled out.
+
 ## 2026-12-10 19:25 — wt sync undo resets only the branch it means
 
 `wt sync undo` reads the worktrees again once it holds their locks and undoes nothing when a branch

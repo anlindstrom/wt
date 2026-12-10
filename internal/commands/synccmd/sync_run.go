@@ -1170,6 +1170,17 @@ func (r *RunPlan) lockAll() error {
 			r.refuseStack(b, p.work+": changed since triage: tracked changes")
 			continue
 		}
+		switch tip, there, err := r.ctx.Repo.ResolveRef("refs/heads/" + b); {
+		case err != nil:
+			r.refuseStack(b, p.work+": changed since triage: could not check: "+git.Reason(err))
+			continue
+		case !there:
+			r.refuseStack(b, fmt.Sprintf("%s: changed since triage: %s is gone", p.work, b))
+			continue
+		case tip != p.a.Tip:
+			r.refuseStack(b, fmt.Sprintf("%s: changed since triage: %s moved (%s then, %s now)", p.work, b, git.ShortID(p.a.Tip, 7), git.ShortID(tip, 7)))
+			continue
+		}
 		if why := syncrun.SessionsChanged(p.a.Sessions, stand.Sessions); why != "" && !r.opts.Force {
 			r.refuseStack(b, p.work+": changed since triage: "+why)
 			continue

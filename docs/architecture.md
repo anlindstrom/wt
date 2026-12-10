@@ -181,7 +181,9 @@ leaves out.
    `selectBranches`, `readStack`, `readOwed`;
 4. `triage` asks the one question (idle sessions, more than one worktree);
 5. `lockAll` takes `wt-sync.lock` in the git dir of every worktree the run
-   rebases (local trunk's fast-forward in step 2 is not under it);
+   rebases (local trunk's fast-forward in step 2 is not under it) and
+   refuses one that changed since triage, a branch no longer at the tip it
+   was assessed at (`Assessment.Tip`) among them;
 6. `rebaseOne` per branch: `syncrun.TrackedRebase` around `wtsync.Rebase`,
    timings reported by `syncrun.ReportTimings`;
 7. the follow-ups, the counts line, and `syncrun.OfferPush`.
