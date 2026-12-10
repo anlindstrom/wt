@@ -508,7 +508,7 @@ func (r *RunPlan) run(works []string) error {
 	}
 	// A --stack run pushes the line's moved layers and the line's own branch
 	// in one atomic push per remote; OfferPush takes what is left.
-	unlock := r.stack.HoldLine(opts.Push)
+	unlock := r.stack.HoldLine(opts.Push, opts.Clock())
 	defer unlock()
 	left, leftMode, pushed, pushFailed := syncrun.PushStack(r.ctx, w, opts.Push, opts.PushOptions, r.stack, r.Pushable)
 	// What it left unpushed is kept, with its leases, for wt sync push --stack.

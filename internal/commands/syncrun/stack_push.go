@@ -312,16 +312,16 @@ func sourcesAt(ctx *kit.Context, items []stackItem) string {
 
 // HoldLine takes the lock of the line's worktree, which a run holds from the
 // last reading of its push to the settling of its record, so that no undo or
-// other run comes between. It returns what lets the lock go. A lock it cannot
-// take refuses the push.
-func (s *Stack) HoldLine(mode PushMode) func() {
+// other run comes between, taken at now. It returns what lets the lock go. A
+// lock it cannot take refuses the push.
+func (s *Stack) HoldLine(mode PushMode, now time.Time) func() {
 	if s == nil || mode == PushNever || !s.HasPush() || s.Top == nil || s.Top.Worktree == nil {
 		return func() {}
 	}
 	gitDir, err := wtsync.GitDir(*s.Top.Worktree)
 	var lock *wtsync.Lock
 	if err == nil {
-		lock, err = wtsync.Acquire(gitDir, time.Now())
+		lock, err = wtsync.Acquire(gitDir, now)
 	}
 	if err != nil {
 		s.declined = "the line's worktree could not be locked for the push (" + err.Error() + ")"
