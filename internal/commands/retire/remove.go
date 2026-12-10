@@ -1605,41 +1605,49 @@ func (p Plan) quarantine(ctx *kit.Context, w io.Writer, res *RemoveResult) (*qua
 	if err := ctx.Repo.LockWorktree(p.Path, quarantine.LockReason(dir)); err != nil {
 		err = fmt.Errorf("%s was not removed: git would not lock it: %s", p.Path, gitSaid(err))
 		_ = r.Set(quarantine.StepLock, quarantine.Failed, err)
+		if back := p.relock(ctx, w); back != "" {
+			err = fmt.Errorf("%w\n  not undone: %s", err, back)
+		}
 		return nil, err
+	}
+	// From here to the checkout's move nothing has moved: the lock and the
+	// pins are all a failure has to take back. The record stays, and a
+	// restore takes back what this could not.
+	unmoved := func(err error) error {
+		if quarantine.Stopped(err) {
+			return err
+		}
+		return p.takeBack(ctx, w, r, fmt.Errorf("%s was not removed: %w", p.Path, err))
 	}
 	// The lock is a file in the admin dir: on disk before it is journalled.
 	if err := quarantine.SyncDir(admin); err != nil {
 		_ = r.Set(quarantine.StepLock, quarantine.Failed, err)
-		return nil, err
+		return nil, unmoved(err)
 	}
 	if err := r.Set(quarantine.StepLock, quarantine.Done, nil); err != nil {
-		return nil, err
+		return nil, unmoved(err)
 	}
 
 	// Once the branch is deleted and the admin dir is out of the
 	// repository, nothing else may hold its commits: gc would take them.
 	if err := r.Set(quarantine.StepPin, quarantine.Running, nil); err != nil {
-		return nil, err
+		return nil, unmoved(err)
 	}
 	if err := r.Pin(ctx.Repo); err != nil {
 		_ = r.Set(quarantine.StepPin, quarantine.Failed, err)
-		return nil, fmt.Errorf("%s was not removed: %w", p.Path, err)
+		return nil, unmoved(err)
 	}
 	if err := r.Set(quarantine.StepPin, quarantine.Done, nil); err != nil {
-		return nil, err
+		return nil, unmoved(err)
 	}
 
 	if err := r.Set(quarantine.StepMoveCheckout, quarantine.Running, nil); err != nil {
-		return nil, err
+		return nil, unmoved(err)
 	}
 	if err := quarantine.Move(p.Path, r.Checkout.Quarantined, p.quarantineHooks); err != nil {
 		_ = r.Set(quarantine.StepMoveCheckout, quarantine.Failed, err)
 		if quarantine.Locate(r.Checkout) == quarantine.AtOriginal {
-			// Nothing moved: the lock and the pins are all there is to take
-			// back. The record stays; a restore finds nothing more to do.
-			_ = ctx.Repo.UnlockWorktree(p.Path)
-			_ = r.Unpin(ctx.Repo)
-			return nil, fmt.Errorf("%s was not removed: %w", p.Path, err)
+			return nil, unmoved(err)
 		}
 		// It moved and the rest failed: the lock stays, so no prune takes
 		// the registration of a checkout that is not at its path.
@@ -1697,6 +1705,70 @@ func (p Plan) quarantine(ctx *kit.Context, w io.Writer, res *RemoveResult) (*qua
 		return nil, err
 	}
 	return r, nil
+}
+
+// takeBack undoes a quarantine that failed with nothing moved: its lock off,
+// the lock it replaced back on, its pins deleted. What could not be undone
+// is added to failed, with the restore that finishes it.
+func (p Plan) takeBack(ctx *kit.Context, w io.Writer, r *quarantine.Record, failed error) error {
+	var left []string
+	unlocked := true
+	if err := ctx.Repo.UnlockWorktree(p.Path); err != nil {
+		// Read again what is there: an unlock also fails on a worktree
+		// that is no longer locked, and then the first lock is still owed.
+		switch now, rerr := p.lockNow(ctx); {
+		case rerr != nil:
+			unlocked = false
+			left = append(left, "its lock could not be taken off ("+gitSaid(err)+") or read ("+gitSaid(rerr)+")")
+		case !now.Locked:
+		case now.LockReason == quarantine.LockReason(p.Quarantine):
+			unlocked = false
+			left = append(left, "it is still locked for the quarantine ("+gitSaid(err)+")")
+		default:
+			// Somebody else's lock by now: not this run's to replace.
+			unlocked = false
+		}
+	}
+	if unlocked {
+		if back := p.relock(ctx, w); back != "" {
+			left = append(left, back)
+		}
+	}
+	if err := r.Unpin(ctx.Repo); err != nil {
+		left = append(left, "its pins are still there ("+err.Error()+")")
+	}
+	if len(left) == 0 {
+		return failed
+	}
+	return fmt.Errorf("%w\n  not undone: %s\n  wt restore %s takes the quarantine's lock and pins off",
+		failed, strings.Join(left, "; "), p.Quarantine)
+}
+
+// lockNow is git's record of the checkout as it is now, its lock above all.
+func (p Plan) lockNow(ctx *kit.Context) (repo.Worktree, error) {
+	worktrees, err := ctx.Repo.Worktrees()
+	if err != nil {
+		return repo.Worktree{}, err
+	}
+	wt, ok := worktrees.ByPath(p.Path)
+	if !ok {
+		return repo.Worktree{}, fmt.Errorf("git no longer lists %s", p.Path)
+	}
+	return wt, nil
+}
+
+// relock puts back, with its reason, the lock releaseLock took off a
+// checkout that then stayed, and says so. It returns what to tell the user
+// when git would not, "" otherwise.
+func (p Plan) relock(ctx *kit.Context, w io.Writer) string {
+	if !p.Locked {
+		return ""
+	}
+	if err := ctx.Repo.LockWorktree(p.Path, p.LockReason); err != nil {
+		return "the lock it had is released and could not be put back (" + gitSaid(err) + ")"
+	}
+	fmt.Fprintf(w, "- put the lock back: %s\n", p.LockHolder)
+	return ""
 }
 
 // listSessionsAgain lists the sessions once more, as the plan was given

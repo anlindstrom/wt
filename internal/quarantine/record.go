@@ -375,7 +375,25 @@ func (r *Record) save(point string) error {
 	if err := writeDurable(filepath.Join(r.Dir, FileName), data); err != nil {
 		return err
 	}
-	return r.hooks.afterSave(r, point)
+	if err := r.hooks.afterSave(r, point); err != nil {
+		return &stopped{err}
+	}
+	return nil
+}
+
+// stopped is a run a test's AfterSave hook ended.
+type stopped struct{ err error }
+
+func (e *stopped) Error() string { return e.err.Error() }
+func (e *stopped) Unwrap() error { return e.err }
+
+// Stopped reports a run that a test's AfterSave hook ended, as a crash at
+// that point would: its caller returns the error and undoes nothing, since
+// a crash would not have. Any other error from a save is a write that
+// failed.
+func Stopped(err error) bool {
+	var s *stopped
+	return errors.As(err, &s)
 }
 
 // marshal is the record as it is written: dir is the folder the removal

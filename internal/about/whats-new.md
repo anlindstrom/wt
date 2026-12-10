@@ -11,6 +11,13 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 19:56 — a failed --move-to says what it left behind
+
+When `wt remove --move-to` or `wt sweep --move-to` failed before the worktree moved, it took its
+own lock off without checking that worked, and dropped the lock the worktree had before. It now
+puts that lock back, and when its own lock or pins could not be taken off it says so and names the
+`wt restore` that finishes.
+
 ## 2026-12-10 19:51 — wt migrate lands where it says
 
 `wt migrate` into a destination that already existed as an empty folder put the worktree inside it,
