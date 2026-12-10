@@ -1330,7 +1330,7 @@ func (r *RunPlan) rebaseOne(b string) {
 	req.Timings = timed
 	r.opts.Journal.TrackTimings(b, timed)
 	res, rerr := syncrun.TrackedRebase(r.tracker, &syncrun.RebaseInFlight{Work: p.work, Path: p.wt.Path, Safety: wtsync.SafetyRef(b, r.epoch)}, func() (wtsync.Result, error) {
-		return wtsync.Rebase(r.ctx.Repo.MainRoot, r.cfg, req, r.w)
+		return rebase(r.ctx.Repo.MainRoot, r.cfg, req, r.w)
 	})
 	p.result = &res
 	defer syncrun.ReportTimings(r.w, r.opts.Journal, b, timed, false)

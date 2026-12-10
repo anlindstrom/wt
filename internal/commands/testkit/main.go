@@ -13,6 +13,12 @@ import (
 	"github.com/anlindstrom/wt/internal/gittest"
 )
 
+var afterTests []func() error
+
+// AfterTests adds a check of the whole run, made once every test has
+// finished: an error fails the package. Call it from the fakes of Main.
+func AfterTests(check func() error) { afterTests = append(afterTests, check) }
+
 // Main runs a command package's tests off the machine running them:
 // gittest.Isolate, XDG_CONFIG_HOME a directory of this run's own,
 // kit.FindGitHub "no gh here", kit.FindTmutil "no tmutil here" and
@@ -41,6 +47,12 @@ func Main(m *testing.M, fakes ...func()) {
 		fake()
 	}
 	code := m.Run()
+	for _, check := range afterTests {
+		if err := check(); err != nil {
+			fmt.Fprintln(os.Stderr, "FAIL:", err)
+			code = max(code, 1)
+		}
+	}
 	if err := os.RemoveAll(dir); err != nil {
 		fmt.Fprintln(os.Stderr, "testkit: leaked", dir+":", err)
 	}
