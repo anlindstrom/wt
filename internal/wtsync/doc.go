@@ -139,8 +139,8 @@
 // Used from outside: Safety, SafetyRef, WriteResult, Pin, Disown, Lock,
 // Acquire, TakeOver, ReadLock, HeldLocks, ProcessRunning, GitDir, State,
 // PlanPath, PlanHolders, RemovePlan, RenderPlan, WritePlanFile, WriteState,
-// ReadState, Owed, OwedStep, ReadOwed, WriteOwed, Undo, UndoBranches,
-// Restored, Doctor, DoctorOptions, Check, Way, HandoverWay, WayOut.
+// ReadState, Owed, OwedStep, ReadOwed, WriteOwed, MayCommitOwed, Undo,
+// UndoBranches, Restored, Doctor, DoctorOptions, Check, Way, HandoverWay, WayOut.
 //
 // # 6. Own remote
 //

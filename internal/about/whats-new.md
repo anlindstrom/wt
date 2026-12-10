@@ -11,6 +11,13 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 21:30 — the fold look no longer calls a layer unchanged where an owed step may move it
+
+`wt sync <work> --stack --autosquash` listed a layer below every fixup's target as unchanged even when the
+last run left a step owed there. The run runs that step, and one that commits moves the layer and the layers
+above it. The look now lists them under "may be re-pointed" (`fold.mayRepoint` in `--json`), also on a line
+with no fixup, where it said the fold changes nothing.
+
 ## 2026-12-10 21:22 — a --json run that could not print its result exits 1
 
 A run with `--json` that succeeded but could not write its result object (stdout closed, a full disk) exited 0

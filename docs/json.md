@@ -168,7 +168,7 @@ generating types from it:
 | `wt status --json` | [`schema/status.v1.json`](../schema/status.v1.json) | 1.12.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/status.v1.json` |
 | `wt sweep --yes --json` | [`schema/sweep.v1.json`](../schema/sweep.v1.json) | 1.5.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep.v1.json` |
 | `wt sweep --dry-run --json` | [`schema/sweep-plan.v1.json`](../schema/sweep-plan.v1.json) | 1.9.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep-plan.v1.json` |
-| `wt sync --json` | [`schema/sync.v1.json`](../schema/sync.v1.json) | 1.23.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync.v1.json` |
+| `wt sync --json` | [`schema/sync.v1.json`](../schema/sync.v1.json) | 1.24.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync.v1.json` |
 | `wt sync fixup --json` | [`schema/sync-fixup.v1.json`](../schema/sync-fixup.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-fixup.v1.json` |
 | `wt sync move --json` | [`schema/sync-move.v1.json`](../schema/sync-move.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-move.v1.json` |
 | `wt sync order --json` | [`schema/sync-order.v1.json`](../schema/sync-order.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-order.v1.json` |
@@ -2109,7 +2109,7 @@ object with `error` set and no worktrees, and the exit code is non-zero.
 | `fold.notAnalysed` | integer, at least 0 | yes | Since 1.20.0: the fixups wt cannot say this of, such as one reached only after a stop, or any on a line with a move! commit. The look's text names each with its reason. |
 | `fold.unchanged` | array of string | yes | The layers whose commits all lie below every fold target: the fold leaves them as they are. All layers when there is no fold, none with --alone. |
 | `fold.repointed` | array of string | yes | The layers that get new commits, bottom first: not those in held. |
-| `fold.mayRepoint` | array of string | yes | Since 1.22.0: the layers that get new commits only if a per-layer step commits on a layer below them, bottom first: none of repointed or held. |
+| `fold.mayRepoint` | array of string | yes | Since 1.22.0: the layers that get new commits only if a per-layer step commits on a layer below them, bottom first: none of repointed or held. Since 1.24.0 also a layer below every fold target where the last run left a step owed that can commit or fold, and the layers between it and the lowest target: the step runs there and may commit on the layer itself. Before, these were in unchanged. |
 | `fold.held` | array of object | yes | The layers the fold would change that the run leaves on their old commits: one a worktree holds (dirty, a process, a rebase), or every layer with --alone. |
 | `fold.held[].branch` | string | yes |  |
 | `fold.held[].why` | string | yes |  |
@@ -3760,3 +3760,4 @@ change made it.
 | `remove-plan` 1.7.0, `remove` 1.7.0, `sweep-plan` 1.8.0 | the problem and `kept` code `syncRun`: a worktree whose `wt-sync.lock` is live, or cannot be read, is not removed by `wt remove` without `--force=lock`, and is kept by `wt sweep` |
 | `remove-plan` 1.8.0, `remove` 1.8.0 | the problem code `staleRoutesUnknown`: for a branch that is kept, a push setting git could not read is no longer taken as one that is absent |
 | `sweep-plan` 1.9.0 | the `kept` code `notStarted`: a worktree on a branch nothing was committed on is no longer removed by `wt sweep` as merged; it is an `inUse` item |
+| `sync` 1.24.0 | `fold.mayRepoint` also names a layer below every fold target where the last run left a step owed that can commit or fold, and the layers above it up to the lowest target; they were in `fold.unchanged`, though the run can move them |

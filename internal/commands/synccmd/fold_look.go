@@ -44,8 +44,11 @@ type FoldLook struct {
 	// Repointed is the layers the fold gives new commits, bottom first.
 	Repointed []string `json:"repointed"`
 	// MayRepoint is the layers that get new commits only if a per-layer step
-	// commits on a layer below them.
+	// commits on them or on a layer below them.
 	MayRepoint []string `json:"mayRepoint"`
+	// owedCommits says a step the last run left owed may commit on the line,
+	// though nothing folds.
+	owedCommits bool
 	// Held is the layers the run leaves on their old commits although the
 	// fold changes them: a worktree holds them, or --alone.
 	Held []FoldLookHeld `json:"held"`
@@ -402,11 +405,14 @@ func foldLookOf(main string, cfg *wtsync.Config, looked lookedStack, target *Ont
 		fl.reordered, fl.Reorders = reordered, reordered.Moves
 	}
 	fl.FoldLookSummary = summariseFixups(fl.Folds, s.Fixups)
-	// A step that commits on a re-pointed layer moves every layer above it;
-	// whether it will is known only once it has run.
+	// A step that commits on a layer moves it and every layer above it: one a
+	// reorder re-points, or one the last run left a step owed at.
+	owed := wtsync.MayCommitOwed(main, cfg, s.Branch)
+	fl.owedCommits = owed(s.Branch) || slices.ContainsFunc(s.Layers, func(l syncrun.StackLayer) bool { return owed(l.Branch) })
 	committed := false
 	for _, l := range s.Layers {
 		changes := onto != s.Base || len(fl.Folds) > 0 && l.Commits > lowest || reordered != nil && reordered.Repoints(l.Branch)
+		committed = committed || !changes && owed(l.Branch)
 		may := !changes && committed
 		if changes && reordered != nil && !committed {
 			if committed, err = wtsync.MayCommitAt(dir, cfg, reordered, l.Branch); err != nil {
@@ -442,19 +448,22 @@ func printFoldLook(w io.Writer, fl *FoldLook) {
 		printLines(w, 2, *fl.Refusal)
 		return
 	}
-	if len(fl.Folds) == 0 && len(fl.Reorders) == 0 {
+	nothing := len(fl.Folds) == 0 && len(fl.Reorders) == 0
+	switch {
+	case nothing && !fl.owedCommits:
 		fmt.Fprintf(w, "  no fixup!, squash! or amend! commit on the line: the fold changes nothing\n")
 		return
-	}
-	if len(fl.Reorders) > 0 {
+	case nothing:
+		fmt.Fprintf(w, "  no fixup!, squash! or amend! commit on the line: nothing folds, and a step the last run left owed runs and may commit\n")
+	case len(fl.Reorders) > 0:
 		fmt.Fprintf(w, "  %s in place on the line's own base %s, nothing is rebased onto trunk:\n",
 			kit.Count(len(fl.Reorders), "reorder"), git.ShortID(fl.Base, 7))
 		for _, r := range fl.Reorders {
 			fmt.Fprintf(w, "    %s\n", reorderLine(r))
 		}
-	} else if t := fl.onto; t != nil {
-		fmt.Fprintf(w, "  %s as the line is replayed onto %s:\n", foldVerb(fl.Folds), t.Short())
-	} else {
+	case fl.onto != nil:
+		fmt.Fprintf(w, "  %s as the line is replayed onto %s:\n", foldVerb(fl.Folds), fl.onto.Short())
+	default:
 		fmt.Fprintf(w, "  %s in place on the line's own base %s, nothing is rebased onto trunk:\n",
 			foldVerb(fl.Folds), git.ShortID(fl.Base, 7))
 	}
@@ -477,7 +486,7 @@ func printFoldLook(w io.Writer, fl *FoldLook) {
 	}
 	fmt.Fprintf(w, "  layers unchanged: %s; re-pointed: %s\n", listOrNone(fl.Unchanged), listOrNone(fl.Repointed))
 	if len(fl.MayRepoint) > 0 {
-		fmt.Fprintf(w, "  may be re-pointed, if a step commits below them: %s\n", strings.Join(fl.MayRepoint, ", "))
+		fmt.Fprintf(w, "  may be re-pointed, if a step commits on them or below: %s\n", strings.Join(fl.MayRepoint, ", "))
 	}
 	if len(fl.Held) > 0 {
 		held := make([]string, len(fl.Held))

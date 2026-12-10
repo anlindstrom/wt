@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/anlindstrom/wt/internal/atomicfile"
 )
@@ -101,4 +102,29 @@ func ReadOwed(mainRoot, branch string) (*Owed, error) {
 		return nil, err
 	}
 	return &o, nil
+}
+
+// MayCommitOwed says, for the layers of the line of branch, whether a step the
+// last run left owed there may leave the layer on another commit: the next run
+// runs its per-layer steps at such a layer though nothing changed it, and one
+// that commits or folds can move it. A record that cannot be read owes every
+// step at every layer.
+func MayCommitOwed(mainRoot string, cfg *Config, branch string) func(layer string) bool {
+	steps := cfg.LayerSteps()
+	if !slices.ContainsFunc(steps, func(d Deferred) bool { return d.Commit != "" || d.Fold != "" }) {
+		return func(string) bool { return false }
+	}
+	o, err := ReadOwed(mainRoot, branch)
+	if err != nil {
+		return func(string) bool { return true }
+	}
+	owed := map[string]bool{}
+	if o != nil {
+		for _, s := range o.Steps {
+			if slices.ContainsFunc(steps, func(d Deferred) bool { return d.Run == s.Step }) {
+				owed[s.Layer] = true
+			}
+		}
+	}
+	return func(layer string) bool { return owed[layer] }
 }
