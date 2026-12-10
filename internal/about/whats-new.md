@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-10 20:20 — a damaged lock file still holds its worktree
+
+A `wt-sync.lock` that does not say when it was taken now holds its worktree for 30 minutes from when
+the file was written, and the refusal says so. Before, it read as expired and the next run broke it
+at once.
+
 ## 2026-12-10 20:00 — a held layer says when its pin was left behind
 
 A `--stack` run that holds a layer drops the pin it wrote for it. When git would not delete that pin,

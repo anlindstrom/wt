@@ -945,7 +945,9 @@ that the process is still running and that stopping it frees the worktree.
 
 Once the process is gone, a lock older than 30 minutes is expired: the next run
 breaks it, `wt sync doctor` names it and `--fix` removes it. A live one the
-doctor only names, with no fix. Ctrl-C releases every lock the run holds; a run
+doctor only names, with no fix. A lock file that does not say when it was
+taken (a damaged one) is still a lock: it holds for 30 minutes from when the
+file was last written. Ctrl-C releases every lock the run holds; a run
 that hands a stop over leaves its lock for `wt sync resume` to take over.
 
 Local trunk's fast-forward after the fetch is not under this lock: it runs
