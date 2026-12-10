@@ -169,8 +169,22 @@ builds its own repositories under `t.TempDir()`. HOME and XDG_CONFIG_HOME
 are set once per test binary and shared, so a parallel test does not write
 under them; `testkit.UserConfigIn` makes a test serial.
 
-A test stays serial when it touches what the whole test binary shares,
-and its first line says which, as `// Not parallel: <why>`:
+A test that touches what the whole test binary shares cannot be parallel
+there. When it is slow, a second or more, it runs in a process of its own:
+its first statement is
+
+```go
+// In its own process: <why>
+if gittest.OwnProcess(t) {
+	return
+}
+```
+
+The test binary then runs again for that one test, beside the package's
+parallel tests, and in that process the test is alone: it may call
+`t.Setenv` or `t.Chdir`, swap a hook, or signal what it started. A fast one
+stays serial, and its first line says why, as `// Not parallel: <why>`. Either
+way the reason is one of these:
 
 - `t.Setenv` or `t.Chdir`, which Go refuses in a parallel test: a fake
   `git`, `claude`, `superset` or `tmutil` on the PATH, HOME, XDG_CONFIG_HOME,
@@ -187,12 +201,33 @@ and its first line says which, as `// Not parallel: <why>`:
   `testkit.InterruptedChild` shares nothing with that child and is parallel;
 - the registries of the locks held and the interrupt journal, which belong
   to the process;
-- a wall-clock bound that a loaded machine can break.
+- a wall-clock bound that a loaded machine can break: such a test stays
+  serial, since a process of its own is under the same load.
 
 Every serial test of a package finishes before its first parallel test
 starts, so a signal from a serial test never reaches a parallel test's git.
 Keep it that way: a test that signals or swaps a hook does not call
-`t.Parallel()`.
+`t.Parallel()` itself; it is serial, or `gittest.OwnProcess` runs it.
+
+## Fixtures built once
+
+A fixture many tests build the same way is built once in a test binary and
+copied for each test: `gittest.Template` runs the build the first time a key
+is asked for, in directories it keeps, and gives every test a copy with git's
+recorded paths pointing into it and each checkout's index refreshed. The
+stack and fold lines (`synccmdtest.StackLine`, `FoldLine`, and
+`CheckedLine` on top of the first), `provisiontest.RunFixture`,
+`synccmdtest.NewTrunkFixture` and synccmd's pushed and mapped lines are
+templates, the last two also as their `--no-push` run left them, so a test
+of the later push does not repeat the run. `synccmdtest.LineTemplate` makes
+one of any line.
+
+A build leaves no process running, registers no cleanup and commits no path
+of its directories. A fixture whose declaration names a path of the test, as
+a line with a check log does, is built for that test alone: given a key that
+names a path under the temporary directory, `gittest.Template` builds in the
+test's own directories and keeps nothing. `MoveLine` and `SignatureLine` are
+not templates at all.
 
 A test's own fakes go with the call, not into a package variable:
 
@@ -250,43 +285,43 @@ where wt gives it 10 s: a machine running several suites at once has taken
 longer than that to start it.
 
 A new test calls `t.Parallel()` first, unless one of the reasons above
-applies.
+applies; then it starts with `gittest.OwnProcess`, or stays serial when it
+is fast.
 
 ## Time per package
 
 Wall time of each package in one `go test -count=1 ./...` run, measured on
-the Mac mini on 2026-11-21 while other sessions' jobs shared it (load 2 per
-core and more), so a quiet machine is faster: the same synccmd run took 117 s
-and syncfix 102 s when the mini was quiet. "serial" is the part spent before
-the first parallel test started; the tests that stay serial run one after
-another. Only the serial rows below were measured separately.
+the Mac mini (12 cores) on 2026-12-10 while other sessions' jobs shared it
+(load 1.5 per core and more), so a quiet machine is faster. "serial" is the
+part spent before the first parallel test started.
 
-| package | s | note |
-|---|---:|---|
-| internal/commands/synccmd | 182 | the stack and fold tests build real repositories |
-| internal/commands/syncfix | 172 | the same |
-| internal/wtsync | 101 | |
-| internal/commands/retire | 85 | the remove and sweep --reap tests: real processes, signals, a 5 s grace |
-| cmd/wt | 62 | the sync-wait tests build a wt binary (`go build`) once and run it in child processes |
-| internal/commands/quarantinecmd | 55 | wt restore and wt purge |
-| internal/commands/provision | 32 | |
-| internal/commands/admin | 25 | |
-| internal/commands | 24 | wt list and status, and tests across packages |
-| internal/commands/refs | 21 | |
-| internal/commands/synckeep | 13 | |
-| internal/repo | 10 | |
-| internal/superset | 7 | about 4 s of it is real deadlines |
-| internal/git | 5 | |
-| everything else | under 5 each | most build no git repository |
+| package | s | serial | note |
+|---|---:|---:|---|
+| internal/commands/synccmd | 377 | 4 | the stack and fold tests run wt on real repositories; alone, 208 s |
+| internal/commands/syncfix | 285 | 0 | the same |
+| internal/wtsync | 144 | 40 | the serial part waits out real timeouts |
+| internal/commands/retire | 119 | 49 | the remove and sweep --reap tests: real processes, signals, a 5 s grace |
+| cmd/wt | 117 | 19 | the sync-wait and layerless tests build a wt binary (`go build`) once and run it in child processes |
+| internal/commands/quarantinecmd | 79 | 4 | wt restore and wt purge, stopped at every step |
+| internal/commands/provision | 49 | 36 | |
+| internal/commands/admin | 35 | 20 | |
+| internal/commands | 32 | 3 | wt list and status, and tests across packages |
+| internal/commands/refs | 30 | 14 | one test times the plan against a wall-clock bound |
+| internal/commands/synckeep | 20 | 2 | |
+| internal/repo | 13 | 0 | |
+| internal/superset | 8 | 8 | about 4 s of it is real deadlines |
+| everything else | under 12 each | | most build no git repository |
 
-The whole `go test ./...` takes about 4 minutes there (3 min 46 s for main
-before the parallel fold tests); `offload run check`, with lint and bats, took
-4 min 21 s.
+The whole `go test ./...` took 6 min 18 s in that run and 11 min 7 s with
+`-race`.
 
 Go runs the packages side by side, so the suite takes about as long as
-the slowest package. Before the split internal/commands alone took 785 s
-of a 786 s run; before the tests ran in parallel the suite took about
-230 s, with internal/commands/synccmd at 223 s.
+the slowest package, and with every core busy a package takes longer in the
+suite than alone. The time is git: a sync test spawns about 320 git
+processes on average, the slowest 1,000 to 2,900, at about 6 ms each, and
+nearly all of them are wt's own, since a fixture is copied and not built.
+A slow test gets faster when wt asks git less, not when the test is
+rewritten.
 
 ## What -short skips
 
