@@ -11,6 +11,11 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 20:57 — wt status --json sees a handover it cannot read
+
+A worktree whose handover file does not parse was reported as `upEligible` by `wt status --json`, while
+`wt up` refused it. The plan now reports it as `handedOver`, as the run treats it.
+
 ## 2026-12-10 20:56 — --push-line without --stack is refused
 
 `wt sync rebase <work> --push-line` without `--stack` took the flag and ignored it. It is a usage error

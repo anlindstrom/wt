@@ -269,7 +269,9 @@ func (pl *upPlanner) judgeWorktree() {
 		pl.ineligible(IneligibleOnTrunk, "this worktree is on trunk itself")
 	}
 	if gitDir, err := wtsync.GitDir(wt.Path); err == nil {
-		if _, ok, _ := wtsync.ReadState(gitDir); ok {
+		// As the run's triage asks it: a handover that is there, readable
+		// or not.
+		if handedOver, err := wtsync.HasPlan(gitDir); handedOver || err != nil {
 			pl.ineligible(IneligibleHandedOver, "an earlier wt sync rebase is waiting on you here: wt sync resume or wt sync undo")
 		}
 	}
