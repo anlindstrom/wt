@@ -11,6 +11,13 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 20:45 — a hangup ends a run cleanly
+
+A closed terminal or a dropped connection (SIGHUP) now ends every command as Ctrl-C does: git is stopped,
+the locks are let go, the way back is printed and `--json` gets its object; exit 129. Before, only
+`wt sync fixup` did, and a hangup left a live lock for up to 30 minutes. Under `nohup` a hangup stays ignored,
+`wt sync fixup` included.
+
 ## 2026-12-10 20:42 — a run pushes only the commit it left
 
 A plain `wt sync rebase`, `wt up` or resume pushed the branch by name, so a commit made while the push

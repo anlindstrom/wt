@@ -958,7 +958,8 @@ Once the process is gone, a lock older than 30 minutes is expired: the next run
 breaks it, `wt sync doctor` names it and `--fix` removes it. A live one the
 doctor only names, with no fix. A lock file that does not say when it was
 taken (a damaged one) is still a lock: it holds for 30 minutes from when the
-file was last written. Ctrl-C releases every lock the run holds; a run
+file was last written. Ctrl-C, SIGTERM or a hangup releases every lock the run
+holds; a run
 that hands a stop over leaves its lock for `wt sync resume` to take over.
 
 Local trunk's fast-forward after the fetch is not under this lock: it runs
@@ -997,7 +998,7 @@ A wait only reads. Its exit codes:
 
 | code | meaning |
 |---|---|
-| the run's | 0 done; 1 a handover or a failure (with a line pointing at `wt sync resume <work>` when the run left a plan); 130 Ctrl-C, 143 SIGTERM |
+| the run's | 0 done; 1 a handover or a failure (with a line pointing at `wt sync resume <work>` when the run left a plan); 130 Ctrl-C, 143 SIGTERM, 129 a hangup |
 | 124 | `--timeout` passed with the run still going; the run is untouched, wait again. A run that has ended exits with its own code, even when the timeout passes while the last of its log is still printing: the rest is left unprinted |
 | 1 | no run was seen in the worktree; a newer run holds it that the wait cannot follow; the run ended without saying how (killed or crashed: `wt sync doctor`) |
 

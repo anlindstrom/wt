@@ -332,12 +332,12 @@ func (g *fixupGuard) proceed() bool {
 	return true
 }
 
-// watch ends the command on Ctrl-C, SIGTERM or a hangup, as every sync verb
+// watch ends the command on a signal (kit.EndingSignals), as every sync verb
 // ends: the git under way is killed, the index and the run's lock are let go,
 // and --json still prints its object on out. The returned func ends the watch.
 func (g *fixupGuard) watch(out, said io.Writer, opts FixupOptions) func() {
 	g.caught = make(chan os.Signal, 1)
-	signal.Notify(g.caught, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	signal.Notify(g.caught, kit.EndingSignals()...)
 	cleanUp := func(w io.Writer) string {
 		why := "interrupted; nothing is committed"
 		if g.publishing.Load() {
@@ -373,21 +373,7 @@ func (g *fixupGuard) watch(out, said io.Writer, opts FixupOptions) func() {
 		}
 	}
 	stop := kit.WatchSignals(said, cleanUp)
-	// kit watches no hangup, which would end wt with the locks left behind.
-	hangup, done := make(chan os.Signal, 1), make(chan struct{})
-	if !signal.Ignored(syscall.SIGHUP) {
-		signal.Notify(hangup, syscall.SIGHUP)
-	}
-	go func() {
-		select {
-		case <-hangup:
-			_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
-		case <-done:
-		}
-	}()
 	return func() {
-		signal.Stop(hangup)
-		close(done)
 		stop()
 		signal.Stop(g.caught)
 	}

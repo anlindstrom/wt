@@ -57,6 +57,9 @@ Every git, script and build wt runs gets a process group of its own. Its
 deadline and a handled SIGINT or SIGTERM to wt stop that whole group, however
 many processes it forked, before wt writes its object and exits 130 for SIGINT
 or 143 for SIGTERM. Each verb's section below says what that object holds.
+A hangup (SIGHUP: a closed terminal, a dropped connection) is handled the same
+way wherever those two are, and exits 129, unless wt was started with it
+ignored, as `nohup` starts it: then it stays ignored.
 
 SIGKILL, or a crash, leaves wt no chance to do that. So a command that can write
 or run long — a `provision.sh`, a build, a deferred step, a git that changes

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -103,3 +105,35 @@ func TestWatchSignalsSecondSignalExitsAStuckCleanup(t *testing.T) {
 type objectOnce struct{}
 
 func (objectOnce) Interrupted(string, string) { fmt.Println("the object") }
+
+// A hangup (a closed terminal, a dropped connection) ends a command as
+// Ctrl-C does, cleanup included.
+func TestWatchSignalsSIGHUPStatus(t *testing.T) {
+	t.Parallel()
+	if os.Getenv(testkit.InterruptChild) == "" && !slices.Contains(kit.EndingSignals(), os.Signal(syscall.SIGHUP)) {
+		t.Skip("started with the hangup ignored") //skip-ok: the test binary runs under nohup or a runner that ignores SIGHUP, the child inherits that and wt leaves an ignored hangup ignored, so no hangup can end it
+	}
+	watchSignalStatus(t, syscall.SIGHUP)
+}
+
+// Started to outlive a hangup, as nohup starts a command, wt still does: the
+// watch leaves a SIGHUP that was ignored at the start ignored.
+func TestWatchSignalsLeavesAnIgnoredHangupIgnored(t *testing.T) {
+	t.Parallel()
+	if os.Getenv(testkit.InterruptChild) == "" {
+		cmd := exec.Command("sh", "-c", `trap "" HUP; exec "$0" "$@"`, os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1") //nolint:gosec // G204: re-runs this test binary with its own test name
+		cmd.Env = append(os.Environ(), testkit.InterruptChild+"=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "outlived the hangup") {
+			t.Fatalf("%v:\n%s", err, out)
+		}
+		return
+	}
+	defer kit.WatchSignals(os.Stderr, nil)()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	// A watch that took the hangup would exit from its handler within this.
+	time.Sleep(300 * time.Millisecond)
+	fmt.Fprintln(os.Stderr, "outlived the hangup")
+}
