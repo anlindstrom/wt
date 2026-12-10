@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 22:15 — the fold look says how a run with held layers ends
+
+A fold whose layers or side branches the run holds folds the line and then ends `not completed: <work> (N
+layers held, M side branches held)` with a failing status. The look's run line now says so ("folds the line
+in place; ends not completed: 2 layers held"), so a script is not surprised by the status.
+
 ## 2026-12-10 22:00 — the look and the run name the same reason when two refuse a fold
 
 A fold with a fixup that names no commit and a step whose docker is down was refused for the fixup by the

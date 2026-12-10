@@ -365,13 +365,15 @@ func StackOf(line wtsync.Line, autosquash bool, holders []wtsync.LayerHolder, pa
 }
 
 // SetSides lists sides on s as the look sees them, with what holds each
-// (holders, in the same order) and whether the run would carry it: not a
+// (holders, in the same order) and whether the run would carry it, as the
+// run decides it (wtsync.PlanSides) with every fork taken as moving: not a
 // backup, a branch with a merge commit or on more than one branch, one a
 // worktree holds, one at the same tip as a branch that is held, one on a
 // branch that is not carried, and none with leave (why the run moves no
-// side branch, such as --alone).
+// side branch, such as --alone). Left words why in the look's own order:
+// what holds the branch itself before what holds the branch it goes with.
 func SetSides(s *Stack, sides []wtsync.SideBranch, holders []wtsync.LayerHolder, leave string) {
-	own := make([]string, len(sides))
+	held, own, backup := map[string]string{}, map[string]string{}, map[string]bool{}
 	for i, x := range sides {
 		side := StackSide{Branch: x.Branch, Kind: x.Kind, OldTip: x.Tip, Fork: x.Fork, ForkSubject: x.ForkSubject,
 			Base: x.Base, Commits: x.Commits, Backup: x.Backup, State: wtsync.HolderNone, SameTip: append([]string{}, x.SameTip...),
@@ -379,6 +381,7 @@ func SetSides(s *Stack, sides []wtsync.SideBranch, holders []wtsync.LayerHolder,
 		if x.On != "" {
 			side.On = jsonout.Strp(x.On)
 		}
+		backup[x.Branch] = x.Backup
 		if i < len(holders) {
 			h := holders[i]
 			side.State = h.State
@@ -388,45 +391,42 @@ func SetSides(s *Stack, sides []wtsync.SideBranch, holders []wtsync.LayerHolder,
 			if h.Detail != "" {
 				side.StateDetail = jsonout.Strp(h.Detail)
 			}
+			if h.Holds() {
+				held[x.Branch] = wtsync.HolderWhy(h)
+			}
 		}
 		switch {
 		case x.Left != "":
-			own[i] = x.Left
+			own[x.Branch] = x.Left
 		case leave != "":
-			own[i] = leave
-		case i < len(holders) && holders[i].Holds():
-			own[i] = wtsync.HolderWhy(holders[i])
+			own[x.Branch] = leave
+		case held[x.Branch] != "":
+			own[x.Branch] = held[x.Branch]
 			side.frees, side.ownBy = wtsync.HolderFrees(holders[i]), true
 		}
 		s.SideBranches = append(s.SideBranches, side)
 	}
-	// Branches at one tip move together: one held holds the rest.
-	held := map[string]string{}
-	for i, x := range sides {
-		if own[i] != "" && !x.Backup {
-			held[x.Branch] = own[i]
-		}
-	}
-	carried := map[string]bool{}
+	plan := wtsync.PlanSides(sides, leave != "", func(branch string) string { return held[branch] }, func(wtsync.SideBranch) bool { return true })
 	for i, x := range sides {
 		side := &s.SideBranches[i]
-		why := own[i]
-		if why == "" && !x.Backup {
+		if plan[i].Rule == wtsync.SideFree {
+			side.Carry = true
+			continue
+		}
+		why := own[x.Branch]
+		if why == "" {
+			// Branches at one tip move together: one held holds the rest.
 			for _, t := range x.SameTip {
-				if h, ok := held[t]; ok {
+				if h := own[t]; h != "" && !backup[t] {
 					why = "it is the same commit as " + t + ", which is held (" + h + "): they move together"
 					break
 				}
 			}
 		}
-		if why == "" && x.On != "" && !carried[x.On] {
+		if why == "" && x.On != "" {
 			why = "it is stacked on " + x.On + ", which is not carried"
 		}
-		if why != "" {
-			side.Left = jsonout.Strp(why)
-		} else {
-			side.Carry, carried[x.Branch] = true, true
-		}
+		side.Left = jsonout.Strp(cmp.Or(why, "a run holds it"))
 	}
 }
 

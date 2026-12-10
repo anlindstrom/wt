@@ -53,6 +53,10 @@ type FoldLook struct {
 	// Held is the layers the run leaves on their old commits although the
 	// fold changes them: a worktree holds them, or --alone.
 	Held []FoldLookHeld `json:"held"`
+	// endsHeld is how many of Held a worktree holds and the fold surely
+	// changes, and endsSides how many side branches the run holds: it ends
+	// not completed for them.
+	endsHeld, endsSides int
 	// Checks is what the replayed checks came to, in the order the rebase
 	// made them; null for a look that replayed none.
 	Checks []FoldLookCheck `json:"checks"`
@@ -410,10 +414,29 @@ func foldLookOf(main string, cfg *wtsync.Config, looked lookedStack, target *Ont
 				why += ": " + *l.StateDetail
 			}
 			fl.Held = append(fl.Held, FoldLookHeld{Branch: l.Branch, Why: why})
+			if !may {
+				fl.endsHeld++
+			}
 		case may:
 			fl.MayRepoint = append(fl.MayRepoint, l.Branch)
 		default:
 			fl.Repointed = append(fl.Repointed, l.Branch)
+		}
+	}
+	if !alone {
+		held := map[string]string{}
+		for _, x := range s.SideBranches {
+			if (wtsync.LayerHolder{State: x.State}).Holds() {
+				held[x.Branch] = x.State
+			}
+		}
+		plan := wtsync.PlanSides(looked.sides, false, func(branch string) string { return held[branch] }, func(x wtsync.SideBranch) bool {
+			return onto != s.Base || len(fl.Folds) > 0 && x.Count > lowest || reordered != nil && x.Count > reordered.Prefix
+		})
+		for _, hold := range plan {
+			if hold.Rule != wtsync.SideFree && hold.Rule != wtsync.SideBackup {
+				fl.endsSides++
+			}
 		}
 	}
 	return fl, nil
@@ -624,7 +647,7 @@ func (fl *FoldLook) refuseAllowed(why string, allowed bool) {
 func (fl *FoldLook) refuse(why string) {
 	fl.Refusal, fl.analysis = &why, wtsync.Folds{}
 	fl.Folds, fl.Unchanged, fl.Repointed, fl.Held = []FoldLookPair{}, []string{}, []string{}, []FoldLookHeld{}
-	fl.MayRepoint = []string{}
+	fl.MayRepoint, fl.endsHeld, fl.endsSides = []string{}, 0, 0
 	fl.Reorders, fl.reordered, fl.token = []wtsync.Reorder{}, nil, ""
 	fl.FoldLookSummary = summariseFixups(nil, nil)
 }
@@ -650,6 +673,16 @@ func foldVerdict(work string, a wtsync.Assessment, fl *FoldLook) string {
 		verdict = rebaseCommand(work, foldFlags(fl.onto, fl.look), "--expect "+fl.token) + proseLine + "folds the line in place"
 	case len(fl.Folds) == 0 && len(fl.Reorders) == 0:
 		verdict = rebaseCommand(work, "--stack --autosquash") + proseLine + "has no fixup to fold"
+	}
+	var held []string
+	if fl.endsHeld > 0 {
+		held = append(held, kit.Count(fl.endsHeld, "layer")+" held")
+	}
+	if fl.endsSides > 0 {
+		held = append(held, kit.Count(fl.endsSides, "side branch", "side branches")+" held")
+	}
+	if len(held) > 0 {
+		verdict += "; ends not completed: " + strings.Join(held, ", ")
 	}
 	return verdict + asksFirst(a)
 }

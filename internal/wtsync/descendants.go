@@ -569,21 +569,6 @@ func twinCommand(s SideBranch, rep SideCarry, path string, inWorktree bool) stri
 		tip(s.Branch), s.Tip, tip(s.With), rep.New, g, rep.New, s.Tip, shellQuote(s.Branch))
 }
 
-// twinsHeld is why the branches that move with s, at its very tip, hold it
-// too: the first of them its worktree holds, said as the same commit. ""
-// when none is held, and for a branch alone at its tip.
-func twinsHeld(s SideBranch, sides []SideBranch, worktrees repo.Worktrees, opts MoveOptions) string {
-	for _, t := range sides {
-		if t.With != s.Branch {
-			continue
-		}
-		if why := twinHeld(t.Branch, worktrees, opts); why != "" {
-			return "it is the same commit as " + t.Branch + ", which is held (" + why + "): they move together"
-		}
-	}
-	return ""
-}
-
 // twinHeld is what holds branch where it is checked out, as a move reads
 // it (moveLayer): a rebase or bisect elsewhere, or what holds its worktree
 // and --force does not move. "" when nothing does, or it is in none.
@@ -614,6 +599,106 @@ func twinHeld(branch string, worktrees repo.Worktrees, opts MoveOptions) string 
 		return HolderWhy(h) + " (--force moves it)"
 	}
 	return HolderWhy(h)
+}
+
+// The holds a run makes of a side branch before it replays a commit of it,
+// as SideHold.Rule says them, in the order it decides them.
+const (
+	SideFree     = ""         // none: it moves, or stays where its base does
+	SideBackup   = "backup"   // a backup never moves
+	SideWith     = "with"     // the branch that stands for its tip, By, is held
+	SideOn       = "on"       // the branch it is stacked on, By, is held
+	SideLost     = "lost"     // where it goes is not known
+	SideLeft     = "left"     // SideBranch.Left says why
+	SideLeave    = "leave"    // the run moves no side branch
+	SideTwin     = "twin"     // By, which moves with it, is held in its worktree for Why
+	SideWorktree = "worktree" // its own worktree holds the move, for Why
+)
+
+// SideHold is why a run holds a side branch; the zero value, that it does not.
+type SideHold struct{ Rule, By, Why string }
+
+// SideHolds decides which side branches a run holds, one after another,
+// parents first: CarrySides asks it for each branch it is about to carry, and
+// a look asks it through PlanSides, so the two hold the same branches.
+type SideHolds struct {
+	// Leave says the run moves no side branch (--alone).
+	Leave bool
+	// Worktree is why a branch's worktree holds it, "" when it does not.
+	Worktree func(branch string) string
+	// free is the branches settled as not held.
+	free map[string]bool
+}
+
+// Of is the hold of s, one of sides, before a commit of it is replayed. lost
+// says where it goes is not known, which only a run finds.
+func (h *SideHolds) Of(s SideBranch, sides []SideBranch, lost bool) SideHold {
+	switch {
+	case s.Backup:
+		return SideHold{Rule: SideBackup}
+	case s.With != "" && !h.free[s.With]:
+		return SideHold{Rule: SideWith, By: s.With}
+	case s.With == "" && s.On != "" && !h.free[s.On]:
+		return SideHold{Rule: SideOn, By: s.On}
+	case lost:
+		return SideHold{Rule: SideLost}
+	case s.Left != "":
+		return SideHold{Rule: SideLeft}
+	case h.Leave:
+		return SideHold{Rule: SideLeave}
+	case s.With != "":
+		return SideHold{}
+	}
+	for _, t := range sides {
+		if t.With != s.Branch {
+			continue
+		}
+		if why := h.Worktree(t.Branch); why != "" {
+			return SideHold{Rule: SideTwin, By: t.Branch, Why: why}
+		}
+	}
+	return SideHold{}
+}
+
+// Settle records what came of branch, held or not, for the branches that
+// move with it or are stacked on it.
+func (h *SideHolds) Settle(branch string, held bool) {
+	if h.free == nil {
+		h.free = map[string]bool{}
+	}
+	h.free[branch] = !held
+}
+
+// PlanSides is the hold a run makes of each of sides, parents first, as a
+// look can tell it: what SideHolds decides, and for a branch the run would
+// move, the hold its own worktree makes of the move, which moveLayer makes
+// in the run. worktree is why a branch's worktree holds it, "" when it does
+// not; moves, whether the rebase gives the commit a branch forks from a new
+// id. A branch whose commits conflict where it goes, and one whose place the
+// rebase cannot tell, are held by the run alone.
+func PlanSides(sides []SideBranch, leave bool, worktree func(branch string) string, moves func(SideBranch) bool) []SideHold {
+	holds := SideHolds{Leave: leave, Worktree: worktree}
+	plan := make([]SideHold, len(sides))
+	moved := map[string]bool{}
+	for i, s := range sides {
+		hold := holds.Of(s, sides, false)
+		if hold.Rule == SideFree {
+			goes := moves(s)
+			switch {
+			case s.With != "":
+				goes = moved[s.With]
+			case s.On != "":
+				goes = moved[s.On]
+			}
+			if why := worktree(s.Branch); goes && why != "" {
+				hold = SideHold{Rule: SideWorktree, Why: why}
+			}
+			moved[s.Branch] = goes && hold.Rule == SideFree
+		}
+		holds.Settle(s.Branch, hold.Rule != SideFree)
+		plan[i] = hold
+	}
+	return plan
 }
 
 // SideCarry is what a run came to for one side branch: where it goes, its
@@ -681,6 +766,7 @@ func CarrySides(mainRoot string, rec *StackRecord, opts CarryOptions) ([]SideCar
 	save := func() error { return WriteStackRecord(mainRoot, rec) }
 	out := make([]SideCarry, 0, len(rec.Sides))
 	byName := map[string]SideCarry{}
+	holds := SideHolds{Leave: opts.Leave != "", Worktree: func(branch string) string { return twinHeld(branch, worktrees, opts.MoveOptions) }}
 	for _, s := range rec.Sides {
 		c := SideCarry{Side: s}
 		m := LayerMove{Branch: s.Branch, Old: s.Tip, Result: MovePlanned}
@@ -706,75 +792,68 @@ func CarrySides(mainRoot string, rec *StackRecord, opts CarryOptions) ([]SideCar
 			}
 			return fmt.Sprintf("git rebase --no-update-refs --onto %s %s %s", onto, s.Base, shellQuote(s.Branch))
 		}
-		why, onto := "", ""
+		lost, onto := "", ""
 		switch {
 		case s.With != "":
 			// It moves with the branch that stands for its tip, onto the
 			// very commit that one went to, or is held with it; its command,
 			// whatever holds it, goes onto that branch.
-			rep := byName[s.With]
-			c.NewBase, onto = rep.NewBase, s.With
-			switch rep.Move.Result {
-			case MoveMoved, MoveUnchanged:
-			default:
-				// No commit it could be checked to land on exists yet: it
-				// gets no command, and a person moves it.
-				byHand := "it is the same commit as " + s.With + ", which is held too: " + TwinByHand(s.With)
-				if own := twinHeld(s.Branch, worktrees, opts.MoveOptions); own != "" {
-					byHand = own + "; " + byHand
-				}
-				why = byHand
-			}
+			c.NewBase, onto = byName[s.With].NewBase, s.With
+		case s.On != "" && holds.free[s.On]:
+			c.NewBase = byName[s.On].New
 		case s.On != "":
-			parent := byName[s.On]
-			switch parent.Move.Result {
-			case MoveMoved, MoveUnchanged:
-				c.NewBase = parent.New
-			default:
-				why, onto = "it is stacked on "+s.On+", which did not move: move "+s.On+" first", s.On
-			}
+			onto = s.On
 		case s.Kind == SideAbove:
-			c.NewBase, why = opts.Top, opts.TopWhy
+			c.NewBase, lost = opts.Top, opts.TopWhy
 		default:
-			c.NewBase, why = forkNew[s.Fork], forkWhy[s.Fork]
-			if c.NewBase == "" && why == "" {
-				why = cmp.Or(opts.ForksWhy, "the rebase planned no marker for its fork "+git.ShortID(s.Fork, 7))
+			c.NewBase, lost = forkNew[s.Fork], forkWhy[s.Fork]
+			if c.NewBase == "" && lost == "" {
+				lost = cmp.Or(opts.ForksWhy, "the rebase planned no marker for its fork "+git.ShortID(s.Fork, 7))
 			}
 		}
 		if onto == "" {
 			onto = c.NewBase
 		}
 		hold := func(why, cmd string) { m.Result, m.Held, m.Command = MoveHeld, why, cmd }
-		twins := ""
-		if why == "" && s.Left == "" && opts.Leave == "" && !s.Backup {
-			twins = twinsHeld(s, rec.Sides, worktrees, opts.MoveOptions)
-		}
-		switch {
-		case s.Backup:
+		switch h := holds.Of(s, rec.Sides, lost != ""); h.Rule {
+		case SideBackup:
 			hold(s.Left, "")
-		case why != "":
-			hold(why, command(onto))
-		case s.Left != "":
+		case SideWith:
+			// No commit it could be checked to land on exists yet: it gets
+			// no command, and a person moves it.
+			byHand := "it is the same commit as " + s.With + ", which is held too: " + TwinByHand(s.With)
+			if own := holds.Worktree(s.Branch); own != "" {
+				byHand = own + "; " + byHand
+			}
+			hold(byHand, command(onto))
+		case SideOn:
+			hold("it is stacked on "+s.On+", which did not move: move "+s.On+" first", command(onto))
+		case SideLost:
+			hold(lost, command(onto))
+		case SideLeft:
 			hold(s.Left, command(onto))
-		case opts.Leave != "":
+		case SideLeave:
 			hold(opts.Leave, command(onto))
-		case s.With != "":
-			c.New = byName[s.With].New
-		case twins != "":
-			hold(twins, command(onto))
-		case c.NewBase == s.Base:
-			c.New, m.New, m.Result = s.Tip, s.Tip, MoveUnchanged
-		case s.Commits == 0 && s.On != "":
-			c.New = c.NewBase
+		case SideTwin:
+			hold("it is the same commit as "+h.By+", which is held ("+h.Why+"): they move together", command(onto))
 		default:
-			tip, conflict, err := ReplaySide(mainRoot, s.Base, s.Tip, c.NewBase)
-			if err != nil {
-				return out, err
+			switch {
+			case s.With != "":
+				c.New = byName[s.With].New
+			case c.NewBase == s.Base:
+				c.New, m.New, m.Result = s.Tip, s.Tip, MoveUnchanged
+			case s.Commits == 0 && s.On != "":
+				c.New = c.NewBase
+			default:
+				tip, conflict, err := ReplaySide(mainRoot, s.Base, s.Tip, c.NewBase)
+				if err != nil {
+					return out, err
+				}
+				if conflict != "" {
+					hold("its commits do not replay cleanly where it goes: "+conflict, command(onto))
+				}
+				c.New = tip
 			}
-			if conflict != "" {
-				hold("its commits do not replay cleanly where it goes: "+conflict, command(onto))
-			}
-			c.New = tip
 		}
 		if m.Result == MovePlanned && c.New == s.Tip {
 			m.New, m.Result = c.New, MoveUnchanged
@@ -814,6 +893,7 @@ func CarrySides(mainRoot string, rec *StackRecord, opts CarryOptions) ([]SideCar
 		c.Move = rec.Moves[k]
 		out = append(out, c)
 		byName[s.Branch] = c
+		holds.Settle(s.Branch, c.Move.Result != MoveMoved && c.Move.Result != MoveUnchanged)
 	}
 	return out, nil
 }
