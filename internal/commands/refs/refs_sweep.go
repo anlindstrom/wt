@@ -808,6 +808,12 @@ func refsTokenOf(p Plan) *jsonout.Token {
 	return t
 }
 
+// settingsUnread is why a ref sweep must not move anything: the user file
+// holds patterns or an age wt could not read, so the defaults would choose.
+func settingsUnread(ctx *kit.Context) error {
+	return ctx.SettingsUnread(config.UserKeyRefSweepPatterns, config.UserKeyRefKeepPatterns, config.UserKeyRefSweepAge)
+}
+
 // ErrRefsPlanChanged is --expect refusing a sweep whose plan is not the one
 // read.
 var ErrRefsPlanChanged = errors.New("the ref sweep plan changed since it was read (a backup moved, " +
@@ -858,10 +864,16 @@ func Sweep(ctx *kit.Context, opts Options, w io.Writer) (err error) {
 		fmt.Fprintln(w, "Nothing to sweep.")
 		return nil
 	}
+	unread := settingsUnread(ctx)
 	switch {
 	case opts.DryRun:
+		if unread != nil {
+			fmt.Fprintf(w, "A sweep would refuse: %v\n", unread)
+		}
 		fmt.Fprintln(w, "Nothing was swept: --dry-run.")
 		return nil
+	case unread != nil:
+		return fmt.Errorf("nothing was swept: %w", unread)
 	case opts.Yes:
 	case opts.Confirm != nil:
 		if !opts.Confirm(plan) {

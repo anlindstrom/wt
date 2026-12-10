@@ -124,7 +124,10 @@ func SweepPlanJSON(ctx *kit.Context, opts Options, out, progress io.Writer) erro
 	o.Endpoint, o.Problems = plan.Endpoint, append(o.Problems, plan.Problems...)
 	if err == nil {
 		o.Token = refsToken(plan)
-		if err = plan.applyOnly(opts.Only); err != nil {
+		if err = plan.applyOnly(opts.Only); err == nil && len(plan.Selected()) > 0 {
+			err = settingsUnread(ctx)
+		}
+		if err != nil {
 			o.Token = nil
 		}
 		plan.Render(progress)

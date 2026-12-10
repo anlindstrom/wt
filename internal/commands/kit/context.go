@@ -86,6 +86,22 @@ func (c *Context) WarnTo(w io.Writer) {
 	}
 }
 
+// SettingsUnread refuses a command that deletes by the person's own settings
+// when the user file holds one of keys and wt could not read it: a default
+// would stand in for what they wrote. Nil when every key is known.
+func (c *Context) SettingsUnread(keys ...string) error {
+	u := c.UserConfig()
+	if !u.Unread(keys...) {
+		return nil
+	}
+	why := u.Path
+	if c.UserError != nil {
+		why = c.UserError.Error()
+	}
+	return fmt.Errorf("your wt config could not be read, so wt does not know what to keep: %s\n"+
+		"  fix the file (wt doctor checks it), then run this again", why)
+}
+
 // Warnf writes one warning line about topic, the first time that topic comes
 // up. A context nobody gave a writer to says nothing.
 func (c *Context) Warnf(topic, format string, args ...any) {

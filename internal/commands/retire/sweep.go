@@ -735,10 +735,16 @@ func Sweep(ctx *kit.Context, opts SweepOptions, w io.Writer) (err error) {
 		fmt.Fprintf(w, "The worktrees go to %s, a folder each, instead of being deleted.\n", opts.Quarantine)
 	}
 
+	unread := keepListUnread(ctx)
 	switch {
 	case opts.DryRun:
+		if unread != nil {
+			fmt.Fprintf(w, "A sweep would refuse: %v\n", unread)
+		}
 		fmt.Fprintln(w, "Nothing was swept: --dry-run.")
 		return nil
+	case unread != nil:
+		return fmt.Errorf("nothing was swept: %w", unread)
 	case opts.Yes:
 	case opts.Confirm != nil:
 		if !opts.Confirm(plan) {
@@ -751,6 +757,12 @@ func Sweep(ctx *kit.Context, opts SweepOptions, w io.Writer) (err error) {
 		return nil
 	}
 	return plan.apply(ctx, opts, w)
+}
+
+// keepListUnread is why a sweep must not delete: the user file holds a keep
+// list wt could not read, so a branch it names would go as merged.
+func keepListUnread(ctx *kit.Context) error {
+	return ctx.SettingsUnread(config.UserKeyRefKeepPatterns)
 }
 
 // sweepGuard refuses before anything is fetched or deleted: sweep acts on the
@@ -820,6 +832,9 @@ func SweepFetch(ctx *kit.Context, noFetch bool, w io.Writer) error {
 // asks once more whether a worktree has the branch, and deletes only at the
 // tip the plan showed, so the plan that was shown is the plan that runs.
 func (p SweepPlan) apply(ctx *kit.Context, opts SweepOptions, w io.Writer) error {
+	if err := keepListUnread(ctx); err != nil {
+		return fmt.Errorf("nothing was swept: %w", err)
+	}
 	bases, err := ctx.Repo.TrunkBases(ctx.Config.MainBranch)
 	if err != nil {
 		return fmt.Errorf("could not re-read trunk before deleting, so nothing was deleted: %w", err)

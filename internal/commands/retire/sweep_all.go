@@ -46,6 +46,8 @@ func (s *repoSweep) quiet() bool {
 // cannot be swept is reported and the rest go ahead.
 func SweepAll(u *config.User, sel reposel.Selection, opts SweepAllOptions, w io.Writer) error {
 	var failed []string
+	// The user file is one for every repository, so one refusal covers them.
+	var unread, refused error
 	return kit.Bulk[*repoSweep]{
 		Watch: func(w io.Writer) func() { return kit.WatchSignals(w, nil) },
 		Plan: func(repos []reposel.Target) ([]*repoSweep, error) {
@@ -83,6 +85,7 @@ func SweepAll(u *config.User, sel reposel.Selection, opts SweepAllOptions, w io.
 				_, _ = w.Write(s.log.Bytes())
 				s.plan.Render(w, opts.Width)
 				if !s.plan.Empty() {
+					unread = keepListUnread(s.ctx)
 					branches += len(s.plan.Delete)
 					worktrees += len(s.plan.Remove)
 					repos++
@@ -97,6 +100,13 @@ func SweepAll(u *config.User, sel reposel.Selection, opts SweepAllOptions, w io.
 			return sweepCounts(branches, worktrees) + " across " + kit.Count(repos, "repository", "repositories")
 		},
 		Decide: func(w io.Writer, what string) bool {
+			switch {
+			case unread != nil && opts.DryRun:
+				fmt.Fprintf(w, "A sweep would refuse: %v\n", unread)
+			case unread != nil:
+				refused = fmt.Errorf("nothing was swept: %w", unread)
+				return false
+			}
 			return kit.Decision{DryRun: opts.DryRun, Yes: opts.Yes, Ask: opts.Ask}.Decide(w, "sweep", "swept", what)
 		},
 		// Each repository's apply lists the sessions again itself,
@@ -115,7 +125,12 @@ func SweepAll(u *config.User, sel reposel.Selection, opts SweepAllOptions, w io.
 				}
 			}
 		},
-		End: func(sweeps []*repoSweep) error { return failures(failed, len(sweeps)) },
+		End: func(sweeps []*repoSweep) error {
+			if refused != nil {
+				return refused
+			}
+			return failures(failed, len(sweeps))
+		},
 	}.Run(u, sel, w)
 }
 

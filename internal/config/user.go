@@ -213,6 +213,19 @@ type User struct {
 	// fromFile records which keys the file set, so `wt config` can say where
 	// a value came from.
 	fromFile map[string]bool
+	// undecoded records the keys the file set to a value wt could not take.
+	undecoded map[string]bool
+}
+
+// Unread says the file holds a value for one of names that wt does not know:
+// the file could not be read at all, or it sets that key to something that did
+// not decode. What the User then carries for it is a default the person did
+// not choose.
+func (u *User) Unread(names ...string) bool {
+	if u == nil {
+		return false
+	}
+	return u.Unusable || slices.ContainsFunc(names, func(n string) bool { return u.undecoded[n] })
 }
 
 // BackupPatterns is every name wt treats as a backup: the sweep patterns and
@@ -225,7 +238,7 @@ func (u *User) BackupPatterns() []string {
 func DefaultUser() *User { return defaultUser("") }
 
 func defaultUser(path string) *User {
-	u := &User{Path: path, fromFile: map[string]bool{}}
+	u := &User{Path: path, fromFile: map[string]bool{}, undecoded: map[string]bool{}}
 	for _, k := range userKeys {
 		k.put(u, k.defaultValue())
 	}
@@ -414,6 +427,7 @@ func loadUser(path string) (*User, error) {
 		}
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s in %s %s", k.Name, path, err))
+			u.undecoded[k.Name] = true
 			continue
 		}
 		k.put(u, value)

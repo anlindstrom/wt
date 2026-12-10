@@ -352,7 +352,11 @@ func SweepPlanJSON(ctx *kit.Context, opts SweepOptions, out, progress io.Writer)
 		return writeSweepPlan(out, res, err)
 	}
 	if !plan.Empty() {
-		if err := quarantineReady(ctx, opts.Quarantine, plan, opts.QuarantineHooks); err != nil {
+		err := keepListUnread(ctx)
+		if err == nil {
+			err = quarantineReady(ctx, opts.Quarantine, plan, opts.QuarantineHooks)
+		}
+		if err != nil {
 			res.Items = PlanItemsOf(plan)
 			return writeSweepPlan(out, res, err)
 		}

@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 19:40 — the sweeps refuse on a config they cannot read
+
+`wt sweep` and `wt refs sweep` delete nothing while `~/.config/wt/config.toml`, or a `ref_*` key in
+it, cannot be read. Before, they swept on the default patterns, so a branch your own
+`ref_keep_patterns` kept could go. `--dry-run` still plans, and says a sweep would refuse.
+
 ## 2026-12-10 19:09 — wt remove puts a lock back when the removal fails
 
 `wt remove` releases a stale git lock, or one `--force` breaks, before it removes a checkout. When git
