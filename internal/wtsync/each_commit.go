@@ -946,10 +946,11 @@ func repoScript(run string) string {
 	return path.Clean(first)
 }
 
-// gitHas is whether rev has a file at p.
+// gitHas is whether rev has a file at p. A rev that is not there has none,
+// and a submodule's entry is none; a git that fails is an error.
 func gitHas(dir, rev, p string) (bool, error) {
-	_, err := gitEnv(dir, nil, nil, "cat-file", "-e", rev+":"+p)
-	return err == nil, nil
+	mode, err := entryMode(dir, rev, p)
+	return mode != "" && mode != gitlink, err
 }
 
 // uncheck records a check the run did not run, once per step.

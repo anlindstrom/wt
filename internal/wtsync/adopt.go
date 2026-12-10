@@ -353,7 +353,8 @@ func (f TipFailure) Owed() string {
 // after, so the person's checkout never leaves the branch. A tip already
 // checked (an emptied layer ends where the one below does) is not checked
 // again. A step whose need did not answer, or whose script the tip lacks,
-// is not run and is owed.
+// is not run and is owed. So is every step of a tip git could not read:
+// the line has moved by then, and the other tips are still checked.
 func CheckTips(wtPath string, cfg *Config, tips []Tip, unavailable map[string]string, rec *Timings, log io.Writer) TipChecks {
 	var res TipChecks
 	if cfg == nil || len(cfg.EachCommit) == 0 {

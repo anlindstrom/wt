@@ -41,16 +41,22 @@ func TestBlobCacheTellsAnUnreadableTreeFromAnAbsentFile(t *testing.T) {
 			t.Errorf("%s = %v, %v; want no file", path, got, err)
 		}
 	}
-	sub := gitIn(t, dir, "rev-parse", "HEAD:src")
-	object := filepath.Join(dir, ".git", "objects", sub[:2], sub[2:])
+	corruptObject(t, dir, gitIn(t, dir, "rev-parse", "HEAD:src"))
+	fresh := blobCache{dir: dir, got: map[string]*string{}}
+	if got, err := fresh.file(tree, "src/a.txt"); err == nil {
+		t.Fatalf("src/a.txt under a tree git cannot read = %v, want an error", got)
+	}
+}
+
+// corruptObject overwrites the loose object id of the repository in dir, so
+// git fails to read it.
+func corruptObject(t *testing.T, dir, id string) {
+	t.Helper()
+	object := filepath.Join(dir, ".git", "objects", id[:2], id[2:])
 	if err := os.Chmod(object, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(object, []byte("not an object\n"), 0o644); err != nil {
 		t.Fatal(err)
-	}
-	fresh := blobCache{dir: dir, got: map[string]*string{}}
-	if got, err := fresh.file(tree, "src/a.txt"); err == nil {
-		t.Fatalf("src/a.txt under a tree git cannot read = %v, want an error", got)
 	}
 }
