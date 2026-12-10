@@ -149,6 +149,40 @@ func TestTemplateGivesEachTestItsOwnCopy(t *testing.T) {
 	}
 }
 
+// A copy is read as it was built from a subtest with no name, whose
+// directory go test would name with a #, a comment in a git config.
+func TestTemplateCopiesIntoADirectoryAGitConfigCanName(t *testing.T) {
+	t.Run("", func(t *testing.T) {
+		_, dirs, _ := Template(t, "named", 1, func(dirs []string) string {
+			main := NewRepo(t, dirs[0], "demo")
+			Git(t, main, "remote", "add", "origin", main)
+			return main
+		})
+		main := filepath.Join(dirs[0], "demo")
+		if got := Git(t, main, "remote", "get-url", "origin"); got != main {
+			t.Errorf("origin is %s, want the copy %s", got, main)
+		}
+	})
+}
+
+// A fixture keyed by a path of the test, as a declaration naming the test's
+// log is, is no template: it is built where the test gets it, and not kept.
+func TestAKeyNamingAPathOfTheTestBuildsForThatTestAlone(t *testing.T) {
+	key := "own " + filepath.Join(t.TempDir(), "checked.log")
+	built, dirs, move := Template(t, key, 1, func(dirs []string) string {
+		return NewRepo(t, dirs[0], "demo")
+	})
+	if want := filepath.Join(dirs[0], "demo"); built != want || move(built) != want {
+		t.Errorf("built at %s and moved to %s, want both the test's own %s", built, move(built), want)
+	}
+	templates.Lock()
+	_, kept := templates.byKey[key]
+	templates.Unlock()
+	if kept {
+		t.Errorf("the fixture of one test was kept as a template")
+	}
+}
+
 // A test that writes to the template itself, through a path it never mapped
 // to its copy, is found when the tests end.
 func TestAWriteToATemplateIsFound(t *testing.T) {

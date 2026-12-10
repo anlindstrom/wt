@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -46,8 +47,16 @@ type Move func(path string) string
 // path of its directories: a committed path would still name the template.
 // A test that writes to the template itself, through a path it did not map,
 // fails the test binary when Isolate's restore runs.
+//
+// A key naming a path under the temporary directory, as a declaration with
+// a test's log in it does, is one test's: build runs in that test's own
+// directories and nothing is kept.
 func Template[V any](t testing.TB, key string, n int, build func(dirs []string) V) (value V, dirs []string, move Move) {
 	t.Helper()
+	if namesATemporaryPath(key) {
+		dirs = testDirs(t, n)
+		return build(dirs), dirs, func(path string) string { return path }
+	}
 	templates.Lock()
 	if templates.dir == "" {
 		templates.Unlock()
@@ -80,13 +89,7 @@ func Template[V any](t testing.TB, key string, n int, build func(dirs []string) 
 	if !ok {
 		t.Fatalf("gittest.Template: %q is a %T in one place and a %T in another", key, tpl.value, value)
 	}
-	for range tpl.dirs {
-		dir, err := filepath.EvalSymlinks(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		dirs = append(dirs, dir)
-	}
+	dirs = testDirs(t, len(tpl.dirs))
 	move = func(path string) string {
 		for i, from := range tpl.dirs {
 			if rel, err := filepath.Rel(from, path); err == nil && filepath.IsLocal(rel) {
@@ -107,6 +110,38 @@ func Template[V any](t testing.TB, key string, n int, build func(dirs []string) 
 		Git(t, checkout, "status", "--porcelain")
 	}
 	return value, dirs, move
+}
+
+// testDirs are n empty directories of the test's own, removed when it ends.
+func testDirs(t testing.TB, n int) (dirs []string) {
+	t.Helper()
+	for range n {
+		// Not t.TempDir: its name carries the test's, and a subtest's can
+		// hold a #, which ends the value of a git config line a copy
+		// writes the path into.
+		dir, err := os.MkdirTemp("", "wt-copy-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if dir, err = filepath.EvalSymlinks(dir); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.RemoveAll(dir); err != nil {
+				t.Errorf("gittest.Template: removing the test's directory: %v", err)
+			}
+		})
+		dirs = append(dirs, dir)
+	}
+	return dirs
+}
+
+// namesATemporaryPath reports whether key holds a path under the temporary
+// directory, by either of its names where that is a link.
+func namesATemporaryPath(key string) bool {
+	root := filepath.Clean(os.TempDir())
+	return strings.Contains(key, root+string(filepath.Separator)) ||
+		strings.Contains(key, realPath(root)+string(filepath.Separator))
 }
 
 // writtenTemplates are the keys of the templates that are no longer as their
