@@ -226,7 +226,9 @@ leaves out.
    was assessed at (`Assessment.Tip`) among them;
 6. `rebaseOne` per branch: `syncrun.TrackedRebase` around `wtsync.Rebase`,
    timings reported by `syncrun.ReportTimings`;
-7. the follow-ups, the counts line, and `syncrun.OfferPush`.
+7. the follow-ups, the counts line, and `syncrun.OfferPush`, which pushes
+   the commit the finish left (`PushTarget.Tip`) and refuses a branch that
+   moved since.
 
 `wtsync.Rebase` (`internal/wtsync/rebase.go`) refuses a worktree that is no
 longer on the branch at the tip it read (`driver.checkedOut`), writes the

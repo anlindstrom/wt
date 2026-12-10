@@ -70,7 +70,7 @@ type UnpushedTarget struct {
 
 // Target is the push target the work names.
 func (u UnpushedTarget) Target() syncrun.PushTarget {
-	return syncrun.PushTarget{Work: u.Work, Branch: u.Branch, Path: u.Path}
+	return syncrun.PushTarget{Work: u.Work, Branch: u.Branch, Path: u.Path, Tip: u.Tip}
 }
 
 // FmtEvery is an interval as a person writes it: 30m, 1h, 1h30m.

@@ -1820,7 +1820,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		})
 		return
 	}
-	t := syncrun.PushTarget{Work: p.work, Branch: b, Path: p.wt.Path}
+	t := syncrun.PushTarget{Work: p.work, Branch: b, Path: p.wt.Path, Tip: after}
 	r.Pushable = append(r.Pushable, t)
 	pushable, tip = []syncrun.PushTarget{t}, after
 	j.Set(b, func(jp *syncrun.UpParticipant) {

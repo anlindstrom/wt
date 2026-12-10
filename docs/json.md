@@ -768,6 +768,13 @@ it applies.
 
 `-u` is there only for a branch with no upstream; a push never rewrites one.
 
+wt's own push sends the commit the run left the branch at
+(`<commit>:refs/heads/<branch>`), not the branch by name, and refuses a branch
+that is no longer at that commit: a commit made while the push question waited
+is nothing the run checked. It sets the upstream itself where `-u` would.
+`pushCommand` names the branch, since whoever runs it pushes what the branch
+holds then.
+
 A branch has **nowhere to push** when it tracks a remote branch of another
 name and nothing is recorded for it. Then `ownRemote` is `state` `unknown`
 with `ref` null, and after a run the participant is `rebased` with

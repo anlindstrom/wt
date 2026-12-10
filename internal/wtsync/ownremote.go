@@ -603,14 +603,25 @@ func (p Push) Renamed() bool { return p.Remote != "" && p.Branch != p.Local }
 // the commit Push compared the branch with, and Push has made the check
 // itself.
 func (p Push) Args() []string {
+	return p.args("refs/heads/"+p.Local, p.SetUpstream)
+}
+
+// ArgsAt is the push of tip, a commit of the branch, and of nothing made on
+// the branch since. git sets no upstream from a commit: where SetUpstream
+// says the branch needs one, the caller sets it after the push.
+func (p Push) ArgsAt(tip string) []string {
+	return p.args(tip, false)
+}
+
+func (p Push) args(source string, setUpstream bool) []string {
 	args := []string{"push", "--force-with-lease", "--force-if-includes"}
 	if p.Renamed() {
 		args = []string{"push", "--force-with-lease=refs/heads/" + p.Branch + ":" + p.Expected}
 	}
-	if p.SetUpstream {
+	if setUpstream {
 		args = append(args, "-u")
 	}
-	return append(args, p.Remote, "refs/heads/"+p.Local+":refs/heads/"+p.Branch)
+	return append(args, p.Remote, source+":refs/heads/"+p.Branch)
 }
 
 // Push is where a push of branch goes.

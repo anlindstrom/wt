@@ -154,3 +154,57 @@ func TestSyncRunPushesNothingThatDidNotFinish(t *testing.T) {
 		t.Fatalf("origin's branch moved; %s is mid-rebase", bump)
 	}
 }
+
+// The question waits with the worktree's lock released, so a commit can land
+// on the branch before the answer: the run checked none of it, and pushes
+// none of it.
+func TestSyncRunDoesNotPushATipThatMovedWhileTheQuestionWaited(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: real repositories with an origin to push to")
+	}
+	ctx, bump := provisiontest.RunFixture(t, false)
+	bare := testkit.PushOrigin(t, ctx)
+	before := testkit.GitOut(t, bare, "rev-parse", "feat_wt/bump")
+	opts := synccmdtest.NoAgents()
+	opts.ConfirmPush = func([]string) bool {
+		testkit.GitOut(t, bump, "commit", "-q", "--allow-empty", "-m", "made while the question waited")
+		return true
+	}
+	var out bytes.Buffer
+	err := synccmd.SyncRebase(ctx, []string{"bump"}, opts, &out)
+	if err == nil || !strings.Contains(err.Error(), "bump (not pushed: moved since the rebase)") {
+		t.Fatalf("err %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "✗ feat_wt/bump not pushed: it moved since the rebase") {
+		t.Fatalf("out %s", out.String())
+	}
+	if now := testkit.GitOut(t, bare, "rev-parse", "feat_wt/bump"); now != before {
+		t.Fatalf("origin's branch moved from %s to %s", before, now)
+	}
+}
+
+// A branch deleted while the question waited is said to be gone, not one
+// whose commit the run never knew.
+func TestSyncRunSaysABranchDeletedWhileTheQuestionWaitedIsGone(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: real repositories with an origin to push to")
+	}
+	ctx, bump := provisiontest.RunFixture(t, false)
+	testkit.PushOrigin(t, ctx)
+	opts := synccmdtest.NoAgents()
+	opts.ConfirmPush = func([]string) bool {
+		testkit.GitOut(t, bump, "checkout", "-q", "--detach")
+		testkit.GitOut(t, bump, "update-ref", "-d", "refs/heads/feat_wt/bump")
+		return true
+	}
+	var out bytes.Buffer
+	err := synccmd.SyncRebase(ctx, []string{"bump"}, opts, &out)
+	if err == nil || !strings.Contains(err.Error(), "bump (not pushed: branch gone)") {
+		t.Errorf("err %v", err)
+	}
+	if !strings.Contains(out.String(), "✗ feat_wt/bump not pushed: the branch is gone (deleted or renamed since the rebase)") {
+		t.Errorf("out %s", out.String())
+	}
+}
