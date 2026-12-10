@@ -273,6 +273,9 @@ type Plan struct {
 	LockHeld   bool
 	// LockPid is the process the reason named, 0 when it named none.
 	LockPid int
+	// SyncRun is the wt sync run whose lock on the worktree is live, in the
+	// lock's own words, or why that lock could not be read; "" for none.
+	SyncRun string
 	// Force is what the caller lets the removal go past.
 	Force kit.ForceSet
 	// MainBranch is carried on the plan so rendering needs nothing but the
@@ -474,6 +477,7 @@ func planFor(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions) Plan {
 	p.setSessions(ctx.SessionsIn(listed, agentsErr, p.Path))
 	p.readProcesses(ctx, opts.Scan, listed, agentsErr)
 	p.readLock(wt)
+	p.readSyncRun()
 	p.readCheckout()
 	p.AdminDir, _ = repo.AdminDir(wt.Path)
 	p.afterFinalCheck, p.afterRefDeleted = opts.AfterFinalCheck, opts.AfterRefDeleted
@@ -592,6 +596,23 @@ func (p *Plan) readCheckout() {
 	p.Head = head
 }
 
+// readSyncRun reads wt sync's own lock on the worktree, which no git
+// operation file shows while a run sits between two of its steps. A git dir
+// that cannot be found is readCheckout's to report.
+func (p *Plan) readSyncRun() {
+	gitDir, err := wtsync.GitDir(p.Path)
+	if err != nil {
+		return
+	}
+	var held *wtsync.LockHeld
+	switch err := wtsync.Held(gitDir, time.Now()); {
+	case errors.As(err, &held):
+		p.SyncRun = held.Error()
+	case err != nil:
+		p.SyncRun = "its lock cannot be read (" + kit.OneLine(err.Error()) + ")"
+	}
+}
+
 // readReach works out what the whole removal leaves unreachable: the
 // branch it deletes and this checkout's HEAD, each counted against every
 // ref and worktree HEAD that survives it, and the commits of submodules
@@ -680,6 +701,9 @@ func (p Plan) problems() []problem {
 	}
 	if p.Locked && p.LockHeld {
 		add(KeptLockHeld, heldLock(p), kit.ForceLock)
+	}
+	if p.SyncRun != "" {
+		add(KeptSyncRun, "a wt sync run holds it: "+p.SyncRun, kit.ForceLock)
 	}
 	if p.StatusError != "" {
 		add(KeptStatusUnknown, "cannot read its status ("+p.StatusError+")", 0)
@@ -1149,6 +1173,9 @@ func (p Plan) Render(w io.Writer) {
 	}
 	if p.Locked {
 		rows = append(rows, []string{"  lock", p.lockLine()})
+	}
+	if p.SyncRun != "" {
+		rows = append(rows, []string{"  sync run", p.SyncRun})
 	}
 	_ = kit.PrintTable(w, rows)
 	fmt.Fprintln(w)
@@ -1726,6 +1753,7 @@ func (p Plan) recheck() (now Plan, why error) {
 		listed = []agents.Agent{}
 	}
 	now.setSessions(p.who.SessionsIn(listed, err, p.Path))
+	now.readSyncRun()
 	now.readCheckout()
 	if now.Head != p.Head && now.StatusError == "" {
 		return now, fmt.Errorf("its HEAD %w", ErrMovedSincePlan)

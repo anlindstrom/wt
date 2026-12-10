@@ -68,6 +68,9 @@ const (
 	// to tell, which keeps it with --reap too.
 	KeptProcesses        = "processes"
 	KeptProcessesUnknown = "processesUnknown"
+	// KeptSyncRun is a wt sync run holding the worktree: its lock is live,
+	// or cannot be read.
+	KeptSyncRun = "syncRun"
 )
 
 // What became of one item of a sweep that ran. The set is exhaustive.

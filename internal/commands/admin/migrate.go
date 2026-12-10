@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -127,6 +128,9 @@ func planMigrate(ctx *kit.Context, wt repo.Worktree, dest string) (MigratePlan, 
 	if err != nil {
 		return MigratePlan{}, err
 	}
+	if err := heldBySyncRun(wt.Path); err != nil {
+		return MigratePlan{}, err
+	}
 
 	p := MigratePlan{
 		From:      wt.Path,
@@ -147,6 +151,20 @@ func planMigrate(ctx *kit.Context, wt repo.Worktree, dest string) (MigratePlan, 
 		return MigratePlan{}, err
 	}
 	return p, nil
+}
+
+// heldBySyncRun refuses a worktree whose wt sync lock is live or cannot be
+// read: a run names it by the path and the branch a migration changes. A
+// git dir that cannot be found is refused as that: no run is known.
+func heldBySyncRun(path string) error {
+	gitDir, err := wtsync.GitDir(path)
+	if err != nil {
+		return fmt.Errorf("cannot tell whether a wt sync run is working in %s: its git dir cannot be found: %w", path, err)
+	}
+	if err := wtsync.Held(gitDir, time.Now()); err != nil {
+		return fmt.Errorf("a wt sync run holds %s: %w\n  let the run finish, then run this again", path, err)
+	}
+	return nil
 }
 
 // migrateTarget works out the type and name the worktree ends up under: what

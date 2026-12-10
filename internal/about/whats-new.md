@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 20:25 — removal leaves a worktree a wt sync run holds
+
+`wt remove` refuses, and `wt sweep` keeps, a worktree whose `wt-sync.lock` is live: a run between two
+of its steps showed no git operation and its worktree could be removed under it. `--force=lock` goes
+past it. `wt migrate` refuses too. In `--json` the reason is the new code `syncRun`.
+
 ## 2026-12-10 19:55 — wt sweep leaves a quarantine's pins alone
 
 `wt sweep` no longer drops the pins of a `--move-to` folder it does not find at its recorded path. It
