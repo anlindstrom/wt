@@ -447,8 +447,8 @@ func (r *RunPlan) run(works []string) error {
 		st.AfterExpect()
 	}
 	if err := r.readStack(); err != nil {
-		// A line with layers and no marker moves trunk before it fails, as
-		// ever; one that could not be read leaves it.
+		// A line with layers and no marker moves trunk before it fails; one
+		// that could not be read leaves it.
 		if r.trunkHeld && r.layered && !r.reorderSeen && !r.namesReorder(works) {
 			r.syncTrunk()
 		}

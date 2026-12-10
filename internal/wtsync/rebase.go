@@ -62,8 +62,7 @@ var rebaseConfig = []string{
 	// Not passing --rerere-autoupdate does not disable autoupdate: a user
 	// with rerere.autoupdate=true would still get cached resolutions staged,
 	// which removes them from ls-files -u before any strategy sees them and
-	// before a handover can record what it staged. The run plan believed the
-	// flag's absence was enough; it is not.
+	// before a handover can record what it staged.
 	"-c", "rerere.autoupdate=false",
 	// The run edits the sequencer's list to stop around the picks that may
 	// need a version lift and to leave out the picks trunk already carries,

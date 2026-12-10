@@ -23,7 +23,8 @@ type SetupOptions struct {
 	SkipBuild bool
 	// NoCache skips cloning WORKTREE_CACHE_DIRS.
 	NoCache bool
-	// Source names what ran setup, such as "superset". Only printed for now.
+	// Source names what ran setup, such as "superset". It is printed, and
+	// decides nothing.
 	Source string
 }
 
