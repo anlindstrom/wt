@@ -11,13 +11,13 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
-## 2026-12-10 22:15 — the fold look says how a run with held layers ends
+## 2026-12-10 21:49 — the fold look says how a run with held layers or side branches ends
 
 A fold whose layers or side branches the run holds folds the line and then ends `not completed: <work> (N
 layers held, M side branches held)` with a failing status. The look's run line now says so ("folds the line
 in place; ends not completed: 2 layers held"), so a script is not surprised by the status.
 
-## 2026-12-10 22:00 — the look and the run name the same reason when two refuse a fold
+## 2026-12-10 21:47 — the look and the run name the same reason when two refuse a fold
 
 A fold with a fixup that names no commit and a step whose docker is down was refused for the fixup by the
 look and for docker by the run, and the text and `--json` looks disagreed when a lock was in it too. Now all
@@ -26,24 +26,24 @@ another run's lock, then a need that does not answer. A run refuses a bad fixup 
 probes anything; in `--json` a run refused for its fixups or `move!` commits now has `error` set and its
 worktree `notRun`, where the worktree was `restored` (`sync-run` 2.8.0).
 
-## 2026-12-10 21:50 — the look sees another run's lock on a layer's worktree
+## 2026-12-10 21:29 — the look sees another run's lock on a layer's worktree
 
 A layer or side branch whose worktree another run has locked is held by a run. `wt sync <work> --stack` now
 shows it as `locked` and lists it as held; before, the look said it would be re-pointed or carried, and the
 run then held it and ended "not completed". In `--json` the state is `locked`.
-
-## 2026-12-10 21:30 — the fold look no longer calls a layer unchanged where an owed step may move it
-
-`wt sync <work> --stack --autosquash` listed a layer below every fixup's target as unchanged even when the
-last run left a step owed there. The run runs that step, and one that commits moves the layer and the layers
-above it. The look now lists them under "may be re-pointed" (`fold.mayRepoint` in `--json`), also on a line
-with no fixup, where it said the fold changes nothing.
 
 ## 2026-12-10 21:22 — a --json run that could not print its result exits 1
 
 A run with `--json` that succeeded but could not write its result object (stdout closed, a full disk) exited 0
 with nothing on stdout. It exits 1 now and says `the result object was not written` on stderr; what the run did
 is done.
+
+## 2026-12-10 21:17 — the fold look no longer calls a layer unchanged where an owed step may move it
+
+`wt sync <work> --stack --autosquash` listed a layer below every fixup's target as unchanged even when the
+last run left a step owed there. The run runs that step, and one that commits moves the layer and the layers
+above it. The look now lists them under "may be re-pointed" (`fold.mayRepoint` in `--json`), also on a line
+with no fixup, where it said the fold changes nothing.
 
 ## 2026-12-10 21:17 — wt sync keep start checks one repository as --all does
 
