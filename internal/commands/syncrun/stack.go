@@ -648,17 +648,14 @@ func layerState(l StackLayer) string {
 	return l.State
 }
 
-// StackFinish is what FinishStack needs: the run's record, the rebase's
-// result, what it rebased onto, and how to move.
+// StackFinish is what FinishStack needs: what the caller decides
+// (StackFinishCaller), the run's record, the rebase's result, what it
+// rebased onto, and how to move.
 type StackFinish struct {
-	// Head is the tip the rebase and the steps after it left, "" when the
-	// worktree's HEAD says it.
-	Head   string
+	StackFinishCaller
 	Record *wtsync.StackRecord
-	OldTip string // the line's tip before the rebase
-	NewTip string // the line's tip after it, before any deferred step
+	NewTip string // the line's tip after the rebase, before any deferred step
 	Onto   string
-	Own    *wtsync.Own
 	Listed []agents.Agent
 	// ListErr is why the sessions could not be listed: every layer in a
 	// worktree is then held, since who is in it is not known.
@@ -668,6 +665,23 @@ type StackFinish struct {
 	// Folds is the paths of the per-layer steps that folded their output
 	// into the line: a fold in place may change them, and nothing else.
 	Folds []string
+	// Dropped is the commits the finished rebase dropped as empty, as
+	// ReportReplay names them. Only with Confirmed are the drops it is
+	// certain of taken out of the plan.
+	Dropped []wtsync.Dropped
+}
+
+// StackFinishCaller is what a run and a resume each decide for themselves
+// when they finish a stack: the tip the line was rebased from, who owns the
+// branch, the paths the rebase stopped on, whether wt drove the replay (the
+// tree guard's strictness depends on it), and the fold's report inputs. No
+// field has a default.
+type StackFinishCaller struct {
+	// Head is the tip the rebase and the steps after it left, "" when the
+	// worktree's HEAD says it.
+	Head   string
+	OldTip string // the line's tip before the rebase
+	Own    *wtsync.Own
 	// Stopped is the paths the rebase stopped on, resolved by a strategy or
 	// by a person.
 	Stopped []string
@@ -677,11 +691,7 @@ type StackFinish struct {
 	// Fixed is what a person changed at the check stops wt handed over,
 	// which the content check takes as intended the same way.
 	Fixed []wtsync.CheckFix
-	// Dropped is the commits the finished rebase dropped as empty, as
-	// ReportReplay names them, and Confirmed says wt drove that rebase from
-	// start to end: only then are the drops it is certain of taken out of
-	// the plan.
-	Dropped   []wtsync.Dropped
+	// Confirmed says wt drove the rebase from start to end.
 	Confirmed bool
 	// Gaps is, for a fold, the fixup hunks named before the rebase as
 	// lacking their context: the report keeps them.
@@ -690,31 +700,7 @@ type StackFinish struct {
 	// report keeps it with the gaps.
 	Unchecked []string
 	// AfterMove and Between are a test's hooks into the moves; nil in a
-	// real run.
-	AfterMove func(wtsync.LayerMove) error
-	Between   func(stage string, m wtsync.LayerMove) error
-	// Planned is the record's reorder as the caller already checked it; nil
-	// has the finish check it from the record.
-	Planned *wtsync.Reordered
-}
-
-// StackFinishCaller is what a run and a resume each decide for themselves
-// when they finish a stack: the tip the line was rebased from, who owns the
-// branch, the paths the rebase stopped on, whether wt drove the replay (the
-// tree guard's strictness depends on it), and the fold's report inputs. No
-// field has a default.
-type StackFinishCaller struct {
-	// Head is StackFinish.Head.
-	Head      string
-	OldTip    string
-	Own       *wtsync.Own
-	Stopped   []string
-	Resolved  []wtsync.StopResolution
-	Fixed     []wtsync.CheckFix
-	Confirmed bool
-	Gaps      []wtsync.ContextGap
-	Unchecked []string
-	// AfterMove and Between are a test's hooks; nil in a real run and a resume.
+	// real run and a resume.
 	AfterMove func(wtsync.LayerMove) error
 	Between   func(stage string, m wtsync.LayerMove) error
 	// Planned is the record's reorder as the caller already checked it; nil
@@ -766,9 +752,8 @@ func UnprovedReorder(work string) string {
 // the rebase and the sessions listed after it say, and c what only the caller
 // knows.
 func StackFinishFor(rec *wtsync.StackRecord, res wtsync.Result, cfg *wtsync.Config, now time.Time, listed []agents.Agent, listErr error, c StackFinishCaller) StackFinish {
-	return StackFinish{Head: c.Head, Record: rec, OldTip: c.OldTip, NewTip: res.NewTip,
-		Onto: rec.Onto, Own: c.Own, Listed: listed, ListErr: listErr, Force: rec.Force, Now: now, AfterMove: c.AfterMove, Between: c.Between,
-		Folds: FoldPaths(cfg), Stopped: c.Stopped, Resolved: c.Resolved, Fixed: c.Fixed, Dropped: res.Emptied, Confirmed: c.Confirmed, Gaps: c.Gaps, Unchecked: c.Unchecked, Planned: c.Planned}
+	return StackFinish{StackFinishCaller: c, Record: rec, NewTip: res.NewTip, Onto: rec.Onto,
+		Listed: listed, ListErr: listErr, Force: rec.Force, Now: now, Folds: FoldPaths(cfg), Dropped: res.Emptied}
 }
 
 // FinishStack checks every layer's new tip and moves the layers, once the
