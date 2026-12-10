@@ -4,6 +4,11 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-10 19:20 — wt remove puts a lock back when the removal fails
+
+`wt remove` releases a stale git lock, or one `--force` breaks, before it removes a checkout. When git
+then refuses the removal, the lock goes back with the reason it had. Before, the worktree stayed, unlocked.
+
 ## 2026-12-10 21:10 — a --stack stop with no plan for its layers is put back
 
 A `--stack` rebase that stops at a conflict after its own copy of the rebase list was lost is now put
