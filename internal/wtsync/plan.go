@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/repo"
 )
@@ -232,41 +233,9 @@ func (s State) ResolvedPaths() []string {
 	return paths
 }
 
-// writeAtomic writes data to a temp file in the same directory and renames
-// it into place, so a crash or a full disk cannot leave half a handover. The
-// temp file is fsynced before the rename: without that the rename can reach
-// the disk before the bytes do, and a power loss then leaves a zero-length
-// sidecar that ReadState rejects as malformed JSON.
-func writeAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
-}
-
 // WritePlanFile writes the human brief.
 func WritePlanFile(gitDir, plan string) error {
-	return writeAtomic(PlanPath(gitDir), []byte(plan))
+	return atomicfile.WriteDurable(PlanPath(gitDir), []byte(plan))
 }
 
 // WriteState writes the sidecar. Write the brief first: this is the marker,
@@ -276,7 +245,7 @@ func WriteState(gitDir string, s State) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(StatePath(gitDir), append(data, '\n'))
+	return atomicfile.WriteDurable(StatePath(gitDir), append(data, '\n'))
 }
 
 // ReadState reads the sidecar; ok is false when there is none. The maps and

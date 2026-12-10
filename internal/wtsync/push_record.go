@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/anlindstrom/wt/internal/atomicfile"
 )
 
 // PushRecord is what a --stack run leaves for the push that comes later: the
@@ -520,11 +522,7 @@ func writePushRecord(mainRoot string, rec *PushRecord) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.WriteDurable(path, append(b, '\n'))
 }
 
 // ReadPushRecord reads the record of the line whose own branch is branch; ok

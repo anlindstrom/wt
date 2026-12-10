@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
+	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/repo"
 )
@@ -283,11 +284,7 @@ func WriteStackRecord(mainRoot string, rec *StackRecord) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.WriteDurable(path, append(b, '\n'))
 }
 
 // ReadStackRecord reads the record of the run of epoch; ok is false when

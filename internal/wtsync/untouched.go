@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/anlindstrom/wt/internal/atomicfile"
 )
 
 // A commit the run leaves as the very commit it was needs no check: its
@@ -241,7 +243,7 @@ func (d *driver) noteStarted(sha string) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(path, []byte(sha+"\n"))
+	return atomicfile.WriteDurable(path, []byte(sha+"\n"))
 }
 
 // startedAt says a check started at the stop for sha. What cannot be read may
@@ -393,7 +395,7 @@ func (d *driver) savePassedOver() error {
 	if err != nil {
 		return err
 	}
-	if err := writeAtomic(path, []byte(strings.Join(lines, "\n")+"\n")); err != nil {
+	if err := atomicfile.WriteDurable(path, []byte(strings.Join(lines, "\n")+"\n")); err != nil {
 		return err
 	}
 	if !d.keep || d.req.Epoch == 0 {

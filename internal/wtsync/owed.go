@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+
+	"github.com/anlindstrom/wt/internal/atomicfile"
 )
 
 // Owed is what the last run of a branch left owed: the deferred steps that
@@ -78,7 +80,7 @@ func WriteOwed(mainRoot string, o *Owed) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(path, append(b, '\n'))
+	return atomicfile.WriteDurable(path, append(b, '\n'))
 }
 
 // ReadOwed reads what the last run of branch left owed; nil when nothing.

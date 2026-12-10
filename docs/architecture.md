@@ -113,6 +113,7 @@ Inside the family: `synccmd` imports `syncrun`, `retire` and `keepstate`;
 | `reposel` | roots, profiles and the repositories a `--all`, `--roots` or `--profile` command runs across |
 | `github` | pull requests through `gh`; writes nothing to GitHub, but `CheckoutInto` runs `gh pr checkout`, which changes the local checkout and sets up its branch, remote and push config |
 | `superset`, `devports`, `timemachine` | the optional outside tools, each bounded and silent when absent |
+| `atomicfile` | replacing a file through a temporary one and a rename: `WriteDurable` (fsynced first) for what a later command decides from, the handover, the stack record, the push record and what is owed; `WriteUnsynced` for what is made again when lost, the PR cache, the keeper's state and the run log's pointer |
 | `find`, `textwrap`, `colour`, `about` | fuzzy matching, wrapping, colour, `wt about` and the embedded what's-new |
 
 `wtsync` imports `agents`, `config`, `git` and `repo`; `repo` imports

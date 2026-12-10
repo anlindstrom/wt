@@ -34,7 +34,7 @@ version they found: put `/opt/homebrew/bin` first on the PATH. A new test that
 depends on a newer git's behaviour does the same.
 
 `make test-unit` covers internal/config, find, naming, about, quarantine,
-gittest, superset, textwrap, jsonout, refpins, schema, and
+gittest, superset, textwrap, jsonout, refpins, atomicfile, schema, and
 internal/commands/testkit. internal/git, internal/github and
 internal/reposel are not in it: their tests build real git repositories.
 

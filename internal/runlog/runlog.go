@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
@@ -327,21 +328,7 @@ func (l *Log) writePointer(gitDir string) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(filepath.Join(gitDir, PointerName), append(b, '\n'))
-}
-
-// writeAtomic writes data to path by writing a temporary file beside it and
-// renaming it into place.
-func writeAtomic(path string, data []byte) error {
-	tmp := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
-	if err := os.WriteFile(tmp, data, 0o644); err != nil { //nolint:gosec // G306: read by wt sync wait, in the worktree's own git dir
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return atomicfile.WriteUnsynced(filepath.Join(gitDir, PointerName), append(b, '\n'))
 }
 
 // End records how the command ended: the exit code, in the end file beside
@@ -362,7 +349,7 @@ func (l *Log) End(code int) {
 	if l.logOff {
 		return
 	}
-	if err := writeAtomic(EndPath(l.path), []byte(strconv.Itoa(code)+"\n")); err != nil {
+	if err := atomicfile.WriteUnsynced(EndPath(l.path), []byte(strconv.Itoa(code)+"\n")); err != nil {
 		l.warnOnce(&l.logWarn, err)
 	}
 }

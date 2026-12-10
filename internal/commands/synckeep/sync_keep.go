@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
+	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/synckeep/keepstate"
@@ -43,11 +44,7 @@ func writeKeepState(path string, st keepstate.KeepState) error {
 	if err != nil {
 		return err
 	}
-	tmp := fmt.Sprintf("%s.%d", path, os.Getpid())
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.WriteUnsynced(path, append(data, '\n'))
 }
 
 // acquireKeepLock takes the pass lock without waiting, creating the file
