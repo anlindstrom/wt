@@ -65,6 +65,19 @@ func TestReadLineTakesOnlyTheNamedLayers(t *testing.T) {
 	}
 }
 
+func TestReadLineTakesTheTopNamedAsALayer(t *testing.T) {
+	t.Parallel()
+	s := stackLine(t, "")
+	gitIn(t, s.Dir, "branch", "scratch", s.Tips["s4"])
+	line, err := ReadLine(s.Dir, gittest.StackTmp, "origin/main", []string{"s4", gittest.StackTmp}, nil)
+	if err != nil {
+		t.Fatalf("err %v, want the top accepted among the named layers", err)
+	}
+	if len(line.Layers) != 1 || line.Layers[0].Branch != "s4" {
+		t.Fatalf("layers %+v, want only s4: the top is the line's own branch, and scratch is not named", line.Layers)
+	}
+}
+
 func TestReadLineRefusesAMergeCommitOnTheLine(t *testing.T) {
 	t.Parallel()
 	s := stackLine(t, "")

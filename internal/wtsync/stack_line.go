@@ -142,6 +142,11 @@ func ReadLineAt(dir, branch, head, trunk string, named, backups []string) (Line,
 			}
 		}
 		for _, value := range named {
+			if value == branch {
+				// The top: the run always takes it, so naming it with the
+				// layers says only "exactly these".
+				continue
+			}
 			if !IsLayerPattern(value) {
 				f, ok := branches[value]
 				if !ok {

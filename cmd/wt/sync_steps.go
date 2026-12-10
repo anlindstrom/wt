@@ -75,7 +75,7 @@ func newSyncStepsCmd() *cobra.Command {
 	steps.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask first; push too, unless --no-push")
 	steps.Flags().BoolVar(&all, "all", false, "run every declared step, not only what the last run left owed")
 	steps.Flags().BoolVar(&stack, "stack", false, "run them at every layer tip of the line of <work>, and move the layers")
-	steps.Flags().StringArrayVar(&layers, "layer", nil, "with --stack: take this branch as a layer, or every branch a pattern with * or ? matches (quote it); repeatable; none takes every branch on the line but those listed as skipped (backup names, and a branch with no commits of its own that has uncommitted changes in another worktree)")
+	steps.Flags().StringArrayVar(&layers, "layer", nil, "with --stack: take this branch as a layer, or every branch a pattern with * or ? matches (quote it); repeatable; the line's own branch may be named too, and is taken as the top; none takes every branch on the line but those listed as skipped (backup names, and a branch with no commits of its own that has uncommitted changes in another worktree)")
 	steps.Flags().StringVar(&eachCommit, "each-commit", "", "where the each_commit checks run: all, tips, targets (as tips: steps folds no fixup) or off; the default is the mode of the run that owed the steps")
 	steps.Flags().BoolVar(&allowOwed, "allow-owed", false, "run even when a step's need does not answer; that step stays owed")
 	form.addFlags(steps, "print one result object on stdout, the rest on stderr")
