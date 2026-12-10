@@ -1,9 +1,11 @@
 package gittest
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -137,6 +139,13 @@ func NewFoldLine(t testing.TB, dir, wtDir, yaml string) *FoldLine {
 	WriteFile(t, filepath.Join(f3, "docs/m.txt"), "work in progress\n")
 	add(FoldTmp)
 	return s
+}
+
+// CopyAt is the line for a test whose directories are a copy of the ones s
+// was built in, as a Template's are: its paths mapped by move.
+func (s *FoldLine) CopyAt(move Move) *FoldLine {
+	return &FoldLine{Dir: move(s.Dir), Base: s.Base, Layers: slices.Clone(s.Layers), Tips: maps.Clone(s.Tips),
+		Paths: movedPaths(s.Paths, move), Owners: maps.Clone(s.Owners)}
 }
 
 // RunGen runs the generator in dir.

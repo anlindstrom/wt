@@ -4,9 +4,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestMain(m *testing.M) {
+	restore := Isolate()
+	code := m.Run()
+	restore()
+	os.Exit(code)
+}
 
 // A directory holding a claude stays on the PATH for everything else in it.
 func TestHideClaudeKeepsTheRestOfItsDirectory(t *testing.T) {
@@ -89,4 +97,76 @@ func TestOwnProcessRunsTheTestInAProcessOfItsOwn(t *testing.T) {
 		return
 	}
 	t.Setenv("WT_TEST_OWN", "1")
+}
+
+// A template's copy is a repository of its own: git's recorded paths point
+// into it, its checkouts are clean as built, and a change in one copy is not
+// in the next.
+func TestTemplateGivesEachTestItsOwnCopy(t *testing.T) {
+	builds := 0
+	get := func() (string, []string, Move) {
+		return Template(t, "copy", 2, func(dirs []string) string {
+			builds++
+			main := NewRepo(t, dirs[0], "demo")
+			WriteFile(t, filepath.Join(main, "a.txt"), "a\n")
+			Git(t, main, "add", "-A")
+			Git(t, main, "commit", "-q", "-m", "a")
+			Git(t, main, "remote", "add", "origin", main)
+			Git(t, main, "fetch", "-q", "origin")
+			wt := filepath.Join(dirs[1], "feature")
+			Git(t, main, "worktree", "add", "-q", "-b", "feature", wt)
+			return wt
+		})
+	}
+	built, dirs, move := get()
+	main, wt := filepath.Join(dirs[0], "demo"), move(built)
+	if wt != filepath.Join(dirs[1], "feature") {
+		t.Fatalf("the worktree moved to %s, want it under %s", wt, dirs[1])
+	}
+	if got := Git(t, main, "remote", "get-url", "origin"); got != main {
+		t.Errorf("origin is %s, want the copy %s", got, main)
+	}
+	if got := Git(t, wt, "rev-parse", "--path-format=absolute", "--git-common-dir"); got != filepath.Join(main, ".git") {
+		t.Errorf("the worktree belongs to %s, want the copy's %s", got, main)
+	}
+	for _, dir := range []string{main, wt} {
+		if got := Git(t, dir, "diff-files", "--name-only"); got != "" {
+			t.Errorf("%s has stale index entries: %s", dir, got)
+		}
+	}
+	WriteFile(t, filepath.Join(wt, "a.txt"), "changed\n")
+	Git(t, main, "branch", "only-here")
+	before := builds
+	built, dirs, move = get()
+	if builds != before {
+		t.Errorf("the second copy built the template again")
+	}
+	if got, _ := os.ReadFile(filepath.Join(move(built), "a.txt")); string(got) != "a\n" {
+		t.Errorf("the second copy has the first one's change: %q", got)
+	}
+	if got := Git(t, filepath.Join(dirs[0], "demo"), "branch", "--list", "only-here"); got != "" {
+		t.Errorf("the second copy has the first one's branch")
+	}
+}
+
+// A test that writes to the template itself, through a path it never mapped
+// to its copy, is found when the tests end.
+func TestAWriteToATemplateIsFound(t *testing.T) {
+	const key = "written"
+	var built string
+	Template(t, key, 1, func(dirs []string) string {
+		built = NewRepo(t, dirs[0], "demo")
+		return built
+	})
+	if got := writtenTemplates(); len(got) != 0 {
+		t.Fatalf("copying a template changed %q", got)
+	}
+	Git(t, built, "branch", "stray")
+	if got := writtenTemplates(); !slices.Equal(got, []string{key}) {
+		t.Errorf("written = %q, want %q", got, key)
+	}
+	// Dropped, or the restore in TestMain fails this binary for it.
+	templates.Lock()
+	delete(templates.byKey, key)
+	templates.Unlock()
 }

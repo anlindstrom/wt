@@ -1,8 +1,10 @@
 package gittest
 
 import (
+	"maps"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -45,6 +47,37 @@ const (
 // when not empty, is committed on trunk as .wt-sync.yaml after the stack's
 // base, so the line itself does not carry it.
 func NewStackLine(t testing.TB, dir, wtDir, yaml string) *StackLine {
+	t.Helper()
+	s := BuildStackLine(t, dir, wtDir, yaml)
+	s.Process = startIn(t, s.Paths["s5"])
+	return s
+}
+
+// CopyAt is the line for a test whose directories are a copy of the ones s
+// was built in, as a Template's are: its paths mapped by move, and a process
+// of the test's own working in s5's worktree.
+func (s *StackLine) CopyAt(t testing.TB, move Move) *StackLine {
+	t.Helper()
+	c := &StackLine{Dir: move(s.Dir), Base: s.Base, Layers: slices.Clone(s.Layers), Tips: maps.Clone(s.Tips),
+		Paths: movedPaths(s.Paths, move), Subjects: map[string][]string{}}
+	for layer, subjects := range s.Subjects {
+		c.Subjects[layer] = slices.Clone(subjects)
+	}
+	c.Process = startIn(t, c.Paths["s5"])
+	return c
+}
+
+func movedPaths(paths map[string]string, move Move) map[string]string {
+	moved := map[string]string{}
+	for branch, path := range paths {
+		moved[branch] = move(path)
+	}
+	return moved
+}
+
+// BuildStackLine is NewStackLine without the process in s5's worktree: what
+// a Template keeps, each copy starting its own with CopyAt.
+func BuildStackLine(t testing.TB, dir, wtDir, yaml string) *StackLine {
 	t.Helper()
 	s := &StackLine{Dir: dir, Layers: []string{"s1", "s2", "s3", "s4", "s5"},
 		Tips: map[string]string{}, Paths: map[string]string{}, Subjects: map[string][]string{}}
@@ -104,9 +137,8 @@ func NewStackLine(t testing.TB, dir, wtDir, yaml string) *StackLine {
 	add("s1")
 	s3 := add("s3")
 	WriteFile(t, filepath.Join(s3, "c1.txt"), "work in progress\n")
-	s5 := add("s5")
+	add("s5")
 	add(StackTmp)
-	s.Process = startIn(t, s5)
 	return s
 }
 

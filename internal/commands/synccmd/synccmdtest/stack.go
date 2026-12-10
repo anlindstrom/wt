@@ -26,9 +26,10 @@ func StackLine(t *testing.T, yaml string) (*kit.Context, *gittest.StackLine) {
 	if yaml == "" {
 		yaml = StackYAML
 	}
-	var s *gittest.StackLine
-	ctx, _ := OpenLine(t, func(main, wtDir string) { s = gittest.NewStackLine(t, main, wtDir, yaml) })
-	return ctx, s
+	ctx, s, move := LineTemplate(t, "StackLine "+yaml, 0, func(main, wtDir string, _ []string) *gittest.StackLine {
+		return gittest.BuildStackLine(t, main, wtDir, yaml)
+	})
+	return ctx, s.CopyAt(t, move)
 }
 
 // OpenLine is the setup every line fixture shares: a committed repository
@@ -38,18 +39,48 @@ func StackLine(t *testing.T, yaml string) (*kit.Context, *gittest.StackLine) {
 // main checkout.
 func OpenLine(t *testing.T, build func(main, wtDir string)) (*kit.Context, string) {
 	t.Helper()
-	main := testkit.CommittedRepo(t, testkit.MinimalConf)
-	testkit.GitIn(t, main, "config", "core.hooksPath", filepath.Join(main, ".git", "hooks"))
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	wtDir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	main := lineRepo(t, parent)
 	build(main, wtDir)
+	return OpenMain(t, main), main
+}
+
+// LineTemplate is OpenLine for a line many tests build the same way: the
+// test binary builds it once, as key, and each test opens a copy of its own
+// (gittest.Template, which says what build may not do). build is given the
+// main checkout, the directory for the worktrees and extra more directories,
+// for a remote or a log, and returns what a test needs to know of the line:
+// its paths are the template's, which the caller maps with the move.
+func LineTemplate[S any](t *testing.T, key string, extra int, build func(main, wtDir string, more []string) S) (*kit.Context, S, gittest.Move) {
+	t.Helper()
+	s, dirs, move := gittest.Template(t, key, 2+extra, func(dirs []string) S {
+		return build(lineRepo(t, dirs[0]), dirs[1], dirs[2:])
+	})
+	return OpenMain(t, filepath.Join(dirs[0], "demo")), s, move
+}
+
+func lineRepo(t *testing.T, parent string) string {
+	t.Helper()
+	main := testkit.CommittedRepoIn(t, parent, testkit.MinimalConf)
+	testkit.GitIn(t, main, "config", "core.hooksPath", filepath.Join(main, ".git", "hooks"))
+	return main
+}
+
+// OpenMain opens the repository of the main checkout the way wt opens it.
+func OpenMain(t *testing.T, main string) *kit.Context {
+	t.Helper()
 	ctx, err := kit.Open(main, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ctx, main
+	return ctx
 }
 
 // StackRun runs wt sync rebase <work> --stack --json with opts and returns
@@ -85,9 +116,10 @@ func Participant(t *testing.T, r syncrun.RunResult, branch string) *syncrun.Sync
 // declared on trunk.
 func FoldLine(t *testing.T, yaml string) (*kit.Context, *gittest.FoldLine) {
 	t.Helper()
-	var s *gittest.FoldLine
-	ctx, _ := OpenLine(t, func(main, wtDir string) { s = gittest.NewFoldLine(t, main, wtDir, yaml) })
-	return ctx, s
+	ctx, s, move := LineTemplate(t, "FoldLine "+yaml, 0, func(main, wtDir string, _ []string) *gittest.FoldLine {
+		return gittest.NewFoldLine(t, main, wtDir, yaml)
+	})
+	return ctx, s.CopyAt(move)
 }
 
 // WriteFakeDocker puts a docker that answers docker info in dir, for a child

@@ -61,7 +61,14 @@ func Isolate() func() {
 	_ = os.Setenv("GIT_CONFIG_GLOBAL", global)
 	_ = os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	hideClaude(dir)
-	return func() { _ = os.RemoveAll(dir) }
+	templates.dir, templates.byKey = filepath.Join(realPath(dir), "templates"), map[string]*template{}
+	return func() {
+		written := writtenTemplates()
+		_ = os.RemoveAll(dir)
+		if len(written) > 0 {
+			panic(fmt.Sprintf("gittest: a test wrote to the template of %q, not to its copy: a path it used was not mapped with the template's move", written))
+		}
+	}
 }
 
 // hidden are the tools a test must not reach on the machine running it.
@@ -160,7 +167,13 @@ func NewRepo(t testing.TB, parent, name string) string {
 // origin's path.
 func WithOrigin(t testing.TB, dir string) string {
 	t.Helper()
-	origin := filepath.Join(t.TempDir(), "origin.git")
+	return WithOriginIn(t, dir, t.TempDir())
+}
+
+// WithOriginIn is WithOrigin with the origin at parent/origin.git.
+func WithOriginIn(t testing.TB, dir, parent string) string {
+	t.Helper()
+	origin := filepath.Join(parent, "origin.git")
 	Git(t, dir, "clone", "-q", "--bare", dir, origin)
 	Git(t, dir, "remote", "add", "origin", origin)
 	Git(t, dir, "fetch", "-q", "origin")
