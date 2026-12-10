@@ -436,7 +436,7 @@ func RemoveJSON(ctx *kit.Context, t RemoveTarget, opts RemoveOptions, out, progr
 		err = removeWorktree(ctx, wt, opts, progress)
 	}
 	j.finish(res, err)
-	return err
+	return j.Ended(err)
 }
 
 // RemoveJournal holds what a removal planned and how far it got, so that

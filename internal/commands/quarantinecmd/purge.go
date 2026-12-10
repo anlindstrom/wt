@@ -373,7 +373,7 @@ func PurgeJSON(dir string, opts PurgeOptions, out, progress io.Writer) error {
 		err = Purge(dir, opts, progress)
 	}
 	j.finish(res.Outcome, err)
-	return err
+	return j.Ended(err)
 }
 
 // purgeJournal writes wt purge --json's one object once: when

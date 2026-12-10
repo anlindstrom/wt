@@ -185,7 +185,10 @@ func Purge(ctx *kit.Context, opts PurgeOptions, w io.Writer) (err error) {
 	if j != nil {
 		defer kit.SetInterruptJournal(j)()
 		defer kit.WatchSignals(w, nil)()
-		defer func() { j.Fail(err) }()
+		defer func() {
+			j.Fail(err)
+			err = j.Ended(err)
+		}()
 	}
 	plan, err := planRefsPurge(ctx, opts)
 	j.planned(plan, nil)

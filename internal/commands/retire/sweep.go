@@ -816,7 +816,10 @@ func Sweep(ctx *kit.Context, opts SweepOptions, w io.Writer) (err error) {
 		j.open(ctx)
 		defer kit.SetInterruptJournal(j)()
 		defer kit.WatchSignals(w, nil)()
-		defer func() { j.Fail(err) }()
+		defer func() {
+			j.Fail(err)
+			err = j.Ended(err)
+		}()
 	}
 	plan, fetched, err := prepareSweep(ctx, opts, w)
 	opts.Journal.fetched(fetched)

@@ -215,7 +215,10 @@ func RestoreRefs(ctx *kit.Context, runID string, opts RestoreRefsOptions, w io.W
 	if j != nil {
 		defer kit.SetInterruptJournal(j)()
 		defer kit.WatchSignals(w, nil)()
-		defer func() { j.Fail(err) }()
+		defer func() {
+			j.Fail(err)
+			err = j.Ended(err)
+		}()
 	}
 	plan, err := PlanRefsRestore(ctx, runID)
 	j.planned(plan, nil)

@@ -1,6 +1,7 @@
 package jsonout
 
 import (
+	"fmt"
 	"io"
 	"sync"
 )
@@ -28,6 +29,8 @@ type Journal[R any] struct {
 	applying bool
 	// signalled is set by the signal handler as it writes the object.
 	signalled bool
+	// writeErr is why the object could not be written.
+	writeErr error
 }
 
 // JournalRules are what one command's journal does its own way. Every rule
@@ -141,6 +144,20 @@ func (j *Journal[R]) Fail(err error) {
 // Finish writes the object for a run that returned.
 func (j *Journal[R]) Finish() { j.write(false, "", "") }
 
+// Ended is the error a run that has written its object ends with: err, or,
+// for a run that succeeded, why the object did not reach its reader.
+func (j *Journal[R]) Ended(err error) error {
+	if j == nil || err != nil {
+		return err
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.writeErr != nil {
+		return fmt.Errorf("the result object was not written: %w", j.writeErr)
+	}
+	return nil
+}
+
 // Interrupted writes the object for a run a signal ended (kit.Interruptible):
 // the step in flight is caught, the rest stand as recorded. inFlight is the
 // rebase tracker's, recovery what the handler printed.
@@ -173,31 +190,36 @@ func (j *Journal[R]) write(signalled bool, inFlight, recovery string) {
 	if j == nil || j.out == nil {
 		return
 	}
+	var werr error
 	if j.rules.Snapshot != nil {
 		j.mu.Lock()
 		r := j.Res
 		j.mu.Unlock()
 		o := j.rules.Snapshot(r, signalled, recovery)
-		j.once.Do(func() { j.encode(o) })
-		return
-	}
-	j.once.Do(func() {
-		j.mu.Lock()
-		defer j.mu.Unlock()
-		if signalled && j.rules.Caught != nil {
-			if j.inFlight != "" {
-				inFlight = j.inFlight
+		j.once.Do(func() { werr = j.encode(o) })
+	} else {
+		j.once.Do(func() {
+			j.mu.Lock()
+			defer j.mu.Unlock()
+			if signalled && j.rules.Caught != nil {
+				if j.inFlight != "" {
+					inFlight = j.inFlight
+				}
+				j.rules.Caught(&j.Res, inFlight, recovery)
 			}
-			j.rules.Caught(&j.Res, inFlight, recovery)
-		}
-		j.encode(j.rules.Close(&j.Res, signalled, recovery))
-	})
+			werr = j.encode(j.rules.Close(&j.Res, signalled, recovery))
+		})
+	}
+	if werr != nil {
+		j.mu.Lock()
+		j.writeErr = werr
+		j.mu.Unlock()
+	}
 }
 
-func (j *Journal[R]) encode(o any) {
+func (j *Journal[R]) encode(o any) error {
 	if j.rules.Compact {
-		_ = WriteCompactJSON(j.out, o)
-		return
+		return WriteCompactJSON(j.out, o)
 	}
-	_ = WriteJSON(j.out, o)
+	return WriteJSON(j.out, o)
 }

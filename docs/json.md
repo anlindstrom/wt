@@ -51,6 +51,11 @@ or flags). Exit 3 means launchd is unavailable for `wt sync keep start` or
 `--json`, exits with the code of the run it follows, and 124 when its `--timeout`
 passed with that run still going.
 
+A run that changes things and could not write its result object (stdout
+closed, a full disk) exits 1 although the run itself succeeded, with
+`the result object was not written: <why>` on stderr: what it did is done,
+and `wt status --json` says where things stand.
+
 ## Signals and what wt starts
 
 Every git, script and build wt runs gets a process group of its own. Its

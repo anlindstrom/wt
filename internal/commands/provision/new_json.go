@@ -379,7 +379,7 @@ func NewJSON(ctx *kit.Context, spec string, opts NewOptions, expect string, j *C
 		j.addressed(devports.Addresses(path))
 	}
 	j.Finish()
-	return err
+	return j.Ended(err)
 }
 
 // CheckoutJSON is wt checkout --json, as NewJSON is wt new --json.
@@ -403,7 +403,7 @@ func CheckoutJSON(ctx *kit.Context, arg, work string, opts NewOptions, expect st
 	}
 	_, err := AddAndProvision(ctx, *p.Path, CheckoutAdd(ctx, *p.Path, t, j, w), opts, w, j)
 	j.Finish()
-	return err
+	return j.Ended(err)
 }
 
 // CreateJournal collects what one wt new or wt checkout did, step by step,

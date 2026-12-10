@@ -311,7 +311,7 @@ func RestoreJSON(ctx *kit.Context, dir string, opts RestoreOptions, out, progres
 	}
 	j.Edit(func(r *restoreRecord) { r.res, r.err = res, err })
 	j.Finish()
-	return err
+	return j.Ended(err)
 }
 
 // restoreRecord is what wt restore --json's journal holds: what the restore

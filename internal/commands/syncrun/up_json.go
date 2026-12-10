@@ -621,7 +621,7 @@ func Journaled(j *RunJournal, verb func() error) error {
 		j.FailWith(err)
 	}
 	j.Finish()
-	return err
+	return j.Ended(err)
 }
 
 // OutcomeOf is the rule: done when every participant is rebased,

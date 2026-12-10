@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 21:22 — a --json run that could not print its result exits 1
+
+A run with `--json` that succeeded but could not write its result object (stdout closed, a full disk) exited 0
+with nothing on stdout. It exits 1 now and says `the result object was not written` on stderr; what the run did
+is done.
+
 ## 2026-12-10 21:17 — wt sync keep start checks one repository as --all does
 
 `wt sync keep start` in a repository with no `.wt-sync.yaml` on trunk installed a keeper whose every pass
