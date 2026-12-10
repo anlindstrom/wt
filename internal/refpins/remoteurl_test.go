@@ -2,8 +2,8 @@ package refpins
 
 import "testing"
 
-// The cases of gittree's RemoteURLTests, so the two agree on what a
-// credential is and what a redacted URL looks like.
+// What counts as a credential in a remote URL, and what the URL looks like
+// redacted: the rules docs/json.md states.
 func TestRemoteURLCredentials(t *testing.T) {
 	for _, url := range []string{
 		"https://ghp_abc123@github.com/o/r.git",

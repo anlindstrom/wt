@@ -5,9 +5,9 @@ import (
 	"unicode"
 )
 
-// These mirror gittree's RemoteURL (Sources/GitCore/Remotes/RemoteURL.swift)
-// rule for rule, since a run's endpoint is read by both: which remote URLs
-// carry credentials, and what a URL looks like with its userinfo removed.
+// These rules decide which remote URLs carry credentials and what a URL
+// looks like with its userinfo removed. Programs that read a run's endpoint
+// apply the same rules: docs/json.md states them.
 
 // tokenSchemes are the schemes whose user name alone is a secret: a token is
 // often passed as the user (https://ghp_…@github.com/…).

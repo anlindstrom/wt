@@ -1444,7 +1444,7 @@ from a name — is refused with `remoteCredentialsInUrl`, and a
 `<transport>::<address>` URL is judged on its address too; a user name on ssh
 (`git@host:…`) is fine. The userinfo of a `scheme://` URL runs to the last `@`
 before the first `/`, `?` or `#`; in other forms it is what precedes the first
-`@` with no `/` before it. These rules are gittree's `RemoteURL`, rule for rule.
+`@` with no `/` before it. Programs that read an endpoint apply these same rules.
 Only the URL with all its userinfo removed (`git@host:o/r` → `host:o/r`) is ever
 printed or recorded.
 
