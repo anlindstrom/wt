@@ -1148,14 +1148,7 @@ func (r *RunPlan) lockAll() error {
 		// rather than reporting the state it never managed to read.
 		stand := wtsync.Recheck(p.wt.Path, gitDir, fresh)
 		if stand.Err != nil {
-			// In git's own words, as this line has always read them: the
-			// form wtsync gives its errors adds the exit status.
-			msg := stand.Err.Error()
-			var gerr *git.Error
-			if errors.As(stand.Err, &gerr) {
-				msg = gerr.Error()
-			}
-			r.refuseStack(b, p.work+": changed since triage: could not check: "+msg)
+			r.refuseStack(b, p.work+": changed since triage: could not check: "+stand.Err.Error())
 			continue
 		}
 		if stand.Rebasing {
