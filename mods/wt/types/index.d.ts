@@ -80,6 +80,8 @@ declare module 'claude-code' {
   interface PluginState {
     wt: {
       plan: Plan | null
+      /** Why `wt status` gave no plan, when it failed; null when it answered or the folder is no repository. */
+      trouble: string | null
       busy: Busy
       outcome: Outcome | null
       /** The person's own inputs so far in this conversation. */

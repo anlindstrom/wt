@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 21:06 — the wt mod says when wt status fails
+
+When `wt status --json` failed (wt missing, too old, or no answer in 20 seconds) the mod's line vanished and
+`/wt refresh` said "No wt worktree here." The line, `/wt refresh` and the dialog now show wt's own error; only
+a folder outside any git repository stays quiet.
+
 ## 2026-12-10 20:57 — wt status --json sees a handover it cannot read
 
 A worktree whose handover file does not parse was reported as `upEligible` by `wt status --json`, while

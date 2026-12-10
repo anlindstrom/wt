@@ -91,7 +91,8 @@ function world(on: On, statusJson: () => string, answers: Record<string, string>
     isFillRefused: boolean
     isPaneBehind: boolean
     seed: Record<string, unknown>
-  } = { hold: null, holdFetch: null, isFillRefused: false, isPaneBehind: false, seed: {} }
+    statusFailure: { exitCode: number; stderr: string } | null
+  } = { hold: null, holdFetch: null, isFillRefused: false, isPaneBehind: false, seed: {}, statusFailure: null }
   // The keys of its state the mod wrote, in order; and what a test seeds a
   // key with, as a session holds it from before.
   const writes: string[] = []
@@ -114,6 +115,10 @@ function world(on: On, statusJson: () => string, answers: Record<string, string>
 
     if (e.argv[1] === 'fetch' && rig.holdFetch !== null) {
       await rig.holdFetch
+    }
+
+    if (key === 'wt status --json' && rig.statusFailure !== null) {
+      return { value: { ...rig.statusFailure, stdout: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
 
     const stdout =
@@ -878,8 +883,8 @@ test('a stack that did not settle is not a success and offers no push', async ($
 })
 
 test('the main checkout and a folder wt does not know stay quiet', async ($, on) => {
-  let json = status({ token: null, upEligible: false, upIneligibleCode: 'mainCheckout' }, { work: 'app', branch: 'main', isMain: true, behind: 0, ahead: 0 })
-  world(on, () => json)
+  const json = status({ token: null, upEligible: false, upIneligibleCode: 'mainCheckout' }, { work: 'app', branch: 'main', isMain: true, behind: 0, ahead: 0 })
+  const { rig } = world(on, () => json)
   // Whether the mod drew nothing, leaving the row to whatever is beneath it.
   const isQuiet = async (): Promise<boolean> => {
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -894,9 +899,28 @@ test('the main checkout and a folder wt does not know stay quiet', async ($, on)
   expect((await $.command.run({ ...RUN, command: 'wt', args: 'up' })).text).toContain('wt up would refuse app')
   expect(await isQuiet()).toBe(true)
 
-  json = 'wt: not inside a git repository'
+  rig.statusFailure = { exitCode: 1, stderr: 'wt: not inside a git repository\n' }
   expect((await $.command.run({ ...RUN, command: 'wt', args: 'refresh' })).text).toBe('No wt worktree here.')
   expect(await isQuiet()).toBe(true)
+})
+
+test('a wt status that fails is said, above the prompt and by /wt refresh, and not taken for no worktree', async ($, on) => {
+  const { rig } = world(on, () => status())
+
+  rig.statusFailure = { exitCode: 2, stderr: 'Error: unknown flag: --json\nwt: unknown flag: --json\n' }
+  expect((await $.command.run({ ...RUN, command: 'wt', args: 'refresh' })).text).toBe('wt status failed: wt: unknown flag: --json')
+
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await partsOf(band)).toEqual(['error:wt status failed: wt: unknown flag: --json'])
+  await band.unmount()
+
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ type: 'Text', text: /wt status failed: wt: unknown flag: --json/ })).toBeDefined()
+  await pane.unmount()
+
+  // Once it answers again, the worktree is back and the failure is gone.
+  rig.statusFailure = null
+  expect((await $.command.run({ ...RUN, command: 'wt', args: 'refresh' })).text).toBe('login ↓4↑2 main')
 })
 
 test('a notice an older load of the mod left under the prompt is taken away', async ($, on) => {
