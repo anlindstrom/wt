@@ -47,6 +47,12 @@ type StaleRoute struct {
 	Dropped bool
 }
 
+// readStale reads where the kept copy would push, and which of the branch's
+// own settings the removal takes from it.
+func (p *Plan) readStale(ctx *kit.Context) {
+	p.Stale, p.staleDrop = staleRoutes(ctx, p.Branch, p.KeepAs)
+}
+
 // staleRoutes reads where the kept copy of branch, named keep, would push, as
 // git applies its configuration, and which of those remote branches hold
 // commits the branch lacks. dropKeys is the branch's own settings the removal

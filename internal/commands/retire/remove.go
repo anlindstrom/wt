@@ -514,7 +514,7 @@ func planFor(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions) Plan {
 	default:
 		p.Outcome = BranchKept
 		p.KeepAs = naming.StripPrefix(p.Branch, ctx.Scheme().Suffix)
-		p.Stale, p.staleDrop = staleRoutes(ctx, p.Branch, p.KeepAs)
+		p.readStale(ctx)
 	}
 	p.readReach(ctx)
 	return p
