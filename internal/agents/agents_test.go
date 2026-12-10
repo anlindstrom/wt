@@ -17,8 +17,9 @@ import (
 )
 
 // An interrupt takes down a claude agents still running: it is in the
-// registry git.KillRunning kills, which is what wt's signal handler calls.
-func TestKillRunningTakesDownARunningClaudeAgents(t *testing.T) {
+// registry git.Interrupt signals, which is what wt's signal handler calls,
+// and its caller does not come back to act on the failure.
+func TestInterruptTakesDownARunningClaudeAgents(t *testing.T) {
 	// Not parallel: swaps the package-level Deadline and sets PATH.
 	if testing.Short() {
 		t.Skip("kills a running claude agents process")
@@ -35,22 +36,22 @@ func TestKillRunningTakesDownARunningClaudeAgents(t *testing.T) {
 	old := Deadline
 	Deadline = time.Minute
 	t.Cleanup(func() { Deadline = old })
+	before := gittest.Parked()
 	done := make(chan error, 1)
 	go func() {
 		_, err := ListAgents()
 		done <- err
 	}()
 	waitForFile(t, started)
-	if n := git.KillRunning(); n < 1 {
-		t.Fatal("KillRunning signalled nothing: claude agents was not registered")
+	if n := git.Interrupt(); n < 1 {
+		t.Fatal("Interrupt signalled nothing: claude agents was not registered")
 	}
+	// Parked once the killed claude is reaped.
+	gittest.WaitParked(t, before, 1)
 	select {
 	case err := <-done:
-		if err == nil || strings.Contains(err.Error(), "did not answer") {
-			t.Fatalf("err %v, want the killed claude's failure", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("claude agents outlived the kill")
+		t.Fatalf("ListAgents came back after the interrupt: %v", err)
+	default:
 	}
 }
 

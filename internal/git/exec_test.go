@@ -194,8 +194,8 @@ func killRunningTakesDown(t *testing.T, n int) {
 		}()
 	}
 	waitRegistered(t, n)
-	if killed := KillRunning(); killed < n {
-		t.Fatalf("KillRunning signalled %d groups, want %d", killed, n)
+	if killed := killRunning(false); killed < n {
+		t.Fatalf("killRunning signalled %d groups, want %d", killed, n)
 	}
 	for range n {
 		select {
@@ -273,7 +273,7 @@ func interruptDuringStart(t *testing.T, held *exec.Cmd) int {
 				t.Error("Interrupt is still running")
 			}
 		}
-		KillRunning()
+		killRunning(false)
 		if hooked {
 			beforeTrack = nil
 		}
@@ -340,7 +340,7 @@ func TestKillRunningLetsACommandCleanUpOnSIGTERM(t *testing.T) {
 			t.Fatal("the shell never installed its trap")
 		}
 	}
-	KillRunning()
+	killRunning(false)
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
@@ -362,7 +362,7 @@ func TestKillRunningKillsWhatIgnoresSIGTERMAfterTheGrace(t *testing.T) {
 	}()
 	waitRegistered(t, 1)
 	start := time.Now()
-	KillRunning()
+	killRunning(false)
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):

@@ -79,22 +79,23 @@ func bounded(timeout time.Duration) time.Duration {
 	return timeout
 }
 
-// KillRunning sends SIGTERM to the process group of every command RunBounded
-// is waiting on, waits up to TermGrace for them to go, then sends SIGKILL to
-// whichever are still running, and reports how many it signalled. A command
-// being started during the call gets the same once it is registered, and the
-// call does not return before then. Best effort: a group that has already
-// exited is not an error.
-func KillRunning() int { return killRunning(false) }
-
-// Interrupt is KillRunning for a signal handler about to exit the process:
-// the RunBounded waiting on each group it signals parks instead of
+// Interrupt is for a signal handler about to exit the process. It sends
+// SIGTERM to the process group of every command RunBounded is waiting on,
+// waits up to TermGrace for them to go, then sends SIGKILL to whichever are
+// still running, and reports how many it signalled. A command being started
+// during the call gets the same once it is registered, and the call does
+// not return before then. Best effort: a group that has already exited is
+// not an error.
+//
+// The RunBounded waiting on each group it signals parks instead of
 // returning, so the goroutine that ran the command does not go on to report
 // a failure, drop a lock or start another git while the handler cleans up
 // during the grace. A command whose start begins after this call has listed
 // what to signal is not affected, so the handler can run git.
 func Interrupt() int { return killRunning(true) }
 
+// killRunning is Interrupt; without park the callers get their commands'
+// failures back, which is how this package's tests watch a command go.
 func killRunning(park bool) int {
 	pids, starting := listed(park)
 	late := make(chan int, len(starting))
@@ -196,7 +197,7 @@ func untrack(pid int) (park bool) {
 	return park
 }
 
-// RunBounded runs cmd in its own process group, registered for KillRunning
+// RunBounded runs cmd in its own process group, registered for Interrupt
 // while it runs, and stops the whole group once timeout has passed, SIGTERM
 // and then SIGKILL after TermGrace; zero or less means no deadline, and after BoundCleanup CleanupTimeout is the most
 // any command gets. A command that Writes is on the reaper's list too,
@@ -426,7 +427,7 @@ func (e *Error) Error() string {
 func (e *Error) Unwrap() error { return e.Err }
 
 // Exec runs git under a deadline, in its own process group so the deadline
-// and KillRunning take down whatever git forked, and returns its stdout
+// and Interrupt take down whatever git forked, and returns its stdout
 // untrimmed. A failure is an *Error, returned with the stdout git wrote before
 // failing; a timeout returns no stdout.
 //

@@ -346,35 +346,33 @@ func waitForFile(t *testing.T, path string) {
 }
 
 // An interrupt takes down a running script: the script is in the registry
-// git.KillRunning kills, which is what wt's signal handler calls.
-func TestKillRunningTakesDownARunningScript(t *testing.T) {
-	// Not parallel: KillRunning signals every process group the test binary runs.
+// git.Interrupt signals, which is what wt's signal handler calls, and its
+// caller does not come back to act on the failure.
+func TestInterruptTakesDownARunningScript(t *testing.T) {
+	// Not parallel: Interrupt signals every process group the test binary runs.
 	started := filepath.Join(t.TempDir(), "started")
 	dir, wt := stoppedRebaseWithScript(t, "#!/bin/sh\ntouch "+started+"\nexec sleep 30\n")
 	s := Script{Root: dir, Trunk: "origin/main", Run: "bin/resolve", Timeout: time.Minute}
+	before := gittest.Parked()
 	done := make(chan error, 1)
-	finished := make(chan struct{})
-	go func() {
-		defer close(finished)
-		done <- s.ResolveInWorktree(wt, "v.txt")
-	}()
-	// A failure below must not leave the script, and the directory it runs
-	// from, registered for the next test.
+	go func() { done <- s.ResolveInWorktree(wt, "v.txt") }()
+	// The script, and the directory it runs from, must not stay registered
+	// for the next test: the caller is parked and removes neither, as when
+	// the handler exits the process.
 	t.Cleanup(func() {
-		git.KillRunning()
-		<-finished
+		git.Interrupt()
+		RemoveTempDirs()
 	})
 	waitForFile(t, started)
-	if n := git.KillRunning(); n < 1 {
-		t.Fatal("KillRunning signalled nothing: the script was not registered")
+	if n := git.Interrupt(); n < 1 {
+		t.Fatal("Interrupt signalled nothing: the script was not registered")
 	}
+	// Parked once the killed script is reaped.
+	gittest.WaitParked(t, before, 1)
 	select {
 	case err := <-done:
-		if err == nil || IsRefusal(err) || strings.Contains(err.Error(), "timed out") {
-			t.Fatalf("err %v, want the killed script's failure", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the script outlived the kill")
+		t.Fatalf("the caller came back after the interrupt: %v", err)
+	default:
 	}
 }
 
