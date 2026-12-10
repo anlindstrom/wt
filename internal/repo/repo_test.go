@@ -364,3 +364,18 @@ func TestUnlockWorktreeLetsItBeRemoved(t *testing.T) {
 		t.Fatalf("RemoveWorktree after unlock: %v", err)
 	}
 }
+
+// A tag with the branch's name does not change what the branch is called:
+// git's short form of HEAD turns into heads/<name> then.
+func TestBranchAtNamesABranchATagShadows(t *testing.T) {
+	t.Parallel()
+	parent, main := fixture(t)
+	run(t, main, "tag", "feat_wt/thing")
+	r, err := Discover(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.BranchAt(filepath.Join(parent, "demo_wt", "feat_wt", "thing")); got != "feat_wt/thing" {
+		t.Errorf("BranchAt = %q, want feat_wt/thing", got)
+	}
+}

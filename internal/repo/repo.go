@@ -319,13 +319,18 @@ func (r *Repo) conventionalTrunk() (string, bool) {
 // detached or unreadable. remove reads the branch from the worktree rather than
 // rebuilding it from the work name: once the type varies, the name no longer
 // determines the branch, and a reconstructed name may belong to an unrelated
-// branch that would then be deleted.
+// branch that would then be deleted. The full ref is read and trimmed:
+// --short prints heads/<name> when a tag shares the name.
 func (r *Repo) BranchAt(path string) string {
-	out, err := git.Run(path, "symbolic-ref", "--short", "HEAD")
-	if err != nil || out == "HEAD" {
+	out, err := git.Run(path, "symbolic-ref", "HEAD")
+	if err != nil {
 		return ""
 	}
-	return out
+	name, ok := strings.CutPrefix(out, "refs/heads/")
+	if !ok {
+		return ""
+	}
+	return name
 }
 
 // BranchExists reports whether a local branch of that name exists.

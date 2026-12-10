@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 21:15 — a tag named like the branch no longer confuses wt remove
+
+With a tag of the same name as a worktree's branch, `wt remove` read the branch as `heads/<name>`,
+said it was "already gone" and left it behind. It now reads the branch's real name, as do the port
+and Superset registration of a worktree.
+
 ## 2026-12-10 21:05 — wt config set no longer breaks a multi-line value
 
 `wt config set` and `unset` refuse, writing nothing, when the key's value spans several lines in
