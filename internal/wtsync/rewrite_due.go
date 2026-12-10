@@ -599,15 +599,19 @@ func (w *rewrite) deferredDue() ([]Deferred, error) {
 }
 
 // WithOwed is d with every per-layer step the last run of branch left owed,
-// which runs whatever its paths.
+// which runs whatever its paths. A record that cannot be read is not known
+// to be empty: every per-layer step then counts, as the run runs every one.
 func (d Due) WithOwed(mainRoot string, cfg *Config, branch string) Due {
 	o, err := ReadOwed(mainRoot, branch)
-	if err != nil || o == nil {
+	if err == nil && o == nil {
 		return d
 	}
-	set := o.StepSet()
+	var set map[string]bool
+	if err == nil {
+		set = o.StepSet()
+	}
 	for _, s := range cfg.LayerSteps() {
-		if set[s.Run] && !slices.ContainsFunc(d.Deferred, func(have Deferred) bool { return have.Run == s.Run }) {
+		if (err != nil || set[s.Run]) && !slices.ContainsFunc(d.Deferred, func(have Deferred) bool { return have.Run == s.Run }) {
 			d.Deferred = append(d.Deferred, s)
 		}
 	}
