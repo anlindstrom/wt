@@ -883,7 +883,7 @@ test('a stack that did not settle is not a success and offers no push', async ($
 })
 
 test('the main checkout and a folder wt does not know stay quiet', async ($, on) => {
-  const json = status({ token: null, upEligible: false, upIneligibleCode: 'mainCheckout' }, { work: 'app', branch: 'main', isMain: true, behind: 0, ahead: 0 })
+  let json = status({ token: null, upEligible: false, upIneligibleCode: 'mainCheckout' }, { work: 'app', branch: 'main', isMain: true, behind: 0, ahead: 0 })
   const { rig } = world(on, () => json)
   // Whether the mod drew nothing, leaving the row to whatever is beneath it.
   const isQuiet = async (): Promise<boolean> => {
@@ -899,6 +899,12 @@ test('the main checkout and a folder wt does not know stay quiet', async ($, on)
   expect((await $.command.run({ ...RUN, command: 'wt', args: 'up' })).text).toContain('wt up would refuse app')
   expect(await isQuiet()).toBe(true)
 
+  // An answer that is no status object is no worktree either.
+  json = 'wt: not inside a git repository'
+  expect((await $.command.run({ ...RUN, command: 'wt', args: 'refresh' })).text).toBe('No wt worktree here.')
+  expect(await isQuiet()).toBe(true)
+
+  // What wt says outside a repository: exit 1, and the reason on stderr.
   rig.statusFailure = { exitCode: 1, stderr: 'wt: not inside a git repository\n' }
   expect((await $.command.run({ ...RUN, command: 'wt', args: 'refresh' })).text).toBe('No wt worktree here.')
   expect(await isQuiet()).toBe(true)
