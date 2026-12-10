@@ -4,6 +4,11 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-10 10:30 — --layer may name the top of the line
+
+`wt sync <top> --stack --layer ...` takes the line's own branch among the named layers, so naming every
+layer, the top included, says "exactly these". Before, it said the top was no such local branch.
+
 ## 2026-12-06 10:55 — wt sync steps keeps a step's output inside the branch
 
 `wt sync steps` replays from the base the last run rebased onto, not from trunk, so a branch cut from
