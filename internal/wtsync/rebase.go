@@ -457,6 +457,8 @@ type driver struct {
 	// layer branch, once read; owedUnknown when it could not be read.
 	owedSet               map[string]bool
 	owedRead, owedUnknown bool
+	// unsavedNoted is that noteUnsaved has said its line.
+	unsavedNoted bool
 }
 
 func (d *driver) git(args ...string) (string, error) {
@@ -1780,8 +1782,9 @@ func (d *driver) drive(err error) (Result, error) {
 				return d.fail(err)
 			}
 			if !d.req.Closes {
-				// Unrecorded folds are left unconfirmed, which warns.
-				_ = d.saveFolds()
+				// Not a failure: unrecorded folds are left unconfirmed, which
+				// warns.
+				d.noteUnsaved(d.saveFolds())
 			} else if err := d.saveChecks(); err != nil {
 				return d.fail(err)
 			}
@@ -1906,7 +1909,7 @@ func (d *driver) finish() (Result, error) {
 		d.res.Replay.Folded = slices.Clone(d.watch.executed)
 		// Before anything after the rebase runs: an interrupt there must
 		// leave the record with them.
-		_ = d.saveFolds()
+		d.noteUnsaved(d.saveFolds())
 	}
 	if d.res.Replay != nil && !d.keep {
 		// A rebase wt drove from its start to its end carried out its plan.
@@ -2151,7 +2154,19 @@ func (d *driver) seeFolds() {
 	if len(d.watch.executed) != before || len(d.res.Replay.Parted) != len(was.Parted) || d.res.Replay.Seen != was.Seen || d.res.Replay.SeenLast != was.SeenLast || d.res.Replay.Floor != was.Floor {
 		// Recorded as they are seen, so a handover or an interrupt at any
 		// point leaves the record with them.
-		_ = d.saveFolds()
+		d.noteUnsaved(d.saveFolds())
+	}
+}
+
+// noteUnsaved says, once, that the folds this resume saw could not be kept
+// in the stack's record.
+func (d *driver) noteUnsaved(err error) {
+	if err == nil || d.unsavedNoted {
+		return
+	}
+	d.unsavedNoted = true
+	if d.log != nil {
+		fmt.Fprintf(d.log, "  note: the folds seen so far could not be kept in the stack's record, so a later resume or report cannot confirm them: %v\n", err)
 	}
 }
 
