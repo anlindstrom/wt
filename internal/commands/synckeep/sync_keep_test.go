@@ -1067,3 +1067,27 @@ func TestSyncKeepStartLeavesNoJobWhenItsStateCannotBeKept(t *testing.T) {
 		t.Errorf("the job is left loaded; launchctl calls:\n%s", called)
 	}
 }
+
+// A look at the keeper (the overview, the status, the doctor) takes the pass
+// lock for an instant to ask whether a pass holds it. A pass that starts in
+// that instant is not refused as overlapping one.
+func TestSyncKeepRunIsNotRefusedByALookAtTheLock(t *testing.T) {
+	t.Parallel()
+	ctx, _ := provisiontest.RunFixture(t, false)
+	gitDir, _, _, err := keepstate.KeepPaths(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	look, held, err := acquireKeepLock(gitDir)
+	if err != nil || held {
+		t.Fatalf("lock: %v, held %v", err, held)
+	}
+	opts := keepOpts(syncrun.PushNever)
+	opts.BeforeLock = func() {
+		time.AfterFunc(10*time.Millisecond, func() { _ = keepstate.ReleaseKeepLock(look) })
+	}
+	var out bytes.Buffer
+	if err := Run(ctx, opts, &out); err != nil {
+		t.Fatalf("err %v\n%s", err, out.String())
+	}
+}

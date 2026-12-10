@@ -49,11 +49,22 @@ func writeKeepState(path string, st keepstate.KeepState) error {
 	return atomicfile.WriteUnsynced(path, append(data, '\n'))
 }
 
-// acquireKeepLock takes the pass lock without waiting, creating the file
-// on a first pass. held is true when another pass has it; the file is
-// returned open, and keepstate.ReleaseKeepLock releases the lock.
+// keepLockGrace is how long a lock found held is tried again before it is
+// another pass's: a look at the keeper (the overview, the status, the doctor)
+// takes the lock for an instant to ask whether a pass holds it.
+const keepLockGrace = 200 * time.Millisecond
+
+// acquireKeepLock takes the pass lock, creating the file on a first pass.
+// held is true when another pass has it, which is one that still holds it
+// after keepLockGrace; the file is returned open, and
+// keepstate.ReleaseKeepLock releases the lock.
 func acquireKeepLock(gitDir string) (f *os.File, held bool, err error) {
-	return keepstate.TryKeepLock(gitDir, os.O_CREATE)
+	for deadline := time.Now().Add(keepLockGrace); ; time.Sleep(10 * time.Millisecond) {
+		f, held, err = keepstate.TryKeepLock(gitDir, os.O_CREATE)
+		if err != nil || !held || !time.Now().Before(deadline) {
+			return f, held, err
+		}
+	}
 }
 
 // passRunning says that another pass holds the lock, with the pid and start
