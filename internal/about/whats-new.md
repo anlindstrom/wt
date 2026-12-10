@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 20:54 — the keeper keeps a push another pass just left
+
+A keeper pass read its state before it took its lock, so a pass starting as another ended could drop the
+push that one left to retry. It reads under the lock now. `wt sync keep start` changes the state under the
+same lock, and a start whose state cannot be written unloads the job it loaded instead of leaving it running.
+
 ## 2026-12-10 20:48 — wt sync wait no longer follows a run that already ended
 
 `wt sync wait <work>` used to replay the last run the worktree ever saw and exit with its code, so a wait

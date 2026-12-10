@@ -994,3 +994,76 @@ func TestLookingAtTheKeeperLeavesNoLockFile(t *testing.T) {
 		t.Fatalf("nothing runs, yet:\n%s", out.String())
 	}
 }
+
+// A pass that ends just as the next one starts leaves a push to retry: the
+// next pass reads the state once the lock is its own, so it retries that push
+// and keeps it on record.
+func TestSyncKeepRunReadsItsStateUnderTheLock(t *testing.T) {
+	t.Parallel()
+	ctx, _ := provisiontest.RunFixture(t, false)
+	testkit.BareOrigin(t, ctx)
+	opts := keepOpts(syncrun.PushNever)
+	var out bytes.Buffer
+	if err := Run(ctx, opts, &out); err != nil {
+		t.Fatalf("err %v\n%s", err, out.String())
+	}
+	_, statePath := keepFiles(t, ctx)
+	left := readKeep(t, ctx)
+	if len(left.Unpushed) != 1 {
+		t.Fatalf("state %+v", left)
+	}
+	// The state as it was before that pass wrote what it left unpushed, and
+	// the pass writing it as this one comes to the lock.
+	before := left
+	before.Unpushed = nil
+	if err := writeKeepState(statePath, before); err != nil {
+		t.Fatal(err)
+	}
+	opts.BeforeLock = func() {
+		if err := writeKeepState(statePath, left); err != nil {
+			t.Error(err)
+		}
+	}
+	out.Reset()
+	if err := Run(ctx, opts, &out); err != nil {
+		t.Fatalf("err %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "1 push to retry") {
+		t.Errorf("the push the earlier pass left was not retried:\n%s", out.String())
+	}
+	if st := readKeep(t, ctx); len(st.Unpushed) != 1 {
+		t.Errorf("the push the earlier pass left is off the record: %+v", st)
+	}
+}
+
+// A start that cannot keep its state leaves no job behind: one loaded with
+// nothing on record would run with no first pass known to the table.
+func TestSyncKeepStartLeavesNoJobWhenItsStateCannotBeKept(t *testing.T) {
+	t.Parallel()
+	ctx, _ := provisiontest.RunFixture(t, false)
+	calls := onMachine(t, ctx, "darwin")
+	gitDir, _, _, err := keepstate.KeepPaths(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The lock is there to take, and nothing new can be written beside it.
+	if err := os.WriteFile(filepath.Join(gitDir, keepstate.KeepLockName), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(gitDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(gitDir, 0o755) })
+	opts := KeepStartOptions{Every: time.Hour, Getenv: func(string) string { return "" }, Now: func() time.Time { return keepDay }}
+	var out bytes.Buffer
+	if err := Start(ctx, opts, &out); err == nil {
+		t.Fatalf("a start that could not write its state went through:\n%s", out.String())
+	}
+	if plists, _ := filepath.Glob(filepath.Join(ctx.Machine.Home, "Library", "LaunchAgents", "*.plist")); len(plists) != 0 {
+		t.Errorf("the plist is left: %v", plists)
+	}
+	called, _ := os.ReadFile(calls)
+	if lines := strings.Split(strings.TrimSpace(string(called)), "\n"); !strings.HasPrefix(lines[len(lines)-1], "bootout ") {
+		t.Errorf("the job is left loaded; launchctl calls:\n%s", called)
+	}
+}

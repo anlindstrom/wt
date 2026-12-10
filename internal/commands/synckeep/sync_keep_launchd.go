@@ -149,7 +149,23 @@ func (s *keepStarter) job(ctx *kit.Context) (keepstate.KeepJob, error) {
 // install writes the job's plist, loads it, and records in ctx's state file
 // when the first pass is due, which it returns.
 func (s *keepStarter) install(ctx *kit.Context, job keepstate.KeepJob) (time.Time, error) {
-	_, _, statePath, err := keepstate.KeepPaths(ctx)
+	gitDir, _, statePath, err := keepstate.KeepPaths(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	// The state is the passes' too, so it changes under their lock, read
+	// before anything is installed: a job is not loaded on a state that
+	// cannot be kept.
+	lock, held, err := acquireKeepLock(gitDir)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if held {
+		return time.Time{}, fmt.Errorf("%s; start the keeper once it has ended", passRunning(gitDir, statePath, s.now()))
+	}
+	defer func() { _ = keepstate.ReleaseKeepLock(lock) }()
+	// What an earlier keeper recorded is kept.
+	st, _, err := keepstate.ReadKeepState(statePath)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -166,16 +182,14 @@ func (s *keepStarter) install(ctx *kit.Context, job keepstate.KeepJob) (time.Tim
 		_ = os.Remove(job.PlistPath)
 		return time.Time{}, err
 	}
-	// The state file says when the first pass is due, for the table line;
-	// what an earlier keeper recorded is kept.
-	st, _, err := keepstate.ReadKeepState(statePath)
-	if err != nil {
-		return time.Time{}, err
-	}
+	// The state file says when the first pass is due, for the table line.
 	st.Interval = keepstate.FmtEvery(s.every)
 	st.NextRun = s.now().Add(s.every)
 	st.Job = job.Label
 	if err := writeKeepState(statePath, st); err != nil {
+		if serr := stopKeepJob(job, true); serr != nil {
+			return time.Time{}, fmt.Errorf("%w; and the job it loaded could not be stopped (%w): wt sync keep stop", err, serr)
+		}
 		return time.Time{}, err
 	}
 	return st.NextRun, nil

@@ -56,6 +56,16 @@ func acquireKeepLock(gitDir string) (f *os.File, held bool, err error) {
 	return keepstate.TryKeepLock(gitDir, os.O_CREATE)
 }
 
+// passRunning says that another pass holds the lock, with the pid and start
+// the state file gives for it when it gives any.
+func passRunning(gitDir, statePath string, now time.Time) string {
+	st, _, err := keepstate.ReadKeepState(statePath)
+	if err != nil || st.PID == 0 {
+		return fmt.Sprintf("a keeper pass is already running (it holds %s)", filepath.Join(gitDir, keepstate.KeepLockName))
+	}
+	return fmt.Sprintf("a keeper pass is already running (pid %d since %s)", st.PID, keepstate.KeepClock(st.Started, now))
+}
+
 // Run is one unattended pass of the keeper: fetch trunk, and when
 // its tip has moved since the last pass, rebase every ready worktree the way
 // wt sync rebase --yes does, leaving alone any worktree with a session in it,
@@ -68,10 +78,6 @@ func Run(ctx *kit.Context, opts KeepOptions, w io.Writer) error {
 		return err
 	}
 	now := opts.Clock()
-	st, _, err := keepstate.ReadKeepState(statePath)
-	if err != nil {
-		return err
-	}
 	if opts.BeforeLock != nil {
 		opts.BeforeLock()
 	}
@@ -80,12 +86,15 @@ func Run(ctx *kit.Context, opts KeepOptions, w io.Writer) error {
 		return err
 	}
 	if held {
-		if st.PID == 0 {
-			return fmt.Errorf("a keeper pass is already running (it holds %s); nothing rebased", filepath.Join(gitDir, keepstate.KeepLockName))
-		}
-		return fmt.Errorf("a keeper pass is already running (pid %d since %s); nothing rebased", st.PID, keepstate.KeepClock(st.Started, now))
+		return fmt.Errorf("%s; nothing rebased", passRunning(gitDir, statePath, now))
 	}
 	defer func() { _ = keepstate.ReleaseKeepLock(lock) }()
+	// Read under the lock: what this pass writes back is what the pass
+	// before it left, the pushes it owes included.
+	st, _, err := keepstate.ReadKeepState(statePath)
+	if err != nil {
+		return err
+	}
 	pass := keepPass{ctx: ctx, opts: opts, w: w, now: now, logPath: logPath, prev: st.Unpushed}
 	// Signals from here on: the fetch is a git of its own, and a Ctrl-C or
 	// a bootout during it has to take it down too. The run watches again
