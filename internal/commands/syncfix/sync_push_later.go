@@ -22,6 +22,9 @@ type PushLaterOptions struct {
 	DryRun bool
 	// Forget drops the line's record and does nothing else (--forget).
 	Forget bool
+	// Unrecorded pushes a line no run recorded (--unrecorded): each branch
+	// over a lease on its remote-tracking ref.
+	Unrecorded bool
 	// Journal records the push, for --json; nil records nothing.
 	Journal *syncrun.RunJournal
 }
