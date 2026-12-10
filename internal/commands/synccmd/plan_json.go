@@ -119,7 +119,7 @@ type UpPlan struct {
 // A worktree wt up would not start on is a plan with upEligible false and
 // the reason, not an error; only a worktree that cannot be found is.
 func UpPlanJSON(ctx *kit.Context, arg string, w io.Writer) error {
-	pl := &upPlanner{ctx: ctx, trunk: ctx.Config.MainBranch, p: UpPlan{Schema: 1, SchemaVersion: schema.VersionOf("status"),
+	pl := &upPlanner{ctx: ctx, trunk: ctx.Config.MainBranch, p: UpPlan{Schema: schema.MajorOf("status"), SchemaVersion: schema.VersionOf("status"),
 		Command: "status", Stack: []PlanStack{}, Sessions: []PlanSession{}}}
 	// Listed at most once, and only when asked: by the trunk check, when
 	// local trunk is checked out, and for the stack's sessions.

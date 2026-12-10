@@ -99,7 +99,7 @@ func RefuseOwner(w io.Writer, opts OwnerOptions, err error) error {
 }
 
 func newOwnerResult(opts OwnerOptions) ownerResult {
-	res := ownerResult{Schema: 1, SchemaVersion: schema.VersionOf("sync-owner"), Command: "sync owner",
+	res := ownerResult{Schema: schema.MajorOf("sync-owner"), SchemaVersion: schema.VersionOf("sync-owner"), Command: "sync owner",
 		Owners: []ownedLines{}, Unowned: []wtsync.LineSpan{}}
 	if opts.Work != "" {
 		res.Work = &opts.Work

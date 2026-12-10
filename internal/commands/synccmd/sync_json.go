@@ -250,7 +250,7 @@ func SyncAllJSON(u *config.User, sel reposel.Selection, opts SyncOptions, w io.W
 }
 
 func newOverview(name, mainRoot string) SyncOverview {
-	return SyncOverview{Schema: 1, SchemaVersion: schema.VersionOf("sync"), Command: "sync",
+	return SyncOverview{Schema: schema.MajorOf("sync"), SchemaVersion: schema.VersionOf("sync"), Command: "sync",
 		Repo: mainRoot, Name: name, EachCommitDeclared: []DeclaredStep{}, Needs: []NeedProbe{}, Worktrees: []OverviewWorktree{}, Stack: nil}
 }
 

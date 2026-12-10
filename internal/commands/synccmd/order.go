@@ -83,7 +83,7 @@ func RefuseOrder(w io.Writer, work string, opts OrderOptions, err error) error {
 }
 
 func newOrderResult(work string, opts OrderOptions) orderResult {
-	return orderResult{Schema: 1, SchemaVersion: schema.VersionOf("sync-order"), Command: "sync order", Work: work, Place: opts.Place}
+	return orderResult{Schema: schema.MajorOf("sync-order"), SchemaVersion: schema.VersionOf("sync-order"), Command: "sync order", Work: work, Place: opts.Place}
 }
 
 func refuseOrder(w io.Writer, opts OrderOptions, res orderResult, refusal error) error {

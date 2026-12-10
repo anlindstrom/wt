@@ -300,7 +300,7 @@ type PurgeOutput struct {
 const purgeCommand = "quarantine purge"
 
 func purgePlanOutput(p quarantine.PurgePlan) PurgePlanOutput {
-	o := PurgePlanOutput{Schema: 1, SchemaVersion: schema.VersionOf("quarantine-purge-plan"), Command: purgeCommand,
+	o := PurgePlanOutput{Schema: schema.MajorOf("quarantine-purge-plan"), SchemaVersion: schema.VersionOf("quarantine-purge-plan"), Command: purgeCommand,
 		Dir: p.Dir, State: jsonout.Strp(p.State), Token: purgeToken(p), Entries: []string{}, Pins: []PurgePinPlan{},
 		Unreachable: []PurgeLost{}, ReachError: jsonout.Strp(p.ReachError), RepoGone: p.RepoGone, Problems: purgeProblems(p)}
 	o.Entries = append(o.Entries, p.Entries...)
@@ -416,7 +416,7 @@ func purgeOutput(dir string, p quarantine.PurgePlan, outcome string, err error, 
 	if outcome == "" {
 		outcome = quarantine.OutcomeRefused
 	}
-	o := PurgeOutput{Schema: 1, SchemaVersion: schema.VersionOf("quarantine-purge"), Command: purgeCommand,
+	o := PurgeOutput{Schema: schema.MajorOf("quarantine-purge"), SchemaVersion: schema.VersionOf("quarantine-purge"), Command: purgeCommand,
 		Dir: dir, State: jsonout.Strp(p.State), Token: purgeToken(p), Outcome: outcome, Problems: purgeProblems(p),
 		Pins: []PurgePinResult{}, Recovery: jsonout.Strp(recovery)}
 	if err != nil {

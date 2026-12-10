@@ -343,7 +343,7 @@ func prepareSweep(ctx *kit.Context, opts SweepOptions, progress io.Writer) (plan
 // It fetches unless opts.NoFetch, and deletes nothing. A plan that cannot be
 // made is still one object, with error set, and the error is returned too.
 func SweepPlanJSON(ctx *kit.Context, opts SweepOptions, out, progress io.Writer) error {
-	res := SweepPlanOutput{Schema: 1, SchemaVersion: schema.VersionOf("sweep-plan"), Command: "sweep",
+	res := SweepPlanOutput{Schema: schema.MajorOf("sweep-plan"), SchemaVersion: schema.VersionOf("sweep-plan"), Command: "sweep",
 		Bases: []SweepBase{}, Items: []SweepItem{}}
 	if ctx == nil {
 		return writeSweepPlan(out, res, kit.ErrNotInRepo)
@@ -378,7 +378,7 @@ func SweepPlanJSON(ctx *kit.Context, opts SweepOptions, out, progress io.Writer)
 // SweepPlanFailed writes the plan object for a sweep that could not even
 // open the repository.
 func SweepPlanFailed(out io.Writer, err error) {
-	_ = writeSweepPlan(out, SweepPlanOutput{Schema: 1, SchemaVersion: schema.VersionOf("sweep-plan"),
+	_ = writeSweepPlan(out, SweepPlanOutput{Schema: schema.MajorOf("sweep-plan"), SchemaVersion: schema.VersionOf("sweep-plan"),
 		Command: "sweep", Bases: []SweepBase{}, Items: []SweepItem{}}, err)
 }
 
@@ -407,7 +407,7 @@ type SweepJournal struct {
 // NewSweepJournal is a journal that writes its object to out.
 func NewSweepJournal(out io.Writer) *SweepJournal {
 	j := &SweepJournal{byKey: map[string]*SweepResultItem{}}
-	j.Journal = jsonout.NewJournal(out, SweepResult{Schema: 1, SchemaVersion: schema.VersionOf("sweep"), Command: "sweep",
+	j.Journal = jsonout.NewJournal(out, SweepResult{Schema: schema.MajorOf("sweep"), SchemaVersion: schema.VersionOf("sweep"), Command: "sweep",
 		Items: []*SweepResultItem{}},
 		jsonout.JournalRules[SweepResult]{Error: func(r *SweepResult, err error) { r.Error = jsonout.Strp(err.Error()) },
 			Caught: j.caught, Close: closeSweep})

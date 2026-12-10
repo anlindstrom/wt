@@ -102,7 +102,7 @@ func refItem(r RefRow) RefItem {
 }
 
 func newRefsPlanOutput() PlanOutput {
-	return PlanOutput{Schema: 1, SchemaVersion: schema.VersionOf("refs-sweep-plan"), Command: refsSweepCommand,
+	return PlanOutput{Schema: schema.MajorOf("refs-sweep-plan"), SchemaVersion: schema.VersionOf("refs-sweep-plan"), Command: refsSweepCommand,
 		Patterns: []string{}, KeepPatterns: []string{}, Problems: []RefProblem{}, Items: []RefItem{}}
 }
 
@@ -168,7 +168,7 @@ type Journal struct {
 // NewRefsJournal is a journal that writes its object to out.
 func NewRefsJournal(out io.Writer) *Journal {
 	j := &Journal{rows: map[string]RefRow{}, byID: map[string]*RefResultItem{}}
-	j.Journal = jsonout.NewJournal(out, Result{Schema: 1, SchemaVersion: schema.VersionOf("refs-sweep"),
+	j.Journal = jsonout.NewJournal(out, Result{Schema: schema.MajorOf("refs-sweep"), SchemaVersion: schema.VersionOf("refs-sweep"),
 		Command: refsSweepCommand, Problems: []RefProblem{}, Items: []*RefResultItem{}},
 		jsonout.JournalRules[Result]{Error: func(r *Result, err error) { r.Error = jsonout.Strp(err.Error()) },
 			Caught: j.caught, Close: closeRefs})

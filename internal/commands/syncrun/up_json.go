@@ -338,8 +338,7 @@ func NewSyncRunJournal(out io.Writer, command string) *RunJournal {
 
 func newJournal(out io.Writer, schemaName, command string) *RunJournal {
 	j := &RunJournal{byBr: map[string]*SyncParticipant{}, eachCommit: wtsync.EachAll}
-	version := schema.VersionOf(schemaName)
-	j.Journal = jsonout.NewJournal(out, RunResult{Schema: schema.Major(version), SchemaVersion: version, Command: command,
+	j.Journal = jsonout.NewJournal(out, RunResult{Schema: schema.MajorOf(schemaName), SchemaVersion: schema.VersionOf(schemaName), Command: command,
 		Worktrees: []*SyncParticipant{}, LeftAlone: []LeftAlone{}},
 		jsonout.JournalRules[RunResult]{Error: func(r *RunResult, err error) { r.Error = jsonout.Strp(err.Error()) },
 			Caught: j.caught, Close: j.close, Compact: schemaName == "sync-run"})

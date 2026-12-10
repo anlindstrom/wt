@@ -390,7 +390,7 @@ func ListRun(ctx *kit.Context, o ListOptions) error {
 		a, err := ctx.ListCodexSessions()
 		codexDone <- codexRead{a, err}
 	}()
-	out := List{Schema: 1, SchemaVersion: schema.VersionOf("session-list"), Command: "session list",
+	out := List{Schema: schema.MajorOf("session-list"), SchemaVersion: schema.VersionOf("session-list"), Command: "session list",
 		Sessions: []Info{}}
 	env := o.environment()
 	var infos []Info
@@ -672,7 +672,7 @@ type SendOptions struct {
 // never tries again: sent says the line was written and the connection
 // closed cleanly, not that the session's Claude has read it.
 func SendRun(ctx *kit.Context, o SendOptions) error {
-	out := Send{Schema: 1, SchemaVersion: schema.VersionOf("session-send"), Command: "session send",
+	out := Send{Schema: schema.MajorOf("session-send"), SchemaVersion: schema.VersionOf("session-send"), Command: "session send",
 		DryRun: o.DryRun, Limit: MaxSessionMessage}
 	env := defaultSessionEnv()
 	if o.env != nil {
@@ -1075,7 +1075,7 @@ type StopOptions struct {
 // session open in a terminal, a Codex session and wt's own are refused, and
 // a parked one has no process to stop.
 func StopRun(ctx *kit.Context, o StopOptions) error {
-	out := Stop{Schema: 1, SchemaVersion: schema.VersionOf("session-stop"), Command: "session stop", DryRun: o.DryRun}
+	out := Stop{Schema: schema.MajorOf("session-stop"), SchemaVersion: schema.VersionOf("session-stop"), Command: "session stop", DryRun: o.DryRun}
 	env := defaultSessionEnv()
 	if o.env != nil {
 		env = *o.env

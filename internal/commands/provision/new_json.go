@@ -153,7 +153,7 @@ func (p *CreatePlan) problem(code, format string, args ...any) {
 // basePlan is the part of a plan that does not depend on the name: the
 // configuration, and which provisioning steps these options would run.
 func basePlan(ctx *kit.Context, command string, opts NewOptions) CreatePlan {
-	p := CreatePlan{Schema: 1, SchemaVersion: schema.VersionOf(command + "-plan"), Command: command,
+	p := CreatePlan{Schema: schema.MajorOf(command + "-plan"), SchemaVersion: schema.VersionOf(command + "-plan"), Command: command,
 		Types: append([]string{}, ctx.Config.Types...), DefaultType: jsonout.Strp(ctx.Config.DefaultType),
 		TrunkSource: ctx.TrunkSource(), Configured: ctx.Configured(), Problems: []Problem{}}
 	switch {
@@ -446,7 +446,7 @@ func (j *CreateJournal) addressed(a []devports.Address) {
 // NewCreateJournal is a journal for command ("new" or "checkout") that
 // writes its object to out. Every step starts as not run.
 func NewCreateJournal(out io.Writer, command string) *CreateJournal {
-	res := CreateResult{Schema: 1, SchemaVersion: schema.VersionOf(command), Command: command, Problems: []Problem{}}
+	res := CreateResult{Schema: schema.MajorOf(command), SchemaVersion: schema.VersionOf(command), Command: command, Problems: []Problem{}}
 	for _, s := range createSteps {
 		res.Steps = append(res.Steps, CreateStep{Step: s, Result: jsonout.StepNotRun})
 	}

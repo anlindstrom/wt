@@ -160,7 +160,7 @@ type doctorDocument struct {
 // asked for.
 func WriteDoctorJSON(w io.Writer, command string, checks []CheckRecord, repos []DoctorRepo) error {
 	if err := jsonout.WriteJSON(w, doctorDocument{
-		Schema:        1,
+		Schema:        schema.MajorOf("doctor"),
 		SchemaVersion: schema.VersionOf("doctor"),
 		Command:       command,
 		Checks:        checks,

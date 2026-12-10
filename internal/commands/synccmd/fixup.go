@@ -100,7 +100,7 @@ func RefuseFixup(w io.Writer, opts FixupOptions, err error) error {
 }
 
 func newFixupResult(opts FixupOptions) fixupResult {
-	return fixupResult{Schema: 1, SchemaVersion: schema.VersionOf("sync-fixup"), Command: "sync fixup",
+	return fixupResult{Schema: schema.MajorOf("sync-fixup"), SchemaVersion: schema.VersionOf("sync-fixup"), Command: "sync fixup",
 		DryRun: opts.DryRun, Files: []wtsync.StagedFile{}, ByOwner: opts.ByOwner,
 		Commits: []ownedCommit{}, Unassigned: []unassignedHunk{}}
 }

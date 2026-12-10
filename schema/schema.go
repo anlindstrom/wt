@@ -80,6 +80,12 @@ func VersionOf(name string) string {
 	return d.Version()
 }
 
+// MajorOf is the major of the schema of that name, an output's "schema": 0
+// when there is none.
+func MajorOf(name string) int {
+	return Major(VersionOf(name))
+}
+
 // Get is the schema of that name, and false when there is none.
 func Get(name string) (Doc, bool) {
 	for _, d := range All() {
