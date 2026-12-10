@@ -111,8 +111,9 @@ them, moves the checkout to <dir>/checkout and its admin dir,
 which unregisters it; then the branch goes as it would, held by those
 pins rather than one under refs/wt-swept/. A file written after the
 check moves with the checkout. Each step is journalled in
-recovery.json; wt restore <dir> puts it all back, wt purge <dir>
-deletes it for good, and wt sweep drops the pins once <dir> is deleted.
+recovery.json; wt restore <dir> puts it all back and wt purge <dir>
+deletes it for good, pins included. A <dir> deleted or moved by hand
+leaves its pins in the repository: nothing else drops them.
 Without --move-to the checkout is deleted, and no command puts it back.
 
 With `wt config set superset true`, once the worktree has left its path

@@ -923,13 +923,6 @@ func (p SweepPlan) apply(ctx *kit.Context, opts SweepOptions, w io.Writer) error
 		fmt.Fprintf(w, "wt refs restore %s puts the deleted branches back; wt refs purge %s deletes them for good\n",
 			runID, runID)
 	}
-	if dropped, err := quarantine.DropDiscarded(ctx.Repo); err != nil {
-		fmt.Fprintf(w, "! could not read the pins of worktrees moved aside: %v\n", err)
-	} else {
-		for _, dir := range dropped {
-			fmt.Fprintf(w, "- dropped the pins of %s: that folder has been deleted\n", dir)
-		}
-	}
 	if kept > 0 {
 		return fmt.Errorf("%d of %s kept or not finished; run wt sweep again to see why", kept, p.counts())
 	}

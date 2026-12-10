@@ -154,7 +154,7 @@ func RenderPurgePlan(p quarantine.PurgePlan, w io.Writer) {
 	}
 	if p.RepoGone && p.Record != nil {
 		rows = append(rows, []string{"  pins", "its repository's git dir " + p.Record.CommonDir + " is gone: deleted, " +
-			"its pins went with it; moved, they stay there until wt sweep in it drops them"})
+			"its pins went with it; moved, they stay there"})
 	}
 	for i, pin := range p.Pins {
 		if p.RepoGone {

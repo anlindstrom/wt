@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 19:55 — wt sweep leaves a quarantine's pins alone
+
+`wt sweep` no longer drops the pins of a `--move-to` folder it does not find at its recorded path. It
+took a folder that was only moved for one that was deleted, and the pins were all that held the
+branch's commits. They now go with `wt restore` or `wt purge` only.
+
 ## 2026-12-10 19:40 — the sweeps refuse on a config they cannot read
 
 `wt sweep` and `wt refs sweep` delete nothing while `~/.config/wt/config.toml`, or a `ref_*` key in

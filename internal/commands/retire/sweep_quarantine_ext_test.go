@@ -1,7 +1,6 @@
 package retire_test
 
 import (
-	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -141,45 +140,35 @@ func TestSweepQuarantineRefusesAFolderInsideTheRepository(t *testing.T) {
 	}
 }
 
-// A quarantine the user deleted — the Trash emptied — no longer needs its
-// commits pinned: a sweep drops its pins. One whose folder's parent is gone
-// too may be on a volume that is not mounted, and keeps them.
-func TestSweepDropsThePinsOfADeletedQuarantine(t *testing.T) {
+// A quarantine folder that is not at its recorded path may only have been
+// moved, so a later sweep leaves its pins: they are all that holds the
+// commits of the branch the first sweep deleted.
+func TestSweepKeepsThePinsOfAQuarantineMovedElsewhere(t *testing.T) {
 	t.Parallel()
 	ctx, main, _ := testkit.SweepRepo(t)
-	gone := provisiontest.MergedWorktree(t, ctx, "fix/emptied")
-	away := provisiontest.MergedWorktree(t, ctx, "fix/unmounted")
-	trash := filepath.Join(ctx.Repo.Parent, "trash")
-	volume := filepath.Join(ctx.Repo.Parent, "volume", "trash")
-	for _, d := range []string{trash, volume} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
+	path := provisiontest.MergedWorktree(t, ctx, "fix/aside")
+	dir := testkit.TrashFor(t, ctx)
+	opts := retire.SweepOptions{NoFetch: true, Agents: []agents.Agent{}, PRs: map[string]github.PR{}}
+	aside := opts
+	aside.Quarantine = dir
+	if _, human, err := retiretest.SweepJSON(t, ctx, aside); err != nil {
+		t.Fatalf("%v\n%s", err, human)
 	}
-	var buf bytes.Buffer
-	for path, dir := range map[string]string{gone: filepath.Join(trash, "q"), away: filepath.Join(volume, "q")} {
-		if err := retire.RemoveAt(ctx, path, retire.RemoveOptions{Quarantine: dir}, &buf); err != nil {
-			t.Fatalf("RemoveAt: %v\n%s", err, buf.String())
-		}
+	folder := filepath.Join(dir, filepath.Base(path))
+	before := testkit.GitOut(t, main, "for-each-ref", "--format=%(refname) %(objectname)", "refs/wt-quarantine/")
+	if !testkit.Exists(folder) || !strings.Contains(before, "/tip ") {
+		t.Fatalf("the first sweep should quarantine into %s and pin the tip:\n%s", folder, before)
 	}
-	if err := os.RemoveAll(filepath.Join(trash, "q")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll(filepath.Join(ctx.Repo.Parent, "volume")); err != nil {
+	if err := os.Rename(folder, filepath.Join(t.TempDir(), "elsewhere")); err != nil {
 		t.Fatal(err)
 	}
 	testkit.BranchWithWork(t, main, "done-work", 1)
 	testkit.LandOnMain(t, main, "done-work")
-	opts := retire.SweepOptions{NoFetch: true, Agents: []agents.Agent{}, PRs: map[string]github.PR{}}
-	_, human, err := retiretest.SweepJSON(t, ctx, opts)
-	if err != nil {
+	if _, human, err := retiretest.SweepJSON(t, ctx, opts); err != nil {
 		t.Fatalf("%v\n%s", err, human)
 	}
-	pins := testkit.GitOut(t, main, "for-each-ref", "--format=%(refname)", "refs/wt-quarantine/")
-	if strings.Contains(pins, "emptied") || !strings.Contains(pins, "unmounted") {
-		t.Errorf("pins left:\n%s", pins)
-	}
-	if !strings.Contains(human, "dropped the pins of "+filepath.Join(trash, "q")) {
-		t.Errorf("it must say so:\n%s", human)
+	after := testkit.GitOut(t, main, "for-each-ref", "--format=%(refname) %(objectname)", "refs/wt-quarantine/")
+	if after != before {
+		t.Errorf("the second sweep changed the pins:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 }

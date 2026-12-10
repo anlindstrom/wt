@@ -130,7 +130,7 @@
     },
     "repositoryGone": {
       "type": "boolean",
-      "description": "The repository's git dir, as recorded, is gone. Deleted, its pins went with it; moved, they stay there until wt sweep in it drops them. The purge goes ahead on the record's own checks, and every pin is listed with oid null."
+      "description": "The repository's git dir, as recorded, is gone. Deleted, its pins went with it; moved, they stay there. The purge goes ahead on the record's own checks, and every pin is listed with oid null."
     },
     "problems": {
       "type": "array",

@@ -93,8 +93,7 @@ func newSweepCmd() *cobra.Command {
 			"way wt remove --move-to does; wt restore <dir>/<name> puts one back.\n" +
 			"<dir> is a new folder whose parent exists, on the worktrees' volume and\n" +
 			"outside the repository; otherwise the sweep refuses before anything\n" +
-			"goes. It sweeps one repository. Every sweep also drops the refs that\n" +
-			"pinned such a worktree's commits once its folder has been deleted.\n\n" +
+			"goes. It sweeps one repository.\n\n" +
 			"Backup branches and tags (safe/*, safety-* and so on): wt refs sweep.\n" +
 			"A merged branch whose name is a deliberate backup (ref_keep_patterns:\n" +
 			"backup/*, backup-*, *-backup) is kept, and so is its worktree.\n\n" +

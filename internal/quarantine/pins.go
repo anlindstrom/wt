@@ -3,7 +3,6 @@ package quarantine
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -81,47 +80,6 @@ func deleteRefs(rp *repo.Repo, refs []string) error {
 // and the pins carry; Dir is where the record was read from.
 func (r *Record) recordedDir() string {
 	return filepath.Dir(r.Checkout.Quarantined)
-}
-
-// DropDiscarded deletes the pins of every quarantine whose folder has been
-// deleted — the user emptied the Trash — and names each folder. A folder
-// whose parent is gone too may be on a volume that is not mounted, and
-// keeps its pins.
-func DropDiscarded(rp *repo.Repo) ([]string, error) {
-	out, err := git.Lines(rp.MainRoot, "for-each-ref", "--format=%(refname)", PinPrefix)
-	if err != nil {
-		return nil, err
-	}
-	byKey := map[string][]string{}
-	var keys []string
-	for _, ref := range out {
-		key, _, ok := strings.Cut(strings.TrimPrefix(ref, PinPrefix), "/")
-		if !ok {
-			continue
-		}
-		if _, seen := byKey[key]; !seen {
-			keys = append(keys, key)
-		}
-		byKey[key] = append(byKey[key], ref)
-	}
-	var dropped []string
-	for _, key := range keys {
-		dir, err := git.Run(rp.MainRoot, "cat-file", "blob", pinRef(key, "dir"))
-		if err != nil || dir == "" {
-			continue
-		}
-		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if _, err := os.Stat(filepath.Dir(dir)); err != nil {
-			continue
-		}
-		if err := deleteRefs(rp, byKey[key]); err != nil {
-			return dropped, err
-		}
-		dropped = append(dropped, dir)
-	}
-	return dropped, nil
 }
 
 // Relink writes the checkout's .git, wherever the checkout is now, to name

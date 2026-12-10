@@ -1132,9 +1132,9 @@ rename, folder fsync) before anything changes and before and after each step:
 
 A file written after the last check moves with the checkout. Nothing is deleted:
 emptying the folder is the user's own act, or `wt purge <dir>`'s. The
-pins go when the restore is done, with the purge, or at the next `wt sweep` once
-the folder has been deleted (its parent still
-there: a folder on a volume that is not mounted keeps them).
+pins go when the restore is done or with the purge, and at no other time: a
+folder deleted or moved by hand leaves them in the repository
+(`git for-each-ref refs/wt-quarantine/` lists them).
 
 <!-- json-docs:begin recovery -->
 | Field | Type | Required | Description |
@@ -1154,10 +1154,10 @@ there: a folder on a volume that is not mounted keeps them).
 | `checkout.inode` | integer, at least 0 | yes | A rename keeps device and inode: a directory at either place, path or quarantined, with these is this one, and nothing else is. |
 | `admin` | object | yes | The worktree's admin dir, .git/worktrees/<id>, with its initialised submodules' repositories under modules/; quarantined at <dir>/admin. Moving it is what unregisters the worktree. Fields as at `checkout`. |
 | `gitFile` | string | yes | The checkout's .git file as it was. While quarantined, <dir>/checkout/.git names <dir>/admin instead, so a new worktree that takes the id is never the one git in the quarantine works on; restore writes this back. |
-| `pins` | object | yes | Refs that hold the worktree's HEAD and its branch's tip while it is quarantined — once the branch is deleted and the admin dir is out of the repository nothing else may, and gc would take them. Created before anything moves, deleted when the restore is done, or by wt sweep once the quarantine folder has been deleted. |
+| `pins` | object | yes | Refs that hold the worktree's HEAD and its branch's tip while it is quarantined — once the branch is deleted and the admin dir is out of the repository nothing else may, and gc would take them. Created before anything moves, deleted when the restore is done or by wt purge. |
 | `pins.head` | string \| null | yes | refs/wt-quarantine/<id>-<hash>/head, at head; null when there is none. |
 | `pins.tip` | string \| null | yes | refs/wt-quarantine/<id>-<hash>/tip, at branch.tip; null without a branch. |
-| `pins.dir` | string | yes | refs/wt-quarantine/<id>-<hash>/dir, a blob holding the quarantine folder's path, by which wt sweep tells a deleted quarantine's pins. |
+| `pins.dir` | string | yes | refs/wt-quarantine/<id>-<hash>/dir, a blob holding the quarantine folder's path. |
 | `head` | string \| null, matching `^[0-9a-f]{40,64}$` | yes | The commit checked out; null before the first commit. |
 | `branch` | object \| null | yes | The branch checked out; null for a detached HEAD or a branch with no commit. |
 | `branch.name` | string | yes |  |
@@ -1329,7 +1329,7 @@ and `quarantine-purge`, as they were when the command was `wt quarantine purge`.
 | `unreachable[].oid` | string | yes |  |
 | `unreachable[].count` | integer, at least 1 | yes | Commits reachable from oid and from no other ref or worktree HEAD. |
 | `reachError` | string \| null | yes | Why what becomes unreachable could not be counted. |
-| `repositoryGone` | boolean | yes | The repository's git dir, as recorded, is gone. Deleted, its pins went with it; moved, they stay there until wt sweep in it drops them. The purge goes ahead on the record's own checks, and every pin is listed with oid null. |
+| `repositoryGone` | boolean | yes | The repository's git dir, as recorded, is gone. Deleted, its pins went with it; moved, they stay there. The purge goes ahead on the record's own checks, and every pin is listed with oid null. |
 | `problems` | array of object | yes |  |
 | `problems[].code` | `"missing"` \| `"notAFolder"` \| `"noRecord"` \| `"wrongFolder"` \| `"repository"` \| `"pinsForeign"` \| `"pinsUnreadable"` \| `"unsettled"` \| `"foreignEntry"` \| `"nestedQuarantine"` \| `"empty"` \| `"worktreesUnknown"` \| `"registered"` \| `"locked"` \| `"location"` | yes | missing: no such folder. notAFolder: a symlink or a file. noRecord: no recovery.json (nor recovery.purging.json), or one wt cannot trust. wrongFolder: the record was written for another folder, or what is at its checkout or admin is not the directory the removal moved there. repository: its repository cannot be opened, or is another one now. pinsForeign: a pin it names is not this quarantine's, or holds something the removal did not pin. pinsUnreadable: git cannot read a pin (a broken ref), which is not taken for one that is gone. unsettled: a removal or a restore stopped mid-way; wt restore <dir> settles it. worktreesUnknown: the worktrees cannot be listed. registered: git has a worktree registered inside the folder. locked: a worktree is locked for this quarantine. location: the folder is inside a checkout or the git dir, or holds the git dir. foreignEntry: something at its top level no quarantine in its state leaves there (quarantined: checkout, admin; always: the journal, its temp file, .DS_Store). nestedQuarantine: another quarantine's record below its top level. empty: an empty folder. |
 | `problems[].text` | string | yes | The problem in words. |

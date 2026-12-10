@@ -461,8 +461,7 @@ wt's job is to move branches without losing anything. Every change keeps these:
   its old tip (`holdUnpinned`, which names in the layer's reason a pin it
   could not drop). That includes a branch someone else moved meanwhile:
   it then has no pin from this run and is held. Otherwise the pins go when
-  you run `wt refs purge`, `wt purge` or `wt sync doctor --prune`, or
-  `wt sweep` once a quarantine folder is gone.
+  you run `wt refs purge`, `wt purge` or `wt sync doctor --prune`.
 - **No lost files.** A worktree with tracked changes, or a rebase in progress,
   is not rebased or moved, and `wt remove` refuses it unless `--force` names
   what may go; remove also counts untracked files and commits on no other ref.
