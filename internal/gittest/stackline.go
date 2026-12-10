@@ -49,14 +49,14 @@ func NewStackLine(t testing.TB, dir, wtDir, yaml string) *StackLine {
 	s := &StackLine{Dir: dir, Layers: []string{"s1", "s2", "s3", "s4", "s5"},
 		Tips: map[string]string{}, Paths: map[string]string{}, Subjects: map[string][]string{}}
 	write := func(rel, content string) { WriteFile(t, filepath.Join(dir, rel), content) }
-	commit := func(msg string) string {
+	commit := func(msg string) {
 		Git(t, dir, "add", "-A")
 		Git(t, dir, "commit", "-q", "--no-verify", "-m", msg)
-		return Git(t, dir, "rev-parse", "HEAD")
 	}
 	write("v.txt", "1.0.0\n")
 	write("t.txt", tLines("t"))
-	s.Base = commit("base")
+	commit("base")
+	s.Base = Git(t, dir, "rev-parse", "HEAD")
 	Git(t, dir, "checkout", "-q", "-b", StackTmp)
 	layer := func(name string, files ...string) {
 		for _, f := range files {
