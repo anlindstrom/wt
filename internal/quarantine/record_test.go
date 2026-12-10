@@ -189,3 +189,31 @@ func TestLoadRejectsARecordItCannotActOn(t *testing.T) {
 		})
 	}
 }
+
+// Relink puts a whole new .git in place of the old one, never writing into
+// it: a hard link to the old file still reads as it did, so a crash midway
+// leaves one or the other, not an empty file.
+func TestRelinkReplacesTheGitFileInsteadOfWritingIntoIt(t *testing.T) {
+	t.Parallel()
+	checkout := t.TempDir()
+	file, old := filepath.Join(checkout, ".git"), filepath.Join(t.TempDir(), "old")
+	if err := os.WriteFile(file, []byte("gitdir: /repo/.git/worktrees/a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(file, old); err != nil {
+		t.Fatal(err)
+	}
+	r := &Record{Checkout: Place{Quarantined: checkout}, Admin: Place{Quarantined: "/trash/q/admin"}}
+	if err := r.Relink(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(file); string(got) != "gitdir: /trash/q/admin\n" {
+		t.Errorf(".git says %q", got)
+	}
+	if got, _ := os.ReadFile(old); string(got) != "gitdir: /repo/.git/worktrees/a\n" {
+		t.Errorf("the old file was written into: it says %q", got)
+	}
+	if left, _ := filepath.Glob(filepath.Join(checkout, ".git.*")); len(left) > 0 {
+		t.Errorf("left in the checkout: %v", left)
+	}
+}

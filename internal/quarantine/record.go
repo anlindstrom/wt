@@ -418,6 +418,13 @@ func writeDurable(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
+	return putInPlace(f, path, data)
+}
+
+// putInPlace writes data to the new file f, on disk, and renames it to
+// path: a crash leaves what was at path or all of data, never part.
+func putInPlace(f *os.File, path string, data []byte) error {
+	tmp := f.Name()
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
 		return err

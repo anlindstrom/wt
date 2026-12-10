@@ -99,19 +99,29 @@ func (r *Record) relink(checkoutAt string, back bool) error {
 	if now, err := os.ReadFile(file); err == nil && string(now) == want {
 		return nil
 	}
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_TRUNC, 0o644)
+	// Only a .git file is replaced: a checkout without one is not relinked
+	// into having one.
+	if st, err := os.Lstat(file); err != nil {
+		return err
+	} else if !st.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a file", file)
+	}
+	// The checkout is the user's: a temp name of its own, not a fixed one
+	// that could be a file of theirs.
+	f, err := os.CreateTemp(dir, ".git.wt-*")
 	if err != nil {
 		return err
 	}
-	if _, err := f.WriteString(want); err != nil {
+	if err := f.Chmod(0o644); err != nil {
 		_ = f.Close()
+		_ = os.Remove(f.Name())
 		return err
 	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
+	if err := putInPlace(f, file, []byte(want)); err != nil {
+		_ = os.Remove(f.Name())
 		return err
 	}
-	return f.Close()
+	return nil
 }
 
 // Relink points the quarantined checkout's .git at the quarantined admin
