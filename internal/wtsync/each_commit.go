@@ -438,8 +438,8 @@ func listCommands(data []byte) [][]string {
 // there is none: the place a layer's end break sits before.
 func layerEndsNext(dir string) (bool, error) {
 	next, err := readList(dir, "git-rebase-todo")
-	if err != nil {
-		return true, nil
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
 	}
 	for _, line := range strings.Split(string(next), "\n") {
 		if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") && !isForkMark(f) {
