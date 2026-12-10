@@ -46,9 +46,14 @@ type Restored struct {
 // A rebase with no handover is still refused.
 //
 // An idle session is not a refusal here: naming it, and asking about it
-// before a single lock is taken, is the caller's.
-func Undo(mainRoot string, worktrees []repo.Worktree, listed []agents.Agent, branch string, now time.Time, force bool) ([]Restored, error) {
+// before a single lock is taken, is the caller's. list reads the worktrees
+// as they are when it is called.
+func Undo(mainRoot string, list func() (repo.Worktrees, error), listed []agents.Agent, branch string, now time.Time, force bool) ([]Restored, error) {
 	run, all, err := newestRun(mainRoot, branch)
+	if err != nil {
+		return nil, err
+	}
+	worktrees, err := list()
 	if err != nil {
 		return nil, err
 	}

@@ -119,7 +119,7 @@ func syncUndo(ctx *kit.Context, work string, opts UndoOptions, w io.Writer) erro
 	// Undo can fail partway through the second (apply) phase, after some
 	// branches are already back at their safety tip: those still get
 	// reported, so a partial restore is visible rather than silent.
-	restored, err := wtsync.Undo(ctx.Repo.MainRoot, worktrees, listed, target.Branch, opts.Clock(), opts.Force)
+	restored, err := wtsync.Undo(ctx.Repo.MainRoot, ctx.Repo.Worktrees, listed, target.Branch, opts.Clock(), opts.Force)
 	if err != nil && len(restored) > 0 {
 		// Stopped partway: what it put back is reported below, and why it
 		// stopped goes with it.

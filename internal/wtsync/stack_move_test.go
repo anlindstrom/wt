@@ -93,7 +93,7 @@ func TestMoveLayersMovesWhatNothingHoldsAndUndoPutsItBack(t *testing.T) {
 	if on, ok, err := ReadStackRecord(s.Dir, 31); err != nil || !ok || movesOf(on)["s1"].Result != MoveMoved {
 		t.Fatalf("the record on disk: %+v %v %v", on, ok, err)
 	}
-	restored, err := Undo(s.Dir, worktreesOf(t, s.Dir), nil, gittest.StackTmp, time.Now(), false)
+	restored, err := Undo(s.Dir, listing(worktreesOf(t, s.Dir)), nil, gittest.StackTmp, time.Now(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestMoveLayersStoppedPartWayIsRecordedAndUndone(t *testing.T) {
 	if moves["s1"].Result != MoveMoved || moves["s2"].Result != MovePlanned || moves["s4"].Result != MovePlanned {
 		t.Fatalf("record %+v", on.Moves)
 	}
-	if _, err := Undo(s.Dir, worktreesOf(t, s.Dir), nil, gittest.StackTmp, time.Now(), false); err != nil {
+	if _, err := Undo(s.Dir, listing(worktreesOf(t, s.Dir)), nil, gittest.StackTmp, time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	for _, b := range []string{gittest.StackTmp, "s1", "s2"} {
@@ -341,7 +341,7 @@ func TestUndoPutsBackALayerInterruptedBetweenItsRefAndItsFiles(t *testing.T) {
 	if err != nil || !ok || movesOf(on)["s1"].Result != MoveMoving {
 		t.Fatalf("record %+v %v %v, want s1 moving", on, ok, err)
 	}
-	if _, err := Undo(s.Dir, worktreesOf(t, s.Dir), nil, gittest.StackTmp, time.Now(), false); err != nil {
+	if _, err := Undo(s.Dir, listing(worktreesOf(t, s.Dir)), nil, gittest.StackTmp, time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	for _, b := range []string{gittest.StackTmp, "s1"} {
@@ -379,7 +379,7 @@ func TestUndoRefusedChangesNoRefOfAnInterruptedMove(t *testing.T) {
 	t.Parallel()
 	s, m := interruptedAtS1(t, 51)
 	gittest.WriteFile(t, filepath.Join(s.Paths[gittest.StackTmp], "t.txt"), "dirty\n")
-	if _, err := Undo(s.Dir, worktreesOf(t, s.Dir), nil, gittest.StackTmp, time.Now(), false); err == nil {
+	if _, err := Undo(s.Dir, listing(worktreesOf(t, s.Dir)), nil, gittest.StackTmp, time.Now(), false); err == nil {
 		t.Fatal("undo went over a dirty worktree")
 	}
 	if got := gitIn(t, s.Dir, "rev-parse", "s1"); got != m.New {
@@ -395,7 +395,7 @@ func TestUndoRefusesAnInterruptedMoveCheckedOutElsewhere(t *testing.T) {
 	gitIn(t, s.Paths["s1"], "checkout", "-q", "--detach")
 	other := s.Dir + "-other-s1"
 	gitIn(t, s.Dir, "worktree", "add", "-q", other, "s1")
-	_, err := Undo(s.Dir, worktreesOf(t, s.Dir), nil, gittest.StackTmp, time.Now(), false)
+	_, err := Undo(s.Dir, listing(worktreesOf(t, s.Dir)), nil, gittest.StackTmp, time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), other) {
 		t.Fatalf("err %v, want a refusal naming %s", err, other)
 	}

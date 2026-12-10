@@ -37,7 +37,7 @@ func TestUndoRefusesALayerCutAfterItsFilesWithChangesOnTop(t *testing.T) {
 	t.Parallel()
 	s, m := interruptedAfterFiles(t, 61)
 	gittest.WriteFile(t, filepath.Join(s.Paths["s1"], "a1.txt"), "changed by hand\n")
-	_, err := Undo(s.Dir, worktreesOf(t, s.Dir), nil, gittest.StackTmp, time.Now(), true)
+	_, err := Undo(s.Dir, listing(worktreesOf(t, s.Dir)), nil, gittest.StackTmp, time.Now(), true)
 	if err == nil || !strings.Contains(err.Error(), s.Paths["s1"]) {
 		t.Fatalf("err %v, want a refusal naming %s", err, s.Paths["s1"])
 	}
