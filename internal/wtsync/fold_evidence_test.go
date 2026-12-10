@@ -55,9 +55,21 @@ func foldRepo(t *testing.T, tail, sameMeta, conflict bool) (dir, target, fixup s
 	}
 	plan = &ReplayPlan{Folds: []string{fixup}, Targets: map[string]string{fixup: target}, Observed: true}
 	w := newFoldWatch(plan)
-	w.look(dir)
+	if err := w.look(dir); err != nil {
+		t.Fatal(err)
+	}
 	w.record(plan)
 	return dir, target, fixup, plan
+}
+
+// watchAt is the watch of the rebase in dir, taken up from plan.
+func watchAt(t *testing.T, dir string, plan *ReplayPlan) *foldWatch {
+	t.Helper()
+	w, err := startAt(dir, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
 }
 
 func resolveTarget(t *testing.T, dir string) {
@@ -71,12 +83,14 @@ func resolveTarget(t *testing.T, dir string) {
 func TestAWatchConfirmsAFoldRightBehindItsTargetsPick(t *testing.T) {
 	t.Parallel()
 	dir, _, fixup, plan := foldRepo(t, true, false, false)
-	w := startAt(dir, plan)
+	w := watchAt(t, dir, plan)
 	resolveTarget(t, dir)
 	if out, err := gittest.Try(t, dir, "rebase", "--continue"); err == nil {
 		t.Fatalf("the rebase did not stop at the tail:\n%s", out)
 	}
-	w.look(dir)
+	if err := w.look(dir); err != nil {
+		t.Fatal(err)
+	}
 	if !slices.Equal(w.executed, []string{fixup}) {
 		t.Errorf("executed %q, want the fixup", w.executed)
 	}
@@ -97,7 +111,7 @@ func TestAWatchDoesNotConfirmAFoldWhoseTargetAPersonSkipped(t *testing.T) {
 			if out, err := gittest.Try(t, dir, "rebase", "--skip"); err == nil {
 				t.Fatalf("the rebase did not stop at the tail:\n%s", out)
 			}
-			w := startAt(dir, plan)
+			w := watchAt(t, dir, plan)
 			gittest.WriteFile(t, filepath.Join(dir, "v.txt"), "trunk v\nv\n")
 			gitIn(t, dir, "add", "v.txt")
 			if out, err := gittest.Try(t, dir, "rebase", "--continue"); err != nil {
@@ -137,7 +151,7 @@ func TestAWatchDoesNotConfirmAFoldBehindAnotherPick(t *testing.T) {
 	if err := os.WriteFile(file, []byte(strings.Join(append(others, folds...), "\n")+"\n"), 0o644); err != nil { //nolint:gosec // the sequencer list of a test repository, from git rev-parse
 		t.Fatal(err)
 	}
-	w := startAt(dir, plan)
+	w := watchAt(t, dir, plan)
 	w.settle()
 	if len(w.executed) != 0 {
 		t.Errorf("executed %q, want none: %s folds into another commit", w.executed, fixup[:7])
@@ -220,7 +234,9 @@ func TestAWatchDoesNotConfirmAFixupSkippedIntoABreak(t *testing.T) {
 	}
 	// wt looks at the stop it hands over, as the run does.
 	w := newFoldWatch(plan)
-	w.look(dir)
+	if err := w.look(dir); err != nil {
+		t.Fatal(err)
+	}
 	w.record(plan)
 	file := filepath.Join(gitIn(t, dir, "rev-parse", "--git-path", "rebase-merge"), "git-rebase-todo")
 	if !filepath.IsAbs(file) {
@@ -237,7 +253,7 @@ func TestAWatchDoesNotConfirmAFixupSkippedIntoABreak(t *testing.T) {
 	if busyNo(dir) {
 		t.Fatalf("the rebase did not stop at the break: %v\n%s", err, out)
 	}
-	w = startAt(dir, plan)
+	w = watchAt(t, dir, plan)
 	w.settle()
 	if len(w.executed) != 0 {
 		t.Errorf("executed %q, want none: the fixup was skipped", w.executed)

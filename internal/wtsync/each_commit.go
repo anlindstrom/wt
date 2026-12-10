@@ -436,17 +436,17 @@ func listCommands(data []byte) [][]string {
 
 // layerEndsNext says the next command of the list is a layer's marker, or
 // there is none: the place a layer's end break sits before.
-func layerEndsNext(dir string) bool {
+func layerEndsNext(dir string) (bool, error) {
 	next, err := readList(dir, "git-rebase-todo")
 	if err != nil {
-		return true
+		return true, nil
 	}
 	for _, line := range strings.Split(string(next), "\n") {
 		if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") && !isForkMark(f) {
-			return f[0] == "update-ref"
+			return f[0] == "update-ref", nil
 		}
 	}
-	return true
+	return true, nil
 }
 
 // layerSegment is the commands of done, backwards from the end, that make
@@ -508,8 +508,11 @@ func (d *driver) tipAt() (sha string, edited bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	if len(cmds) < 2 || cmds[len(cmds)-1][0] != "break" || !layerEndsNext(dir) {
+	if len(cmds) < 2 || cmds[len(cmds)-1][0] != "break" {
 		return "", false, nil
+	}
+	if ends, err := layerEndsNext(dir); err != nil || !ends {
+		return "", false, err
 	}
 	ids, pick, edit := layerSegment(cmds)
 	d.layerIDs, d.layerEdit = ids, edit
@@ -615,8 +618,10 @@ func (d *driver) tipCarry() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if n := len(cmds); n > 0 && cmds[n-1][0] == "break" && layerEndsNext(dir) {
-		return false, nil
+	if n := len(cmds); n > 0 && cmds[n-1][0] == "break" {
+		if ends, err := layerEndsNext(dir); err != nil || ends {
+			return false, err
+		}
 	}
 	ids, _, _ := layerSegment(cmds)
 	return len(d.calledFor(ids)) > 0, nil
@@ -803,7 +808,11 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 	for j, s := range run {
 		// Judged now, not before the first step ran: an earlier step may
 		// have generated the executable this one runs.
-		if why := d.scriptMissing(s.Run, head); why != "" {
+		why, err := d.scriptMissing(s.Run, head)
+		if err != nil {
+			return nil, err
+		}
+		if why != "" {
 			d.uncheck(s.Run, why)
 			d.lookOwed(visit, at[j], why)
 			if err := note(at[j], CheckOwed, why); err != nil {
@@ -882,23 +891,30 @@ func (d *driver) unavailable(needs []string) string {
 // does not have either is a declaration error. A file the worktree has is
 // there, tracked or not. "" when the command does not
 // start with a repository path, or the script is there.
-func (d *driver) scriptMissing(run, head string) string {
+func (d *driver) scriptMissing(run, head string) (string, error) {
 	script := repoScript(run)
-	if script == "" || gitHas(d.req.Path, head, script) {
-		return ""
+	if script == "" {
+		return "", nil
+	}
+	if has, err := gitHas(d.req.Path, head, script); err != nil || has {
+		return "", err
 	}
 	// A tool the worktree has but git does not track (.venv/bin/pytest,
 	// node_modules/.bin/tsc) is there.
 	if _, err := os.Stat(filepath.Join(d.req.Path, script)); err == nil {
-		return ""
+		return "", nil
 	}
 	trunk := cmp.Or(d.req.Trunk, d.req.Onto)
-	if gitHas(d.req.Path, trunk, script) {
+	onTrunk, err := gitHas(d.req.Path, trunk, script)
+	if err != nil {
+		return "", err
+	}
+	if onTrunk {
 		why := fmt.Sprintf("%s is not in the tree at %s: the commit predates it", script, git.ShortID(head, 7))
 		if d.log != nil {
 			fmt.Fprintf(d.log, "  ⏭ %s not checked at %s: %s\n", run, git.ShortID(head, 7), why)
 		}
-		return why
+		return why, nil
 	}
 	why := fmt.Sprintf("%s is in neither the tree nor trunk: the declaration names a script that is not there", script)
 	if d.log != nil && !d.declared[run] {
@@ -908,7 +924,7 @@ func (d *driver) scriptMissing(run, head string) string {
 		d.declared[run] = true
 		fmt.Fprintf(d.log, "  ✗ declaration: %s: %s\n", run, why)
 	}
-	return why
+	return why, nil
 }
 
 // repoScript is the repository path a step's command starts with, "" when
@@ -931,9 +947,9 @@ func repoScript(run string) string {
 }
 
 // gitHas is whether rev has a file at p.
-func gitHas(dir, rev, p string) bool {
+func gitHas(dir, rev, p string) (bool, error) {
 	_, err := gitEnv(dir, nil, nil, "cat-file", "-e", rev+":"+p)
-	return err == nil
+	return err == nil, nil
 }
 
 // uncheck records a check the run did not run, once per step.

@@ -834,7 +834,10 @@ func (d *driver) recheckFold(rewritten, files []string, own map[string][]int) (r
 			why := d.unavailable(s.Needs)
 			if why == "" {
 				// A commit that predates the script owes the check.
-				if why = d.scriptMissing(s.Run, c); why != "" {
+				if why, err = d.scriptMissing(s.Run, c); err != nil {
+					return nil, nil, err
+				}
+				if why != "" {
 					d.uncheck(s.Run, why)
 				}
 			}

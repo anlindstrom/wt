@@ -395,8 +395,13 @@ func CheckTips(wtPath string, cfg *Config, tips []Tip, unavailable map[string]st
 				uncheck(s.Run, why)
 				continue
 			}
-			if script := repoScript(s.Run); script != "" && !gitHas(wtPath, tip.Commit, script) {
-				if _, err := os.Stat(filepath.Join(dir, script)); err != nil {
+			if script := repoScript(s.Run); script != "" {
+				has, err := gitHas(wtPath, tip.Commit, script)
+				if err != nil {
+					uncheck(s.Run, fmt.Sprintf("%s could not be looked for in the tree at %s: %v", script, git.ShortID(tip.Commit, 7), err))
+					continue
+				}
+				if _, err := os.Stat(filepath.Join(dir, script)); !has && err != nil {
 					uncheck(s.Run, fmt.Sprintf("%s is not in the tree at %s", script, git.ShortID(tip.Commit, 7)))
 					continue
 				}

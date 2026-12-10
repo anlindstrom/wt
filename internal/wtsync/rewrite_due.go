@@ -413,7 +413,16 @@ func (w *rewrite) checkStops() ([]FoldStop, map[int]bool, error) {
 		stop := FoldStop{Commit: Commit{SHA: pick, Subject: w.subjects[pick]}}
 		// A pick git fast-forwards is checked only at the end of a layer
 		// where a step is owed.
-		absent := func(j int) bool { return w.absent(pick, w.cfg.EachCommit[j].Run) }
+		var absent []int
+		for _, j := range run {
+			gone, err := w.absent(pick, w.cfg.EachCommit[j].Run)
+			if err != nil {
+				return nil, nil, err
+			}
+			if gone {
+				absent = append(absent, j)
+			}
+		}
 		kept := g.at < w.kept && (!tipStop || !w.owes(branch))
 		if kept && w.mayFoldInto(g.at) {
 			// The step's fold would make a new commit of it, to be checked.
@@ -425,7 +434,7 @@ func (w *rewrite) checkStops() ([]FoldStop, map[int]bool, error) {
 				stop.Layer = branch
 			}
 			for _, j := range run {
-				if !absent(j) {
+				if !slices.Contains(absent, j) {
 					stop.Steps = append(stop.Steps, w.cfg.EachCommit[j])
 				}
 			}
@@ -433,7 +442,7 @@ func (w *rewrite) checkStops() ([]FoldStop, map[int]bool, error) {
 			for _, j := range run {
 				steps[j] = true
 			}
-			if slices.ContainsFunc(run, absent) {
+			if len(absent) > 0 {
 				w.unsure = true
 			}
 		}
@@ -464,16 +473,19 @@ func (w *rewrite) mayFoldInto(at int) bool {
 
 // absent is scriptAbsent as the run will find it at sha: a script the worktree
 // tracks is gone from it at a commit that does not hold it.
-func (w *rewrite) absent(sha, run string) bool {
-	if scriptAbsent(w.req.Path, sha, run) {
-		return true
+func (w *rewrite) absent(sha, run string) (bool, error) {
+	if absent, err := scriptAbsent(w.req.Path, sha, run); err != nil || absent {
+		return absent, err
 	}
 	script := repoScript(run)
-	if script == "" || gitHas(w.req.Path, sha, script) {
-		return false
+	if script == "" {
+		return false, nil
+	}
+	if has, err := gitHas(w.req.Path, sha, script); err != nil || has {
+		return false, err
 	}
 	_, err := gitEnv(w.req.Path, nil, nil, "ls-files", "--error-unmatch", "--", script)
-	return err == nil
+	return err == nil, nil
 }
 
 // netPaths is what g's commit changes once its folds are in it: a path a fold
@@ -506,13 +518,16 @@ func (w *rewrite) netPaths(g rewriteGroup) ([]string, error) {
 // scriptAbsent is whether run names a repository script that the commit at sha
 // does not hold, nor the worktree beside git: the driver skips it where it is
 // still missing.
-func scriptAbsent(wtPath, sha, run string) bool {
+func scriptAbsent(wtPath, sha, run string) (bool, error) {
 	script := repoScript(run)
-	if script == "" || gitHas(wtPath, sha, script) {
-		return false
+	if script == "" {
+		return false, nil
+	}
+	if has, err := gitHas(wtPath, sha, script); err != nil || has {
+		return false, err
 	}
 	_, err := os.Stat(filepath.Join(wtPath, script))
-	return err != nil
+	return err != nil, nil
 }
 
 // deferredDue is the deferred steps that may run: a per-layer step at a layer
