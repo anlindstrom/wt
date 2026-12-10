@@ -1331,46 +1331,33 @@ func (h hunk) lines() string {
 
 // fixupHunks is the hunks of commit c's change to path against its parent.
 func fixupHunks(dir, c, path string) ([]hunk, error) {
-	out, err := gitEnv(dir, nil, nil, "--literal-pathspecs", "diff-tree", "-p", "--no-color", "--no-ext-diff", "--no-renames", "-U3",
-		"--src-prefix=a/", "--dst-prefix=b/", c+"^", c, "--", path)
+	d, err := diffContext(dir, c+"^", c, path, 3)
 	if err != nil {
 		return nil, err
 	}
-	return parseHunks(out), nil
+	hunks := make([]hunk, len(d.hunks))
+	for i, h := range d.hunks {
+		hunks[i] = hunkOf(h)
+	}
+	return hunks, nil
 }
 
-// parseHunks reads the hunks of a one-file unified diff.
-func parseHunks(diff string) []hunk {
-	var hunks []hunk
-	var h *hunk
-	newLine := 0
-	flush := func() {
-		if h != nil {
-			hunks = append(hunks, *h)
-		}
-		h = nil
-	}
-	for _, l := range strings.Split(diff, "\n") {
-		if strings.HasPrefix(l, "@@ ") {
-			flush()
-			newLine = hunkNewStart(l)
-			h = &hunk{}
-			continue
-		}
-		if h == nil || l == "" {
-			continue
-		}
+// hunkOf is d as the fixup analysis reads it.
+func hunkOf(d diffHunk) hunk {
+	var h hunk
+	newLine := d.newStart
+	for _, l := range d.body {
 		switch l[0] {
 		case ' ':
-			h.before, h.removed = append(h.before, l[1:]), append(h.removed, false)
+			h.before, h.removed = append(h.before, hunkText(l)), append(h.removed, false)
 			newLine++
 		case '-':
-			h.before, h.removed = append(h.before, l[1:]), append(h.removed, true)
+			h.before, h.removed = append(h.before, hunkText(l)), append(h.removed, true)
 			if h.first == 0 {
 				h.first, h.end = newLine, newLine
 			}
 		case '+':
-			h.added = append(h.added, l[1:])
+			h.added = append(h.added, hunkText(l))
 			if h.first == 0 {
 				h.first = newLine
 			}
@@ -1378,25 +1365,8 @@ func parseHunks(diff string) []hunk {
 			newLine++
 		}
 	}
-	flush()
-	for i := range hunks {
-		if hunks[i].first == 0 {
-			hunks[i].first = 1
-		}
-	}
-	return hunks
-}
-
-// hunkNewStart is the first line of the new side a hunk header names.
-func hunkNewStart(header string) int {
-	_, rest, _ := strings.Cut(header, "+")
-	n, _, _ := strings.Cut(rest, ",")
-	n, _, _ = strings.Cut(n, " ")
-	v, err := strconv.Atoi(n)
-	if err != nil {
-		return 0
-	}
-	return v
+	h.first = max(h.first, 1)
+	return h
 }
 
 // blobCache reads files of trees once each.
@@ -1878,22 +1848,18 @@ func namesAhead(dir string, later []string, p string) (map[string][]string, erro
 // line it removes, renames followed, so a moved file's lines count as
 // neither.
 func commitChanges(dir, c string, paths ...string) (adds, removes []string, err error) {
-	out, err := gitEnv(dir, nil, nil, append([]string{"--literal-pathspecs", "diff-tree", "-p", "--no-color", "--no-ext-diff", "-M", "-U0",
-		"--src-prefix=a/", "--dst-prefix=b/", c + "^", c, "--"}, paths...)...)
+	d, err := readPatch(dir, 0, append([]string{"-M", c + "^", c, "--"}, paths...)...)
 	if err != nil {
 		return nil, nil, err
 	}
-	body := false
-	for _, l := range strings.Split(out, "\n") {
-		switch {
-		case strings.HasPrefix(l, "diff --git "):
-			body = false
-		case strings.HasPrefix(l, "@@ "):
-			body = true
-		case body && strings.HasPrefix(l, "+"):
-			adds = append(adds, l[1:])
-		case body && strings.HasPrefix(l, "-"):
-			removes = append(removes, l[1:])
+	for _, h := range d.hunks {
+		for _, l := range h.body {
+			switch l[0] {
+			case '+':
+				adds = append(adds, hunkText(l))
+			case '-':
+				removes = append(removes, hunkText(l))
+			}
 		}
 	}
 	return adds, removes, nil
@@ -1947,33 +1913,23 @@ func DropsLine(drops []HunkDrop, fixup, subject string) string {
 // fixupHunkAdds is each run of lines commit c's change to path adds,
 // in order.
 func fixupHunkAdds(dir, c, path string) ([][]string, error) {
-	out, err := gitEnv(dir, nil, nil, "--literal-pathspecs", "diff-tree", "-p", "--no-color", "--no-ext-diff", "--no-renames", "-U0",
-		"--src-prefix=a/", "--dst-prefix=b/", "--root", c, "--", path)
+	// Without context a hunk is one change: its added lines are one run.
+	d, err := readPatch(dir, 0, "--no-renames", "--root", c, "--", path)
 	if err != nil {
 		return nil, err
 	}
 	var runs [][]string
-	var run []string
-	end := func() {
+	for _, h := range d.hunks {
+		var run []string
+		for _, l := range h.body {
+			if l[0] == '+' {
+				run = append(run, hunkText(l))
+			}
+		}
 		if len(run) > 0 {
 			runs = append(runs, run)
 		}
-		run = nil
 	}
-	body := false
-	for _, l := range strings.Split(out, "\n") {
-		switch {
-		case strings.HasPrefix(l, "@@ "):
-			end()
-			body = true
-		case !body:
-		case strings.HasPrefix(l, "+"):
-			run = append(run, l[1:])
-		default:
-			end()
-		}
-	}
-	end()
 	return runs, nil
 }
 

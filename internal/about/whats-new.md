@@ -122,7 +122,9 @@ an owed record that cannot be read, `wt sync steps` and the needs asked before a
 step, as the run itself runs every one. A run, a look or a resume that cannot read git's rebase list, a
 commit's tree or part of a fixup's fold says so and stops, where it used to go on as if the list were
 empty or the file absent. A union strategy keeps a line that looks like a conflict marker, such as a
-heading underlined with seven `=`, on the side it is on.
+heading underlined with seven `=`, on the side it is on. The fixup analysis reads a commit's change the
+same whatever your git diff settings are: under `diff.suppressBlankEmpty` it looked for a fixup's
+context a line off.
 
 ## 2026-12-10 20:30 — wt up --expect holds without --json
 
