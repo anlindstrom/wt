@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 21:10 — the keeper retries only the commit its pass left
+
+A keeper pass recorded a branch it left unpushed at whatever `HEAD` was a moment later, so a commit made
+just after the rebase could be pushed by the next pass unchecked. It records the commit its run left; a
+branch that has moved since is left to whoever moved it.
+
 ## 2026-12-10 21:08 — the wt mod refuses a schema it was not written for
 
 The mod read whatever `wt status`, `wt up` and the sync verbs printed without looking at `schema`, so a new

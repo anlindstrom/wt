@@ -1091,3 +1091,84 @@ func TestSyncKeepRunIsNotRefusedByALookAtTheLock(t *testing.T) {
 		t.Fatalf("err %v\n%s", err, out.String())
 	}
 }
+
+// onOutput is a writer that calls then once, when what is written holds mark.
+type onOutput struct {
+	bytes.Buffer
+	mark string
+	then func()
+}
+
+func (o *onOutput) Write(p []byte) (int, error) {
+	if o.then != nil && strings.Contains(string(p), o.mark) {
+		then := o.then
+		o.then = nil
+		then()
+	}
+	return o.Buffer.Write(p)
+}
+
+// What a pass leaves unpushed is on record at the commit its run left the
+// branch at. A commit made on the branch after that is nobody's the keeper
+// checked: the next pass finds the branch moved and does not push it.
+func TestSyncKeepRunRecordsTheTipItsRunLeft(t *testing.T) {
+	t.Parallel()
+	ctx, bump := provisiontest.RunFixture(t, false)
+	testkit.BareOrigin(t, ctx)
+	// The push command is printed once the run has finished the branch.
+	out := &onOutput{mark: "push: git -C"}
+	out.then = func() {
+		testkit.GitOut(t, bump, "commit", "-q", "--allow-empty", "-m", "made after the run finished")
+	}
+	if err := Run(ctx, keepOpts(syncrun.PushNever), out); err != nil {
+		t.Fatalf("err %v\n%s", err, out.String())
+	}
+	left := testkit.GitOut(t, bump, "rev-parse", "HEAD~1")
+	if st := readKeep(t, ctx); len(st.Unpushed) != 1 || st.Unpushed[0].Tip != left {
+		t.Fatalf("unpushed %+v, want bump at %s, the commit the run left", st.Unpushed, left)
+	}
+}
+
+// failGitWhen puts a git on the PATH that fails the one command whose
+// arguments contain match once the returned file exists, and runs the real
+// git for everything else.
+func failGitWhen(t *testing.T, match string) (armed string) {
+	t.Helper()
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := t.TempDir()
+	armed = filepath.Join(stub, "armed")
+	body := "#!/bin/sh\nif [ -e '" + armed + "' ]; then case \"$*\" in\n*'" + match + "'*) echo 'fatal: boom' >&2; exit 128 ;;\nesac; fi\nexec " + gitPath + " \"$@\"\n"
+	path := filepath.Join(stub, "git")
+	gittest.WriteExecutable(t, path, body)
+	// The first exec of a new file can be slow (macOS vets it).
+	if err := exec.Command(path, "--version").Run(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return armed
+}
+
+// A branch whose tip the run could not read is not pushed, and with --push
+// the run has said so: the pass's problem names it once.
+func TestSyncKeepRunNamesABranchWithAnUnreadTipOnce(t *testing.T) {
+	// Not parallel: puts a fake git on the process-wide PATH.
+	ctx, _ := provisiontest.RunFixture(t, false)
+	testkit.BareOrigin(t, ctx)
+	armed := failGitWhen(t, "rev-parse --verify --quiet refs/heads/feat_wt/bump^{commit}")
+	out := &onOutput{mark: "✓ rebased"}
+	out.then = func() {
+		if err := os.WriteFile(armed, nil, 0o644); err != nil {
+			t.Error(err)
+		}
+	}
+	err := Run(ctx, keepOpts(syncrun.PushAlways), out)
+	if err == nil || strings.Count(err.Error(), "bump (") != 1 || !strings.Contains(err.Error(), "bump (not pushed: tip unread)") {
+		t.Fatalf("err %v, want bump named once, as not pushed\n%s", err, out.String())
+	}
+	if st := readKeep(t, ctx); len(st.Unpushed) != 0 {
+		t.Errorf("unpushed %+v, want none: a branch with no tip on record is not the keeper's to push", st.Unpushed)
+	}
+}

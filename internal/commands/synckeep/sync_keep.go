@@ -334,12 +334,19 @@ func (p *keepPass) pass(recorded string) error {
 	if perr != nil {
 		rerr = perr
 	}
-	// What is still unpushed after this pass, at the tip it sits at now.
+	// What is still unpushed after this pass, at the commit its run left it
+	// at: a branch that has moved since is not the keeper's to push.
 	p.unpushed = nil
 	for _, t := range r.Pushable {
-		if !contains(r.Pushed, t.Work) {
-			tip, _ := git.Run(t.Path, "rev-parse", "HEAD")
-			p.unpushed = append(p.unpushed, keepstate.UnpushedTarget{Work: t.Work, Branch: t.Branch, Path: t.Path, Tip: tip})
+		switch {
+		case contains(r.Pushed, t.Work):
+		case t.Tip == "":
+			// With --push the run has named it already, as not pushed.
+			if p.opts.Push != syncrun.PushAlways {
+				failed = append(failed, t.Work+" (left unpushed: its tip could not be read)")
+			}
+		default:
+			p.unpushed = append(p.unpushed, keepstate.UnpushedTarget{Work: t.Work, Branch: t.Branch, Path: t.Path, Tip: t.Tip})
 		}
 	}
 	for _, u := range retry {
