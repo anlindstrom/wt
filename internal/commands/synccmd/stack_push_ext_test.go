@@ -1,6 +1,7 @@
 package synccmd_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,27 +42,59 @@ func newPushedLineWith(t *testing.T, yaml string) *pushedLine {
 
 func newPushedLineAt(t *testing.T, yaml, origin string) *pushedLine {
 	t.Helper()
-	ctx, s := synccmdtest.StackLine(t, yaml)
-	main := ctx.Repo.MainRoot
-	p := &pushedLine{ctx: ctx, s: s, origin: origin}
-	p.bare = p.addRemote(t, "origin")
-	p.hooks = filepath.Join(t.TempDir(), "pushes.log")
-	hook := "#!/bin/sh\necho push >> '" + p.hooks + "'\n"
-	gittest.WriteExecutable(t, filepath.Join(p.bare, "hooks", "pre-receive"), hook)
-	testkit.GitIn(t, main, "fetch", "-q", "origin")
+	p, _ := pushedLineTemplate(t, yaml, origin, false)
 	return p
+}
+
+// newUnpushedLine is newPushedLine after its noPushRun, and what that run
+// printed: the run of the template, so a path in it is not this test's.
+func newUnpushedLine(t *testing.T) (p *pushedLine, human string) {
+	t.Helper()
+	return pushedLineTemplate(t, "", "origin.git", true)
+}
+
+// pushedLineTemplate is the pushed line of yaml and origin, built once and
+// copied for each test; with run, as its noPushRun left it.
+func pushedLineTemplate(t *testing.T, yaml, origin string, run bool) (*pushedLine, string) {
+	t.Helper()
+	type built struct {
+		s                  *gittest.StackLine
+		bare, hooks, human string
+	}
+	if yaml == "" {
+		yaml = synccmdtest.StackYAML
+	}
+	ctx, b, move := synccmdtest.LineTemplate(t, fmt.Sprintf("pushedLine %q %q %v", yaml, origin, run), 2, func(main, wtDir string, more []string) built {
+		b := built{s: gittest.BuildStackLine(t, main, wtDir, yaml), hooks: filepath.Join(more[1], "pushes.log")}
+		b.bare = addRemoteIn(t, main, more[0], "origin", origin)
+		gittest.WriteExecutable(t, filepath.Join(b.bare, "hooks", "pre-receive"), "#!/bin/sh\necho push >> '"+b.hooks+"'\n")
+		testkit.GitIn(t, main, "fetch", "-q", "origin")
+		if run {
+			gittest.WhileIn(t, b.s.Paths["s5"], func() {
+				b.human = (&pushedLine{ctx: synccmdtest.OpenMain(t, main)}).noPushRun(t)
+			})
+		}
+		return b
+	})
+	return &pushedLine{ctx: ctx, s: b.s.CopyAt(t, move), bare: move(b.bare), hooks: move(b.hooks), origin: origin}, b.human
 }
 
 // addRemote makes a bare repository holding every branch of the line and
 // points remote at it.
 func (p *pushedLine) addRemote(t *testing.T, remote string) string {
 	t.Helper()
-	main := p.ctx.Repo.MainRoot
 	name := remote + ".git"
 	if remote == "origin" {
 		name = p.origin
 	}
-	bare := filepath.Join(t.TempDir(), name)
+	return addRemoteIn(t, p.ctx.Repo.MainRoot, t.TempDir(), remote, name)
+}
+
+// addRemoteIn makes the bare repository parent/name holding every branch of
+// main and points remote at it.
+func addRemoteIn(t *testing.T, main, parent, remote, name string) string {
+	t.Helper()
+	bare := filepath.Join(parent, name)
 	testkit.GitIn(t, main, "init", "-q", "--bare", bare)
 	testkit.GitIn(t, main, "push", "-q", bare, "refs/heads/*:refs/heads/*")
 	if remote == "origin" {

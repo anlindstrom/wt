@@ -149,9 +149,25 @@ func StartIn(t testing.TB, dir string) int {
 	return startIn(t, dir)
 }
 
+// WhileIn runs do while a process works in dir, and ends the process before
+// it returns: for a Template's build, which leaves none running.
+func WhileIn(t testing.TB, dir string, do func()) {
+	t.Helper()
+	cmd := workIn(t, dir)
+	defer end(cmd)
+	do()
+}
+
 // startIn starts a process that works in dir until the test ends, as a dev
 // server started in a terminal tab would.
 func startIn(t testing.TB, dir string) int {
+	t.Helper()
+	cmd := workIn(t, dir)
+	t.Cleanup(func() { end(cmd) })
+	return cmd.Process.Pid
+}
+
+func workIn(t testing.TB, dir string) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command("sleep", "600")
 	cmd.Dir = dir
@@ -159,11 +175,12 @@ func startIn(t testing.TB, dir string) int {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
-	return cmd.Process.Pid
+	return cmd
+}
+
+func end(cmd *exec.Cmd) {
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
 }
 
 // tLines is t.txt: first, then filler lines to make room for a second hunk

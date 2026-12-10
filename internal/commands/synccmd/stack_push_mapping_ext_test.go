@@ -2,6 +2,8 @@ package synccmd_test
 
 import (
 	"bytes"
+	"fmt"
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,12 +36,30 @@ func newMappedLine(t *testing.T) *mappedLine {
 	return newMappedLineNamed(t, mappedTop)
 }
 
+// newUnpushedMappedLine is newMappedLine after its noPushRun, and what that
+// run printed: the run of the template, so a path in it is not this test's.
+func newUnpushedMappedLine(t *testing.T) (m *mappedLine, human string) {
+	t.Helper()
+	return mappedLineTemplate(t, mappedTop, true)
+}
+
 // newMappedLineNamed is newMappedLine with top for the line's own branch.
 func newMappedLineNamed(t *testing.T, top string) *mappedLine {
 	t.Helper()
-	m := &mappedLine{tips: map[string]string{}}
-	var main string
-	ctx, main := synccmdtest.OpenLine(t, func(main, wtDir string) {
+	m, _ := mappedLineTemplate(t, top, false)
+	return m
+}
+
+// mappedLineTemplate is the mapped line with top for its own branch, built
+// once and copied for each test; with run, as its noPushRun left it.
+func mappedLineTemplate(t *testing.T, top string, run bool) (*mappedLine, string) {
+	t.Helper()
+	type built struct {
+		bare, human string
+		tips        map[string]string
+	}
+	ctx, b, move := synccmdtest.LineTemplate(t, fmt.Sprintf("mappedLine %q %v", top, run), 1, func(main, wtDir string, more []string) built {
+		b := built{bare: filepath.Join(more[0], "origin.git"), tips: map[string]string{}}
 		gittest.WriteFile(t, filepath.Join(main, "t.txt"), "t\n")
 		gittest.Git(t, main, "add", "-A")
 		gittest.Git(t, main, "commit", "-q", "--no-verify", "-m", "base")
@@ -49,9 +69,9 @@ func newMappedLineNamed(t *testing.T, top string) *mappedLine {
 			gittest.Git(t, main, "add", "-A")
 			gittest.Git(t, main, "commit", "-q", "--no-verify", "-m", "feat("+l+"): add "+l)
 			gittest.Git(t, main, "branch", "tmp/layer/"+l)
-			m.tips[l] = gittest.Git(t, main, "rev-parse", "HEAD")
+			b.tips[l] = gittest.Git(t, main, "rev-parse", "HEAD")
 		}
-		m.tips[top] = m.tips["c"]
+		b.tips[top] = b.tips["c"]
 		gittest.Git(t, main, "checkout", "-q", "main")
 		gittest.WriteFile(t, filepath.Join(main, ".wt-sync.yaml"), "conflicts: []\n")
 		gittest.Git(t, main, "add", "-A")
@@ -59,22 +79,24 @@ func newMappedLineNamed(t *testing.T, top string) *mappedLine {
 		gittest.WriteFile(t, filepath.Join(main, "trunk.txt"), "trunk\n")
 		gittest.Git(t, main, "add", "-A")
 		gittest.Git(t, main, "commit", "-q", "--no-verify", "-m", "feat: trunk's own")
-		m.bare = filepath.Join(t.TempDir(), "origin.git")
-		gittest.Git(t, main, "init", "-q", "--bare", m.bare)
-		gittest.Git(t, main, "push", "-q", m.bare, "refs/heads/main:refs/heads/main")
+		gittest.Git(t, main, "init", "-q", "--bare", b.bare)
+		gittest.Git(t, main, "push", "-q", b.bare, "refs/heads/main:refs/heads/main")
 		for _, l := range mappedLayers {
-			gittest.Git(t, main, "push", "-q", m.bare, "refs/heads/tmp/layer/"+l+":refs/heads/feat_wt/"+l)
+			gittest.Git(t, main, "push", "-q", b.bare, "refs/heads/tmp/layer/"+l+":refs/heads/feat_wt/"+l)
 		}
-		gittest.Git(t, main, "remote", "add", "origin", m.bare)
+		gittest.Git(t, main, "remote", "add", "origin", b.bare)
 		gittest.Git(t, main, "fetch", "-q", "origin")
 		gittest.Git(t, main, "worktree", "add", "-q", filepath.Join(wtDir, "x"), top)
+		// The mapping a person records by hand, until wt sync push-to --branch.
+		for _, l := range mappedLayers {
+			testkit.GitIn(t, main, "config", "branch.tmp/layer/"+l+".wtPushTo", "origin feat_wt/"+l)
+		}
+		if run {
+			b.human = (&mappedLine{ctx: synccmdtest.OpenMain(t, main)}).noPushRun(t)
+		}
+		return b
 	})
-	m.ctx = ctx
-	// The mapping a person records by hand, until wt sync push-to --branch.
-	for _, l := range mappedLayers {
-		testkit.GitIn(t, main, "config", "branch.tmp/layer/"+l+".wtPushTo", "origin feat_wt/"+l)
-	}
-	return m
+	return &mappedLine{ctx: ctx, bare: move(b.bare), tips: maps.Clone(b.tips)}, b.human
 }
 
 func (m *mappedLine) refs(t *testing.T) string { return bareRefs(t, m.bare) }
@@ -114,8 +136,7 @@ func TestPushLaterMovesMappedLayersAndCreatesNothing(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and a bare remote")
 	}
-	m := newMappedLine(t)
-	m.noPushRun(t)
+	m, _ := newUnpushedMappedLine(t)
 	before := m.refs(t)
 	human, err := m.pushLater(t, false, false)
 	if err != nil {
@@ -144,8 +165,7 @@ func TestPushLaterMappedLeaseMovedMovesNothing(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and a bare remote")
 	}
-	m := newMappedLine(t)
-	m.noPushRun(t)
+	m, _ := newUnpushedMappedLine(t)
 	other := filepath.Join(t.TempDir(), "other")
 	testkit.GitIn(t, m.ctx.Repo.MainRoot, "clone", "-q", m.bare, other)
 	testkit.GitIn(t, other, "checkout", "-q", "feat_wt/b")
@@ -170,8 +190,7 @@ func TestPushLaterPushesTheLineOnlyWithPushLine(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and a bare remote")
 	}
-	m := newMappedLine(t)
-	m.noPushRun(t)
+	m, _ := newUnpushedMappedLine(t)
 	human, err := m.pushLater(t, false, true)
 	if err != nil {
 		t.Fatalf("push: %v\n%s", err, human)
@@ -220,8 +239,7 @@ func TestPushLaterDryRunNamesTheRule(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and a bare remote")
 	}
-	m := newMappedLine(t)
-	m.noPushRun(t)
+	m, _ := newUnpushedMappedLine(t)
 	before := m.refs(t)
 	human, err := m.pushLater(t, true, true)
 	if err != nil {

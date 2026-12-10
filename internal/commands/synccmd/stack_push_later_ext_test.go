@@ -95,8 +95,7 @@ func TestPushLaterMovesNothingWhenARemoteTipMoved(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories, a worktree each and a bare remote")
 	}
-	p := newPushedLine(t)
-	p.noPushRun(t)
+	p, _ := newUnpushedLine(t)
 	commitOnRemote(t, p.ctx.Repo.MainRoot, p.bare, "s2", "theirs", false)
 	before := bareRefs(t, p.bare)
 	hooks := pushCount(t, p.hooks)
@@ -123,8 +122,7 @@ func TestPushLaterRefusesALayerMovedLocallyBeforePushingAnything(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories, a worktree each and a bare remote")
 	}
-	p := newPushedLine(t)
-	p.noPushRun(t)
+	p, _ := newUnpushedLine(t)
 	testkit.CommitOn(t, p.ctx.Repo.MainRoot, "s2", "worked on since", time.Now())
 	before := bareRefs(t, p.bare)
 	human, err := p.pushLater(t, false)
@@ -147,8 +145,7 @@ func TestPushLaterHasNothingAfterUndo(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories, a worktree each and a bare remote")
 	}
-	p := newPushedLine(t)
-	p.noPushRun(t)
+	p, _ := newUnpushedLine(t)
 	var undone strings.Builder
 	undo := syncfix.UndoOptions{VerbOptions: synccmdtest.NoAgents().VerbOptions}
 	if err := syncfix.SyncUndo(p.ctx, gittest.StackTmp, undo, &undone); err != nil {
@@ -171,9 +168,8 @@ func TestPushLaterTakesTheLatestRunsRecord(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories, a worktree each and a bare remote")
 	}
-	p := newPushedLine(t)
+	p, _ := newUnpushedLine(t)
 	main := p.ctx.Repo.MainRoot
-	p.noPushRun(t)
 	first := map[string]string{}
 	for _, b := range []string{"s1", "s2", "s4", gittest.StackTmp} {
 		first[b] = p.localTip(t, b)
@@ -226,8 +222,7 @@ func TestPushLaterDryRunAndJSON(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories, a worktree each and a bare remote")
 	}
-	p := newPushedLine(t)
-	p.noPushRun(t)
+	p, _ := newUnpushedLine(t)
 	before := bareRefs(t, p.bare)
 	human, err := p.pushLater(t, true)
 	if err != nil && !strings.Contains(err.Error(), "held") {
@@ -280,9 +275,8 @@ func TestPushLaterRefusesARecordReplacedWhileTheQuestionWaits(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories, a worktree each and a bare remote")
 	}
-	p := newPushedLine(t)
+	p, _ := newUnpushedLine(t)
 	main := p.ctx.Repo.MainRoot
-	p.noPushRun(t)
 	before := bareRefs(t, p.bare)
 	var replaced *wtsync.PushRecord
 	human, err := p.pushLaterAsking(t, func([]string) bool {
@@ -318,8 +312,7 @@ func TestPushLaterHoldsTheLineLockWhileItAsks(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories, a worktree each and a bare remote")
 	}
-	p := newPushedLine(t)
-	p.noPushRun(t)
+	p, _ := newUnpushedLine(t)
 	var undoErr error
 	human, err := p.pushLaterAsking(t, func([]string) bool {
 		var undone strings.Builder
@@ -464,8 +457,7 @@ func TestPushLaterDryRunLeavesAnExpiredLockAlone(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories, a worktree each and a bare remote")
 	}
-	p := newPushedLine(t)
-	p.noPushRun(t)
+	p, _ := newUnpushedLine(t)
 	gitDir, err := wtsync.GitDir(p.s.Paths[gittest.StackTmp])
 	if err != nil {
 		t.Fatal(err)
