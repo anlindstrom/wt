@@ -1724,6 +1724,10 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		}
 	}()
 	line := fmt.Sprintf("  ✓ rebased %s onto %s", kit.Count(res.Replayed, "commit"), ontoLabel)
+	if p.a.Moves {
+		line = fmt.Sprintf("  ✓ moved %s → %s, to %s; nothing of its own to replay",
+			git.ShortID(p.foundTip(res), 7), git.ShortID(res.NewTip, 7), ontoLabel)
+	}
 	if res.SignaturesDropped > 0 {
 		line += fmt.Sprintf(", %s dropped", kit.Count(res.SignaturesDropped, "signature"))
 	}

@@ -233,7 +233,7 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 		if why := target.refuseFor(ctx, work, wt.Branch); why != "" {
 			return errors.New(why)
 		}
-		tgt, base, against = target.Target(onto), target.cutoff(), target.Short()
+		tgt, base, against = target.Target(sha), target.cutoff(), target.Short()
 	}
 	progress := opts.progress()
 	var look *StackLook

@@ -158,7 +158,8 @@ func newSyncRebaseCmd() *cobra.Command {
 			"replays only those above <ref2>, git's rebase --onto <ref> <ref2>, which\n" +
 			"moves a layer off one branch onto another. The declaration and its\n" +
 			"scripts are read from trunk, local trunk is fast-forwarded as ever, and\n" +
-			"a branch is classed against <ref>: one <ref> already has is skipped.\n" +
+			"a branch is classed against <ref>. One with nothing of its own behind\n" +
+			"<ref> is moved to it, unless <ref> is trunk, where it is skipped.\n" +
 			"With --onto a run moves exactly the worktrees named, none of their\n" +
 			"stack: each worktree stacked above one it moved is listed, bottom first,\n" +
 			"with the wt sync rebase --onto --upstream line that moves it next.\n" +
