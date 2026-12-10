@@ -766,7 +766,11 @@ func (d *driver) recheckFold(rewritten, files []string, own map[string][]int) (r
 		rewritten = d.targetsOf(rewritten)
 	}
 	tip := rewritten[len(rewritten)-1]
-	defer func() { _, _ = d.git("reset", "-q", "--hard", tip) }()
+	defer func() {
+		if _, rerr := d.git("reset", "-q", "--hard", tip); rerr != nil {
+			ran, failed, err = nil, nil, errors.Join(err, fmt.Errorf("HEAD was not put back at the folded tip %s: %w", git.ShortID(tip, 7), rerr))
+		}
+	}()
 	for _, c := range rewritten {
 		decls := slices.Concat(changed, own[c])
 		slices.Sort(decls)

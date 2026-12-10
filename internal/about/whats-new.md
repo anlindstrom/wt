@@ -113,6 +113,11 @@ A plain `wt sync rebase`, `wt up` or resume pushed the branch by name, so a comm
 question waited went out unchecked. It now pushes the commit its finish left, and refuses with "moved since
 the rebase" when the branch is no longer there, printing the push to run by hand.
 
+## 2026-12-10 20:35 — a sync run stops where it could not read or write its own state
+
+A fold whose recheck cannot put HEAD back at the folded tip now fails there, naming the tip, instead of
+going on from the commit the last check ran at.
+
 ## 2026-12-10 20:30 — wt up --expect holds without --json
 
 Without `--json`, `wt up --expect <token>` took the token and ignored it. It now refuses a run whose plan is
