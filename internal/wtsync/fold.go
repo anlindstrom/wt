@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/git"
 )
 
@@ -148,8 +150,8 @@ func layerNumber(ref, prefix string) (int, bool) {
 	return n, err == nil && n > 0
 }
 
-// layerStartPath is where the run notes the commit the next layer starts
-// from, in the sequencer's own directory, for a resume.
+// layerStartPath is where the run notes the commit each layer above the
+// first starts from, in the sequencer's own directory, for a resume.
 func layerStartPath(wtPath string) (string, error) {
 	dir, err := rebaseDir(wtPath)
 	if err != nil {
@@ -158,27 +160,63 @@ func layerStartPath(wtPath string) (string, error) {
 	return filepath.Join(dir, "wt-sync-layer-start"), nil
 }
 
-// layerStart is the commit layer n's replayed commits start after: where
-// the layer below ended, as its stop left it, or what the rebase is onto.
-func (d *driver) layerStart(n int) (string, error) {
-	path, err := layerStartPath(d.req.Path)
+// layerStarts is the note: the commit each layer noted so far starts after.
+func layerStarts(wtPath string) (map[int]string, error) {
+	path, err := layerStartPath(wtPath)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if b, err := os.ReadFile(path); err == nil {
-		if at, sha, ok := strings.Cut(strings.TrimSpace(string(b)), " "); ok && at == strconv.Itoa(n) {
-			return sha, nil
+	b, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	starts := map[int]string{}
+	for _, line := range strings.Split(string(b), "\n") {
+		at, sha, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if n, err := strconv.Atoi(at); ok && err == nil {
+			starts[n] = sha
 		}
 	}
-	return d.git("rev-parse", "--verify", d.req.Onto+"^{commit}")
+	return starts, nil
 }
 
+// layerStart is the commit layer n's replayed commits start after: what the
+// rebase is onto for the first layer, and for one above it where the layer
+// below ended, as its stop noted it. A layer above the first with no note
+// is an error: read as "onto", its commits would be every commit replayed
+// so far.
+func (d *driver) layerStart(n int) (string, error) {
+	if n <= 1 {
+		return d.git("rev-parse", "--verify", d.req.Onto+"^{commit}")
+	}
+	starts, err := layerStarts(d.req.Path)
+	if err != nil {
+		return "", fmt.Errorf("where layer %d starts could not be read: %w", n, err)
+	}
+	sha, ok := starts[n]
+	if !ok {
+		return "", fmt.Errorf("where layer %d starts was not noted: the end of layer %d did not run in this rebase", n, n-1)
+	}
+	return sha, nil
+}
+
+// noteLayerStart adds layer n's start to the note, keeping the layers
+// below: a layer end run again after an interrupt reads its own.
 func (d *driver) noteLayerStart(n int, sha string) error {
 	path, err := layerStartPath(d.req.Path)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(strconv.Itoa(n)+" "+sha+"\n"), 0o644)
+	starts, err := layerStarts(d.req.Path)
+	if err != nil {
+		return err
+	}
+	starts[n] = sha
+	var note strings.Builder
+	for _, at := range slices.Sorted(maps.Keys(starts)) {
+		fmt.Fprintf(&note, "%d %s\n", at, starts[at])
+	}
+	return atomicfile.WriteDurable(path, []byte(note.String()))
 }
 
 // atLayerEnd runs the per-layer steps at the end of layer n, HEAD that
