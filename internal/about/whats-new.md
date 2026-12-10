@@ -11,6 +11,11 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 20:56 — --push-line without --stack is refused
+
+`wt sync rebase <work> --push-line` without `--stack` took the flag and ignored it. It is a usage error
+now, like the other flags that only mean something for a stack.
+
 ## 2026-12-10 20:54 — a look at the keeper no longer makes a pass skip
 
 `wt sync`, `wt sync keep status` and the doctor take the keeper's lock for an instant to see whether a pass is

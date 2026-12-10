@@ -83,6 +83,8 @@ func TestRunFlagsRefuseFlagsThatDoNotGoTogether(t *testing.T) {
 		{runFlags{autosquash: true}, true, "--autosquash needs --stack: wt sync rebase <work> --stack --autosquash folds the line in place, layers or none"},
 		{runFlags{noSides: true}, false, "--no-side-branches needs --stack"},
 		{runFlags{noSides: true}, true, "--no-side-branches needs --stack"},
+		{runFlags{pushLine: true}, false, "--push-line needs --stack: it is about the line's own branch in a stack's push"},
+		{runFlags{stack: true, pushLine: true}, false, ""},
 		{runFlags{alone: true, json: true}, true, "--alone with --json needs wt sync rebase: the look has no JSON of it"},
 		{runFlags{alone: true, json: true}, false, ""},
 		{runFlags{alone: true, stack: true, edit: "a1b2c3d"}, false, "--alone and --edit: --edit moves the layers by the amend, and --alone moves none; edit first without --alone"},

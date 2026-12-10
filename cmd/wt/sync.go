@@ -288,6 +288,8 @@ func (f runFlags) check(look bool) error {
 		return usagef("--autosquash needs --stack: wt sync rebase <work> --stack --autosquash folds the line in place, layers or none")
 	case f.noSides && !f.stack:
 		return usagef("--no-side-branches needs --stack")
+	case f.pushLine && !f.stack:
+		return usagef("--push-line needs --stack: it is about the line's own branch in a stack's push")
 	case f.edit != "" && !f.stack:
 		return usagef("--edit needs --stack")
 	case f.edit != "" && f.autosquash:
