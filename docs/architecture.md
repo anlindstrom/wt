@@ -449,10 +449,12 @@ wt's job is to move branches without losing anything. Every change keeps these:
   drove itself and to the planned order (`wtsync.VerifyOrder`), before any layer
   moves or anything is pushed.
 - **The command layer writes no ref or checkout.** Moves go through wtsync,
-  behind its guards; `internal/commands/git_writes_test.go` fails on a git
-  write in a non-test file there unless the site is on its allowlist, which
-  names each one and its guard (trunk's fast-forward, an own remote's, a
-  checkout in a worktree wt just made).
+  behind its guards; `internal/commands/git_writes_test.go` fails on a call
+  of `internal/git` in a non-test file there unless its subcommand is on the
+  test's list of reads or the site is on its allowlist, which names each one
+  and its guard (trunk's fast-forward, an own remote's, a checkout in a
+  worktree wt just made, the fetches into remote-tracking refs and pins, the
+  leased pushes of `wt refs`). A subcommand the test was never told of fails.
 - **Undo restores refs and the files checked out on them.** It resets each
   branch to its safety ref (`git reset --hard` where the branch is checked
   out, `update-ref` where it is not), takes back a fast-forward, and aborts a
