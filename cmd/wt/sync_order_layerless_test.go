@@ -35,6 +35,10 @@ func markOrder(t *testing.T, l *synccmdtest.Layerless) {
 }
 
 func TestLayerlessOrderWritesTheMarker(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "", false)
 	old := tip(t, l, work)
 	out, err := wtRun("sync", "order", work, "feat: filler 9", "--before", "feat: parse")

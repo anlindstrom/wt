@@ -380,6 +380,10 @@ func TestLayerlessFoldHeldLockProbesNothing(t *testing.T) {
 // Fixup advice on a line with a move! commit and no layer does not offer a
 // flag that cannot fold it.
 func TestLayerlessMoveOwnershipAdvice(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "", false)
 	testkit.GitIn(t, l.Path, "commit", "-q", "--no-verify", "--allow-empty", "-m", "move! feat: x")
 	t.Chdir(l.Path)
@@ -784,6 +788,10 @@ func TestLayerlessFoldHints(t *testing.T) {
 
 // A fixup cannot be folded beside an order! commit, so none is offered.
 func TestLayerlessFixupHintOnAReorderedLine(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "", false)
 	markOrder(t, l)
 	t.Chdir(l.Path)
@@ -796,6 +804,10 @@ func TestLayerlessFixupHintOnAReorderedLine(t *testing.T) {
 }
 
 func TestLayerlessFoldRefusesTheMainCheckout(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "", true)
 	old := tip(t, l, "main")
 	if out, err := wtRun("sync", "rebase", "main", "--stack", "--autosquash", "--yes"); err == nil || tip(t, l, "main") != old {
