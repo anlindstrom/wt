@@ -685,3 +685,53 @@ func TestRefKeepSettings(t *testing.T) {
 		t.Errorf("sweep %q keep %q", u.RefSweepPatterns, u.RefKeepPatterns)
 	}
 }
+
+// A value written over several lines cannot be edited line by line: set and
+// unset refuse and leave the file as it was, rather than write one that no
+// longer parses.
+func TestSetUserRefusesAnEditThatWouldNotParse(t *testing.T) {
+	path := setIn(t)
+	body := "ref_keep_patterns = [\n  \"milestone/*\",\n]\n"
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := SetUser(UserKeyRefKeepPatterns, "notes/*"); err == nil || !strings.Contains(err.Error(), "nothing was written") {
+		t.Errorf("SetUser = %v, want a refusal", err)
+	}
+	if _, _, err := UnsetUser(UserKeyRefKeepPatterns); err == nil || !strings.Contains(err.Error(), "nothing was written") {
+		t.Errorf("UnsetUser = %v, want a refusal", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != body {
+		t.Errorf("the file was edited:\n%s", got)
+	}
+}
+
+// The file is replaced where it is: one kept elsewhere and linked into place
+// is still that link afterwards, with its mode.
+func TestSetUserWritesThroughASymlink(t *testing.T) {
+	path := setIn(t)
+	kept := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(kept, []byte("github = false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(kept, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := SetUser(UserKeySuperset, "true"); err != nil {
+		t.Fatal(err)
+	}
+	link, err := os.Lstat(path)
+	if err != nil || link.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the link was replaced by a file: %v %v", link, err)
+	}
+	info, _ := os.Stat(kept)
+	if got, _ := os.ReadFile(kept); string(got) != "github = false\nsuperset = true\n" || info.Mode().Perm() != 0o600 {
+		t.Errorf("the linked file holds %q with mode %v", got, info.Mode().Perm())
+	}
+}
