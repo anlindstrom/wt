@@ -49,7 +49,6 @@ export type Plan = {
   sessions: WtSession[]
   /** Why the sessions could not be listed, when they could not. */
   sessionsError: string | null
-  schemaVersion: string
 }
 
 /** What the last action from the dialog or `/wt` came to. */

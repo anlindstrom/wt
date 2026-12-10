@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 21:08 — the wt mod refuses a schema it was not written for
+
+The mod read whatever `wt status`, `wt up` and the sync verbs printed without looking at `schema`, so a new
+major would have been shown with the old field names. It now says which schema it reads and which wt printed,
+and offers no push or undo from a result it cannot read.
+
 ## 2026-12-10 21:06 — the wt mod says when wt status fails
 
 When `wt status --json` failed (wt missing, too old, or no answer in 20 seconds) the mod's line vanished and

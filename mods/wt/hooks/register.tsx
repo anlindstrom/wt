@@ -149,6 +149,10 @@ const lingerOf = (typed: Input | null, review: Review | null, first: number | nu
   return parts.join(' · ')
 }
 
+// The major of each wt schema this mod was written for. wt gives a breaking
+// change a new major, and one read with these field names would be misread.
+const READS = { status: 1, up: 1, 'sync-run': 2 } as const
+
 const planOf = (stdout: string): Plan | null => {
   const s = parse(stdout)
 
@@ -194,7 +198,6 @@ const planOf = (stdout: string): Plan | null => {
     stack: stack.map(member => String(member.work)).filter(name => name !== String(w.work)),
     sessions: sessions.map(one => ({ name: String(one.name), kind: String(one.kind), state: String(one.state) })),
     sessionsError: typeof s.sessionsError === 'string' ? s.sessionsError : null,
-    schemaVersion: String(s.schemaVersion ?? ''),
   }
 }
 
@@ -488,6 +491,17 @@ const outcomeOf = (action: Outcome['action'], ran: Ran, p: Plan): Outcome => {
     return failed(action, p, lastLine(ran.stderr) || `wt exited ${ran.exitCode} and printed no result`, `wt ${action} failed for ${p.work}`)
   }
 
+  const name = action === 'up' ? 'up' : 'sync-run'
+
+  if (result.schema !== READS[name]) {
+    return failed(
+      action,
+      p,
+      `wt ${action} ran on ${p.work}, but this mod reads its result at ${name} schema ${READS[name]} and wt printed schema ${result.schema ?? 'none'}: wt sync ${p.work} shows where it stands. Update the mod.`,
+      `wt ${action} ran on ${p.work}; this mod cannot read its result`,
+    )
+  }
+
   const list: Loose[] = Array.isArray(result.worktrees) ? result.worktrees : []
   const mine = list.find(one => one.path === p.path) ?? list.find(one => one.work === p.work)
   const error = typeof result.error === 'string' && result.error !== '' ? result.error : null
@@ -617,6 +631,12 @@ const statusOf = async ($: Engine): Promise<{ found: Plan | null; why: string | 
 
   if (ran.exitCode !== 0) {
     return { found: null, why: NOT_A_REPOSITORY.test(said) ? null : `wt status failed: ${said || `it exited ${ran.exitCode}`}` }
+  }
+
+  const s = parse(ran.stdout)
+
+  if (s !== null && s.command === 'status' && s.schema !== READS.status) {
+    return { found: null, why: `this mod reads wt status schema ${READS.status}, and wt printed schema ${s.schema ?? 'none'}: update the mod` }
   }
 
   return { found: planOf(ran.stdout), why: null }

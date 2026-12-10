@@ -923,6 +923,30 @@ test('a wt status that fails is said, above the prompt and by /wt refresh, and n
   expect((await $.command.run({ ...RUN, command: 'wt', args: 'refresh' })).text).toBe('login ↓4↑2 main')
 })
 
+test('a schema the mod was not written for is refused by name, never read with the old field names', async ($, on) => {
+  let json = status({ schema: 2, schemaVersion: '2.0.0' })
+  const answers: Record<string, string> = {}
+  world(on, () => json, answers)
+
+  expect((await $.command.run({ ...RUN, command: 'wt', args: 'refresh' })).text).toBe(
+    'this mod reads wt status schema 1, and wt printed schema 2: update the mod',
+  )
+
+  // A run whose result is of another major ran all the same: the mod says it
+  // cannot read what it did, and offers neither a push nor an undo from it.
+  json = status()
+  answers['wt up --yes'] = JSON.stringify({ ...UP, schema: 2, schemaVersion: '2.0.0' })
+  await $.command.run({ ...RUN, command: 'wt', args: 'refresh' })
+  expect((await $.command.run({ ...RUN, command: 'wt', args: 'up' })).text).toBe(
+    'wt up ran on login, but this mod reads its result at up schema 1 and wt printed schema 2: wt sync login shows where it stands. Update the mod.',
+  )
+
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ type: 'Button', key: 'push' })).toBeUndefined()
+  expect(await pane.find({ type: 'Button', key: 'undo' })).toBeUndefined()
+  await pane.unmount()
+})
+
 test('a notice an older load of the mod left under the prompt is taken away', async ($, on) => {
   const { shown, clock } = world(on, () => status())
 
