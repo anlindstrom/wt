@@ -119,3 +119,36 @@ func TestRenderPropagatesARefusal(t *testing.T) {
 		t.Error("IsRefusal should be true")
 	}
 }
+
+// A line of the file that reads as one of git's conflict markers is a line
+// of the file: a heading underlined with seven "=", or a "<<<<<<< branch"
+// someone quoted, stays in the side it is on.
+func TestMerge3KeepsALineThatLooksLikeAMarker(t *testing.T) {
+	t.Parallel()
+	c := conflict("top\nbase\ntail\n",
+		"top\nRelease\n=======\n||||||| base\ntrunk\ntail\n",
+		"top\nChanges\n=======\n<<<<<<< branch\nbranch\n>>>>>>> trunk\ntail\n")
+	segs, err := Merge3(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var blocks []*Block
+	for _, s := range segs {
+		if s.Block != nil {
+			blocks = append(blocks, s.Block)
+		}
+	}
+	if len(blocks) != 1 {
+		t.Fatalf("blocks = %d, want 1: %+v", len(blocks), segs)
+	}
+	b := blocks[0]
+	if got, want := strings.Join(b.Branch, "|"), "Changes|=======|<<<<<<< branch|branch|>>>>>>> trunk"; got != want {
+		t.Errorf("branch = %q, want %q", got, want)
+	}
+	if got, want := strings.Join(b.Base, "|"), "base"; got != want {
+		t.Errorf("base = %q, want %q", got, want)
+	}
+	if got, want := strings.Join(b.Trunk, "|"), "Release|=======|||||||| base|trunk"; got != want {
+		t.Errorf("trunk = %q, want %q", got, want)
+	}
+}
