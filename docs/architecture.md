@@ -92,9 +92,28 @@ pull request number is resolved by `kit.Find` through `findPR`
 | `supersetws` | registering a worktree as a Superset workspace, and deleting it |
 | `commands` (the root package) | `wt list` and `wt status`, and the tests that cross command packages |
 
-Inside the family: `synccmd` imports `syncrun`, `retire` and `keepstate`;
-`syncfix` imports `syncrun`; `synckeep` imports `synccmd`; `admin` imports
-`provision`, `retire` and `synccmd`. `syncrun` imports no sibling but `kit`.
+Inside the family, from `go list` (`make arch-docs` writes this table):
+
+<!-- imports:begin commands -->
+| Package | Imports, of the command packages |
+|---|---|
+| `commands` | `kit`, `session`, `synccmd`, `syncrun` |
+| `admin` | `kit`, `provision`, `retire`, `supersetws`, `synccmd` |
+| `provision` | `kit`, `supersetws` |
+| `quarantinecmd` | `kit`, `supersetws` |
+| `refs` | `kit`, `retire` |
+| `retire` | `kit`, `supersetws` |
+| `session` | `kit` |
+| `supersetws` | `kit` |
+| `synccmd` | `kit`, `retire`, `synckeep/keepstate`, `syncrun` |
+| `syncfix` | `kit`, `syncrun` |
+| `synckeep` | `kit`, `synccmd`, `synckeep/keepstate`, `syncrun` |
+| `synckeep/keepstate` | `kit`, `syncrun` |
+| `syncrun` | `kit` |
+| `syncwait` | `kit` |
+
+None: `kit`.
+<!-- imports:end -->
 
 ### The domain packages
 
@@ -116,8 +135,28 @@ Inside the family: `synccmd` imports `syncrun`, `retire` and `keepstate`;
 | `atomicfile` | replacing a file through a temporary one and a rename: `WriteDurable` (fsynced first) for what a later command decides from, the handover, the stack record, the push record and what is owed; `WriteUnsynced` for what is made again when lost, the PR cache, the keeper's state and the run log's pointer |
 | `find`, `textwrap`, `colour`, `about` | fuzzy matching, wrapping, colour, `wt about` and the embedded what's-new |
 
-`wtsync` imports `agents`, `config`, `git` and `repo`; `repo` imports
-`config` and `git`; `runlog` imports `wtsync` for `ProcessRunning`.
+What each imports, from `go list` (`make arch-docs` writes this table);
+`runlog` imports `wtsync` for `ProcessRunning`, and `quarantine` imports it
+for `RenameKeepingPush`:
+
+<!-- imports:begin domain -->
+| Package | Imports, of this module |
+|---|---|
+| `about` | `textwrap` |
+| `agents` | `git`, `repo` |
+| `config` | `naming` |
+| `github` | `git` |
+| `quarantine` | `git`, `repo`, `wtsync`, `schema` |
+| `refpins` | `git`, `repo` |
+| `repo` | `config`, `git` |
+| `reposel` | `config`, `repo` |
+| `runlog` | `atomicfile`, `wtsync` |
+| `superset` | `git` |
+| `timemachine` | `git` |
+| `wtsync` | `agents`, `atomicfile`, `config`, `git`, `repo` |
+
+None: `atomicfile`, `colour`, `devports`, `find`, `git`, `jsonout`, `naming`, `textwrap`.
+<!-- imports:end -->
 
 Outside `internal/`: `schema/` embeds the JSON Schemas (`schema.All`), `shell/`
 the shell layer `wt shell` prints, `compat/` the `worktree_functions.sh`

@@ -3,7 +3,7 @@ BIN := bin/wt
 # not say dev.
 LDFLAGS := $(shell scripts/ldflags.sh)
 
-.PHONY: build test test-fast test-unit test-race test-mod lint json-docs bats check clean
+.PHONY: build test test-fast test-unit test-race test-mod lint json-docs arch-docs bats check clean
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/wt
@@ -42,12 +42,19 @@ bats: build
 json-docs:
 	go run ./internal/tools/jsondocs
 
-# The last two steps: no skip without a short guard or a //skip-ok: reason,
-# and docs/json.md in step with schema/ (fix it with make json-docs).
+# The import tables of docs/architecture.md are generated from go list
+# between its imports markers.
+arch-docs:
+	go run ./internal/tools/archdocs
+
+# The last three steps: no skip without a short guard or a //skip-ok: reason,
+# docs/json.md in step with schema/ (fix it with make json-docs), and
+# docs/architecture.md in step with the imports (make arch-docs).
 lint:
 	golangci-lint run
 	go run ./internal/tools/checkskips
 	go run ./internal/tools/jsondocs -check
+	go run ./internal/tools/archdocs -check
 
 check: lint test bats test-mod
 
