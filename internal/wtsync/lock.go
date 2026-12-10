@@ -380,18 +380,20 @@ func lockGitDir(gitDir string) (func(), error) {
 }
 
 // Release removes the lock, but only while it is still this acquisition's: a
-// displaced owner must not delete its replacement's lock. PID alone is not
-// enough to tell the two apart when the same process re-acquires its own
-// expired lock, so Started (set once, at Acquire) is compared too. A lock
+// displaced owner must not delete its replacement's lock. Within this
+// process that is the handle held registers for the path, so a handle
+// released twice, or displaced by a later Acquire here, removes nothing.
+// Against another process it is the pid and start the file records. A lock
 // Keep was called on is never removed.
 func (l *Lock) Release() error {
 	held.Lock()
-	if held.locks[l.Path] == l {
+	mine := held.locks[l.Path] == l
+	if mine {
 		delete(held.locks, l.Path)
 	}
 	kept := l.kept
 	held.Unlock()
-	if kept {
+	if kept || !mine {
 		return nil
 	}
 	unlock, err := lockGitDir(filepath.Dir(l.Path))

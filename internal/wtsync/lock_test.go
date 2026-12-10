@@ -326,3 +326,35 @@ func TestAcquireFixupTakesOverOnlyADeadFixupOfThisHost(t *testing.T) {
 		})
 	}
 }
+
+// A handle released twice must not remove the lock the same process took in
+// the same second after the first release: pid and start second are then
+// the same on disk.
+func TestASecondReleaseLeavesTheLockTakenSince(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	now := time.Unix(1_700_000_000, 0)
+	first, err := Acquire(dir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Release(); err != nil {
+		t.Fatal(err)
+	}
+	second, err := Acquire(dir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := ReadLock(dir); !ok {
+		t.Fatal("the second release removed the lock taken since")
+	}
+	if err := second.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := ReadLock(dir); ok {
+		t.Fatal("the lock survived its own release")
+	}
+}
