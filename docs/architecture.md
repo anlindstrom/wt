@@ -369,7 +369,9 @@ same `syncrun.Finish` as a run.
 
 `wt sync undo` is `syncfix.SyncUndo` → `wtsync.Undo`
 (`internal/wtsync/undo.go`): every ref the newest run moved (all safety refs of
-its epoch) is reset, after every checkout involved is locked and checked
+its epoch) is reset, after every checkout involved is locked, the worktrees
+are read again under those locks (`undo.relist`: a branch that is no longer
+where the first listing had it refuses the undo), and each checkout is checked
 clean, not mid-rebase and free of busy sessions. A branch that moved since the
 run is refused; `--force` pins its current tip first, so the forced undo can
 itself be undone. A handed-over rebase is aborted only after every branch

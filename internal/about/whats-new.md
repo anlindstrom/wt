@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-10 19:25 — wt sync undo resets only the branch it means
+
+`wt sync undo` reads the worktrees again once it holds their locks and undoes nothing when a branch
+of the run is no longer where it was: switched away in its worktree, or checked out in one meanwhile.
+Before, it could hard-reset whatever branch the worktree had been switched to.
+
 ## 2026-12-10 18:55 — a fold of a plain branch runs fold: owner steps
 
 `wt sync rebase <work> --stack --autosquash` no longer refuses a branch with no layer branches because

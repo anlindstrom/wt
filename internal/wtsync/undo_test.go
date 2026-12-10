@@ -1355,3 +1355,63 @@ func TestUndoNamesAFinishedByHandRebaseInsteadOfCallingItMoved(t *testing.T) {
 		t.Fatal("the forced undo left the handover")
 	}
 }
+
+// listingThen lists dir's worktrees, and runs then once its first listing is
+// read: what changes between undo's first read of them and its locks.
+func listingThen(t *testing.T, dir string, then func()) func() (repo.Worktrees, error) {
+	first := true
+	return func() (repo.Worktrees, error) {
+		wts := worktreesOf(t, dir)
+		if first {
+			first = false
+			then()
+		}
+		return wts, nil
+	}
+}
+
+// The worktree is switched to another branch after undo read the worktrees:
+// a reset there would rewind that branch, so nothing is undone.
+func TestUndoRefusesACheckoutSwitchedToAnotherBranchSinceItWasListed(t *testing.T) {
+	t.Parallel()
+	dir, wt, cfg := runRepo(t, []map[string]string{{"a.txt": "a2\n"}}, []map[string]string{{"b.txt": "b2\n"}})
+	if _, err := Rebase(dir, cfg, trunkReq(wt, 5), nil); err != nil {
+		t.Fatal(err)
+	}
+	completed(t, dir, wt, "feature", 5)
+	rebased := gitIn(t, wt, "rev-parse", "HEAD")
+	_, err := Undo(dir, listingThen(t, dir, func() { gitIn(t, wt, "checkout", "-q", "-b", "elsewhere") }), nil, "feature", time.Now(), false)
+	if err == nil || !strings.Contains(err.Error(), "nothing undone") {
+		t.Errorf("err %v", err)
+	}
+	for _, b := range []string{"elsewhere", "feature"} {
+		if got := gitIn(t, dir, "rev-parse", b); got != rebased {
+			t.Errorf("%s moved from %s to %s", b, rebased, got)
+		}
+	}
+}
+
+// A branch in no worktree is checked out in one after undo read the
+// worktrees: moving its ref would leave that checkout's files behind, so
+// nothing is undone.
+func TestUndoRefusesABranchCheckedOutSinceTheWorktreesWereListed(t *testing.T) {
+	t.Parallel()
+	dir, _, _ := runRepo(t, nil, nil)
+	gitIn(t, dir, "branch", "loose", "main")
+	if _, err := WriteSafety(dir, "loose", gitIn(t, dir, "rev-parse", "loose"), 4); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "update-ref", "refs/heads/loose", "feature")
+	moved := gitIn(t, dir, "rev-parse", "loose")
+	if err := WriteResult(dir, "loose", moved, 4); err != nil {
+		t.Fatal(err)
+	}
+	at := filepath.Join(t.TempDir(), "loose")
+	_, err := Undo(dir, listingThen(t, dir, func() { gitIn(t, dir, "worktree", "add", "-q", at, "loose") }), nil, "loose", time.Now(), false)
+	if err == nil || !strings.Contains(err.Error(), "nothing undone") {
+		t.Errorf("err %v", err)
+	}
+	if got := gitIn(t, dir, "rev-parse", "loose"); got != moved {
+		t.Errorf("loose moved from %s to %s under its new checkout", moved, got)
+	}
+}
