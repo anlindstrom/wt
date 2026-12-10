@@ -632,9 +632,11 @@ type CarryOptions struct {
 	// Head and Onto are the rebased line's tip as the rebase left it and
 	// where the line was put: each fork's marker is checked against them as
 	// a layer's is. Forks is the fork plans, brought in line with what the
-	// rebase dropped as the layers' are.
+	// rebase dropped as the layers' are; ForksWhy is why they could not be,
+	// and what every branch forked mid-line is then held for.
 	Head, Onto string
 	Forks      []LayerPlan
+	ForksWhy   string
 	// Top is where a branch above the line's top goes: the line's tip now.
 	// Empty with TopWhy, why it is not known.
 	Top, TopWhy string
@@ -736,7 +738,7 @@ func CarrySides(mainRoot string, rec *StackRecord, opts CarryOptions) ([]SideCar
 		default:
 			c.NewBase, why = forkNew[s.Fork], forkWhy[s.Fork]
 			if c.NewBase == "" && why == "" {
-				why = "the rebase planned no marker for its fork " + git.ShortID(s.Fork, 7)
+				why = cmp.Or(opts.ForksWhy, "the rebase planned no marker for its fork "+git.ShortID(s.Fork, 7))
 			}
 		}
 		if onto == "" {

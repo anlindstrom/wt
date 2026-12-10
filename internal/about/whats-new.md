@@ -4,6 +4,11 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-10 20:45 — a held side branch gives the real reason
+
+When a `--stack` run cannot work out where the rebase put the commit a side branch forks from, the
+branch is held for that reason. Before, it said the rebase had planned no marker for the fork.
+
 ## 2026-12-10 20:20 — a damaged lock file still holds its worktree
 
 A `wt-sync.lock` that does not say when it was taken now holds its worktree for 30 minutes from when

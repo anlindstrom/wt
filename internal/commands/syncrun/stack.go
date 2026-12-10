@@ -832,14 +832,19 @@ func FinishStack(ctx *kit.Context, w io.Writer, in StackFinish) (s *Stack, failu
 			return s, "", err
 		}
 	}
-	forks := f.followDrops(rec.Forks)
+	// The fork plans follow the rebase as the layers' do, for the commands
+	// --alone prints as much as for the carry.
+	var ferr error
+	if f.forks, ferr = f.follow(rec.Forks); ferr != nil {
+		f.forksWhy = "where the rebase put its fork cannot be told: " + ferr.Error()
+	}
 	if IsAlone(main, rec.Epoch) {
 		// Read for the report of the fixups only: no layer is checked or moved.
 		if plans, why := f.followPlans(); why == "" {
 			tips, _ := f.verifyTips(plans)
 			s.noteEnds(tips)
 		}
-		return f.alone(forks)
+		return f.alone()
 	}
 	plans, why := f.followPlans()
 	if why != "" {
@@ -852,7 +857,7 @@ func FinishStack(ctx *kit.Context, w io.Writer, in StackFinish) (s *Stack, failu
 	s.noteEnds(tips)
 	merr := f.moveLayers(tips)
 	held, moved := f.reportLayers(tips)
-	return f.moveSides(forks, merr, held, moved)
+	return f.moveSides(merr, held, moved)
 }
 
 // noteEnds keeps where the rebase left the end of each layer of tips.
@@ -872,6 +877,10 @@ type stackFinisher struct {
 	s    *Stack
 	// unchecked is why the fold's content check could not be made.
 	unchecked error
+	// forks is the fork plans as they are once the rebase finished (follow);
+	// forksWhy is why they could not be followed.
+	forks    []wtsync.LayerPlan
+	forksWhy string
 }
 
 // refuse ends the finish with no layer moved. An edit run is never left
@@ -1026,18 +1035,6 @@ func reorderWhy(rec *wtsync.StackRecord, branch string) string {
 	return strings.Join(moved, "; ")
 }
 
-// followDrops is a set of plans as they are once the rebase dropped and
-// added what it did (follow); plans that cannot be followed come back nil.
-// The fork plans follow it as the layers' do, for the commands --alone
-// prints as much as for the carry.
-func (f *stackFinisher) followDrops(plans []wtsync.LayerPlan) []wtsync.LayerPlan {
-	got, err := f.follow(plans)
-	if err != nil {
-		return nil
-	}
-	return got
-}
-
 // follow is plans as they are once the rebase finished: an edit's emptied
 // commits dropped, or the drops wt is certain of taken out (git empties the
 // picks the target already has, above an upstream, and the ones a conflict
@@ -1057,11 +1054,11 @@ func (f *stackFinisher) follow(plans []wtsync.LayerPlan) ([]wtsync.LayerPlan, er
 
 // alone ends the finish of an --alone run: the line is rebased, and no layer
 // is checked, moved or held. Each was named when the run began.
-func (f *stackFinisher) alone(forks []wtsync.LayerPlan) (*Stack, string, error) {
+func (f *stackFinisher) alone() (*Stack, string, error) {
 	w, s, rec, main := f.w, f.s, f.rec, f.main
 	defer ClearAlone(main, rec.Epoch)
 	leave := "--alone leaves every side branch on the old commits"
-	if _, serr := carrySides(main, w, s, rec, f.in, forks, leave); serr != nil {
+	if _, serr := f.carrySides(leave); serr != nil {
 		fmt.Fprintf(w, "  note: the side branches could not be read against the rebase: %v\n", serr)
 	}
 	if ferr := wtsync.ForgetStack(main, rec.Epoch); ferr != nil {
@@ -1275,7 +1272,7 @@ func layerBranches(tips []wtsync.LayerTip) []string {
 
 // moveSides carries the side branches, forgets the record and says how to
 // put it all back; the failure the run ends with is what stayed held.
-func (f *stackFinisher) moveSides(forks []wtsync.LayerPlan, merr error, held, moved int) (*Stack, string, error) {
+func (f *stackFinisher) moveSides(merr error, held, moved int) (*Stack, string, error) {
 	w, s, rec, main := f.w, f.s, f.rec, f.main
 	if merr != nil {
 		// The record stays: it says what moved, and undo reads it. What did
@@ -1284,7 +1281,7 @@ func (f *stackFinisher) moveSides(forks []wtsync.LayerPlan, merr error, held, mo
 		sidesNotMoved(w, s, "the layer moves stopped before it")
 		return s, "", merr
 	}
-	sides, serr := carrySides(main, w, s, rec, f.in, forks, "")
+	sides, serr := f.carrySides("")
 	if serr != nil {
 		// The record stays: it says what moved, and undo reads it.
 		return s, "", serr
