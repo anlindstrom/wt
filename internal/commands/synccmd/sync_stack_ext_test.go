@@ -41,7 +41,11 @@ func TestSyncStackLookListsTheLayersAndMovesNothing(t *testing.T) {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
 	ctx, s := synccmdtest.StackLine(t, "")
+	before := testkit.SyncState(t, ctx.Repo.MainRoot)
 	o := synccmdtest.OverviewJSONWith(t, ctx, synccmd.SyncOptions{NoFetch: true, Stack: &synccmd.StackLook{Work: gittest.StackTmp}})
+	if diff := testkit.StateDiff(before, testkit.SyncState(t, ctx.Repo.MainRoot)); diff != "" {
+		t.Errorf("the look changed the repository:\n%s", diff)
+	}
 	if o.Stack == nil || len(o.Stack.Layers) != 5 {
 		t.Fatalf("stack %+v", o.Stack)
 	}
@@ -64,11 +68,6 @@ func TestSyncStackLookListsTheLayersAndMovesNothing(t *testing.T) {
 	}
 	if l := layers["s3"]; l.Commits != 7 || l.Subject != "chore(s3): bump to 1.0.1" || l.OldTip != s.Tips["s3"] || str(l.Worktree) != s.Paths["s3"] {
 		t.Errorf("s3 %+v", l)
-	}
-	for _, b := range append([]string{gittest.StackTmp}, s.Layers...) {
-		if testkit.GitOut(t, ctx.Repo.MainRoot, "rev-parse", b) != s.Tips[b] {
-			t.Errorf("%s moved", b)
-		}
 	}
 }
 

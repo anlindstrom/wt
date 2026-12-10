@@ -68,12 +68,13 @@ func TestPushToBranchDryRunRecordsNothing(t *testing.T) {
 	m := newMappedLine(t)
 	main := m.ctx.Repo.MainRoot
 	testkit.GitIn(t, main, "config", "--unset", "branch.tmp/layer/a.wtPushTo")
+	before := testkit.SyncState(t, main)
 	out, err := pushToBranch(m, "tmp/layer/a", "origin/feat_wt/other", false, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := recordedOrEmpty(t, m, "tmp/layer/a"); got != "" {
-		t.Errorf("--dry-run recorded %q", got)
+	if diff := testkit.StateDiff(before, testkit.SyncState(t, main)); diff != "" {
+		t.Errorf("--dry-run changed the repository:\n%s", diff)
 	}
 	if !strings.Contains(out, "would record") || !strings.Contains(out, "origin/feat_wt/other") {
 		t.Errorf("--dry-run says:\n%s", out)

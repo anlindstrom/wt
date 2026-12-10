@@ -135,6 +135,18 @@ in internal/commands/testkit validates every one against its current
 schema, so a JSON change that breaks the mod's input fails `go test`; bring
 the fixture up to the new schema in the same commit.
 
+## A command that changes nothing
+
+A test whose name says a look, a plan, a `--dry-run` or a refusal changed
+nothing compares the whole repository, not the places it thought of:
+`testkit.RepoState` before and after, and `testkit.StateDiff` for the
+message. It holds every ref, each worktree's index entries and files, and
+every file of the git directories: HEAD, config, the reflogs, a lock, the
+`wt-*` state. `testkit.SyncState` is the same less what a `wt sync` look or a
+refused run may leave: the objects of the rebase it replayed, and
+`FETCH_HEAD`. A run fast-forwards local trunk before it looks at a worktree,
+so a test of a refusal starts with local trunk level.
+
 ## Bats
 
 `test/helpers.bash` keeps the bats tests off the machine running them, as

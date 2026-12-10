@@ -13,7 +13,6 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/syncfix"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/gittest"
-	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
 // patternLine is the issue's case: three layers tmp/layer/a..c on the line of
@@ -92,18 +91,15 @@ func TestSyncRebaseStackLayerPatternThatTakesNothingMovesNothing(t *testing.T) {
 	skipShort(t)
 	ctx, _ := patternLine(t)
 	main := ctx.Repo.MainRoot
-	line := testkit.GitOut(t, main, "rev-parse", "tmp/line")
+	before := testkit.SyncState(t, main)
 	opts := synccmdtest.NoAgents()
 	opts.Stack = &synccmd.StackOptions{Layers: []string{"nothing/*"}}
 	_, human, err := synccmdtest.StackRun(t, ctx, "tmp/line", opts)
 	if err == nil || !strings.Contains(err.Error(), "--layer nothing/*") {
 		t.Fatalf("err %v, want the pattern named\n%s", err, human)
 	}
-	if testkit.GitOut(t, main, "rev-parse", "tmp/line") != line {
-		t.Error("the line moved")
-	}
-	if refs := testkit.GitOut(t, main, "for-each-ref", wtsync.StackMapPrefix, "refs/wt-sync/"); refs != "" {
-		t.Errorf("refs left behind: %s", refs)
+	if diff := testkit.StateDiff(before, testkit.SyncState(t, main)); diff != "" {
+		t.Errorf("the refused run changed the repository:\n%s", diff)
 	}
 }
 

@@ -78,17 +78,14 @@ func TestSyncRunRefusesADirtyWorktreeAndTouchesNothing(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bump, "v.txt"), []byte("9.9.9\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	old := testkit.GitOut(t, bump, "rev-parse", "HEAD")
+	before := testkit.SyncState(t, ctx.Repo.MainRoot)
 	var out bytes.Buffer
 	err := synccmd.SyncRebase(ctx, []string{"bump"}, synccmdtest.NoAgents(), &out)
 	if err == nil || !strings.Contains(out.String(), "tracked changes") {
 		t.Fatalf("err %v out %s", err, out.String())
 	}
-	if testkit.GitOut(t, bump, "rev-parse", "HEAD") != old {
-		t.Fatal("HEAD moved")
-	}
-	if refs := testkit.GitOut(t, ctx.Repo.MainRoot, "for-each-ref", "refs/wt-sync/"); refs != "" {
-		t.Fatalf("a safety ref was written: %s", refs)
+	if diff := testkit.StateDiff(before, testkit.SyncState(t, ctx.Repo.MainRoot)); diff != "" {
+		t.Fatalf("the refused run changed the repository:\n%s", diff)
 	}
 }
 

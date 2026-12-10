@@ -43,7 +43,7 @@ func SyncBlock(t *testing.T, out, work string) string {
 func TestSyncPrintsTheTriageAndChangesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := provisiontest.SyncRepo(t)
-	before := testkit.GitOut(t, ctx.Repo.MainRoot, "for-each-ref", "refs/heads")
+	before := testkit.SyncState(t, ctx.Repo.MainRoot)
 	var buf bytes.Buffer
 	if err := Sync(ctx, SyncOptions{NoFetch: true}, &buf); err != nil {
 		t.Fatalf("Sync: %v", err)
@@ -62,8 +62,8 @@ func TestSyncPrintsTheTriageAndChangesNothing(t *testing.T) {
 	if !strings.Contains(block, "1/1") || !strings.Contains(block, "v.txt✓") {
 		t.Errorf("the stop line names the stop and the resolved file:\n%s", out)
 	}
-	if after := testkit.GitOut(t, ctx.Repo.MainRoot, "for-each-ref", "refs/heads"); after != before {
-		t.Error("sync changed a ref")
+	if diff := testkit.StateDiff(before, testkit.SyncState(t, ctx.Repo.MainRoot)); diff != "" {
+		t.Errorf("sync changed the repository:\n%s", diff)
 	}
 	if !strings.Contains(out, "against origin/main ") || !strings.Contains(out, "as last fetched") {
 		t.Errorf("expected the header to name trunk as last fetched:\n%s", out)

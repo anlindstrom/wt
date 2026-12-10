@@ -125,9 +125,9 @@ func TestMoveLinesSplittingAHunkRefusesAndMovesNothing(t *testing.T) {
 	skipShort(t)
 	shape := linesShape()
 	shape.Lines = []string{gittest.MovePath + ":1-1"}
-	ctx, s, logPath := synccmdtest.MoveLineShaped(t, shape, "", false)
+	ctx, _, logPath := synccmdtest.MoveLineShaped(t, shape, "", false)
 	main := ctx.Repo.MainRoot
-	before := refsOf(t, main, moveBranches(s))
+	before := testkit.SyncState(t, main)
 	o := synccmdtest.OverviewJSONWith(t, ctx, synccmd.SyncOptions{NoFetch: true, Stack: &synccmd.StackLook{Work: gittest.MoveTmp, Autosquash: true}})
 	if o.Fold == nil || o.Fold.Refusal == nil || !strings.Contains(*o.Fold.Refusal, "desk/refuse.go:@@ -1,5 +1,5 @@") {
 		t.Fatalf("fold %+v", o.Fold)
@@ -136,14 +136,8 @@ func TestMoveLinesSplittingAHunkRefusesAndMovesNothing(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error()+human, *o.Fold.Refusal) {
 		t.Errorf("the run refuses with %v, not the look's %q\n%s", err, *o.Fold.Refusal, human)
 	}
-	if got := refsOf(t, main, moveBranches(s)); !mapsEqual(got, before) {
-		t.Errorf("a refused move moved %v, want %v", got, before)
-	}
-	if st := testkit.GitOut(t, s.Path, "status", "--porcelain"); st != "" {
-		t.Errorf("the worktree is not clean: %s", st)
-	}
-	if kept := keptMoves(t, main); len(kept) != 0 {
-		t.Errorf("a refused move kept %q", kept)
+	if diff := testkit.StateDiff(before, testkit.SyncState(t, main)); diff != "" {
+		t.Errorf("the look and the refused move changed the repository:\n%s", diff)
 	}
 	if got := synccmdtest.CheckedSubjects(t, logPath); len(got) != 0 {
 		t.Errorf("a refused move ran checks at %q", got)
