@@ -34,6 +34,8 @@ type KeepOptions struct {
 	// NoFFTrunk leaves local trunk where it is after the fetch, as the user
 	// setting ff_trunk false does.
 	NoFFTrunk bool
+	// BeforeLock is a test's hook just before the pass lock is tried.
+	BeforeLock func()
 	syncrun.VerbOptions
 }
 
@@ -69,6 +71,9 @@ func Run(ctx *kit.Context, opts KeepOptions, w io.Writer) error {
 	st, _, err := keepstate.ReadKeepState(statePath)
 	if err != nil {
 		return err
+	}
+	if opts.BeforeLock != nil {
+		opts.BeforeLock()
 	}
 	lock, held, err := acquireKeepLock(gitDir)
 	if err != nil {
