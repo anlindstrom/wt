@@ -131,6 +131,11 @@ func TestPushLaterRefusesALayerMovedLocallyBeforePushingAnything(t *testing.T) {
 	if err == nil || !strings.Contains(human+err.Error(), "s2") {
 		t.Fatalf("err %v, want a refusal naming s2\n%s", err, human)
 	}
+	for _, want := range []string{"s2 moved since the run of ", "wt sync undo tmp/stack", "wt sync push tmp/stack --stack --forget, then a fresh --no-push run"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
 	if bareRefs(t, p.bare) != before || pushCount(t, p.hooks) != 0 {
 		t.Errorf("something was pushed\n%s", human)
 	}

@@ -1729,8 +1729,13 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 	}
 	var after string
 	var finishErr error
+	var owing syncrun.Owing
+	if r.opts.Stack != nil && r.opts.Steps != nil {
+		owing = syncrun.ReadOwing(ctx, w, p.work, b, p.foundTip(res))
+	}
 	out := syncrun.Finish(ctx, w, r.cfg, r.tracker, j, syncrun.FinishInput{
-		Work: p.work, Path: p.wt.Path, Branch: b, Epoch: r.epoch, Onto: onto, Res: res,
+		Owing: owing,
+		Work:  p.work, Path: p.wt.Path, Branch: b, Epoch: r.epoch, Onto: onto, Res: res,
 		Headline: line, Layered: r.opts.Stack != nil,
 		Complete: func() syncrun.CompleteInput {
 			// What the deferred steps compare and the undo line names is the tip
@@ -1757,6 +1762,8 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		},
 	})
 	derr, owed := out.Err, out.Owed
+	// The finish made the stack anew, so it takes what was read after it.
+	r.stack.TakeOwing(owing)
 	// The rebase itself stands; only this branch and what sits on it
 	// lose their footing, so the rest of the run carries on.
 	r.failures = append(r.failures, out.OwedFailures...)
@@ -1776,7 +1783,13 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 	r.noted = nil
 	r.Rebased = append(r.Rebased, p.work)
 	if len(owed) > 0 {
-		r.settle("rebased", "✗ "+p.work+"  owed: "+strings.Join(owed, ", ")+"; run it by hand, then push", "")
+		next := "run it by hand, then push"
+		if r.opts.Stack != nil && r.stack.Pushable(finishErr) && r.stack.KeepsOwed(ctx, owed) {
+			// Kept with its leases all the same; what is owed blocks the push.
+			pushable, tip = []syncrun.PushTarget{{Work: p.work, Branch: b, Path: p.wt.Path}}, after
+			next = "wt sync steps " + syncrun.ShellArg(p.work) + " --stack runs it"
+		}
+		r.settle("rebased", "✗ "+p.work+"  owed: "+strings.Join(owed, ", ")+"; "+next, "")
 		j.Set(b, func(jp *syncrun.UpParticipant) {
 			jp.Result, jp.After = syncrun.ResultRebasedStepFailed, jsonout.Strp(after)
 			jp.FailedSteps = append(jp.FailedSteps, owed...)

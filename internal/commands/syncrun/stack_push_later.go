@@ -24,9 +24,10 @@ import (
 // replaced by this one's save; head is the line's tip as the run left it
 // (empty: read now, for a caller that still holds the lock). The record is
 // written before anything is pushed; SettleStackPush takes out what the push
-// then sent. Nothing is kept for a line not left pushable (a step or check
-// failed or is owed, its own branch has no safe push, the record has no
-// leases), and a run that moved nothing (refused, restored, nothing to
+// then sent. A line whose steps are owed (Stack.KeepsOwed) is kept too: what
+// is owed blocks its push until wt sync steps has run them. Nothing is kept
+// for a line not left pushable (a check failed or is owed, its own branch has
+// no safe push, the record has no leases), and a run that moved nothing (refused, restored, nothing to
 // rebase) leaves what an earlier one kept: its tips are checked when it is
 // pushed, so keeping it longer is safe and deleting it early is what costs.
 // A record that cannot be written is said; it never fails the run.
@@ -43,6 +44,7 @@ func KeepStackPush(ctx *kit.Context, w io.Writer, s *Stack, targets []PushTarget
 		}
 	}
 	if !movedSomething(s, head) {
+		s.adoptOwing(main, targets)
 		return
 	}
 	s.kept = keptPush(s, head, targets)
@@ -97,6 +99,10 @@ func SettleStackPush(ctx *kit.Context, w io.Writer, s *Stack) {
 	// Whether the record still owes a branch of this run's.
 	mine := next != nil && slices.ContainsFunc(next.Runs(), func(r wtsync.PushRun) bool { return r.Epoch == s.kept.Epoch })
 	s.settled = true
+	if next != nil {
+		owed, rerr := owedBlock(ctx.Repo.MainRoot, next)
+		s.owedLater = owed != nil || rerr != nil
+	}
 	if err != nil {
 		if s.Push != nil {
 			s.Push.LineLeftOut = nil
@@ -157,6 +163,8 @@ func SayPushLater(w io.Writer, s *Stack) {
 	case s == nil:
 	case s.blocked:
 		fmt.Fprintf(w, "no push takes the record: %s lists why\n", stackPushCommand(s.work, "--dry-run"))
+	case s.stepsLater != nil:
+		fmt.Fprintf(w, "steps: %s\n", stepsCommand(s.work))
 	case s.pushLater != nil:
 		fmt.Fprintf(w, "push: %s\n", stackPushCommand(s.work))
 	}
@@ -165,13 +173,21 @@ func SayPushLater(w io.Writer, s *Stack) {
 // stackPushCommand is wt sync push <work> --stack with flags, as printed for
 // pasting into a shell. A work name that reads as a flag goes last, after --.
 func stackPushCommand(work string, flags ...string) string {
+	return stackCommand("push", work, flags...)
+}
+
+// stepsCommand is wt sync steps <work> --stack, as stackPushCommand prints a
+// command.
+func stepsCommand(work string) string { return stackCommand("steps", work) }
+
+func stackCommand(verb, work string, flags ...string) string {
 	args := append([]string{"--stack"}, flags...)
 	if strings.HasPrefix(work, "-") {
 		args = append(args, "--", workArg(work))
 	} else {
 		args = append([]string{workArg(work)}, args...)
 	}
-	return "wt sync push " + strings.Join(args, " ")
+	return "wt sync " + verb + " " + strings.Join(args, " ")
 }
 
 // undoCommand is wt sync undo <work>, as stackPushCommand prints a command.
@@ -217,6 +233,8 @@ func (s *Stack) laterLine(next *wtsync.PushRecord, left []string) string {
 	switch conflicts := destinationConflicts(next); {
 	case len(conflicts) > 0:
 		line = fmt.Sprintf("%s: the recorded runs push %s to different remote branches or endpoints", s.unpushedLine(left), strings.Join(conflicts, ", "))
+	case s.owedLater:
+		line = fmt.Sprintf("%s: %s runs the steps owed, which no push goes before", s.unpushedLine(left), stepsCommand(s.work))
 	case len(sends) == 0:
 		line = fmt.Sprintf("%s kept for %s", next.Branch, stackPushCommand(s.work, "--push-line"))
 	default:
@@ -264,7 +282,13 @@ func laterSends(next *wtsync.PushRecord, left []string) []string {
 func (s *Stack) nameLater(rec *wtsync.PushRecord, left []string) {
 	s.blocked = len(destinationConflicts(rec)) > 0
 	if len(laterSends(rec, left)) > 0 {
-		s.pushLater = []string{"wt", "sync", "push", s.work, "--stack"}
+		cmd := []string{"wt", "sync", "push", s.work, "--stack"}
+		if s.owedLater {
+			cmd[2] = "steps"
+			s.stepsLater = cmd
+		} else {
+			s.pushLater = cmd
+		}
 		return
 	}
 	items, _ := rec.Merged()
@@ -290,6 +314,18 @@ func lineCreates(rec *wtsync.PushRecord) bool {
 // movedSomething is whether the run moved a layer or the line.
 func movedSomething(s *Stack, head string) bool {
 	return head != s.Head || slices.ContainsFunc(s.Layers, func(l StackLayer) bool { return l.Result != nil && *l.Result == "moved" })
+}
+
+// adoptOwing takes, for a wt sync steps run that moved nothing, the record of
+// the run whose steps it ran as the one this run pushes and settles.
+func (s *Stack) adoptOwing(main string, targets []PushTarget) {
+	if s.owing == 0 || !slices.ContainsFunc(targets, func(t PushTarget) bool { return t.Branch == s.Branch }) {
+		return
+	}
+	rec, ok, err := wtsync.ReadPushRecord(main, s.Branch)
+	if err == nil && ok && slices.ContainsFunc(rec.Runs(), func(r wtsync.PushRun) bool { return r.Epoch == s.owing }) {
+		s.kept, s.adopted = rec, true
+	}
 }
 
 // keptPush is what KeepStackPush keeps, nil for nothing.
@@ -694,7 +730,11 @@ func recordedItems(ctx *kit.Context, rec *wtsync.PushRecord) recordedPush {
 			published[it.Branch], merged[i].LeasesDiffer = true, ""
 		}
 	}
-	var moved, names, reasons []string
+	var moved movedBranches
+	var reasons []string
+	if why := owedWhy(main, rec); why != "" {
+		reasons = append(reasons, why)
+	}
 	if n := len(conflicts); n > 0 {
 		reasons = append(reasons, fmt.Sprintf("%s: the recorded runs push %s to different remote branches or endpoints; %s",
 			kit.Count(n, "branch", "branches"), itOrThem(n), forgetAndRunAgain(rec.Work)))
@@ -704,18 +744,10 @@ func recordedItems(ctx *kit.Context, rec *wtsync.PushRecord) recordedPush {
 			continue
 		}
 		tip, err := git.Run(main, "rev-parse", "--verify", "refs/heads/"+it.Branch)
-		switch {
-		case err != nil:
-			moved = append(moved, it.Branch+" is gone")
-		case tip != it.New:
-			moved = append(moved, fmt.Sprintf("%s is at %s, the run left it at %s", it.Branch, git.ShortID(tip, 7), git.ShortID(it.New, 7)))
-		default:
-			continue
-		}
-		names = append(names, it.Branch)
+		moved.add(it.Branch, tip, it.New, err)
 	}
-	if len(moved) > 0 {
-		reasons = append(reasons, strings.Join(names, ", ")+" moved since the run: "+strings.Join(moved, "; "))
+	if why := moved.why(rec); why != "" {
+		reasons = append(reasons, why+"; "+undoCommand(rec.Work)+" puts the run back, or "+forgetAndRunAgain(rec.Work))
 	}
 	merged, creates := out.awaited(ctx, own, rec, merged)
 	reasons = append(reasons, unsentLayers(ctx, own, rec, merged, conflicts)...)

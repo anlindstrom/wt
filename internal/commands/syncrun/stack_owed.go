@@ -1,0 +1,184 @@
+package syncrun
+
+import (
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/anlindstrom/wt/internal/commands/kit"
+	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/wtsync"
+)
+
+// Owing is what a stack run found, before its finish writes what it owes,
+// about a run the line's push record holds that still owes steps. The zero
+// value says there is none.
+type Owing struct {
+	// epoch is the owing run's, which a wt sync steps run keeps what it still
+	// owes under; zero for any other run.
+	epoch int64
+	// moved is why a steps run may not clear what is owed: the line is not
+	// where the recorded runs left it.
+	moved string
+	// found is where the steps run found the line's own branch.
+	found string
+}
+
+// ReadOwing reads, for a wt sync steps run, under its lock and before its
+// finish, what the line owes and its push record holds. lineTip is where it
+// found the line's own branch. A run over a line moved since the recorded runs
+// is told so: it clears nothing.
+func ReadOwing(ctx *kit.Context, w io.Writer, work, branch, lineTip string) Owing {
+	main := ctx.Repo.MainRoot
+	rec, ok, err := wtsync.ReadPushRecord(main, branch)
+	if err != nil || !ok {
+		return Owing{}
+	}
+	owed, err := owedBlock(main, rec)
+	if err != nil || owed == nil {
+		return Owing{}
+	}
+	o := Owing{epoch: owed.Epoch, found: lineTip}
+	if o.moved = movedSinceRecorded(main, rec, lineTip); o.moved != "" {
+		o.moved += "; what is owed is not cleared and nothing of the line is pushed: " +
+			undoCommand(work) + " puts the run back, or " + forgetAndRunAgain(work)
+		fmt.Fprintf(w, "  ✗ %s\n", o.moved)
+	}
+	return o
+}
+
+// TakeOwing gives the stack what its run's ReadOwing found.
+func (s *Stack) TakeOwing(o Owing) {
+	if s == nil {
+		return
+	}
+	s.owing = o.epoch
+	if o.moved != "" {
+		s.declined, s.stale = o.moved, true
+	}
+}
+
+// KeepsOwed is whether a run that ends owing owed keeps its push record all
+// the same: all of it is steps recorded for wt sync steps, which clears them
+// and so frees the record. A check that was not run is not one.
+func (s *Stack) KeepsOwed(ctx *kit.Context, owed []string) bool {
+	if s == nil || len(owed) == 0 {
+		return false
+	}
+	o, err := wtsync.ReadOwed(ctx.Repo.MainRoot, s.Branch)
+	if err != nil || o == nil || o.Epoch != s.epoch && (s.owing == 0 || o.Epoch != s.owing) {
+		return false
+	}
+	return !slices.ContainsFunc(owed, func(item string) bool {
+		return !slices.ContainsFunc(o.Steps, func(step wtsync.OwedStep) bool {
+			if step.Layer == "" {
+				return item == step.Step
+			}
+			return strings.HasPrefix(item, step.Step+" at "+step.Layer+" (")
+		})
+	})
+}
+
+// noteOwedCleared is called before a finish records what it owes. Where that
+// rewrites an owed record, even to fewer steps, an undo of this run would bring
+// back tips that lack the others' output: a push record holding the owing run
+// says so first. A steps run that left the line where it found it has nothing
+// to undo.
+func noteOwedCleared(mainRoot string, in FinishInput, head string) error {
+	o, err := wtsync.ReadOwed(mainRoot, in.Branch)
+	switch {
+	case err != nil || o == nil || len(o.Steps) == 0:
+		return err
+	case in.Owing.found != "" && head == in.Owing.found:
+		return nil
+	}
+	return wtsync.MarkOwedCleared(mainRoot, in.Branch, o.Epoch, in.Epoch)
+}
+
+// owedBlock is the owed record that stops a push of rec, nil when none does:
+// steps are still owed by a run rec holds.
+func owedBlock(main string, rec *wtsync.PushRecord) (*wtsync.Owed, error) {
+	o, err := wtsync.ReadOwed(main, rec.Branch)
+	if err != nil || o == nil || len(o.Steps) == 0 {
+		return nil, err
+	}
+	if !slices.ContainsFunc(rec.Runs(), func(r wtsync.PushRun) bool { return r.Epoch == o.Epoch }) {
+		return nil, nil
+	}
+	return o, nil
+}
+
+// owedWhy is why the owed record stops a push of rec, "" when it does not.
+func owedWhy(main string, rec *wtsync.PushRecord) string {
+	o, err := owedBlock(main, rec)
+	switch {
+	case err != nil:
+		return "what the line still owes could not be read (" + err.Error() + ")"
+	case o == nil:
+		return ""
+	}
+	steps := make([]string, len(o.Steps))
+	for i, s := range o.Steps {
+		steps[i] = s.Step
+		if s.Layer != "" {
+			steps[i] += " at " + s.Layer
+		}
+	}
+	var of string
+	for _, r := range rec.Runs() {
+		if r.Epoch == o.Epoch {
+			of = " by the run of " + runLabel(r.Written)
+		}
+	}
+	return fmt.Sprintf("%s still owed%s: %s; %s runs %s, then push again",
+		kit.Count(len(steps), "step"), of, strings.Join(steps, ", "), stepsCommand(rec.Work), itOrThem(len(steps)))
+}
+
+// movedSinceRecorded is why the line is not where rec's runs left it, ""
+// when it is: each branch at the newest tip a run gave it, the line's own at
+// lineTip.
+func movedSinceRecorded(main string, rec *wtsync.PushRecord, lineTip string) string {
+	left := map[string]string{}
+	for _, run := range rec.Runs() {
+		for _, l := range run.Layers {
+			left[l.Branch] = l.Tip
+		}
+		for _, it := range run.Items {
+			left[it.Branch] = it.New
+		}
+	}
+	var m movedBranches
+	for _, b := range slices.Sorted(maps.Keys(left)) {
+		tip, err := lineTip, error(nil)
+		if b != rec.Branch {
+			tip, err = git.Run(main, "rev-parse", "--verify", "refs/heads/"+b)
+		}
+		m.add(b, tip, left[b], err)
+	}
+	return m.why(rec)
+}
+
+// movedBranches collects the branches that are not at the tips a run left.
+type movedBranches struct{ names, how []string }
+
+func (m *movedBranches) add(branch, tip, left string, err error) {
+	switch {
+	case err != nil:
+		m.how = append(m.how, branch+" is gone")
+	case tip != left:
+		m.how = append(m.how, fmt.Sprintf("%s is at %s, the run left it at %s", branch, git.ShortID(tip, 7), git.ShortID(left, 7)))
+	default:
+		return
+	}
+	m.names = append(m.names, branch)
+}
+
+// why names the branches that moved since rec's newest run, "" when none did.
+func (m *movedBranches) why(rec *wtsync.PushRecord) string {
+	if len(m.names) == 0 {
+		return ""
+	}
+	return strings.Join(m.names, ", ") + " moved since the run of " + runLabel(rec.Written) + ": " + strings.Join(m.how, "; ")
+}

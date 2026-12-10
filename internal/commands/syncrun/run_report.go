@@ -25,6 +25,9 @@ type StackReport struct {
 	// PushLaterCommand is the push of what the run left unpushed and kept a
 	// record for, as an argv; null when it left no such record.
 	PushLaterCommand []string `json:"pushLaterCommand"`
+	// StepsCommand runs the steps the record waits for, which a push refuses
+	// until they have run; null when it waits for none.
+	StepsCommand []string `json:"stepsCommand"`
 }
 
 // StackCounts is every row of a participant's stack and layer steps, whether
@@ -45,7 +48,7 @@ func reported(p *SyncParticipant, summary bool) *SyncParticipant {
 	out := *p
 	if p.Stack != nil {
 		s := *p.Stack
-		s.StackReport = &StackReport{Counts: countRows(&s, p.LayerSteps), PushLaterCommand: s.pushLater}
+		s.StackReport = &StackReport{Counts: countRows(&s, p.LayerSteps), PushLaterCommand: s.pushLater, StepsCommand: s.stepsLater}
 		if summary {
 			// With no record saved, a layer's own command is all that says
 			// how to push it. A record taken or replaced since is another

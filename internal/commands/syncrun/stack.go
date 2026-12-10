@@ -175,6 +175,9 @@ type Stack struct {
 	// nil until the record is verified, and when it holds nothing of the
 	// run's for that command.
 	pushLater []string
+	// stepsLater is wt sync steps instead, while that record waits for owed
+	// steps.
+	stepsLater []string
 	// blocked says the record the push left is one no push takes.
 	blocked bool
 	// unsaved says the record could not be saved; settled that the saved one
@@ -199,8 +202,14 @@ type Stack struct {
 	reordered bool
 	// moved is why the push refused a line that is no longer at provedTip.
 	moved string
-	// kept is the record KeepStackPush wrote for this run, for SettleStackPush.
-	kept *wtsync.PushRecord
+	// kept is the record KeepStackPush wrote for this run, for SettleStackPush;
+	// adopted says it is the owing run's, which this run added nothing to.
+	kept    *wtsync.PushRecord
+	adopted bool
+	// owing and stale are what TakeOwing took; owedLater says the record left
+	// waits for owed steps.
+	owing            int64
+	stale, owedLater bool
 	// nowhere is, for each moved layer nothing says where to push, the
 	// command that records it or the layer with what does.
 	nowhere []string

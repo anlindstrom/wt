@@ -57,6 +57,8 @@ func newSyncPushCmd() *cobra.Command {
 			"older ones are stale and the branch goes over the newest, which is said in\n" +
 			"one line; anywhere else, or unreadable, the push is refused. Every such\n" +
 			"branch is read before anything is pushed.\n\n" +
+			"A run that ended with steps owed leaves its record too; the push refuses\n" +
+			"until wt sync steps <work> --stack has run them.\n\n" +
 			"A line with no record is refused. It is also refused, before anything is\n" +
 			"pushed, when a branch of the record is no longer at the tip the newest run\n" +
 			"left it at (somebody worked on it since), a remote no longer pushes to the\n" +

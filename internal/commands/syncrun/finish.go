@@ -1,6 +1,7 @@
 package syncrun
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"slices"
@@ -22,6 +23,8 @@ type FinishInput struct {
 	// Onto is the full SHA the rebase put the branch on, recorded with what
 	// is owed.
 	Onto string
+	// Owing is ReadOwing's, read before this finish.
+	Owing Owing
 	// Res is the rebase's result as the caller has it.
 	Res wtsync.Result
 	// Headline is the "rebased N commits" line, Layered says the rebase
@@ -99,8 +102,14 @@ func Finish(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTracker,
 		head, before = s.Head, s.Owed
 	} else {
 		head, ran, cerr = CompleteRun(ctx, w, cfg, t, in.Work, in.Path, in.Complete)
-		if err := RecordOwed(ctx.Repo.MainRoot, in.Branch, in.Epoch, in.Onto, head, res, ran); err != nil {
-			fmt.Fprintf(w, "  note: what is owed could not be recorded for wt sync steps: %v\n", err)
+		// A steps run over a moved line leaves what is owed as it was; one
+		// that still owes keeps it under the owing run.
+		if in.Owing.moved == "" {
+			if err := noteOwedCleared(ctx.Repo.MainRoot, in, head); err != nil {
+				fmt.Fprintf(w, "  note: the line's push record could not be marked first, so what is owed was not recorded for wt sync steps: %v\n", err)
+			} else if err := RecordOwed(ctx.Repo.MainRoot, in.Branch, cmp.Or(in.Owing.epoch, in.Epoch), in.Onto, head, res, ran); err != nil {
+				fmt.Fprintf(w, "  note: what is owed could not be recorded for wt sync steps: %v\n", err)
+			}
 		}
 	}
 	owed := append(slices.Clone(before), OwedChecks(res.Unchecked)...)
