@@ -36,6 +36,9 @@ type FixupOptions struct {
 	// JSON prints one object on stdout, for a commit or a refusal, in place
 	// of the lines for a person.
 	JSON bool
+	// Progress is where a signal's handling says what it let go of: the
+	// command's stderr. Nothing is said when it is nil.
+	Progress io.Writer
 }
 
 // fixupResult is wt sync fixup --json.
@@ -71,7 +74,7 @@ func SyncFixup(ctx *kit.Context, opts FixupOptions, w io.Writer) error {
 		return syncByOwner(ctx, opts, w)
 	}
 	res := newFixupResult(opts)
-	fold, err := writeFixup(ctx, opts, &res)
+	fold, err := writeFixup(ctx, opts, &res, w)
 	if err != nil {
 		return refuseFixup(w, opts, res, err)
 	}
@@ -120,7 +123,7 @@ func refuseFixup(w io.Writer, opts FixupOptions, res fixupResult, refusal error)
 // holds from its start: a signal's handling, and the run's lock unless
 // opts.DryRun, which only reads it. A lock a dead process left is taken over.
 // done lets go of both.
-func fixupStart(ctx *kit.Context, opts FixupOptions) (wt repo.Worktree, guard *fixupGuard, done func(), err error) {
+func fixupStart(ctx *kit.Context, opts FixupOptions, w io.Writer) (wt repo.Worktree, guard *fixupGuard, done func(), err error) {
 	if name := wtsync.IndexOverride(); name != "" {
 		return wt, nil, nil, nothingCommitted(name + " is set: wt sync fixup commits the index of the worktree you stand in; unset it")
 	}
@@ -142,7 +145,11 @@ func fixupStart(ctx *kit.Context, opts FixupOptions) (wt repo.Worktree, guard *f
 		}
 		return wt, guard, func() {}, err
 	}
-	unwatch := guard.watch(os.Stdout, os.Stderr, opts)
+	said := opts.Progress
+	if said == nil {
+		said = io.Discard
+	}
+	unwatch := guard.watch(w, said, opts)
 	lock, err := wtsync.AcquireFixup(gitDir, time.Now())
 	if err != nil {
 		unwatch()
@@ -188,9 +195,9 @@ func foldHint(ctx *kit.Context, wt repo.Worktree, line wtsync.Line) string {
 // the way; a commit in res with an error is on the branch although git
 // reported a failure. fold is the command that folds the line, "" when a run
 // would not take it.
-func writeFixup(ctx *kit.Context, opts FixupOptions, res *fixupResult) (fold string, err error) {
+func writeFixup(ctx *kit.Context, opts FixupOptions, res *fixupResult, w io.Writer) (fold string, err error) {
 	nothing := nothingCommitted
-	wt, guard, done, err := fixupStart(ctx, opts)
+	wt, guard, done, err := fixupStart(ctx, opts, w)
 	if err != nil {
 		return "", err
 	}

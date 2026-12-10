@@ -63,7 +63,7 @@ func RevAmong(ctx *kit.Context, paths []string) (string, bool) {
 // the changed lines, and leaves the rest.
 func syncByOwner(ctx *kit.Context, opts FixupOptions, w io.Writer) error {
 	res := newFixupResult(opts)
-	fold, err := writeByOwner(ctx, opts, &res)
+	fold, err := writeByOwner(ctx, opts, &res, w)
 	if !opts.JSON {
 		printByOwner(w, res, fold)
 	}
@@ -79,8 +79,8 @@ func syncByOwner(ctx *kit.Context, opts FixupOptions, w io.Writer) error {
 // writeByOwner commits, unless opts.DryRun, and records in res what it learns
 // on the way. res.Commits holds what is on the branch, or would be; fold is as
 // for writeFixup.
-func writeByOwner(ctx *kit.Context, opts FixupOptions, res *fixupResult) (fold string, err error) {
-	wt, guard, done, err := fixupStart(ctx, opts)
+func writeByOwner(ctx *kit.Context, opts FixupOptions, res *fixupResult, w io.Writer) (fold string, err error) {
+	wt, guard, done, err := fixupStart(ctx, opts, w)
 	if err != nil {
 		return "", err
 	}
