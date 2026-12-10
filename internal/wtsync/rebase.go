@@ -762,8 +762,14 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 		// what it wrote is the plan every layer is checked against.
 		todo, rerr := os.ReadFile(plan.stack.copy)
 		_ = os.Remove(plan.stack.copy)
-		if rerr != nil && err == nil {
-			return d.fail(fmt.Errorf("the rebase's list could not be read back: %w", rerr))
+		if rerr != nil {
+			// The editor leaves the list only when it ran: a list wt does
+			// not edit has no layer to plan, and a rebase git refused to
+			// start is drive's to report. One that started, finished or
+			// stopped, has no plan for its layers without the list.
+			if busy, _ := RebaseInProgress(req.Path); plan.edits() && (err == nil || busy) {
+				return d.fail(fmt.Errorf("the rebase's list could not be read back: %w", rerr))
+			}
 		}
 		if rerr == nil {
 			if d.res.Layers, rerr = planLayers(req.Path, req.Epoch, req.Stack.Line, string(todo)); rerr != nil {

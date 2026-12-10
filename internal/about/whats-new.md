@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-10 21:10 — a --stack stop with no plan for its layers is put back
+
+A `--stack` rebase that stops at a conflict after its own copy of the rebase list was lost is now put
+back, and says the list could not be read back. Before, it was handed over with no plan for the
+layers, and `wt sync resume` could only refuse it.
+
 ## 2026-12-10 20:45 — a held side branch gives the real reason
 
 When a `--stack` run cannot work out where the rebase put the commit a side branch forks from, the
