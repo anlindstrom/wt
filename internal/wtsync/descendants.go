@@ -507,31 +507,11 @@ func ReplaySide(dir, base, tip, onto string) (newTip, conflict string, err error
 		if tree == parentTree && f[1] != f[2] {
 			continue // its change is on the new parent already
 		}
-		if parent, err = replayCommit(dir, c, tree, parent); err != nil {
+		if parent, err = recommit(dir, c, tree, parent, false); err != nil {
 			return "", "", err
 		}
 	}
 	return parent, "", nil
-}
-
-// replayCommit commits tree on parent with c's message, author and author
-// date; the committer is whoever runs it, as in a rebase.
-func replayCommit(dir, c, tree, parent string) (string, error) {
-	raw, err := gitEnv(dir, nil, nil, "cat-file", "commit", c)
-	if err != nil {
-		return "", err
-	}
-	_, message, _ := strings.Cut(raw, "\n\n")
-	who, err := gitEnv(dir, nil, nil, "log", "-1", "--format=%an%x00%ae%x00%ad", "--date=raw", c)
-	if err != nil {
-		return "", err
-	}
-	f := strings.Split(who, "\x00")
-	if len(f) != 3 {
-		return "", fmt.Errorf("the author of %s could not be read", git.ShortID(c, 7))
-	}
-	env := []string{"GIT_AUTHOR_NAME=" + f[0], "GIT_AUTHOR_EMAIL=" + f[1], "GIT_AUTHOR_DATE=" + f[2]}
-	return gitEnv(dir, env, strings.NewReader(message+"\n"), "commit-tree", "--no-gpg-sign", tree, "-p", parent, "-F", "-")
 }
 
 // TwinByHand is how a branch at the very tip of rep, held with it, is

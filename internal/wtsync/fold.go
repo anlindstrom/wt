@@ -660,7 +660,7 @@ func (d *driver) foldInto(r *LayerStep, run, files []string, head string) error 
 		if err != nil {
 			return err
 		}
-		sha, err := recommit(d.req.Path, c, tree, parent)
+		sha, err := recommit(d.req.Path, c, tree, parent, true)
 		if err != nil {
 			return err
 		}
@@ -762,9 +762,10 @@ func (d *driver) foldInto(r *LayerStep, run, files []string, head string) error 
 	return nil
 }
 
-// recommit commits tree on parent with c's message, author and committer,
-// dates included.
-func recommit(dir, c, tree, parent string) (string, error) {
+// recommit commits tree on parent with c's message, author and author date.
+// keepCommitter keeps c's committer and its date too; without it the
+// committer is whoever runs it, as in a rebase.
+func recommit(dir, c, tree, parent string, keepCommitter bool) (string, error) {
 	raw, err := gitEnv(dir, nil, nil, "cat-file", "commit", c)
 	if err != nil {
 		return "", err
@@ -778,8 +779,10 @@ func recommit(dir, c, tree, parent string) (string, error) {
 	if len(f) != 6 {
 		return "", fmt.Errorf("the author of %s could not be read", git.ShortID(c, 7))
 	}
-	env := []string{"GIT_AUTHOR_NAME=" + f[0], "GIT_AUTHOR_EMAIL=" + f[1], "GIT_AUTHOR_DATE=" + f[2],
-		"GIT_COMMITTER_NAME=" + f[3], "GIT_COMMITTER_EMAIL=" + f[4], "GIT_COMMITTER_DATE=" + f[5]}
+	env := []string{"GIT_AUTHOR_NAME=" + f[0], "GIT_AUTHOR_EMAIL=" + f[1], "GIT_AUTHOR_DATE=" + f[2]}
+	if keepCommitter {
+		env = append(env, "GIT_COMMITTER_NAME="+f[3], "GIT_COMMITTER_EMAIL="+f[4], "GIT_COMMITTER_DATE="+f[5])
+	}
 	return gitEnv(dir, env, strings.NewReader(message+"\n"), "commit-tree", "--no-gpg-sign", tree, "-p", parent, "-F", "-")
 }
 
