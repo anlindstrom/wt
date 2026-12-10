@@ -87,10 +87,11 @@ func forkMarks(t *testing.T, main string) string {
 	return testkit.GitOut(t, main, "for-each-ref", "--format=%(refname)", wtsync.ForkMapPrefix)
 }
 
-// One --stack run carries what hangs off the line: a branch forked in the
-// middle of s2 onto the rewrite of the commit it forks from, a branch
-// stacked on it onto its new tip, and a branch above the top, in a clean
-// worktree, onto the line's new top. wt sync undo puts every one back.
+// One --stack run carries what hangs off the line, as the look said it
+// would: a branch forked in the middle of s2 onto the rewrite of the commit
+// it forks from, a branch stacked on it onto its new tip, and a branch above
+// the top, in a clean worktree, onto the line's new top. wt sync undo puts
+// every one back.
 func TestStackCarriesTheSideBranchesWithTheLine(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -102,12 +103,14 @@ func TestStackCarriesTheSideBranchesWithTheLine(t *testing.T) {
 	side, _ := sideBranch(t, main, "side", b2, "x1.txt", false)
 	side2, _ := sideBranch(t, main, "side2", "side", "x2.txt", false)
 	above, abovePath := sideBranch(t, main, "above", gittest.StackTmp, "y1.txt", true)
+	looked := lookedSides(t, ctx)
 	res, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, synccmdtest.NoAgents())
 	if err == nil || !strings.Contains(err.Error(), "2 layers held") {
 		t.Fatalf("err %v, want the two held layers\n%s", err, human)
 	}
 	p := synccmdtest.Participant(t, res, gittest.StackTmp)
 	sides := sidesOf(p.Stack)
+	wantAsLooked(t, looked, sides, human)
 	for _, b := range []string{"side", "side2", "above"} {
 		if x := sides[b]; deref(x.Result) != wtsync.MoveMoved || testkit.GitOut(t, main, "rev-parse", b) != deref(x.NewTip) {
 			t.Errorf("%s: %+v (%s)\n%s", b, x, deref(x.Held), human)
@@ -150,9 +153,9 @@ func TestStackCarriesTheSideBranchesWithTheLine(t *testing.T) {
 	}
 }
 
-// A side branch in a worktree with tracked changes is held with the
-// command that moves it later, its real commits named; one stacked on it
-// is held behind it. Nothing of either is touched.
+// A side branch in a worktree with tracked changes is held, as the look said,
+// with the command that moves it later, its real commits named; one stacked
+// on it is held behind it. Nothing of either is touched.
 func TestStackHoldsADirtySideBranchWithTheCommandThatMovesIt(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -164,11 +167,13 @@ func TestStackHoldsADirtySideBranchWithTheCommandThatMovesIt(t *testing.T) {
 	side, path := sideBranch(t, main, "side", b2, "x1.txt", true)
 	gittest.WriteFile(t, filepath.Join(path, "x1.txt"), "work in progress\n")
 	side2, _ := sideBranch(t, main, "side2", "side", "x2.txt", false)
+	looked := lookedSides(t, ctx)
 	res, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, synccmdtest.NoAgents())
 	if err == nil {
 		t.Fatalf("the run held nothing:\n%s", human)
 	}
 	sides := sidesOf(synccmdtest.Participant(t, res, gittest.StackTmp).Stack)
+	wantAsLooked(t, looked, sides, human)
 	newB2 := commitWith(t, main, "origin/main", gittest.StackTmp, "feat(s2): b2.txt")
 	want := "wt sync rebase 'side' --onto " + newB2 + " --upstream " + b2
 	if x := sides["side"]; deref(x.Result) != wtsync.MoveHeld || deref(x.MoveCommand) != want {
