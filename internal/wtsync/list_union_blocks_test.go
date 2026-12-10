@@ -92,7 +92,7 @@ func TestListUnionCollapseKeepsTrunkLinesAndPlacesAdditions(t *testing.T) {
 			"|include 'm'|include 'own'"},
 	}
 	for _, tc := range cases {
-		got, err := s.collapse("f", tc.b)
+		got, err := s.collapseNew("f", tc.b, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -112,7 +112,7 @@ func TestListUnionStillRefusesOtherLinesAndEmptySides(t *testing.T) {
 		"empty trunk side":           {Branch: []string{"include 'b'"}},
 		"only blanks on a side":      {Branch: []string{""}, Trunk: []string{"include 'b'"}},
 	} {
-		if _, err := s.collapse("f", b); !IsRefusal(err) {
+		if _, err := s.collapseNew("f", b, nil); !IsRefusal(err) {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}
@@ -164,7 +164,7 @@ func TestListUnionAppendsWithoutBreakingTheTrunkLine(t *testing.T) {
 			Block{Base: []string{"include 'a',"}, Branch: []string{"include 'a', 'b'"}, Trunk: []string{"include 'a',"}},
 			"include 'a', 'b'"},
 	} {
-		got, err := s.collapse("f", tc.b)
+		got, err := s.collapseNew("f", tc.b, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -176,11 +176,11 @@ func TestListUnionAppendsWithoutBreakingTheTrunkLine(t *testing.T) {
 
 func TestListUnionEditedBaseLineFallbackNeedsASingleBranchLine(t *testing.T) {
 	t.Parallel()
-	got, err := includes().collapse("f", Block{
+	got, err := includes().collapseNew("f", Block{
 		Base:   []string{"include 'a'"},
 		Branch: []string{"include 'n'", "include 'a', 'b'"},
 		Trunk:  []string{"include 'a', 'c'"},
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
