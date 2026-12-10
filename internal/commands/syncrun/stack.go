@@ -1289,21 +1289,6 @@ func (f *stackFinisher) moveSides(merr error, held, moved int) (*Stack, string, 
 	return s, strings.Join(failures, ", "), nil
 }
 
-// foldChanged is why the tree guard refuses a fold, "" for none; see
-// wtsync.TreeGuard.
-func foldChanged(main, base, onto, oldTip, newTip string, folds, stopped []string) string {
-	return foldCheck(main, base, onto, oldTip, newTip, folds, stopped).Why
-}
-
-// foldResult is what the tree guard found; see wtsync.GuardResult.
-type foldResult = wtsync.GuardResult
-
-// foldCheck holds newTip's tree to what the fold may change; see
-// wtsync.TreeGuard.
-func foldCheck(main, base, onto, oldTip, newTip string, folds, stopped []string) foldResult {
-	return wtsync.TreeGuard(main, wtsync.GuardInput{Base: base, Onto: onto, OldTip: oldTip, NewTip: newTip, Folds: folds, Stopped: stopped})
-}
-
 // guardPassed is what a passed tree guard compared, as one line: the old
 // tip, or for a fold that moved the line the old line merged onto its
 // target, replayed onto it for a line with move! commits; the step paths it
