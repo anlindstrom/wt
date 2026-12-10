@@ -604,8 +604,11 @@ func TestSyncKeepStartAndStopDriveLaunchd(t *testing.T) {
 	if strings.Contains(string(body), "GIT_SSH_COMMAND") {
 		t.Errorf("GIT_SSH_COMMAND captured though the shell had none:\n%s", body)
 	}
+	// It asks launchd whether a job with no plist is still loaded, then loads.
 	called, _ := os.ReadFile(calls)
-	if want := "bootstrap gui/" + strconv.Itoa(os.Getuid()) + " " + plist + "\n"; string(called) != want {
+	domain := "gui/" + strconv.Itoa(os.Getuid())
+	label := strings.TrimSuffix(filepath.Base(plist), ".plist")
+	if want := "print " + domain + "/" + label + "\nbootstrap " + domain + " " + plist + "\n"; string(called) != want {
 		t.Fatalf("launchctl was called with %q, want %q", called, want)
 	}
 
@@ -634,7 +637,6 @@ func TestSyncKeepStartAndStopDriveLaunchd(t *testing.T) {
 	if err := Stop(ctx, &out); err != nil {
 		t.Fatalf("stop: %v\n%s", err, out.String())
 	}
-	label := strings.TrimSuffix(filepath.Base(plist), ".plist")
 	if want := "stopped " + label + "; removed " + plist + "\n"; out.String() != want {
 		t.Fatalf("stop printed %q, want %q", out.String(), want)
 	}

@@ -129,7 +129,9 @@ func newSyncKeepStartCmd() *cobra.Command {
 			"main checkout, running this wt binary's sync keep once from that checkout\n" +
 			"every --every (30m), with its output under the checkout's .git, and load\n" +
 			"it with launchctl bootstrap. The first pass is one interval after this.\n" +
-			"Refused when a job is already installed: wt sync keep status says so.\n" +
+			"Refused when a job is already installed (wt sync keep status says so),\n" +
+			"when launchd still has a job loaded whose plist is gone, and in a\n" +
+			"repository whose trunk has no .wt-sync.yaml, where every pass would fail.\n" +
 			"macOS only; elsewhere this exits 3 and wt sync keep once is for cron.\n" +
 			"\n" +
 			"A launchd job inherits nothing from your shell, so start captures what\n" +

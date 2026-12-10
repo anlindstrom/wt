@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 21:17 — wt sync keep start checks one repository as --all does
+
+`wt sync keep start` in a repository with no `.wt-sync.yaml` on trunk installed a keeper whose every pass
+failed, and beside a job launchd still had loaded with its plist gone it installed a second. Both are refused
+now, with the reason `--all` already gave.
+
 ## 2026-12-10 21:10 — the keeper retries only the commit its pass left
 
 A keeper pass recorded a branch it left unpushed at whatever `HEAD` was a moment later, so a commit made

@@ -195,19 +195,58 @@ func (s *keepStarter) install(ctx *kit.Context, job keepstate.KeepJob) (time.Tim
 	return st.NextRun, nil
 }
 
+// keepStart is what a start finds in a repository: the job it would install,
+// and what stands in its way.
+type keepStart struct {
+	job keepstate.KeepJob
+	// installed is a keeper there already; orphan a job launchd still has
+	// loaded though its plist is gone.
+	installed, orphan bool
+	// ineligible is why the repository is not one to keep, "" when it is.
+	ineligible string
+}
+
+// orphanJob is what is said of a job with no plist that is still loaded.
+const orphanJob = "loaded but its plist is gone; wt sync keep stop, then start"
+
+// look is what start, in one repository or across many, decides from.
+func (s *keepStarter) look(ctx *kit.Context) (keepStart, error) {
+	job, err := s.job(ctx)
+	if err != nil {
+		return keepStart{}, err
+	}
+	found := keepStart{job: job}
+	installed, present := keepJobPresent(job)
+	switch {
+	case installed:
+		found.installed = true
+	case present:
+		found.orphan = true
+	default:
+		found.ineligible, err = keepIneligible(ctx)
+	}
+	return found, err
+}
+
 // Start installs the keeper as a launchd job for this repository
-// and loads it. It refuses when one is already installed.
+// and loads it. It refuses when one is already installed, when launchd still
+// has a job whose plist is gone, and in a repository that is not one to keep.
 func Start(ctx *kit.Context, opts KeepStartOptions, w io.Writer) error {
 	s, err := newKeepStarter(ctx.Machine, opts)
 	if err != nil {
 		return err
 	}
-	job, err := s.job(ctx)
-	if err != nil {
+	found, err := s.look(ctx)
+	job := found.job
+	switch {
+	case err != nil:
 		return err
-	}
-	if _, err := os.Stat(job.PlistPath); err == nil {
+	case found.installed:
 		return fmt.Errorf("a keeper is already installed here: %s; wt sync keep status", job.PlistPath)
+	case found.orphan:
+		return fmt.Errorf("%s is %s", job.Label, orphanJob)
+	case found.ineligible != "":
+		return fmt.Errorf("no keeper is installed: %s, and every pass is a wt sync rebase, which needs one", found.ineligible)
 	}
 	next, err := s.install(ctx, job)
 	if err != nil {
