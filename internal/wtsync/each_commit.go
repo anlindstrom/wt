@@ -702,24 +702,18 @@ func (d *driver) pickCommitted(sha, head string, edited bool) (bool, error) {
 // dueAt is which each_commit declarations are due at HEAD, the check stop
 // for sha.
 func (d *driver) dueAt(sha string, forced bool) ([]int, error) {
-	paths, err := d.git("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root", "HEAD")
+	changed, err := pathsOfCommit(d.req.Path, "HEAD")
 	if err != nil {
 		return nil, err
 	}
 	if forced {
 		// A resume after a person's fix: HEAD may be a commit they added on
 		// top of the one that failed, so the checks of that one run too.
-		own, err := d.git("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root", sha)
+		own, err := pathsOfCommit(d.req.Path, sha)
 		if err != nil {
 			return nil, err
 		}
-		paths += "\x00" + own
-	}
-	var changed []string
-	for _, p := range strings.Split(paths, "\x00") {
-		if p != "" {
-			changed = append(changed, p)
-		}
+		changed = append(changed, own...)
 	}
 	// decls is which each_commit declarations are due.
 	decls := d.cfg.calledBy(changed)

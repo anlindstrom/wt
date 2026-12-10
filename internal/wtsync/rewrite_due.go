@@ -295,11 +295,11 @@ func MayCommitAt(dir string, cfg *Config, o *Reordered, branch string) (bool, er
 		return false, err
 	}
 	for _, c := range append(strings.Fields(had), commits...) {
-		out, err := gitEnv(dir, nil, nil, "diff-tree", "--no-commit-id", "--no-renames", "--name-only", "-r", c)
+		paths, err := pathsOfCommit(dir, c)
 		if err != nil {
 			return false, err
 		}
-		if cfg.mayCommit(strings.Split(out, "\n")) {
+		if cfg.mayCommit(paths) {
 			return true, nil
 		}
 	}

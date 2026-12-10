@@ -280,11 +280,10 @@ func planMove(dir string, all []moveCommit, i int, unnamed func(string) (string,
 	} else if parent != tree {
 		return refuse("a move! commit changes nothing itself, and this one does: commit those changes on their own")
 	}
-	changed, err := gitEnv(dir, nil, nil, "diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "-z", source.sha)
+	paths, err := pathsOfCommit(dir, source.sha)
 	if err != nil {
 		return PartMove{}, "", err
 	}
-	paths := strings.Split(strings.TrimRight(changed, "\x00"), "\x00")
 	for _, p := range m.touched() {
 		if !slices.Contains(paths, p) {
 			return refuse("the source %s does not change %s: a move takes what the source changes", git.ShortID(source.sha, 7), p)
