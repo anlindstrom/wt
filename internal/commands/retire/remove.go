@@ -447,7 +447,7 @@ func removeWorktreeResult(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions
 	}
 	opts.Journal.applying()
 	if plan.Quarantine == "" {
-		plan.pins = &refpins.BranchPins{Command: "wt remove", WtVersion: kit.Version, Begun: opts.Journal.ran}
+		plan.pins = &refpins.BranchPins{Command: "wt remove", WtVersion: kit.Version, Begun: opts.Journal.ran, AfterRef: opts.AfterRefDeleted}
 	}
 	res, err := plan.run(ctx, w)
 	res.RunID = plan.pins.Finish(ctx.Repo, w)

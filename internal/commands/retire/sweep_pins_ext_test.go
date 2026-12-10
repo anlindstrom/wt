@@ -80,21 +80,21 @@ func TestSweepQuarantineDoesNotPinABranchTwice(t *testing.T) {
 // A signal right after a branch is moved still writes the one object, with
 // the run and the pin read back.
 func TestSweepInterruptedAfterAMoveNamesThePin(t *testing.T) {
-	// Not parallel: swaps refpins.AfterBranchMoved and marks the process-wide interrupt journal interrupted.
+	// Not parallel: marks the process-wide interrupt journal interrupted.
 	ctx, main, _ := testkit.SweepRepo(t)
 	for _, b := range []string{"one", "two"} {
 		testkit.BranchWithWork(t, main, b, 1)
 		testkit.LandOnMain(t, main, b)
 	}
 	oneTip := testkit.GitOut(t, main, "rev-parse", "one")
-	t.Cleanup(func() { refpins.AfterBranchMoved = nil })
-	refpins.AfterBranchMoved = func(name string) {
+	moved := func(name string) error {
 		if name == "one" {
 			// What kit.WatchSignals does, but for the exit.
 			kit.CurrentInterruptJournal().Interrupted("", "interrupted")
 		}
+		return nil
 	}
-	r, human, _ := retiretest.SweepJSON(t, ctx, retire.SweepOptions{NoFetch: true, Agents: []agents.Agent{}, PRs: map[string]github.PR{}})
+	r, human, _ := retiretest.SweepJSON(t, ctx, retire.SweepOptions{NoFetch: true, Agents: []agents.Agent{}, PRs: map[string]github.PR{}, AfterRefDeleted: moved})
 	if r.Outcome != jsonout.OutcomeInterrupted || r.RunID == nil || r.Recovery == nil {
 		t.Fatalf("%+v\n%s", r, human)
 	}
@@ -127,5 +127,29 @@ func TestRemoveRenamesAnUnmergedBranchWithoutAPin(t *testing.T) {
 	}
 	if left := testkit.GitOut(t, ctx.Repo.MainRoot, "for-each-ref", refpins.SweptPrefix); left != "" {
 		t.Errorf("a rename pins nothing: %s", left)
+	}
+}
+
+// A plain removal stopped right after its branch moved into the pin still
+// names the run, and the pin holds the branch's tip.
+func TestRemoveStoppedAfterTheMoveNamesTheRunOfThePin(t *testing.T) {
+	t.Parallel()
+	ctx, path := provisiontest.SafetyWorktree(t, "fix/stopped")
+	branch := "fix_wt/stopped"
+	tip := testkit.GitOut(t, path, "rev-parse", "HEAD")
+	var moved []string
+	stop := func(name string) error {
+		moved = append(moved, name)
+		return testkit.ErrCrash
+	}
+	r, err := retiretest.RemoveJSON(t, ctx, path, retire.RemoveOptions{AfterRefDeleted: stop})
+	if err == nil || !slices.Equal(moved, []string{branch}) {
+		t.Fatalf("err %v, stopped after %v, want the removal stopped after %s moved: %+v", err, moved, branch, r)
+	}
+	if r.RunID == nil || ctx.Repo.BranchExists(branch) {
+		t.Fatalf("the branch is moved and its run named: %+v", r)
+	}
+	if pin := refpins.PinOf(*r.RunID, refpins.RefBranch, branch); testkit.GitOut(t, ctx.Repo.MainRoot, "rev-parse", pin) != tip {
+		t.Errorf("%s must hold the branch's tip %s", pin, tip)
 	}
 }

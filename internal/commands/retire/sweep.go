@@ -658,6 +658,10 @@ type SweepOptions struct {
 	Quarantine string
 	// QuarantineHooks are the quarantine.Hooks a test runs the moves with; nil but in tests.
 	QuarantineHooks *quarantine.Hooks
+	// AfterRefDeleted runs between the move of a branch into its pin and its
+	// config removal, and an error from it ends the move there, as a crash
+	// would. Nil but in tests.
+	AfterRefDeleted func(name string) error
 	// KeepSuperset leaves each removed worktree's Superset workspace alone.
 	KeepSuperset bool
 	// Reap stops the processes still working in each worktree it removes;
@@ -834,7 +838,7 @@ func (p SweepPlan) apply(ctx *kit.Context, opts SweepOptions, w io.Writer) error
 	// Every branch the sweep deletes, with a worktree or without, is moved
 	// into one run under refs/wt-swept/, except a quarantined worktree's,
 	// which the quarantine pins.
-	pins := &refpins.BranchPins{Command: "wt sweep", WtVersion: kit.Version, Begun: j.ran}
+	pins := &refpins.BranchPins{Command: "wt sweep", WtVersion: kit.Version, Begun: j.ran, AfterRef: opts.AfterRefDeleted}
 	kept := 0
 	folders := map[string]bool{}
 	for i, wt := range p.Remove {
