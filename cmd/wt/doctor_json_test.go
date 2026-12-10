@@ -96,6 +96,10 @@ func TestDoctorJSONCleanAndBrokenRepo(t *testing.T) {
 }
 
 func TestDoctorAllJSONAcrossTwoRepos(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	testkit.UserConfigIn(t)
 	root := testkit.RealTempDir(t)
 	gittest.WithOrigin(t, testkit.ManagedRepo(t, root, "plain"))

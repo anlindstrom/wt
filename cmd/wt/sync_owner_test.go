@@ -45,6 +45,10 @@ func TestSyncOwnerAndFixupRefuseInJSON(t *testing.T) {
 
 // --into without a range asks about every line of the file.
 func TestSyncOwnerIntoAWholeFile(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	_, s := synccmdtest.StackLine(t, "")
 	t.Chdir(s.Paths[gittest.StackTmp])
 	out, err := runStreams("sync", "owner", "b1.txt", "--into", "s2", "--json")
@@ -59,6 +63,10 @@ func TestSyncOwnerIntoAWholeFile(t *testing.T) {
 
 // --by-owner takes paths, not the commit fixup takes without it.
 func TestSyncFixupByOwnerTakesPaths(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	_, s := synccmdtest.StackLine(t, "")
 	t.Chdir(s.Paths[gittest.StackTmp])
 	// The text of a search is a pattern: only what follows the subject's scope.

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anlindstrom/wt/internal/gittest"
+
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/retire/retiretest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
@@ -16,7 +18,10 @@ import (
 )
 
 func TestCommandsWarnWhenTimeMachineFails(t *testing.T) {
-	// Not parallel: commands change cwd; fake tmutil changes PATH and FindTmutil.
+	// In its own process: commands change cwd; fake tmutil changes PATH and FindTmutil.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/back", false)
 	tm := testkit.FakeTmutil(t, ctx, true)
 	outside := t.TempDir()

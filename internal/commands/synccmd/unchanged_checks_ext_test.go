@@ -351,6 +351,7 @@ func TestAnUnamendedEditChecksTheEditedCommitAlone(t *testing.T) {
 func TestAResumeRunsNoCheckAtAnUnchangedStopNoCheckStartedAt(t *testing.T) {
 	skipShort(t)
 	if os.Getenv(testkit.InterruptChild) == "" {
+		t.Parallel()
 		out, status := testkit.InterruptedChild(t)
 		ctx, log := interrupted(t, out, status)
 		human := resume(t, ctx)
@@ -641,6 +642,7 @@ func TestTheLookPromisesNothingAboveAPossibleOwner(t *testing.T) {
 func TestAnInterruptAtAnUnamendedEditKeepsItsCheck(t *testing.T) {
 	skipShort(t)
 	if os.Getenv(testkit.InterruptChild) == "" {
+		t.Parallel()
 		out, status := testkit.InterruptedChild(t)
 		ctx, log := interrupted(t, out, status)
 		human := resume(t, ctx)

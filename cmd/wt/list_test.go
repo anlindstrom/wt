@@ -114,6 +114,10 @@ func TestListAcrossRepositoriesSaysOnceWhenSessionsCouldNotBeRead(t *testing.T) 
 // --all reads devports' routes once for every repository, and each section
 // shows the addresses of its own worktrees.
 func TestListAcrossRepositoriesAsksDevportsOnce(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	repoWithWorktrees(t)
 	main, _ := os.Getwd()
 	root := filepath.Dir(main)

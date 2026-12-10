@@ -51,9 +51,12 @@ func TestResumeKeepsTheGapOfARevisionFixupAtALaterStop(t *testing.T) {
 
 // An analysis that fails in the run is read again by the resume, from the
 // targets the run recorded: a name by revision is not resolved in the main
-// checkout, whose HEAD is another commit. Not parallel: it swaps
-// syncrun.AnalyseFixupsOf.
+// checkout, whose HEAD is another commit.
 func TestResumeReadsAgainWhatTheRunCouldNotAnalyse(t *testing.T) {
+	// In its own process: it swaps syncrun.AnalyseFixupsOf.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
@@ -83,9 +86,12 @@ func TestResumeReadsAgainWhatTheRunCouldNotAnalyse(t *testing.T) {
 }
 
 // A record that names no commit for its fixups, as an older wt wrote it, is
-// resumed without the gaps of later stops, and says so. Not parallel: it
-// swaps syncrun.AnalyseFixupsOf.
+// resumed without the gaps of later stops, and says so.
 func TestResumeSaysARecordWithNoFixupTargetsLeavesLaterStopsUnchecked(t *testing.T) {
+	// In its own process: it swaps syncrun.AnalyseFixupsOf.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
@@ -158,8 +164,11 @@ func asAnOlderRecord(t *testing.T, main string, epoch int64) {
 }
 
 // A dropped hunk of a gap in doubt is refused with no commit to move it to.
-// Not parallel: it swaps syncrun.AnalyseFixupsOf.
 func TestResumeOffersNoRetargetForADroppedHunkInDoubt(t *testing.T) {
+	// In its own process: it swaps syncrun.AnalyseFixupsOf.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}

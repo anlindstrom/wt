@@ -38,7 +38,10 @@ func foldedLine(t *testing.T, yaml string) lineUnderTest {
 // A check sees none of the user's global configuration: no remote, no
 // worktree and no hooks path of it.
 func TestTargetsLookKeepsTheGlobalConfigOut(t *testing.T) {
-	// Not parallel: sets GIT_CONFIG_GLOBAL.
+	// In its own process: sets GIT_CONFIG_GLOBAL.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	skipShort(t)
 	l := foldedLine(t, "each_commit:\n  - run: |\n"+
 		"      test -z \"$(git config --get-regexp '^(remote\\.|core\\.worktree)')\" && test \"$(git config core.hookspath)\" = /dev/null\n")
@@ -55,7 +58,10 @@ func TestTargetsLookKeepsTheGlobalConfigOut(t *testing.T) {
 // A need of a variable the checks are not given does not answer, though the
 // look itself has it.
 func TestTargetsLookProbesAnEnvironmentNeedAsItsChecksSeeIt(t *testing.T) {
-	// Not parallel: sets GIT_CONFIG_PARAMETERS.
+	// In its own process: sets GIT_CONFIG_PARAMETERS.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	skipShort(t)
 	l := foldedLine(t, "each_commit:\n  - run: 'true'\n    needs: ['env:GIT_CONFIG_PARAMETERS']\n")
 	t.Setenv("GIT_CONFIG_PARAMETERS", "'wt.test=1'")
@@ -69,7 +75,10 @@ func TestTargetsLookProbesAnEnvironmentNeedAsItsChecksSeeIt(t *testing.T) {
 // The merge a conflict strategy runs, in a directory of its own, is kept to
 // the scratch as every other git of the replay is.
 func TestTargetsLookKeepsAStrategysMergeToTheScratch(t *testing.T) {
-	// Not parallel: puts a git on the PATH.
+	// In its own process: puts a git on the PATH.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	skipShort(t)
 	ctx, s := synccmdtest.StackLine(t, synccmdtest.StackYAML+"each_commit:\n  - run: 'true'\n")
 	tmp := s.Paths[gittest.StackTmp]
@@ -288,7 +297,10 @@ func TestTargetsLookSeesReplacedObjects(t *testing.T) {
 
 // A failure whose output cannot be kept is still a failure in the report.
 func TestTargetsLookKeepsAFailureItCannotLog(t *testing.T) {
-	// Not parallel: sets TMPDIR.
+	// In its own process: sets TMPDIR.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	skipShort(t)
 	temp := t.TempDir()
 	l := foldedLine(t, "defer:\n  - run: chmod 555 '"+temp+"'; exit 3\n    paths: [b1.txt]\n    each: layer\n    commit: 'chore: gen'\n")

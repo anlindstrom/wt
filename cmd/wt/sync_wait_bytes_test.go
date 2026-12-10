@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anlindstrom/wt/internal/gittest"
+
 	"github.com/anlindstrom/wt/internal/runlog"
 )
 
@@ -49,8 +51,11 @@ func runIn(t *testing.T, dir string, off bool, args ...string) (stdout, stderr, 
 // The person's output is the same bytes with the copy on and with it off, for
 // a text run and for a --json run, and the log is what was shown.
 func TestTheCopyLeavesTheOutputUntouched(t *testing.T) {
-	// Not parallel: it runs wt in this process (t.Chdir, the noRunLog hook and
+	// In its own process: it runs wt in this process (t.Chdir, the noRunLog hook and
 	// runlog's active log) and sets the git dates and WTGATE in the environment.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	t.Setenv("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
 	t.Setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
 	gate := t.TempDir()

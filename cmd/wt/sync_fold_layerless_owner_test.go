@@ -10,6 +10,7 @@ import (
 
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
+	"github.com/anlindstrom/wt/internal/gittest"
 )
 
 // ownerStep is a fold: owner step whose output, gen.txt, follows parse.txt.
@@ -46,6 +47,10 @@ func holds(t *testing.T, l *synccmdtest.Layerless, old string) {
 // each: layer: the step's output goes into the last commit that changed one of
 // its paths.
 func TestLayerlessFoldRunsAFoldOwnerStep(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	for name, each := range map[string]string{"whole rebase": "", "each layer": "    each: layer\n"} {
 		t.Run(name, func(t *testing.T) {
 			l := layerless(t, ownerStep(regen, each), true)
@@ -61,6 +66,10 @@ func TestLayerlessFoldRunsAFoldOwnerStep(t *testing.T) {
 
 // A step that fails is owed, and the run names the command that runs it.
 func TestLayerlessFoldOwedFoldOwnerStep(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	down := filepath.Join(t.TempDir(), "down")
 	testkit.WriteFile(t, filepath.Dir(down), "down", "")
 	l := layerless(t, ownerStep("test ! -e "+down+" && "+regen, ""), true)
@@ -93,6 +102,10 @@ func TestLayerlessFoldOwedFoldOwnerStep(t *testing.T) {
 // The look that replays the fold visits the commits the step's fold rewrote
 // as the run does, holding the same patches.
 func TestLayerlessFoldOwnerLookAndRunFoldTheSameCommits(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	log := filepath.Join(t.TempDir(), "visits")
 	l := layerless(t, ownerStep(regen, "")+"each_commit:\n  - run: |\n      { git log -1 --format='== %s'; git diff HEAD~1 HEAD; } >> "+log+"\n", true)
 	visits := func() string {
@@ -125,6 +138,10 @@ func TestLayerlessFoldOwnerLookAndRunFoldTheSameCommits(t *testing.T) {
 // A conflict hands the fold over; the resume owes the failed step and names
 // the command, and undo puts the line back.
 func TestLayerlessFoldOwnerResumeAndUndo(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, ownerStep("false", ""), false)
 	// Outside the step's paths, so the fold's conflict is handed over.
 	l.Commit(t, "feat: one", "other.txt", "one\n")
@@ -153,6 +170,10 @@ func TestLayerlessFoldOwnerResumeAndUndo(t *testing.T) {
 
 // A reorder of a line with no layer runs the step too.
 func TestLayerlessReorderRunsAFoldOwnerStep(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, ownerStep(regen, ""), false)
 	if out, err := wtRun("sync", "order", work, "feat: filler 9", "--before", "feat: parse"); err != nil {
 		t.Fatal(out)
@@ -169,6 +190,10 @@ func TestLayerlessReorderRunsAFoldOwnerStep(t *testing.T) {
 // A layer added between the look and the run makes it a stack's run, which
 // takes no fold: owner without each: layer: nothing moves.
 func TestLayerlessFoldOwnerLayerAddedAfterTheLook(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, ownerStep(regen, ""), true)
 	look, err := wtRun("sync", work, "--stack", "--autosquash")
 	if err != nil || strings.Contains(look, "refused") {

@@ -81,6 +81,10 @@ func tip(t *testing.T, l *synccmdtest.Layerless, rev string) string {
 // The looks and the run of the printed command check the same commits holding
 // the same patches, and the fold stays on the line's own base.
 func TestLayerlessFoldLookAndRunVisitTheSameCommits(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	log := filepath.Join(t.TempDir(), "visits")
 	l := layerless(t, "each_commit:\n  - run: |\n      { git log -1 --format='== %s'; git diff HEAD~1 HEAD; } >> "+log+"\n", true)
 	base := tip(t, l, work+"~13")
@@ -138,6 +142,10 @@ func TestLayerlessFoldLookAndRunVisitTheSameCommits(t *testing.T) {
 // A fold with no check, lift or layer step has no other reason to edit git's
 // list; the targets look still folds.
 func TestLayerlessTargetsLookWithNoVisit(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "", true)
 	old := tip(t, l, work)
 	out, err := wtRun("sync", work, "--stack", "--autosquash", "--each-commit=targets")
@@ -156,6 +164,10 @@ func TestLayerlessTargetsLookWithNoVisit(t *testing.T) {
 }
 
 func TestLayerlessFoldSelection(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "", true)
 	for args, want := range map[string]string{
 		"--autosquash": "--autosquash needs --stack: wt sync rebase <work> --stack --autosquash folds the line in place, layers or none",
@@ -249,6 +261,10 @@ func refusedAlike(t *testing.T, l *synccmdtest.Layerless, why string, flags ...s
 }
 
 func TestLayerlessFoldRefusals(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	const need = "defer:\n  - run: 'true'\n    needs: [docker]\n"
 	for name, c := range map[string]struct {
 		yaml, subject, why string
@@ -274,6 +290,10 @@ func TestLayerlessFoldRefusals(t *testing.T) {
 // The targets look of a refused --onto: its exit status, and where the JSON
 // says why. With no move! commit there is no fold to hold it.
 func TestLayerlessTargetsLookOntoRefusals(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	for name, c := range map[string]struct {
 		subject, why string
 		code         int
@@ -311,6 +331,10 @@ func TestLayerlessTargetsLookOntoRefusals(t *testing.T) {
 // A refusal of what is on a line with no layer is what both looks and the run
 // say, tracked changes or not.
 func TestLayerlessFoldRefusalComesBeforeADirtyWorktree(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "", false)
 	testkit.WriteFile(t, l.Path, "parse.txt", "dirty\n")
 	human, _ := wtRun("sync", work, "--stack", "--autosquash")
@@ -329,6 +353,10 @@ func TestLayerlessFoldRefusalComesBeforeADirtyWorktree(t *testing.T) {
 
 // A fold the run refuses for its lock has its needs listed, none probed.
 func TestLayerlessFoldHeldLockProbesNothing(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "each_commit:\n  - run: 'true'\n    needs: [docker]\n", true)
 	gitDir, err := wtsync.GitDir(l.Path)
 	if err != nil {
@@ -363,6 +391,10 @@ func TestLayerlessMoveOwnershipAdvice(t *testing.T) {
 }
 
 func TestLayerlessFoldBehindAndDivergedFromItsRemote(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	for name, diverged := range map[string]bool{"behind": false, "diverged": true} {
 		t.Run(name, func(t *testing.T) {
 			l := layerless(t, "", true)
@@ -398,6 +430,10 @@ func TestLayerlessFoldBehindAndDivergedFromItsRemote(t *testing.T) {
 }
 
 func TestLayerlessFoldLooksReportAHeldLock(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "", true)
 	gitDir, err := wtsync.GitDir(l.Path)
 	if err != nil {
@@ -427,6 +463,10 @@ func TestLayerlessFoldLooksReportAHeldLock(t *testing.T) {
 }
 
 func TestLayerlessFoldPush(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	fold := func(t *testing.T) {
 		out, err := wtRun("sync", "rebase", work, "--stack", "--autosquash", "--no-push", "--yes")
 		if err != nil {
@@ -478,6 +518,10 @@ func TestLayerlessFoldPush(t *testing.T) {
 // A layer an earlier unpushed run moved, now off the line, goes with the push
 // of the fold, and the fold's undo leaves the earlier record.
 func TestLayerlessFoldKeepsAnEarlierPendingPush(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	for name, deleted := range map[string]bool{"layer stands": false, "layer deleted": true} {
 		t.Run(name, func(t *testing.T) {
 			l := layerless(t, "", true)
@@ -565,6 +609,10 @@ func resumeAlone(t *testing.T, l *synccmdtest.Layerless) string {
 
 // A restart keeps what said which refs may move.
 func TestLayerlessFoldRestartKeepsTheRefFlags(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	const again = "wt sync rebase tmp/line --stack --autosquash --no-push --no-fetch --no-ff-trunk --allow-diverged"
 	l := stopping(t, "")
 	l.BareOrigin(t, true)
@@ -601,6 +649,10 @@ func undoAlone(t *testing.T, l *synccmdtest.Layerless, old string) string {
 }
 
 func TestLayerlessFoldResumeAndUndo(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	// The stop is the fixup's own: retry gets the conflicting lines.
 	t.Run("wt resumes, then undo", func(t *testing.T) {
 		l := stopping(t, "")
@@ -640,6 +692,10 @@ func TestLayerlessFoldResumeAndUndo(t *testing.T) {
 // Every sentence that says how to start a handed-over fold over repeats its
 // command and scope, and following it leaves the side branch and the remote.
 func TestLayerlessFoldRecoveryKeepsTheCommandAndScope(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	for _, scope := range []string{"--no-side-branches", "--alone"} {
 		t.Run(scope, func(t *testing.T) { recoveryKeepsScope(t, scope) })
 	}
@@ -678,6 +734,10 @@ func recoveryKeepsScope(t *testing.T, scope string) {
 // A strategy's file unmerged again cannot be finished by hand: resume says to
 // start over, with the run's own command.
 func TestLayerlessFoldRestartAdviceKeepsTheCommand(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "", false)
 	l.Commit(t, "feat: version", "v.txt", "1.0.1\n")
 	l.Commit(t, "feat: top", "v.txt", "1.0.3\n")
@@ -696,6 +756,10 @@ func TestLayerlessFoldRestartAdviceKeepsTheCommand(t *testing.T) {
 }
 
 func TestLayerlessFoldHints(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	const command = "wt sync rebase tmp/line --stack --autosquash"
 	l := layerless(t, "", false)
 	t.Chdir(l.Path)
@@ -742,6 +806,10 @@ func TestLayerlessFoldRefusesTheMainCheckout(t *testing.T) {
 // A fold named on a line that cannot be read probes nothing, whatever another
 // worktree's rows need.
 func TestLayerlessFoldUnreadableLineProbesNothing(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "each_commit:\n  - run: 'true'\n    needs: [docker]\n", true)
 	other := filepath.Join(filepath.Dir(l.Path), "tmp_other")
 	testkit.GitIn(t, l.Main, "worktree", "add", "-q", "-b", "tmp/other", other, "main~1")
@@ -763,6 +831,10 @@ func TestLayerlessFoldUnreadableLineProbesNothing(t *testing.T) {
 // With tracked changes and a fixup that names two commits, the looks and the
 // run say the same of the fixup, once each.
 func TestLayerlessFoldDirtyAndAmbiguous(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "", false)
 	l.Commit(t, "feat: parse", "again.txt", "a\n")
 	l.Commit(t, "fixup! feat: parse", "again.txt", "b\n")
@@ -791,6 +863,10 @@ func printedFold(t *testing.T, look string) []string {
 // divergent from trunk folds; with a survey token added it is assessed against
 // trunk and refused, as a stack is.
 func TestLayerlessFoldPrintedCommandAssessesInPlace(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: real repositories and worktrees")
 	}

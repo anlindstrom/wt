@@ -801,11 +801,10 @@ func fakeGit(t *testing.T, script string) {
 
 // A signal while the commits are checked against the worktree, the index
 // locked, ends the run: nothing has been written yet.
-//
-// Not parallel: its child sets PATH.
 func TestSyncFixupByOwnerInterruptedWhileValidatingCommitsNothing(t *testing.T) {
 	skipShort(t)
 	if os.Getenv(testkit.InterruptChild) == "" {
+		t.Parallel()
 		out, status := testkit.InterruptedChild(t)
 		_, rest, found := strings.Cut(out, "FIXTURE ")
 		if !found || status != kit.InterruptStatus {
@@ -838,9 +837,11 @@ func TestSyncFixupByOwnerInterruptedWhileValidatingCommitsNothing(t *testing.T) 
 
 // A branch that goes as it is to move leaves the index as it was; one that
 // cannot be read leaves what was written, and says so.
-//
-// Not parallel: sets PATH.
 func TestSyncFixupByOwnerWhenTheBranchIsLostAsItMoves(t *testing.T) {
+	// In its own process: sets PATH.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	skipShort(t)
 	for _, tc := range []struct{ name, lose, want string }{
 		{"deleted", `"$real" update-ref -d refs/heads/` + ownTmp, "nothing is committed"},

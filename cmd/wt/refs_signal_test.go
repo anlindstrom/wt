@@ -122,6 +122,7 @@ func sweptRun(t *testing.T, main, run string) {
 // interrupted with what is true of it read back, the rest not run.
 func TestRefsSweepSIGTERMWritesTheObject(t *testing.T) {
 	childMain()
+	t.Parallel()
 	main, mark := sigtermRepo(t)
 	arm(t, mark)
 	var r refs.Result
@@ -144,6 +145,7 @@ func TestRefsSweepSIGTERMWritesTheObject(t *testing.T) {
 // The same for wt refs restore --yes --json.
 func TestRefsRestoreSIGTERMWritesTheObject(t *testing.T) {
 	childMain()
+	t.Parallel()
 	main, mark := sigtermRepo(t)
 	run := "20260930T091500Z-5157"
 	sweptRun(t, main, run)
@@ -168,6 +170,7 @@ func TestRefsRestoreSIGTERMWritesTheObject(t *testing.T) {
 // The same for wt refs purge --yes --json.
 func TestRefsPurgeSIGTERMWritesTheObject(t *testing.T) {
 	childMain()
+	t.Parallel()
 	main, mark := sigtermRepo(t)
 	run := "20260930T091500Z-9e7a"
 	sweptRun(t, main, run)

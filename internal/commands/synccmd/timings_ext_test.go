@@ -176,7 +176,10 @@ func TestARunWithNoChecksAndNoStepsPrintsNoSummary(t *testing.T) {
 // the handler writes must hold what the run had timed by then: a run caught
 // in a slow step has run its checks, and must not say it ran nothing.
 func TestAnInterruptedRunKeepsWhatItTimedInItsJSON(t *testing.T) {
-	// Not parallel: it interrupts every git process group in the test binary.
+	// In its own process: it interrupts every git process group in the test binary.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	skipShort(t)
 	ctx, _ := provisiontest.RunFixture(t, false)
 	main := ctx.Repo.MainRoot

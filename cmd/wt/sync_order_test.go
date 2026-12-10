@@ -36,6 +36,10 @@ func decodeOrder(t *testing.T, out string) orderJSON {
 // wt sync order writes only a move the fold takes, with full ids, and the
 // look of the line then shows it.
 func TestSyncOrderWritesOnlyAMoveTheFoldTakes(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
@@ -98,6 +102,10 @@ func TestSyncOrderUsageMistakes(t *testing.T) {
 // An edit run of a line with a pending order! commit is refused, and an
 // undeclared repository gets no marker.
 func TestSyncOrderAndEditRefusalsFromTheCommandLine(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}

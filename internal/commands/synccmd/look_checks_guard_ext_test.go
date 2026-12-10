@@ -16,7 +16,10 @@ import (
 // A temporary directory inside the repository would have the look write there:
 // it is refused, and nothing is written in it.
 func TestTargetsLookRefusesATemporaryDirectoryInTheSource(t *testing.T) {
-	// Not parallel: sets TMPDIR.
+	// In its own process: sets TMPDIR.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	skipShort(t)
 	for _, tc := range []struct {
 		name  string
@@ -128,7 +131,10 @@ func TestTargetsLookReadsGitsOwnHookList(t *testing.T) {
 // Replacements kept anywhere but git's own namespace are not copied, so the
 // look refuses rather than check other content.
 func TestTargetsLookRefusesAnotherReplaceNamespace(t *testing.T) {
-	// Not parallel: sets GIT_REPLACE_REF_BASE.
+	// In its own process: sets GIT_REPLACE_REF_BASE.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	skipShort(t)
 	l := foldedLine(t, "each_commit:\n  - run: 'true'\n")
 	t.Setenv("GIT_REPLACE_REF_BASE", "refs/elsewhere/")

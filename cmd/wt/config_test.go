@@ -29,6 +29,11 @@ func TestMain(m *testing.M) {
 		if err := os.WriteFile(settings, []byte("github = false\nsuperset = false\n"), 0o644); err != nil { //nolint:gosec // G703: as above
 			panic(err)
 		}
+		if os.Getenv(builtDir) == "" {
+			if err := os.Setenv(builtDir, filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "wt-bin")); err != nil {
+				panic(err)
+			}
+		}
 		session.SessionsDeadline = testkit.FakeClaudeDeadline
 		// No session listed and no process read, but the claude listing a
 		// person reads, which the tests answer with a fake claude on the PATH.

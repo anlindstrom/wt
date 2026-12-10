@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anlindstrom/wt/internal/gittest"
+
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/provision"
@@ -75,7 +77,10 @@ func TestSyncPrintsTheTriageAndChangesNothing(t *testing.T) {
 // a failed assessment on its own row. The fixture has one worktree of every
 // kind the table files differently, plus one whose directory is gone.
 func TestSyncAssessedInParallelPrintsTheSequentialResult(t *testing.T) {
-	// Not parallel: swaps the package-level assessWorkers.
+	// In its own process: swaps the package-level assessWorkers.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	ctx := provisiontest.SyncRepo(t)
 	main := ctx.Repo.MainRoot
 	var buf bytes.Buffer

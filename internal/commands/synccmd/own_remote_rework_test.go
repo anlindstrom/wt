@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anlindstrom/wt/internal/gittest"
+
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
 )
 
@@ -12,7 +14,10 @@ import (
 // abort: the way back is wt sync undo, which also takes away the word that
 // the branch was at its remote's commit.
 func TestOnInterruptAfterAFastForwardPointsAtUndo(t *testing.T) {
-	// Not parallel: OnInterrupt removes every temporary directory in the test binary.
+	// In its own process: OnInterrupt removes every temporary directory in the test binary.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	var out bytes.Buffer
 	syncrun.OnInterrupt(&out, nil, &syncrun.RebaseInFlight{Work: "bump", Path: "/w/bump", Safety: "refs/wt-sync/feat_wt/bump/99", Forwarding: true})
 	s := out.String()

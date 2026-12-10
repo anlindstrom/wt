@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anlindstrom/wt/internal/gittest"
+
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/provision"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
@@ -56,7 +58,10 @@ func DoctorRows(t *testing.T, out string) []string {
 }
 
 func TestSyncDoctorPrintsTwelveOKRowsForAHealthyFixture(t *testing.T) {
-	// Not parallel: sets HOME for the process.
+	// In its own process: sets HOME for the process.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	ctx := doctorFixture(t, true)
 	// No keeper is installed in the fixture's home, whatever this machine has.
 	t.Setenv("HOME", t.TempDir())

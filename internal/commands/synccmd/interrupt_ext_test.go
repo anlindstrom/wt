@@ -26,7 +26,10 @@ import (
 // goroutine that ran the killed step parks instead, so the rebase stands as
 // the handler says, with no result pinned and nothing owed.
 func TestInterruptDuringADeferredStepPinsNoResult(t *testing.T) {
-	// Not parallel: signals every git process group in the test binary.
+	// In its own process: signals every git process group in the test binary.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("interrupts a real run with a signal")
 	}

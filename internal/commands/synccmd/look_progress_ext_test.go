@@ -114,9 +114,11 @@ func (w *noticeWriter) Write(p []byte) (int, error) {
 // look's slow phases and any replay, in the words the run refuses with; where
 // the run stops for something else first, it is not named. A fold in place
 // replays nothing onto trunk; a fold with --onto replays onto its target.
-//
-// Not parallel: GIT_TRACE is set for the whole process.
 func TestFoldLookNamesAnAmbiguousFixupAhead(t *testing.T) {
+	// In its own process: GIT_TRACE is set for the whole process.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	skipShort(t)
 	for _, c := range []struct {
 		name, second, onto string
@@ -197,9 +199,11 @@ func TestFoldLookNamesAnAmbiguousFixupAhead(t *testing.T) {
 
 // The same line's plain look replays it onto trunk, which the look of its
 // fold in place does not (TestFoldLookNamesAnAmbiguousFixupAhead).
-//
-// Not parallel: GIT_TRACE is set for the whole process.
 func TestPlainLookReplaysTheLineOntoTrunk(t *testing.T) {
+	// In its own process: GIT_TRACE is set for the whole process.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	skipShort(t)
 	ctx, _ := divergedLine(t, "x.txt", "feat: b", 0)
 	trace := filepath.Join(t.TempDir(), "trace")

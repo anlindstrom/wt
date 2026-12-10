@@ -356,6 +356,10 @@ func TestStackPushNeverOverwritesATeammatesPatchEquivalentRewrite(t *testing.T) 
 // A line whose deferred step is owed is not pushable, and its layers are not
 // pushed either.
 func TestStackPushPushesNothingForALineWithAnOwedStep(t *testing.T) {
+	// In its own process: unsets the variable the step needs.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories, a worktree each and a bare remote")
 	}
@@ -450,6 +454,10 @@ func gitThatFailsAfterPushing(t *testing.T, runIt bool) {
 // A transport failure is not proof that nothing moved: wt reads the remote's
 // refs back and reports each branch as it finds it.
 func TestStackPushReadsTheRemoteBackAfterATransportFailure(t *testing.T) {
+	// In its own process: puts a fake git on the PATH.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories, a worktree each and a bare remote")
 	}
@@ -577,6 +585,10 @@ func TestStackPushGoesToTheRecordedEndpointNotTheRemotesName(t *testing.T) {
 // The read-back asks the endpoint that was pushed to, not the remote's fetch
 // URL, which may have changed to another repository since.
 func TestStackPushReadsBackTheEndpointItPushedTo(t *testing.T) {
+	// In its own process: puts a fake git on the PATH.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories, a worktree each and a bare remote")
 	}

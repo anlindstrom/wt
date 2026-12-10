@@ -251,9 +251,12 @@ func TestLayerlessFoldWritesNoRecordBeforeTheLockedChecks(t *testing.T) {
 	}
 }
 
-// An own remote that cannot be read again refuses the fold. Not parallel: it
-// replaces the re-read.
+// An own remote that cannot be read again refuses the fold.
 func TestLayerlessFoldRefusesAnUnreadableRemote(t *testing.T) {
+	// In its own process: it replaces the re-read.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	skipShort(t)
 	l := synccmdtest.LayerlessLine(t, "", true)
 	old := testkit.GitOut(t, l.Path, "rev-parse", "HEAD")

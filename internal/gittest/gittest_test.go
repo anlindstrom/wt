@@ -73,3 +73,20 @@ func TestNeedRefusesWhatItCannotRead(t *testing.T) {
 		t.Errorf("a new enough git failed: %q", why)
 	}
 }
+
+// A test its own process skipped is skipped, not passed.
+func TestATestSkippedInItsOwnProcessIsSkipped(t *testing.T) {
+	if OwnProcess(t) {
+		t.Fatal("the test passed, though its own process skipped it")
+	}
+	t.Skip("skipped where the test runs, to see it skipped where go test reads it") //skip-ok: the skip is what the test checks
+}
+
+// The test goes on only in a process started for it, where it may change
+// what a process shares.
+func TestOwnProcessRunsTheTestInAProcessOfItsOwn(t *testing.T) {
+	if OwnProcess(t) {
+		return
+	}
+	t.Setenv("WT_TEST_OWN", "1")
+}
