@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 20:07 — a git cut off at its deadline can clean up first
+
+A git that ran into wt's deadline was killed outright, which could leave an `index.lock` or a ref
+lock behind for the next command to trip on. It now gets the same SIGTERM and short grace a Ctrl-C
+gives it, and only then SIGKILL, with whatever it forked.
+
 ## 2026-12-10 20:00 — wt remove refuses when it cannot read where a kept branch pushes
 
 Keeping an unmerged branch, `wt remove` checks whether the kept copy would push over a remote

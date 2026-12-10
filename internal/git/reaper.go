@@ -149,27 +149,7 @@ wait:
 		}
 	}
 	mu.Unlock()
-	for _, pgid := range left {
-		_ = syscall.Kill(-pgid, syscall.SIGTERM)
-	}
-	deadline := time.Now().Add(TermGrace)
-	for len(left) > 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-		left = existing(left)
-	}
-	for _, pgid := range existing(left) {
-		_ = syscall.Kill(-pgid, syscall.SIGKILL)
-	}
-}
-
-func existing(pgids []int) []int {
-	var out []int
-	for _, pgid := range pgids {
-		if syscall.Kill(-pgid, 0) == nil {
-			out = append(out, pgid)
-		}
-	}
-	return out
+	stopGroups(left, TermGrace, func(pgid int, sig syscall.Signal) bool { return syscall.Kill(-pgid, sig) == nil })
 }
 
 // tellReaper puts the group pgid on the reaper's list (sign '+') or takes

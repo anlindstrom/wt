@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -129,6 +130,47 @@ func TestRunBoundedKillsTheGroupAtTheDeadline(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 200*time.Millisecond+WaitDelay+time.Second {
 		t.Fatalf("took %s: the group was not killed", elapsed)
+	}
+}
+
+// A command cut off at its deadline gets the SIGTERM and the grace a
+// signalled one gets, before anything harder: a git removes its lock files
+// on the way out.
+func TestRunBoundedLetsACommandCleanUpAtTheDeadline(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "cleaned-up")
+	cmd := exec.Command("sh", "-c", "trap 'touch \"$0\"; exit 0' TERM; sleep 30 & wait $!", marker)
+	if timedOut, _, _ := RunBounded(2*time.Second, cmd); !timedOut {
+		t.Fatal("the deadline did not fire")
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("the command was not given the chance to clean up: %v", err)
+	}
+}
+
+// What a command forked and left ignoring SIGTERM is killed once the grace
+// has passed, though the command itself went at once: the deadline leaves
+// nothing of the group running.
+func TestRunBoundedKillsWhatOutlivesTheDeadlinesSIGTERM(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	cmd := exec.Command("sh", "-c",
+		`sh -c 'trap "" TERM; echo $$ > "$0"; while :; do sleep 1; done' "$0" >/dev/null 2>&1 & `+
+			`while [ ! -s "$0" ]; do sleep 0.05; done; sleep 30`, pidFile)
+	if timedOut, _, _ := RunBounded(2*time.Second, cmd); !timedOut {
+		t.Fatal("the deadline did not fire")
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatalf("child pid %q: %v", raw, err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+	for deadline := time.Now().Add(2 * time.Second); syscall.Kill(child, 0) == nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("pid %d, which ignores SIGTERM, outlived the deadline", child)
+		}
 	}
 }
 
@@ -264,8 +306,8 @@ func interruptDuringStart(t *testing.T, held *exec.Cmd) int {
 		close(done)
 	}(interrupt)
 	gittest.WaitParked(t, before, 1)
-	if left := stillRunning([]int{running.Process.Pid}); len(left) != 0 {
-		t.Fatalf("the running command is still registered: %v", left)
+	if signalRegistered(running.Process.Pid, 0) {
+		t.Fatal("the running command is still registered")
 	}
 	releaseStart()
 	select {
@@ -347,8 +389,8 @@ func TestInterruptParksTheCallerOfAKilledCommand(t *testing.T) {
 	if n := Interrupt(); n != 1 {
 		t.Fatalf("Interrupt signalled %d groups, want 1", n)
 	}
-	if left := stillRunning([]int{cmd.Process.Pid}); len(left) != 0 {
-		t.Fatalf("the group is still registered after the grace: %v", left)
+	if signalRegistered(cmd.Process.Pid, 0) {
+		t.Fatal("the group is still registered after the grace")
 	}
 	gittest.WaitParked(t, before, 1)
 	select {
