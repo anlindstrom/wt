@@ -814,6 +814,17 @@ A run that owes a check it could not run keeps no record, as `steps` cannot
 clear that. Undoing the run that ran the owed steps drops the record of the run
 that owed them.
 
+A line moved by git itself (a rebase by hand, `git branch -f`, a script) has no
+such record, and `wt sync push <work> --stack` refuses it. `wt sync push <work>
+--stack --unrecorded` pushes it: each branch that differs from its remote
+branch goes, in one atomic push per remote, over a lease on its
+remote-tracking ref as last fetched, and only where that commit is one the
+branch holds or a tip it once had. A fetch that brought somebody else's push
+gives no lease over it: that branch is named and nothing is pushed. It is
+never chosen for you, and a line that has a record, is mid-rebase or in a
+stopped run, or owes steps, is refused. `--dry-run` shows each branch with its
+lease and why.
+
 ```yaml
 defer:
   - run: npm install --package-lock-only

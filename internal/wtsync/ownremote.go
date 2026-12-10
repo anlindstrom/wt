@@ -670,11 +670,21 @@ func (o *Own) push(branch string, d ownDest, own OwnRemote) Push {
 		}
 		p.Expected = own.Commit
 	case OwnDiverged, OwnBehind:
-		return nowhere(p.Ref() + " has commits this branch never had")
+		return nowhere(o.HasMore(branch, own, p.Ref()))
 	default:
 		return nowhere("it cannot be compared with " + p.Ref() + ": " + own.Why)
 	}
 	return p
+}
+
+// HasMore is why branch, behind or diverged from its remote branch ref as st
+// says, has no push over it: ref has commits the branch never had, or, for a
+// branch behind at a tip it once had, commits somebody moved it back from.
+func (o *Own) HasMore(branch string, st OwnRemote, ref string) string {
+	if st.State == OwnBehind && formerTip(o.mainRoot, branch, st.Commit) {
+		return ref + " has commits this branch was moved back from"
+	}
+	return ref + " has commits this branch never had"
 }
 
 func containsString(list []string, s string) bool {

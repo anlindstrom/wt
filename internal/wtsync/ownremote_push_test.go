@@ -438,6 +438,22 @@ func TestForceIfIncludesRefusesEveryPushToABranchOfAnotherName(t *testing.T) {
 	}
 }
 
+// A branch moved back by hand is behind its remote branch at a tip it once
+// had: Push refuses it, and does not say the branch never had those commits.
+func TestPushUnderAnotherNameSaysABranchBehindItsRemoteWasMovedBack(t *testing.T) {
+	t.Parallel()
+	f := newOwnFixture(t)
+	f.renamed(t)
+	f.commit(t, f.dir, "g.txt", "g\n", "feat 2")
+	gittest.Git(t, f.dir, "push", "-q", "origin", "refs/heads/renamed:refs/heads/feat")
+	gittest.Git(t, f.dir, "fetch", "-q", "origin")
+	gittest.Git(t, f.dir, "reset", "-q", "--hard", "HEAD~1")
+	p := f.own(t).Push("renamed")
+	if p.Remote != "" || p.Why != "origin/feat has commits this branch was moved back from" {
+		t.Fatalf("%+v", p)
+	}
+}
+
 // The remote branch got a commit this branch never had, and a fetch brought
 // it: the lease alone would pass, so Push refuses.
 func TestPushUnderAnotherNameRefusesAFetchedCommitTheBranchNeverHad(t *testing.T) {

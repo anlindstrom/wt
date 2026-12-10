@@ -129,7 +129,7 @@ func (o *Own) BranchPush(branch string, top bool) BranchPush {
 		bp.Why = NoRemoteBranchYet
 		return bp
 	case OwnBehind, OwnDiverged:
-		bp.Why = to.Ref() + " has commits this branch never had"
+		bp.Why = o.HasMore(branch, st, to.Ref())
 		return bp
 	default:
 		bp.Why = "it cannot be compared with " + to.Ref() + ": " + st.Why

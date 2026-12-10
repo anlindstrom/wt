@@ -1334,7 +1334,7 @@ func layerPush(own *wtsync.Own, branch, path, mainRoot string) ([]string, string
 	case wtsync.OwnNone, wtsync.OwnGone:
 		return nil, wtsync.NoRemoteBranchYet
 	case wtsync.OwnBehind, wtsync.OwnDiverged:
-		return nil, to.Ref() + " has commits this branch never had"
+		return nil, own.HasMore(branch, st, to.Ref())
 	case wtsync.OwnInSync, wtsync.OwnAhead, wtsync.OwnRebased:
 	default:
 		return nil, "it cannot be compared with " + to.Ref() + ": " + st.Why

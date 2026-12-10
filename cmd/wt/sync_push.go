@@ -12,7 +12,7 @@ import (
 )
 
 func newSyncPushCmd() *cobra.Command {
-	var stack, dryRun, yes, pushLine, forget bool
+	var stack, dryRun, yes, pushLine, forget, unrecorded bool
 	var form jsonForm
 	push := &cobra.Command{
 		Use:   "push <work> --stack",
@@ -59,6 +59,28 @@ func newSyncPushCmd() *cobra.Command {
 			"branch is read before anything is pushed.\n\n" +
 			"A run that ended with steps owed leaves its record too; the push refuses\n" +
 			"until wt sync steps <work> --stack has run them.\n\n" +
+			"--unrecorded pushes a line no run recorded: one moved by git itself (a\n" +
+			"rebase by hand, git branch -f, a script). It is never the default: without\n" +
+			"it a line with no record is refused. The line is read as a run reads it,\n" +
+			"and each branch that differs from its remote branch goes, in the same\n" +
+			"atomic push per remote, over a lease on its remote-tracking ref as last\n" +
+			"fetched. That lease is taken only where the commit is one the branch\n" +
+			"holds or a tip it once had (its reflog, or a ref a wt run pinned), so a\n" +
+			"fetch that brought somebody else's push gives no lease over it. Nothing\n" +
+			"is fetched. A branch level with its remote branch is left alone, and a\n" +
+			"layer with no remote branch is created only where wt sync push-to\n" +
+			"recorded its destination, as above; --push-line keeps its meaning. It is\n" +
+			"refused, before anything is pushed, when the line has a push record (push\n" +
+			"that, or --forget it), when a rebase or a stopped wt run is still moving\n" +
+			"one of its branches, when a run of it owes steps, and when a branch has no\n" +
+			"safe push and differs from its remote branch: every such branch is named,\n" +
+			"and nothing is pushed, since the layers above it would leave the stack\n" +
+			"split on the remote. The line's own branch stops the push whenever it has\n" +
+			"no safe push, with a remote branch to differ from or without one. Look at\n" +
+			"what the remote branch holds, merge it in or reset the branch to it, or\n" +
+			"push that branch by hand. When a lease fails the local branches are as\n" +
+			"they were: fetch, and look before pushing again. --dry-run names each\n" +
+			"branch with its lease and why it is that.\n\n" +
 			"A line with no record is refused. It is also refused, before anything is\n" +
 			"pushed, when a branch of the record is no longer at the tip the newest run\n" +
 			"left it at (somebody worked on it since), a remote no longer pushes to the\n" +
@@ -84,7 +106,8 @@ func newSyncPushCmd() *cobra.Command {
 		Example: "  wt sync rebase login-crash --stack --no-push   # rebase, check, then\n" +
 			"  wt sync push login-crash --stack --dry-run     # what it would push\n" +
 			"  wt sync push login-crash --stack --yes         # push it\n" +
-			"  wt sync push login-crash --stack --forget      # drop the record, push nothing",
+			"  wt sync push login-crash --stack --forget      # drop the record, push nothing\n" +
+			"  wt sync push login-crash --stack --unrecorded --dry-run  # a line moved by git itself",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeWork,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -94,8 +117,11 @@ func newSyncPushCmd() *cobra.Command {
 			if forget && pushLine {
 				return usagef("--forget pushes nothing: it does not take --push-line")
 			}
+			if forget && unrecorded {
+				return usagef("--forget drops a push record and --unrecorded pushes a line that has none: pass one of them")
+			}
 			return withVerbContext(cmd, args, "sync push", form, func(ctx *kit.Context, j *syncrun.RunJournal) error {
-				opts := syncfix.PushLaterOptions{DryRun: dryRun, Forget: forget, Journal: j}
+				opts := syncfix.PushLaterOptions{DryRun: dryRun, Forget: forget, Unrecorded: unrecorded, Journal: j}
 				opts.Push = syncrun.PushAsk
 				opts.PushLine = pushLine
 				switch {
@@ -111,6 +137,7 @@ func newSyncPushCmd() *cobra.Command {
 	push.Flags().BoolVar(&stack, "stack", false, "push the line a --stack run left for later")
 	push.Flags().BoolVar(&pushLine, "push-line", false, "include the line's own branch when that would create its remote branch")
 	push.Flags().BoolVar(&forget, "forget", false, "drop the line's push record and nothing else: no ref moves, nothing is pushed")
+	push.Flags().BoolVar(&unrecorded, "unrecorded", false, "push a line no run recorded, each branch over a lease on its remote branch as last fetched")
 	push.Flags().BoolVar(&dryRun, "dry-run", false, "say what would be pushed (or, with --forget, dropped) and change nothing")
 	push.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask first")
 	form.addFlags(push, "print one result object on stdout, the rest on stderr")
