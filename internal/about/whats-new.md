@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 21:35 — wt migrate lands where it says
+
+`wt migrate` into a destination that already existed as an empty folder put the worktree inside it,
+then failed with the branch already renamed. The empty folder is now removed first. Its plan also
+says when the worktree's status could not be read, where it said "clean".
+
 ## 2026-12-10 21:15 — a tag named like the branch no longer confuses wt remove
 
 With a tag of the same name as a worktree's branch, `wt remove` read the branch as `heads/<name>`,

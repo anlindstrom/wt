@@ -45,6 +45,8 @@ type MigratePlan struct {
 	NewBranch string
 	Work      string
 	Dirty     bool
+	// StatusError is why the worktree's status could not be read.
+	StatusError string
 	// Superset records that the old path is inside the tree Superset owns,
 	// where a stored workspace path will be left pointing at nothing.
 	Superset bool
@@ -141,8 +143,10 @@ func planMigrate(ctx *kit.Context, wt repo.Worktree, dest string) (MigratePlan, 
 		Superset:  naming.UnderSuperset(wt.Path, sch.Parent, sch.Repo, ctx.Config.TypeSuffix),
 		T3:        sch.UnderT3(wt.Path),
 	}
-	if dirty, err := repo.Dirty(p.From, false); err == nil && dirty {
-		p.Dirty = true
+	if dirty, err := repo.Dirty(p.From, false); err != nil {
+		p.StatusError = kit.OneLine(err.Error())
+	} else {
+		p.Dirty = dirty
 	}
 	if err := p.checkBranchIsFree(ctx); err != nil {
 		return MigratePlan{}, err
@@ -310,7 +314,10 @@ func (p MigratePlan) Render(w io.Writer) {
 		branch += " -> " + p.NewBranch
 	}
 	state := "clean"
-	if p.Dirty {
+	switch {
+	case p.StatusError != "":
+		state = "unknown: its status could not be read (" + p.StatusError + ") — the move carries what is there"
+	case p.Dirty:
 		state = "uncommitted changes — the move carries them"
 	}
 	rows := [][]string{{"  from", p.From}, {"  to", to}, {"  branch", branch}, {"  state", state}}
@@ -368,9 +375,8 @@ func (p MigratePlan) apply(ctx *kit.Context, w io.Writer) (string, error) {
 		return "", err
 	}
 
-	// Verify against git rather than trusting the argument: `git worktree move`
-	// has surprising destination semantics, and reporting a path the worktree
-	// is not actually at is how one goes missing.
+	// Read back from git rather than trusted from the argument: reporting a
+	// path the worktree is not at is how one goes missing.
 	actual, err := worktreePathFor(ctx, p.NewBranch)
 	if err != nil || actual == "" {
 		return p.To, fmt.Errorf("moved %s, but git no longer reports a worktree there — check `wt list`", p.From)

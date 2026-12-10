@@ -97,7 +97,8 @@ func TestMoveWorktreeRefusesExistingDestination(t *testing.T) {
 	}
 }
 
-// An empty directory at the destination is harmless — MkdirAll may have made it.
+// An empty directory at the destination is harmless — MkdirAll may have made
+// it — and the worktree lands at it, not inside it.
 func TestMoveWorktreeAllowsEmptyDestination(t *testing.T) {
 	t.Parallel()
 	parent, main := fixture(t)
@@ -109,5 +110,11 @@ func TestMoveWorktreeAllowsEmptyDestination(t *testing.T) {
 	}
 	if err := r.MoveWorktree(src, dst); err != nil {
 		t.Fatalf("an empty destination should be fine: %v", err)
+	}
+	if got := r.BranchAt(dst); got != "feat_wt/thing" {
+		t.Errorf("the worktree is not at the destination: BranchAt = %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "thing")); err == nil {
+		t.Error("the worktree was moved inside the destination")
 	}
 }
