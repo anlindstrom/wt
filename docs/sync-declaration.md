@@ -602,12 +602,33 @@ as `contextGaps` on the stack, and what could not be analysed, an analysis
 that failed included, as `contextUnchecked`; the look and the run print
 both.
 
+Each hunk is also told apart by what of it the later commit is needed for.
+The hunk's lines are found, once, in the file of the first later commit that
+has them, and git's own diff of that file from the tree the fixup meets (the
+target as the fixups before it leave it, or, where the fold in place stops at
+the fixup, the tree it stops on) says of each line the hunk removes whether it
+is there in place or added later. When every removed line is there, only the
+context comes later, and the line says so:
+
+```
+⚠ 1a2b3c4 "fixup! feat: extra arg": fixup moved ahead of its context: FooTest.java:4 takes only its context from 5d6e7f8 "test: setup two", which comes later on the line; the lines it changes are at 9a8b7c6 as the line stands
+```
+
+A hunk that removes nothing (it only adds lines), whose lines that file has
+more than once, or that the stop's tree reads otherwise than the line's, is
+one wt cannot tell. The verdict is from the line's own trees: a run onto
+another base, or past a stop resolved otherwise, may meet other ones.
+
 When the run stops at such a fixup, the plan file and the stop say why with
-that line instead of `same hunk both sides`, and point the way out: not a
-resolution, but `wt sync undo <work>` and moving that hunk into a fixup of the
-commit named: stage it and run `wt sync fixup <full sha>`, which writes a
-subject the fold takes into that commit even when another commit of the line
-has its subject. In a fold `--onto` an older branch the commit named may be one
+that line instead of `same hunk both sides`, and point the way out, per hunk.
+Where only the context comes later, a resolution holds: keep the fixup's lines
+on the target's context, `git add` it, and `wt sync resume <work>`; moving the
+hunk into a fixup of the later commit would leave the target, and every commit
+up to that one, without it. Where a line the hunk changes comes later, it is
+not a resolution, but `wt sync undo <work>` and moving that hunk into a fixup
+of the commit named: stage it and run `wt sync fixup <full sha>`, which writes
+a subject the fold takes into that commit even when another commit of the line
+has its subject. Where wt cannot tell, it says so and offers both. In a fold `--onto` an older branch the commit named may be one
 trunk has, or share its subject with one, and `wt sync fixup`, which reads the
 line from trunk, does not serve it: the stop prints the
 `git commit -m 'fixup! …'` that does. If you resolve it anyway,

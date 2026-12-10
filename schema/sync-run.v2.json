@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json",
-  "x-version": "2.3.0",
+  "x-version": "2.4.0",
   "title": "wt sync rebase|resume|undo|steps|push --json",
   "description": "What a wt sync rebase, resume, undo, steps or push did. Printed by `wt sync rebase [<work>...] --json`, `wt sync resume <work> --json`, `wt sync undo <work> --json`, `wt sync steps <work> --json` and `wt sync push <work> --stack --json` on one line, as the only thing on stdout, also when a handled SIGINT or SIGTERM ends it. By default a summary (detail): some arrays hold only the rows that need attention, and stack.counts counts every row; --full prints every row. Schema 2: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
@@ -331,7 +331,7 @@
     "stackContextGap": {
       "type": "object",
       "description": "Since 1.14.0: one hunk of a fixup!, squash! or amend! commit that a fold moves ahead of its context.",
-      "required": ["fixup", "fixupSubject", "target", "targetSubject", "path", "lines", "needs", "needsSubject", "message"],
+      "required": ["fixup", "fixupSubject", "target", "targetSubject", "path", "lines", "needs", "needsSubject", "message", "change"],
       "properties": {
         "fixup": { "type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The fixup commit, as the line has it. It is the fixup!, squash! or amend! commit." },
         "fixupSubject": { "type": "string" },
@@ -341,7 +341,8 @@
         "lines": { "type": "string", "pattern": "^[0-9]+(-[0-9]+)?$", "description": "The lines the hunk changes in the fixup's own file: 13, or 13-15." },
         "needs": { "type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The first commit after the target, in line order, that carries the hunk's context." },
         "needsSubject": { "type": "string" },
-        "message": { "type": "string", "description": "The line wt prints for it: fixup moved ahead of its context: <path>:<lines> needs <sha> \"<subject>\", which comes later on the line." }
+        "message": { "type": "string", "description": "The line wt prints for it: fixup moved ahead of its context: <path>:<lines> needs <sha> \"<subject>\", which comes later on the line; for a hunk whose change is context-only: fixup moved ahead of its context: <path>:<lines> takes only its context from <sha> \"<subject>\", which comes later on the line; the lines it changes are at <target sha> as the line stands." },
+        "change": { "enum": ["context-only", "needs-later", "unsure"], "description": "Since 2.4.0: what of the hunk needs is needed for, read from the line's own trees as the fold in place meets them. context-only: the lines the hunk changes are at the target, in place, and only the lines around them come later: a resolution at the stop that keeps the fixup's lines on the target's context holds. needs-later: a line the hunk changes is first added after the target: move the hunk into a fixup of needs. unsure: wt cannot tell, as for a hunk that only adds lines, or whose lines the later commit's file has more than once." }
       }
     },
     "stackEdit": {

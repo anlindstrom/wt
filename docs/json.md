@@ -160,12 +160,12 @@ generating types from it:
 | `wt status --json` | [`schema/status.v1.json`](../schema/status.v1.json) | 1.12.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/status.v1.json` |
 | `wt sweep --yes --json` | [`schema/sweep.v1.json`](../schema/sweep.v1.json) | 1.5.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep.v1.json` |
 | `wt sweep --dry-run --json` | [`schema/sweep-plan.v1.json`](../schema/sweep-plan.v1.json) | 1.7.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep-plan.v1.json` |
-| `wt sync --json` | [`schema/sync.v1.json`](../schema/sync.v1.json) | 1.22.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync.v1.json` |
+| `wt sync --json` | [`schema/sync.v1.json`](../schema/sync.v1.json) | 1.23.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync.v1.json` |
 | `wt sync fixup --json` | [`schema/sync-fixup.v1.json`](../schema/sync-fixup.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-fixup.v1.json` |
 | `wt sync move --json` | [`schema/sync-move.v1.json`](../schema/sync-move.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-move.v1.json` |
 | `wt sync order --json` | [`schema/sync-order.v1.json`](../schema/sync-order.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-order.v1.json` |
 | `wt sync owner --json` | [`schema/sync-owner.v1.json`](../schema/sync-owner.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-owner.v1.json` |
-| `wt sync rebase\|resume\|undo\|steps\|push --json` | [`schema/sync-run.v2.json`](../schema/sync-run.v2.json) | 2.3.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json` |
+| `wt sync rebase\|resume\|undo\|steps\|push --json` | [`schema/sync-run.v2.json`](../schema/sync-run.v2.json) | 2.4.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json` |
 | `wt up --json` | [`schema/up.v1.json`](../schema/up.v1.json) | 1.7.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/up.v1.json` |
 <!-- json-docs:end -->
 
@@ -2052,7 +2052,8 @@ object with `error` set and no worktrees, and the exit code is non-zero.
 | `stack.contextGaps[].lines` | string, matching `^[0-9]+(-[0-9]+)?$` | yes | The lines the hunk changes in the fixup's own file: 13, or 13-15. |
 | `stack.contextGaps[].needs` | string, matching `^[0-9a-f]{40,64}$` | yes | The first commit after the target, in line order, that carries the hunk's context. |
 | `stack.contextGaps[].needsSubject` | string | yes |  |
-| `stack.contextGaps[].message` | string | yes | The line wt prints for it: fixup moved ahead of its context: <path>:<lines> needs <sha> "<subject>", which comes later on the line. |
+| `stack.contextGaps[].message` | string | yes | The line wt prints for it: fixup moved ahead of its context: <path>:<lines> needs <sha> "<subject>", which comes later on the line; for a hunk whose change is context-only: fixup moved ahead of its context: <path>:<lines> takes only its context from <sha> "<subject>", which comes later on the line; the lines it changes are at <target sha> as the line stands. |
+| `stack.contextGaps[].change` | `"context-only"` \| `"needs-later"` \| `"unsure"` | yes | Since 1.23.0: what of the hunk needs is needed for, read from the line's own trees as the fold in place meets them. context-only: the lines the hunk changes are at the target, in place, and only the lines around them come later: a resolution at the stop that keeps the fixup's lines on the target's context holds. needs-later: a line the hunk changes is first added after the target: move the hunk into a fixup of needs. unsure: wt cannot tell, as for a hunk that only adds lines, or whose lines the later commit's file has more than once. |
 | `stack.contextUnchecked` | array of string | yes | Since 1.11.0: for a fold, what of its fixups could not be analysed, one line each: a fixup whose missing context cannot be told apart from another fixup's, because it is in an earlier fixup of the same target that conflicts or in a fixup of another commit that does not fold clean, or the analysis failing as a whole; each such line counts the files and hunks at risk and the later commits that add their context. Empty when every fixup was analysed and for any other look or run. |
 | `stack.push` | object \| null | yes | Since 1.14.0: for a --stack run that pushed (--push, or yes to the question), what came of the push: every moved layer and the line's own branch that had somewhere safe to push, in one atomic push per remote, each over a lease on the commit the run recorded for its remote branch before it moved anything. Null in the look, and for a run that pushed nothing: with --no-push, a no to the question, or nobody to ask. |
 | `stack.push.branches` | array of object | yes | Each branch that was in a push, in this order whatever the remotes: moved layers bottom first, then the line's own branch. A held layer, and a branch with nowhere safe to push, are not in it: layers[] names them (held, noPushReason). |
@@ -2394,7 +2395,8 @@ checked under its lock as the run settles its push:
 | `worktrees[].stack.contextGaps[].lines` | string, matching `^[0-9]+(-[0-9]+)?$` | yes | The lines the hunk changes in the fixup's own file: 13, or 13-15. |
 | `worktrees[].stack.contextGaps[].needs` | string, matching `^[0-9a-f]{40,64}$` | yes | The first commit after the target, in line order, that carries the hunk's context. |
 | `worktrees[].stack.contextGaps[].needsSubject` | string | yes |  |
-| `worktrees[].stack.contextGaps[].message` | string | yes | The line wt prints for it: fixup moved ahead of its context: <path>:<lines> needs <sha> "<subject>", which comes later on the line. |
+| `worktrees[].stack.contextGaps[].message` | string | yes | The line wt prints for it: fixup moved ahead of its context: <path>:<lines> needs <sha> "<subject>", which comes later on the line; for a hunk whose change is context-only: fixup moved ahead of its context: <path>:<lines> takes only its context from <sha> "<subject>", which comes later on the line; the lines it changes are at <target sha> as the line stands. |
+| `worktrees[].stack.contextGaps[].change` | `"context-only"` \| `"needs-later"` \| `"unsure"` | yes | Since 2.4.0: what of the hunk needs is needed for, read from the line's own trees as the fold in place meets them. context-only: the lines the hunk changes are at the target, in place, and only the lines around them come later: a resolution at the stop that keeps the fixup's lines on the target's context holds. needs-later: a line the hunk changes is first added after the target: move the hunk into a fixup of needs. unsure: wt cannot tell, as for a hunk that only adds lines, or whose lines the later commit's file has more than once. |
 | `worktrees[].stack.contextUnchecked` | array of string | yes | Since 1.14.0: for a fold, what of its fixups could not be analysed, one line each: a fixup whose missing context cannot be told apart from another fixup's, because it is in an earlier fixup of the same target that conflicts or in a fixup of another commit that does not fold clean, or the analysis failing as a whole; each such line counts the files and hunks at risk and the later commits that add their context. Empty when every fixup was analysed and for any other look or run. |
 | `worktrees[].stack.push` | object \| null | yes | Since 1.21.0: for a --stack run that pushed (--push, or yes to the question), what came of the push: every moved layer and the line's own branch that had somewhere safe to push, in one atomic push per remote, each over a lease on the commit the run recorded for its remote branch before it moved anything. Null in the look, and for a run that pushed nothing: with --no-push, a no to the question, or nobody to ask. Except, since 2.0.0, when all such a run leaves for later is the line's own branch, which only --push-line publishes: lineLeftOut then says so, and branches is empty in a run that attempted no push. Not so when the push record could not be verified. |
 | `worktrees[].stack.push.lineLeftOut` | string \| null | yes | Since 1.23.0: why the line's own branch is not in branches, when a stack push left it out: pushing it would create its remote branch, and nothing recorded says it should, so it goes only with --push-line (wt sync rebase --stack --push, wt sync push --stack). Null when it was in the push, or has nowhere to push. |
@@ -2670,9 +2672,21 @@ fixups of the same target before it, from its own parent; a file that does not
 merge clean is looked at hunk by hunk. The trees are the line's own, before any
 move onto `--onto`'s ref.
 
-A stop at such a fixup says the same in its plan and output, and suggests
-`wt sync undo <work>` and moving that hunk into a fixup of `needs` (`wt sync fixup <needs>`, or the `git commit` the stop prints for a commit trunk
-already has). A
+Since `sync` 1.23.0 and `sync-run` 2.4.0 each gap has a `change`, read from
+the same trees, as the fold in place meets them: `context-only` when the lines
+the hunk changes are at the target, in place, and only the lines around them
+come later; `needs-later` when a line it changes is first added after the
+target; `unsure` when wt cannot tell. A run that stops at the fixup on another
+tree, as one onto another base may, can find otherwise; the advice says "as
+the line stands".
+
+A stop at such a fixup says the same in its plan and output. For a
+`context-only` hunk it says a resolution that keeps the fixup's lines on the
+target's context holds, and offers the retarget as the other way. For a
+`needs-later` hunk it suggests `wt sync undo <work>` and moving that hunk into
+a fixup of `needs` (`wt sync fixup <needs>`, or the `git commit` the stop
+prints for a commit trunk already has), not a resolution. For an `unsure` one
+it says wt cannot tell whether a resolution holds, and offers both. A
 `wt sync resume` there refuses a resolution that drops lines of the fixup the
 old tip has and no later commit brings (`--allow-dropped` goes on past it): the
 participant is `refused`, with the lines in `reason`.

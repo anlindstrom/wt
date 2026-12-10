@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -143,6 +144,10 @@ func TestFoldNamesTheFixupsAheadOfTheirContext(t *testing.T) {
 	}
 	if want := "  fold: 2 fixups: 2 ahead of their context\n"; !strings.Contains(human.String(), want) {
 		t.Errorf("look: %q not said:\n%s", want, human.String())
+	}
+	// The placement hunk only adds lines, so wt cannot place its change.
+	if !strings.Contains(human.String(), unsureFooter) {
+		t.Errorf("look: %q not said:\n%s", unsureFooter, human.String())
 	}
 	wantFoldSummary(t, synccmdtest.OverviewJSONWith(t, ctx, look).Fold, `"analysis":"done","fixups":2,"appliesAtTarget":0,"aheadOfContext":2,"conflicts":0,"notAnalysed":0`)
 	// Without --autosquash nothing is folded, so nothing is said.
@@ -420,4 +425,193 @@ func TestTheLookSaysWhenItCannotTellTheContext(t *testing.T) {
 	if want := "  fold: which fixups apply could not be analysed: merge-tree: out of cheese\n"; !strings.Contains(human.String(), want) {
 		t.Errorf("look: %q not said:\n%s", want, human.String())
 	}
+}
+
+// The case of #279 end to end: a fixup that updates a call its target
+// changed, one line below a line only a later commit edits. The look, the
+// run's stop and its plan all call the hunk context only and offer the
+// resolution; resolved by keeping the fixup's lines on the target's
+// context, the fold goes on under --each-commit=targets, the check passes
+// at the target, and the line keeps the later commit's edit.
+func TestAFixupWhoseContextAloneComesLaterResolvesAtItsTarget(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	ctx, s, logPath := synccmdtest.SignatureLine(t)
+	main, tmp := ctx.Repo.MainRoot, s.Paths[gittest.SigTmp]
+	target, later := git.ShortID(s.Commits[gittest.SigExtra], 7), git.ShortID(s.Commits[gittest.SigSetupTwo], 7)
+	wantLine := `fixup moved ahead of its context: FooTest.java:4 takes only its context from ` + later +
+		` "test: setup two", which comes later on the line; the lines it changes are at ` + target + ` as the line stands`
+	wantWay := "a resolution holds: keep the fixup's lines on " + target + "'s context (the lines around them as " + target +
+		" has them), git add it, then wt sync resume tmp/sig; or wt sync undo tmp/sig"
+	checkChange := func(what string, st *syncrun.Stack) {
+		t.Helper()
+		if st == nil || len(st.ContextGaps) != 1 || st.ContextGaps[0].Change != "context-only" || st.ContextGaps[0].Message != wantLine {
+			t.Errorf("%s: stack gaps %+v, want FooTest.java:4 context only", what, st)
+		}
+	}
+
+	look := synccmd.SyncOptions{NoFetch: true, Stack: &synccmd.StackLook{Work: gittest.SigTmp, Autosquash: true}}
+	checkChange("look", synccmdtest.OverviewJSONWith(t, ctx, look).Stack)
+	var human bytes.Buffer
+	if err := synccmd.SyncWorktree(ctx, gittest.SigTmp, look, &human); err != nil {
+		t.Fatalf("look: %v\n%s", err, human.String())
+	}
+	for _, want := range []string{wantLine, "a hunk whose changed lines are at the target resolves at the stop with its lines kept"} {
+		if !strings.Contains(human.String(), want) {
+			t.Errorf("look: %q not said:\n%s", want, human.String())
+		}
+	}
+
+	opts := runAt(600, &synccmd.StackOptions{Autosquash: true})
+	opts.EachCommit = "targets"
+	res, out, err := synccmdtest.StackRun(t, ctx, gittest.SigTmp, opts)
+	if err == nil || !strings.Contains(err.Error(), "needs you") {
+		t.Fatalf("run: err %v, want the fixup handed over\n%s", err, out)
+	}
+	checkChange("run", synccmdtest.Participant(t, res, gittest.SigTmp).Stack)
+	stop := strings.Index(out, "stop ")
+	if after := out[max(stop, 0):]; stop < 0 || !strings.Contains(after, wantLine) || !strings.Contains(after, wantWay) {
+		t.Errorf("run: the stop does not say the hunk is context only and how to keep it:\n%s", out)
+	}
+	gitDir, err := wtsync.GitDir(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := os.ReadFile(wtsync.PlanPath(gitDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(plan), wantLine) || !strings.Contains(string(plan), wantWay) || strings.Contains(string(plan), "not a resolution") {
+		t.Errorf("plan does not offer the resolution:\n%s", plan)
+	}
+
+	// The resolution the stop offers: the fixup's calls on the target's setup.
+	res = resumeSignature(t, ctx, tmp, noResumeAgents())
+	if p := synccmdtest.Participant(t, res, gittest.SigTmp); p.Result != syncrun.ResultRebased || p.EachCommit != "targets" {
+		t.Fatalf("resume: %+v", p)
+	}
+	if checked, _ := os.ReadFile(logPath); !strings.Contains(string(checked), gittest.SigExtra+"\n") {
+		t.Errorf("the check did not pass at the target; it passed at:\n%s", checked)
+	}
+	if got := testkit.GitOut(t, main, "show", "l1:FooTest.java"); got+"\n" != gittest.FooTest("1", "make(x, extra)", false) {
+		t.Errorf("l1's FooTest.java is\n%s", got)
+	}
+	line := testkit.GitOut(t, main, "rev-parse", gittest.SigTmp)
+	if testkit.GitOut(t, main, "rev-parse", line+"^{tree}") != testkit.GitOut(t, main, "rev-parse", s.Tips[gittest.SigTmp]+"^{tree}") {
+		t.Error("the fold changed the line's content: the later commit's setup(1, 2) is lost")
+	}
+}
+
+// unsureFooter is what a look adds under hunks it cannot tell apart.
+const unsureFooter = "wt cannot tell, for some hunk, whether a resolution holds: one that keeps the fixup's lines on its target's context may"
+
+// A fixup whose hunk only adds a line, below a line a later commit edits:
+// wt cannot tell what of it that commit is needed for, and the look, the
+// run's stop and its plan all say so without calling a resolution none.
+func TestAStopAtAHunkWtCannotPlaceSaysAResolutionMayHold(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	ctx, s, _ := synccmdtest.SignatureLine(t)
+	tmp := s.Paths[gittest.SigTmp]
+	added := strings.Replace(gittest.FooTest("1, 2", "make(x)", false), "setup(1, 2);\n", "setup(1, 2);\n    log();\n", 1)
+	gittest.WriteFile(t, filepath.Join(tmp, "FooTest.java"), added)
+	testkit.GitIn(t, tmp, "commit", "-q", "-a", "--amend", "--no-edit", "--no-verify")
+
+	look := synccmd.SyncOptions{NoFetch: true, Stack: &synccmd.StackLook{Work: gittest.SigTmp, Autosquash: true}}
+	var human bytes.Buffer
+	if err := synccmd.SyncWorktree(ctx, gittest.SigTmp, look, &human); err != nil {
+		t.Fatalf("look: %v\n%s", err, human.String())
+	}
+	if !strings.Contains(human.String(), unsureFooter) {
+		t.Errorf("look: %q not said:\n%s", unsureFooter, human.String())
+	}
+	res, out, err := synccmdtest.StackRun(t, ctx, gittest.SigTmp, runAt(610, &synccmd.StackOptions{Autosquash: true}))
+	if err == nil || !strings.Contains(err.Error(), "needs you") {
+		t.Fatalf("run: err %v, want the fixup handed over\n%s", err, out)
+	}
+	if st := synccmdtest.Participant(t, res, gittest.SigTmp).Stack; st == nil || len(st.ContextGaps) != 1 || st.ContextGaps[0].Change != "unsure" {
+		t.Errorf("run: stack %+v, want one unsure gap", st)
+	}
+	gitDir, err := wtsync.GitDir(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := os.ReadFile(wtsync.PlanPath(gitDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hedge := "wt cannot tell whether a resolution holds: one that keeps the fixup's lines on " +
+		git.ShortID(s.Commits[gittest.SigExtra], 7) + "'s context may"
+	for what, said := range map[string]string{"the stop": out[max(strings.Index(out, "stop "), 0):], "the plan": string(plan)} {
+		if !strings.Contains(said, hedge) || strings.Contains(said, "not a resolution") {
+			t.Errorf("%s does not hedge:\n%s", what, said)
+		}
+	}
+}
+
+// A run an older wt handed over saved its gaps with no change on them: the
+// resume that finishes it reports them as unsure, never as one kind.
+func TestResumeReadsAGapSavedWithoutAChangeAsUnsure(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	ctx, s, _ := synccmdtest.SignatureLine(t)
+	tmp := s.Paths[gittest.SigTmp]
+	if _, out, err := synccmdtest.StackRun(t, ctx, gittest.SigTmp, runAt(620, &synccmd.StackOptions{Autosquash: true})); err == nil || !strings.Contains(err.Error(), "needs you") {
+		t.Fatalf("run: err %v, want the fixup handed over\n%s", err, out)
+	}
+	gitDir, err := wtsync.GitDir(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := filepath.Glob(filepath.Join(ctx.Repo.MainRoot, ".git", "wt-sync-stack", "*.json"))
+	if err != nil || len(records) != 1 {
+		t.Fatalf("records %v, %v", records, err)
+	}
+	change := regexp.MustCompile(`,\s*"change":\s*"context-only"`)
+	for _, path := range append(records, wtsync.StatePath(gitDir)) {
+		saved, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !change.Match(saved) {
+			t.Fatalf("%s saved no change:\n%s", path, saved)
+		}
+		gittest.WriteFile(t, path, string(change.ReplaceAll(saved, nil)))
+	}
+	res := resumeSignature(t, ctx, tmp, noResumeAgents())
+	st := synccmdtest.Participant(t, res, gittest.SigTmp).Stack
+	if st == nil || len(st.ContextGaps) != 1 || st.ContextGaps[0].Change != "unsure" {
+		t.Errorf("resume: stack %+v, want one unsure gap", st)
+	}
+}
+
+// resumeSignature resolves each stop of a SignatureLine's fold, first as the
+// fixup's calls on its target's context, and resumes until it finishes.
+func resumeSignature(t *testing.T, ctx *kit.Context, tmp string, opts ResumeOptions) syncrun.RunResult {
+	t.Helper()
+	opts.Push = syncrun.PushNever
+	resolution := gittest.FooTest("1", "make(x, extra)", false)
+	var res syncrun.RunResult
+	var err error
+	for range 3 {
+		gittest.WriteFile(t, filepath.Join(tmp, "FooTest.java"), resolution)
+		testkit.GitIn(t, tmp, "add", "FooTest.java")
+		res, err = syncResumeJSON(t, ctx, gittest.SigTmp, opts)
+		if err == nil || !strings.Contains(err.Error(), "needs you") {
+			break
+		}
+		// The later commit's edit, replayed onto the fixup's calls: an
+		// ordinary conflict, resolved with both.
+		resolution = gittest.FooTest("1, 2", "make(x, extra)", false)
+	}
+	if err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	return res
 }

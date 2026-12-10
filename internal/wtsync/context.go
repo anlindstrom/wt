@@ -39,6 +39,33 @@ type ContextGap struct {
 	// ByGit is the command that makes a fixup of Needs where wt sync fixup
 	// does not take it (OfferByGit), "" elsewhere. Not in --json.
 	ByGit string `json:"byGit,omitempty"`
+	// Change is what of the hunk Needs is needed for, as the line stands
+	// (classifyGap); "" in a record an older wt wrote, which reads as
+	// GapUnsure.
+	Change GapChange `json:"change,omitempty"`
+}
+
+// GapChange is what of a gap's hunk the commit it needs is needed for.
+type GapChange string
+
+const (
+	// GapContextOnly means the lines the hunk changes are at its target, in
+	// place: only the lines around them come later. A resolution that keeps
+	// the fixup's lines on the target's context holds.
+	GapContextOnly GapChange = "context-only"
+	// GapNeedsLater means a line the hunk changes is first added after the
+	// target: the hunk cannot be kept at the target.
+	GapNeedsLater GapChange = "needs-later"
+	// GapUnsure means wt cannot tell which.
+	GapUnsure GapChange = "unsure"
+)
+
+// Kind is g's Change, GapUnsure where none was recorded.
+func (g ContextGap) Kind() GapChange {
+	if g.Change == "" {
+		return GapUnsure
+	}
+	return g.Change
 }
 
 // Command is what commits the staged changes as a fixup of Needs.
@@ -101,18 +128,35 @@ func OfferByGit(dir string, commits []string, trunk string, gaps []ContextGap) {
 
 // Line is what a person is told about the gap.
 func (g ContextGap) Line() string {
+	if g.Kind() == GapContextOnly {
+		return fmt.Sprintf("fixup moved ahead of its context: %s:%s takes only its context from %s %q, which comes later on the line; the lines it changes are at %s as the line stands",
+			g.Path, g.Lines, git.ShortID(g.Needs, 7), oneLinePlan(g.NeedsSubject), git.ShortID(g.Target, 7))
+	}
 	return fmt.Sprintf("fixup moved ahead of its context: %s:%s needs %s %q, which comes later on the line",
 		g.Path, g.Lines, git.ShortID(g.Needs, 7), oneLinePlan(g.NeedsSubject))
 }
 
-// Retarget is the way out of a stop at the gap: not a resolution. It names
-// no commit to retarget to when Needs is in doubt.
+// Retarget is the way out of a stop at the gap: a resolution that keeps the
+// hunk where its changed lines are at the target, else undo and a retarget,
+// which names no commit when Needs is in doubt.
 func (g ContextGap) Retarget(work string) string {
-	if g.Doubt != "" {
-		return fmt.Sprintf("not a resolution: wt sync undo %s puts everything back; no retarget is offered: %s", work, g.Doubt)
+	target := git.ShortID(g.Target, 7)
+	undo := fmt.Sprintf("wt sync undo %s puts everything back; no retarget is offered: %s", work, g.Doubt)
+	if g.Doubt == "" {
+		undo = fmt.Sprintf("wt sync undo %s, then move that hunk of %s into a fixup of %s (stage it, then %s) and run again",
+			work, git.ShortID(g.Fixup, 7), git.ShortID(g.Needs, 7), g.Command())
 	}
-	return fmt.Sprintf("not a resolution: wt sync undo %s, then move that hunk of %s into a fixup of %s (stage it, then %s) and run again",
-		work, git.ShortID(g.Fixup, 7), git.ShortID(g.Needs, 7), g.Command())
+	switch g.Kind() {
+	case GapContextOnly:
+		if g.Doubt == "" {
+			undo += ", which leaves " + target + " without it"
+		}
+		return fmt.Sprintf("a resolution holds: keep the fixup's lines on %s's context (the lines around them as %s has them), git add it, then wt sync resume %s; or %s",
+			target, target, work, undo)
+	case GapUnsure:
+		return fmt.Sprintf("wt cannot tell whether a resolution holds: one that keeps the fixup's lines on %s's context may; or %s", target, undo)
+	}
+	return "not a resolution: " + undo
 }
 
 // GapsAt is the gaps of the fold commit c, matched by id or by a prefix of
@@ -313,6 +357,14 @@ func analyseFixups(dir string, commits []string, targets FoldTargets, cfg *Confi
 				return none, run, err
 			}
 			whole = w
+			// The stop's tree is the one the fixup meets: a hunk it reads
+			// otherwise than the line's trees is unsure.
+			for n, g := range line.gaps {
+				h := line.hunks[n]
+				if classifyGap(dir, blobs, run.tree, all[h.first].sha+"^{tree}", g.Path, h) != g.Change {
+					line.gaps[n].Change = GapUnsure
+				}
+			}
 			for n, g := range more {
 				if !slices.ContainsFunc(line.gaps, func(have ContextGap) bool { return have.Path == g.Path && have.Lines == g.Lines }) {
 					line.gaps, line.hunks = append(line.gaps, g), append(line.hunks, hunks[n])
@@ -391,8 +443,43 @@ type lineFixup struct {
 // gapHunk is the lines a gap's hunk needs, and the first commit of the line
 // after the target whose tree has them.
 type gapHunk struct {
-	before []string
-	first  int
+	before  []string
+	removed []bool
+	first   int
+}
+
+// classifyGap is what of hunk h of path the later commit is needed for, the
+// hunk lacking its context in the tree onto and having it in the tree in.
+// The hunk's lines are found in in's file, once; git's diff of the file from
+// onto to in then says of each line the hunk removes whether in has it as
+// onto has it, in place, or adds it: removed lines all in place make the hunk
+// context only, one added makes it need the later commit. A hunk that
+// removes nothing, lines found more than once or not at all, or a diff that
+// cannot be read or is binary are unsure.
+func classifyGap(dir string, blobs blobCache, onto, in, path string, h gapHunk) GapChange {
+	if !slices.Contains(h.removed, true) {
+		return GapUnsure
+	}
+	f, err := blobs.file(in, path)
+	if err != nil || f == nil {
+		return GapUnsure
+	}
+	lines := strings.Split(*f, "\n")
+	at := indexRun(lines, h.before)
+	if at < 0 || indexRun(lines[at+1:], h.before) >= 0 {
+		return GapUnsure
+	}
+	diff, err := diffContext(dir, onto, in, path, 0)
+	if err != nil || diff.binary {
+		return GapUnsure
+	}
+	for k, removed := range h.removed {
+		n := at + k + 1
+		if removed && slices.ContainsFunc(diff.hunks, func(d diffHunk) bool { return n >= d.newStart && n < d.newStart+d.newLen }) {
+			return GapNeedsLater
+		}
+	}
+	return GapContextOnly
 }
 
 // lineGaps is, per fixup, what lacks its context behind its target. Each
@@ -542,9 +629,11 @@ func lineGaps(dir string, blobs blobCache, all []lineCommit, targetOf map[int]in
 						}
 					}
 					atRiskLater[needs] = true
+					gh := gapHunk{before: h.before, removed: h.removed, first: k}
 					mine = append(mine, ContextGap{Fixup: e.sha, FixupSubject: e.subject, Target: all[j].sha, TargetSubject: all[j].subject,
-						Path: c.Path, Lines: h.lines(), Needs: all[needs].sha, NeedsSubject: all[needs].subject})
-					read = append(read, gapHunk{before: h.before, first: k})
+						Path: c.Path, Lines: h.lines(), Needs: all[needs].sha, NeedsSubject: all[needs].subject,
+						Change: classifyGap(dir, blobs, cur, later.sha+"^{tree}", c.Path, gh)})
+					read = append(read, gh)
 					break
 				}
 			}
@@ -921,9 +1010,11 @@ func stopGaps(dir string, blobs blobCache, all []lineCommit, j, i int, tree stri
 					return nil, nil, whole, err
 				}
 				if has {
+					gh := gapHunk{before: h.before, removed: h.removed, first: k}
 					gaps = append(gaps, ContextGap{Fixup: all[i].sha, FixupSubject: all[i].subject, Target: all[j].sha, TargetSubject: all[j].subject,
-						Path: path, Lines: h.lines(), Needs: all[k].sha, NeedsSubject: all[k].subject})
-					read = append(read, gapHunk{before: h.before, first: k})
+						Path: path, Lines: h.lines(), Needs: all[k].sha, NeedsSubject: all[k].subject,
+						Change: classifyGap(dir, blobs, tree, all[k].sha+"^{tree}", path, gh)})
+					read = append(read, gh)
 					break
 				}
 			}
@@ -1232,7 +1323,9 @@ func foldMatches(dir string, earlier []lineCommit, name string, index map[string
 // the fixup's own file it adds, or where it removes, for a person to find it.
 type hunk struct {
 	before, added []string
-	first, end    int
+	// removed is, for each line of before, whether the hunk removes it.
+	removed    []bool
+	first, end int
 }
 
 func (h hunk) lines() string {
@@ -1275,10 +1368,10 @@ func parseHunks(diff string) []hunk {
 		}
 		switch l[0] {
 		case ' ':
-			h.before = append(h.before, l[1:])
+			h.before, h.removed = append(h.before, l[1:]), append(h.removed, false)
 			newLine++
 		case '-':
-			h.before = append(h.before, l[1:])
+			h.before, h.removed = append(h.before, l[1:]), append(h.removed, true)
 			if h.first == 0 {
 				h.first, h.end = newLine, newLine
 			}

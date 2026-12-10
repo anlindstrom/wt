@@ -286,8 +286,11 @@ func newSyncRebaseCmd() *cobra.Command {
 			"later commit that carries the context (fixup moved ahead of its context:\n" +
 			"<path>:<lines> needs <sha> \"<subject>\", which comes later on the line),\n" +
 			"and goes ahead; wt sync <work> --stack --autosquash says the same and\n" +
-			"moves nothing. A stop there says so and suggests undo and retargeting the\n" +
-			"hunk; wt sync resume refuses a resolution that drops it.\n\n" +
+			"moves nothing. A hunk whose changed lines are at the target, with only\n" +
+			"its context later, says so (takes only its context from <sha>): a stop\n" +
+			"there resolves with the fixup's lines kept on the target's context. For\n" +
+			"a hunk that changes a line a later commit adds, a stop suggests undo and\n" +
+			"retargeting the hunk; wt sync resume refuses a resolution that drops it.\n\n" +
 			"A move! commit (wt sync move --help) moves part of one commit, whole\n" +
 			"paths or hunks, into an earlier one in the same fold: the part is applied\n" +
 			"at the target after its own fixups, the later commit keeps only the rest,\n" +

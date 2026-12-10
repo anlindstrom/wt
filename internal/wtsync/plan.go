@@ -613,14 +613,19 @@ func RenderPlan(in PlanInput) (string, error) {
 	}
 
 	if gaps := in.Handover.Context; len(gaps) > 0 {
-		way := "undo and retarget, "
-		if !slices.ContainsFunc(gaps, func(g ContextGap) bool { return g.Doubt == "" }) {
-			way = ""
+		// The section's heading holds for every hunk under it; a stop with
+		// a hunk a resolution may keep leaves the way out to each hunk.
+		heading, why := "see each hunk", "Each hunk below says whether a resolution here can keep it."
+		if !slices.ContainsFunc(gaps, func(g ContextGap) bool { return g.Kind() != GapNeedsLater }) {
+			heading, why = "undo and retarget, not a resolution", "A resolution here has nowhere to put those hunks."
+			if !slices.ContainsFunc(gaps, func(g ContextGap) bool { return g.Doubt == "" }) {
+				heading = "not a resolution"
+			}
 		}
-		fmt.Fprintf(&b, "\n## a fixup moved ahead of its context — %snot a resolution\n", way)
+		fmt.Fprintf(&b, "\n## a fixup moved ahead of its context — %s\n", heading)
 		fmt.Fprintf(&b, "%s %q was written above the commits that add what it changes, and the fold puts it\n",
 			git.ShortID(gaps[0].Fixup, 7), oneLinePlan(gaps[0].FixupSubject))
-		fmt.Fprintf(&b, "right behind %s %q. A resolution here has nowhere to put those hunks.\n", git.ShortID(gaps[0].Target, 7), oneLinePlan(gaps[0].TargetSubject))
+		fmt.Fprintf(&b, "right behind %s %q. %s\n", git.ShortID(gaps[0].Target, 7), oneLinePlan(gaps[0].TargetSubject), why)
 		for _, g := range gaps {
 			fmt.Fprintf(&b, "%s\n    %s\n", g.Line(), g.Retarget(in.Work))
 		}
