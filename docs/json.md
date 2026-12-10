@@ -2574,6 +2574,15 @@ A moved layer has a safety ref and a result ref under the run's epoch, so
 `wt sync undo <line>` puts it back with the line; a held one has none and is no
 part of that undo.
 
+A line a `--stack` run does not take is refused before its worktree is
+assessed: the run is `refused` with `error` saying why, the worktree is
+`notRun` and its `stack` and `fold` are null. That is a line with no layer, a
+declaration that refuses the fold, a reorder the run cannot make and, since
+`sync-run` 2.8.0, a fold's fixup whose target it cannot take or a `move!` commit
+it cannot take. Before 2.8.0 a line with layers was refused for those two by the
+rebase: the worktree was `restored` with the refusal as its `reason`, under a
+`stack` and a `fold`, and `error` was null.
+
 #### `push` — a stack's push
 
 Since `sync` 1.14.0 and `sync-run` 1.21.0. A `--stack` run that pushes (`--push`,
@@ -3761,4 +3770,4 @@ change made it.
 | `remove-plan` 1.8.0, `remove` 1.8.0 | the problem code `staleRoutesUnknown`: for a branch that is kept, a push setting git could not read is no longer taken as one that is absent |
 | `sweep-plan` 1.9.0 | the `kept` code `notStarted`: a worktree on a branch nothing was committed on is no longer removed by `wt sweep` as merged; it is an `inUse` item |
 | `sync` 1.24.0 | `fold.mayRepoint` also names a layer below every fold target where the last run left a step owed that can commit or fold, and the layers above it up to the lowest target; they were in `fold.unchanged`, though the run can move them |
-| `sync` 1.25.0, `sync-run` 2.8.0 | `locked` among the `state` values of a layer and of a side branch: another run's live lock is on its worktree, and a run holds it. The look of a fold lists such a layer in `fold.held`, where it listed it in `fold.repointed` |
+| `sync` 1.25.0, `sync-run` 2.8.0 | `locked` among the `state` values of a layer and of a side branch: another run's live lock is on its worktree, and a run holds it. The look of a fold lists such a layer in `fold.held`, where it listed it in `fold.repointed`. With no new field in `sync-run`: a fold of a line with layers that is refused for a fixup's target or a `move!` commit is `refused` with `error` set, its worktree `notRun` and its [`stack`](#stack--a-stack-held-on-one-line) null, as a line with no layer already was; the worktree was `restored` with the refusal as its `reason` |

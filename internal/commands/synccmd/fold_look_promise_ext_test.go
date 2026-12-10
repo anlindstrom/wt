@@ -9,6 +9,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
+	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/gittest"
 )
@@ -195,7 +196,8 @@ func refusedBehindOwnRemote(t *testing.T, behindTrunk bool) {
 }
 
 // A fixup whose name finds no commit refuses the whole fold: the look says
-// so, with the run's reason, and lists no fold it will not make.
+// so, with the run's reason, and lists no fold it will not make. The run is
+// refused before it reads the stack, as docs/json.md says of its --json.
 func TestFoldLookRefusesAnUnresolvedFixup(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
@@ -214,9 +216,13 @@ func TestFoldLookRefusesAnUnresolvedFixup(t *testing.T) {
 	}
 	opts := synccmdtest.NoAgents()
 	opts.Stack = &synccmd.StackOptions{Autosquash: true}
-	_, human, err := synccmdtest.StackRun(t, ctx, "tmp/low", opts)
+	res, human, err := synccmdtest.StackRun(t, ctx, "tmp/low", opts)
 	if err == nil || !strings.Contains(err.Error()+human, "names no commit earlier on the line") {
 		t.Fatalf("the run was not refused for it: %v\n%s", err, human)
+	}
+	p := synccmdtest.Participant(t, res, "tmp/low")
+	if res.Outcome != "refused" || res.Error == nil || *res.Error != err.Error() || p.Result != syncrun.ResultNotRun || p.Reason != nil || p.Stack != nil || p.Fold != nil {
+		t.Errorf("outcome %s, error %v, the worktree %s (%v) with stack %v and fold %v; want refused with the error, notRun and neither", res.Outcome, res.Error, p.Result, p.Reason, p.Stack, p.Fold)
 	}
 	if testkit.GitOut(t, main, "rev-parse", "tmp/low") != old {
 		t.Error("a refused run moved the line")

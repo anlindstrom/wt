@@ -50,11 +50,13 @@
 //     line replayed there without the moves, which TreeGuard holds it to again.
 //   - movelines.go: LineRange, the hunks of a source's change a Move-Lines
 //     range takes and what the source keeps.
+//   - fold_plan.go: PlanFold, what a line refuses a fold for, in the order a
+//     look and a run both say it.
 //
 // Used from outside: AssessOwn, AssessTo, Assessment, Target,
 // FileOutcome, KeyGroup, KeyCounts, LandingList, Dropped, ReplayPlan,
 // AnalyseFixups, GapsAt, BehindAhead, PlanMoves, PlanMovesOnto, HasMoves, PartMove, MoveName, LineRange,
-// ParseLineRange, MoveWhat.
+// ParseLineRange, MoveWhat, PlanFold, FoldPlan.
 //
 // # 3. Rebase driver
 //

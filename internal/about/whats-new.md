@@ -11,6 +11,15 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 22:00 — the look and the run name the same reason when two refuse a fold
+
+A fold with a fixup that names no commit and a step whose docker is down was refused for the fixup by the
+look and for docker by the run, and the text and `--json` looks disagreed when a lock was in it too. Now all
+three say what the line holds first (a reorder, a fixup, a `move!` commit), then the worktree's state, then
+another run's lock, then a need that does not answer. A run refuses a bad fixup or a locked worktree before it
+probes anything; in `--json` a run refused for its fixups or `move!` commits now has `error` set and its
+worktree `notRun`, where the worktree was `restored` (`sync-run` 2.8.0).
+
 ## 2026-12-10 21:50 — the look sees another run's lock on a layer's worktree
 
 A layer or side branch whose worktree another run has locked is held by a run. `wt sync <work> --stack` now

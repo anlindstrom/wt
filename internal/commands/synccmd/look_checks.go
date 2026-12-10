@@ -146,11 +146,16 @@ func replayChecks(w, progress io.Writer, path, trunkSHA string, cfg *wtsync.Conf
 // lockedOut is why a run refuses the worktree at path for the lock another
 // run holds on it, in the run's words; "" when none does.
 func lockedOut(path string) (string, error) {
+	return lockedOutAt(path, time.Now())
+}
+
+// lockedOutAt is lockedOut by the clock of a run, now.
+func lockedOutAt(path string, now time.Time) (string, error) {
 	gitDir, err := wtsync.GitDir(path)
 	if err != nil {
 		return "", err
 	}
-	if err := wtsync.Held(gitDir, time.Now()); err != nil {
+	if err := wtsync.Held(gitDir, now); err != nil {
 		var held *wtsync.LockHeld
 		if !errors.As(err, &held) {
 			return "", err

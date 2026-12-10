@@ -7,15 +7,6 @@ import (
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
-// layerlessFoldRefusal is why fold, of a line with no layer, was already
-// refused from the line alone; "" otherwise.
-func layerlessFoldRefusal(s *syncrun.Stack, fold *FoldLook) string {
-	if s == nil || len(s.Layers) > 0 || fold == nil || fold.Refusal == nil {
-		return ""
-	}
-	return *fold.Refusal
-}
-
 // layerlessRefusal is why an --autosquash fold does not take line, one with
 // no layer branch, checked out at dir as work; "" when it does, or when the
 // line has a layer. Without needsMarker what is asked about is a fixup still
