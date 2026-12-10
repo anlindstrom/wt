@@ -17,7 +17,8 @@ import (
 
 // The look at a fold names the move! commit, what it moves from where, and
 // that the run needs --each-commit=targets; --json says the same, as a fold
-// of kind move. Every layer from the target up is re-pointed.
+// of kind move. Every layer from the target up is re-pointed, and the run
+// moves exactly those.
 func TestMoveLookNamesTheMove(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
@@ -50,6 +51,17 @@ func TestMoveLookNamesTheMove(t *testing.T) {
 	}
 	if strings.Join(f.Repointed, " ") != "l1 l2 l3" || len(f.Unchanged) != 0 {
 		t.Errorf("repointed %q unchanged %q", f.Repointed, f.Unchanged)
+	}
+	before := tipsOf(t, main, s.Layers...)
+	run := foldRun()
+	run.EachCommit = wtsync.EachTargets
+	if _, human, err := synccmdtest.StackRun(t, ctx, gittest.MoveTmp, run); err != nil {
+		t.Fatalf("%v\n%s", err, human)
+	}
+	for b, tip := range tipsOf(t, main, s.Layers...) {
+		if moved := tip != before[b]; moved != slices.Contains(f.Repointed, b) {
+			t.Errorf("%s moved: %v, the look said %v", b, moved, slices.Contains(f.Repointed, b))
+		}
 	}
 }
 
