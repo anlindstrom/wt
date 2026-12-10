@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-10 20:00 — a held layer says when its pin was left behind
+
+A `--stack` run that holds a layer drops the pin it wrote for it. When git would not delete that pin,
+the layer's reason now names the refs to delete. Before, nothing said so, and a later `wt sync undo`
+took the layer for one the run had moved.
+
 ## 2026-12-10 19:40 — a run refuses a branch that moved after it was assessed
 
 `wt sync rebase`, `wt up` and `wt sync` refuse a branch that got a commit between the row the run

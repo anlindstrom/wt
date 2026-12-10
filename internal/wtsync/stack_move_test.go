@@ -200,6 +200,39 @@ func TestMoveLayersGuardsACheckedOutLayerOnItsOldTip(t *testing.T) {
 	}
 }
 
+// A pin that cannot be dropped for a layer the run did not move is named in
+// why the layer is held: left unsaid, wt sync undo would take the layer for
+// one the run moved.
+func TestMoveLayersNamesThePinItCouldNotDropForAHeldLayer(t *testing.T) {
+	t.Parallel()
+	s := stackLine(t, stackYAML)
+	rec, tips := rebasedLine(t, s, 36)
+	// git refuses to delete s1's safety ref.
+	gittest.WriteExecutable(t, filepath.Join(s.Dir, ".git", "hooks", "reference-transaction"), `#!/bin/sh
+[ "$1" = prepared ] || exit 0
+while read -r old new ref; do
+	case "$new $ref" in
+	"0000000000000000000000000000000000000000 refs/wt-sync/s1/"*) exit 1 ;;
+	esac
+done
+exit 0
+`)
+	opts := moveOpts(t)
+	s1 := s.Paths["s1"]
+	opts.Between = func(stage string, m LayerMove) error {
+		if stage == StageBeforeMove && m.Branch == "s1" {
+			gitIn(t, s1, "commit", "-q", "--allow-empty", "-m", "late")
+		}
+		return nil
+	}
+	if err := MoveLayers(s.Dir, rec, tips, opts); err != nil {
+		t.Fatal(err)
+	}
+	if m := movesOf(rec)["s1"]; m.Result != MoveHeld || !strings.Contains(m.Held, "refs/wt-sync/s1/36") {
+		t.Errorf("s1 %+v, want held, naming the pin left behind", m)
+	}
+}
+
 // A branch checked out elsewhere while its ref was being moved is put back
 // and held, and keeps no pins.
 func TestMoveLayersPutsBackALayerCheckedOutDuringItsMove(t *testing.T) {

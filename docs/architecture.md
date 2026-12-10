@@ -403,7 +403,8 @@ wt's job is to move branches without losing anything. Every change keeps these:
   `refs/wt-quarantine/`. A branch wt deletes or rewrites is pinned first. A run
   drops a safety ref by itself only for a move that did not stand: a rebase
   put back, or a layer move that was refused or failed and was rolled back to
-  its old tip (`unpin`). That includes a branch someone else moved meanwhile:
+  its old tip (`holdUnpinned`, which names in the layer's reason a pin it
+  could not drop). That includes a branch someone else moved meanwhile:
   it then has no pin from this run and is held. Otherwise the pins go when
   you run `wt refs purge`, `wt purge` or `wt sync doctor --prune`, or
   `wt sweep` once a quarantine folder is gone.

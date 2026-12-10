@@ -543,8 +543,7 @@ func moveLayer(mainRoot string, epoch int64, m *LayerMove, opts MoveOptions, sav
 	// nothing is rewound. The worktree, clean and on the branch, then
 	// follows from the old tree to the new one.
 	if _, err := gitEnv(mainRoot, nil, nil, "update-ref", "-m", "wt sync rebase --stack", "refs/heads/"+m.Branch, m.New, m.Old); err != nil {
-		unpin(mainRoot, epoch, m)
-		hold(m, "it moved during the run: update-ref refused to move it from its old tip")
+		holdUnpinned(mainRoot, epoch, m, "it moved during the run: update-ref refused to move it from its old tip")
 		return nil
 	}
 	if err := opts.between(StageAfterRef, *m); err != nil {
@@ -555,8 +554,7 @@ func moveLayer(mainRoot string, epoch int64, m *LayerMove, opts MoveOptions, sav
 		if _, perr := gitEnv(mainRoot, nil, nil, "update-ref", "refs/heads/"+m.Branch, m.Old, m.New); perr != nil {
 			return recovery(m, why+"; the branch is at its new tip over the old files and could not be put back ("+strings.TrimSpace(perr.Error())+"): look at "+m.Path)
 		}
-		unpin(mainRoot, epoch, m)
-		hold(m, why)
+		holdUnpinned(mainRoot, epoch, m, why)
 		return nil
 	}
 	if err := opts.between(StageAfterFiles, *m); err != nil {
@@ -586,8 +584,7 @@ func moveRef(mainRoot string, epoch int64, m *LayerMove, opts MoveOptions, save 
 		return nil
 	}
 	if _, err := gitEnv(mainRoot, nil, nil, "update-ref", "-m", "wt sync rebase --stack", "refs/heads/"+m.Branch, m.New, m.Old); err != nil {
-		unpin(mainRoot, epoch, m)
-		hold(m, "update-ref refused: "+strings.TrimSpace(err.Error()))
+		holdUnpinned(mainRoot, epoch, m, "update-ref refused: "+strings.TrimSpace(err.Error()))
 		return nil
 	}
 	if err := opts.between(StageAfterRef, *m); err != nil {
@@ -619,9 +616,8 @@ func moveRef(mainRoot string, epoch int64, m *LayerMove, opts MoveOptions, save 
 	if _, err := gitEnv(mainRoot, nil, nil, "update-ref", "refs/heads/"+m.Branch, m.Old, m.New); err != nil {
 		return recovery(m, why+", and it could not be put back ("+strings.TrimSpace(err.Error())+"); wt sync undo puts it back")
 	}
-	unpin(mainRoot, epoch, m)
 	m.How = MoveByRef
-	hold(m, why)
+	holdUnpinned(mainRoot, epoch, m, why)
 	return nil
 }
 
@@ -631,8 +627,7 @@ func moveRef(mainRoot string, epoch int64, m *LayerMove, opts MoveOptions, save 
 func markMoving(mainRoot string, epoch int64, m *LayerMove, save func() error) bool {
 	m.Result = MoveMoving
 	if err := save(); err != nil {
-		unpin(mainRoot, epoch, m)
-		hold(m, "the record could not be written: "+err.Error())
+		holdUnpinned(mainRoot, epoch, m, "the record could not be written: "+err.Error())
 		return false
 	}
 	return true
@@ -656,9 +651,16 @@ func (o MoveOptions) between(stage string, m LayerMove) error {
 	return nil
 }
 
-// unpin drops the refs a move wrote before it failed: the branch never moved.
-func unpin(mainRoot string, epoch int64, m *LayerMove) {
-	_ = DeleteSafety(mainRoot, Safety{Branch: m.Branch, Epoch: epoch, Ref: SafetyRef(m.Branch, epoch), Tip: m.Old})
+// holdUnpinned holds m, whose branch never moved or was put back, and drops
+// the refs its move wrote. Pins that cannot be dropped are named in why it is
+// held: with them, wt sync undo takes the layer for one the run moved.
+func holdUnpinned(mainRoot string, epoch int64, m *LayerMove, why string) {
+	s := Safety{Branch: m.Branch, Epoch: epoch, Ref: SafetyRef(m.Branch, epoch), Tip: m.Old}
+	if err := DeleteSafety(mainRoot, s); err != nil {
+		why += fmt.Sprintf("; its pins were not removed (%s): delete %s and %s, or wt sync undo takes this layer for one the run moved",
+			strings.TrimSpace(err.Error()), s.Ref, resultRef(m.Branch, epoch))
+	}
+	hold(m, why)
 }
 
 func hold(m *LayerMove, why string) {
