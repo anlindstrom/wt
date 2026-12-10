@@ -371,3 +371,23 @@ func TestUnsignedConfigAppendsToTheConfigStack(t *testing.T) {
 		t.Fatalf("empty stack %q", got)
 	}
 }
+
+// A command started once a signal handler has bounded its cleanup runs under
+// CleanupTimeout, whatever deadline its caller named.
+func TestBoundCleanupCutsOffACommandStartedAfterIt(t *testing.T) {
+	was := CleanupTimeout
+	CleanupTimeout = 100 * time.Millisecond
+	BoundCleanup()
+	t.Cleanup(func() {
+		CleanupTimeout = was
+		cleanupBound.Store(false)
+	})
+	if timedOut, _, _ := RunBounded(0, exec.Command("sleep", "30")); !timedOut {
+		t.Error("a command with no deadline of its own ran to its end")
+	}
+	_, err := Exec(Opts{Dir: t.TempDir()}, "-c", "alias.wait=!sleep 30", "wait")
+	var gerr *Error
+	if !errors.As(err, &gerr) || !gerr.TimedOut || gerr.Timeout != CleanupTimeout {
+		t.Errorf("a git under GitTimeout: %v, want it cut off after %s", err, CleanupTimeout)
+	}
+}

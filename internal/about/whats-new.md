@@ -11,6 +11,12 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 20:50 — a second Ctrl-C ends a wt that is stuck cleaning up
+
+After Ctrl-C or SIGTERM, wt cleans up and exits. A second signal now ends it at once, with 128+signal,
+where before it was dropped and a stuck cleanup needed SIGKILL. Each git the cleanup runs gets 30
+seconds, not ten minutes.
+
 ## 2026-12-10 20:25 — removal leaves a worktree a wt sync run holds
 
 `wt remove` refuses, and `wt sweep` keeps, a worktree whose `wt-sync.lock` is live: a run between two

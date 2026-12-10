@@ -57,6 +57,27 @@ var beforeTrack func()
 // out, short enough that Ctrl-C still feels immediate.
 const TermGrace = 200 * time.Millisecond
 
+// CleanupTimeout is the deadline of a command started after BoundCleanup.
+// A variable for the test that proves such a command is cut off.
+var CleanupTimeout = 30 * time.Second
+
+var cleanupBound atomic.Bool
+
+// BoundCleanup gives every command started from here on at most
+// CleanupTimeout, whatever its caller asked for. A signal handler calls it
+// before it cleans up: the process is exiting, and a git waiting on a stale
+// lock must not hold that exit for GitTimeout. Never undone.
+func BoundCleanup() { cleanupBound.Store(true) }
+
+// bounded is the deadline a command starting now runs under, given the one
+// its caller asked for; zero or less is none.
+func bounded(timeout time.Duration) time.Duration {
+	if cleanupBound.Load() && (timeout <= 0 || timeout > CleanupTimeout) {
+		return CleanupTimeout
+	}
+	return timeout
+}
+
 // KillRunning sends SIGTERM to the process group of every command RunBounded
 // is waiting on, waits up to TermGrace for them to go, then sends SIGKILL to
 // whichever are still running, and reports how many it signalled. A command
@@ -164,7 +185,8 @@ func untrack(pid int) (park bool) {
 
 // RunBounded runs cmd in its own process group, registered for KillRunning
 // while it runs, and kills the whole group once timeout has passed; zero or
-// less means no deadline. A command that Writes is on the reaper's list too,
+// less means no deadline, and after BoundCleanup CleanupTimeout is the most
+// any command gets. A command that Writes is on the reaper's list too,
 // so SIGKILL to wt does not leave it running. cmd must not have been started.
 //
 // timedOut reports that the deadline fired before Wait returned. It wins over
@@ -176,6 +198,7 @@ func untrack(pid int) (park bool) {
 func RunBounded(timeout time.Duration, cmd *exec.Cmd) (timedOut bool, code int, err error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = WaitDelay
+	timeout = bounded(timeout)
 	deadline := time.Now().Add(timeout)
 	pid, park, err := start(cmd)
 	if err != nil {
@@ -377,6 +400,7 @@ func Exec(o Opts, args ...string) ([]byte, error) {
 	if timeout <= 0 {
 		timeout = GitTimeout
 	}
+	timeout = bounded(timeout)
 	cmd := exec.Command("git", parsed(args)...)
 	cmd.Dir = o.Dir
 	cmd.Env = EnvironIn(o.Dir, append([]string{"GIT_TERMINAL_PROMPT=0", "NO_COLOR=1"}, o.Env...)...)
