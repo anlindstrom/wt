@@ -596,6 +596,10 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 		return d.res, err
 	}
 	d.old, d.res.OldTip = old, old
+	if err := d.checkedOut(); err != nil {
+		d.res.Safety = req.Safety
+		return d.res, err
+	}
 	// A line with no layer is one layer, so fold: owner has no marker to cross.
 	if why := cfg.StackFoldRefusal(); req.Stack != nil && len(req.Stack.Line.Layers) > 0 && why != "" {
 		return d.res, errors.New(why)
@@ -783,6 +787,26 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 		}
 	}
 	return d.drive(err)
+}
+
+// checkedOut refuses a worktree that is not on the request's branch at the
+// tip the run read: git rebases whatever HEAD is on. Nothing is put back,
+// since a restore resets whatever is checked out too; a branch the run
+// fast-forwarded first stays there, and the error names its old tip.
+func (d *driver) checkedOut() error {
+	why := ""
+	if ref, on := repo.OnBranch(d.req.Path, d.req.Branch); !on {
+		why = fmt.Sprintf("the worktree is no longer on %s (HEAD is %q)", d.req.Branch, ref)
+	} else if head, err := d.git("rev-parse", "--verify", "HEAD"); err != nil || head != d.old {
+		why = fmt.Sprintf("%s is at %s and the worktree at %s", d.req.Branch, git.ShortID(d.old, 7), git.ShortID(head, 7))
+	}
+	switch {
+	case why == "":
+		return nil
+	case d.req.Safety.Ref != "":
+		return fmt.Errorf("%s; nothing is rebased: run it again; the tip before the fast-forward is %s", why, d.req.Safety.Ref)
+	}
+	return fmt.Errorf("%s; nothing is rebased: run it again", why)
 }
 
 // foldRefusal is why the sequence editor refused git's list, as the file at

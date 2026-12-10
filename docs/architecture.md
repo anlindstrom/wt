@@ -186,8 +186,9 @@ leaves out.
    timings reported by `syncrun.ReportTimings`;
 7. the follow-ups, the counts line, and `syncrun.OfferPush`.
 
-`wtsync.Rebase` (`internal/wtsync/rebase.go`) writes the safety ref
-(`WriteSafety`), plans version lifts and checks, writes the rebase's todo with
+`wtsync.Rebase` (`internal/wtsync/rebase.go`) refuses a worktree that is no
+longer on the branch at the tip it read (`driver.checkedOut`), writes the
+safety ref (`WriteSafety`), plans version lifts and checks, writes the rebase's todo with
 its own marks, runs `git rebase --interactive --empty=drop --no-update-refs
 --no-gpg-sign`, and `driver.drive` loops: at each stop the strategies resolve
 what they own; a stop nobody owns becomes a handover (`driver.handover`);

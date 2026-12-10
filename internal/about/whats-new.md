@@ -10,6 +10,12 @@ would want read out to them; the full story is in git history.
 trunk declares a `fold: owner` step. The step runs over the whole line, and an owed one names
 `wt sync steps <work>`.
 
+## 2026-12-10 18:50 — a run rebases only the branch it selected
+
+`wt sync rebase`, `wt up`, `wt sync` and the keeper refuse a worktree that was switched to another
+branch after the run selected it. Before, the run rebased the branch it found there and recorded the
+result under the one it had selected, so `wt sync undo` had nothing to put back.
+
 ## 2026-12-10 18:40 — wt up moves a stacked branch with nothing of its own
 
 With `--onto` a branch other than trunk, a branch with no commits of its own that is behind it is now
