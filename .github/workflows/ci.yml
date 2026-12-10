@@ -6,11 +6,16 @@ on:
   pull_request:
 
 jobs:
+  # The two slowest packages under -race run as jobs of their own beside the
+  # rest, so each job stays well under its limit and the suite still gates
+  # every change in full.
   test:
+    name: test (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        part: [synccmd, syncfix, rest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -24,7 +29,17 @@ jobs:
           git config --global user.email ci@example.com
           git config --global user.name CI
       - run: go build ./...
-      - run: go test -timeout 45m ./... -race
+      - name: go test (${{ matrix.part }})
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          case "$PART" in
+            synccmd) pkgs=./internal/commands/synccmd ;;
+            syncfix) pkgs=./internal/commands/syncfix ;;
+            rest) pkgs=$(go list ./... | grep -v -e '/internal/commands/synccmd$' -e '/internal/commands/syncfix$') ;;
+          esac
+          # shellcheck disable=SC2086 # one package path per word
+          go test -timeout 45m -race $pkgs
 
   lint:
     runs-on: ubuntu-latest
