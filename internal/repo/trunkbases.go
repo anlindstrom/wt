@@ -6,6 +6,7 @@ import "fmt"
 // when it was read.
 type TrunkBase struct {
 	Name string // "origin/main" or "main"
+	Ref  string // its full name, "refs/remotes/origin/main" or "refs/heads/main"
 	Tip  string
 }
 
@@ -26,7 +27,7 @@ func (r *Repo) TrunkBases(trunk string) ([]TrunkBase, error) {
 			return nil, err
 		}
 		if ok {
-			bases = append(bases, TrunkBase{Name: b.name, Tip: tip})
+			bases = append(bases, TrunkBase{Name: b.name, Ref: b.ref, Tip: tip})
 		}
 	}
 	if len(bases) == 0 {

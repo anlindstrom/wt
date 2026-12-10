@@ -21,7 +21,9 @@ func newSweepCmd() *cobra.Command {
 			"left. A branch is merged when its tip is reachable from origin/<trunk>,\n" +
 			"fetched first because merges happen on the remote, or from the local\n" +
 			"trunk, so its commits are on trunk. A branch cut and never committed to\n" +
-			"counts as merged.\n\n" +
+			"counts as merged, and is deleted. A worktree on such a branch is kept:\n" +
+			"nothing was started there yet, which is not merged work, and its\n" +
+			"ignored files would go with it. wt remove takes it.\n\n" +
 			"A squash or rebase merge rewrites the commits, so git reads the branch\n" +
 			"as unmerged for ever. The pull request answers that, and sweep reads it\n" +
 			"through `gh`: every row that has one names it, and a worktree is swept\n" +
@@ -48,7 +50,8 @@ func newSweepCmd() *cobra.Command {
 			"                node_modules/) and all, and the branch with it\n" +
 			"  deleted       merged, and in use in no worktree\n" +
 			"  in use        merged, but its worktree is not safe to remove, and\n" +
-			"                each row says why (dirty, a session in it, a held lock),\n" +
+			"                each row says why (dirty, a session in it, a held lock,\n" +
+			"                nothing committed on it yet),\n" +
 			"                or a bisect or rebase there holds it (finish or abort\n" +
 			"                that, then sweep again). A worktree left detached at\n" +
 			"                a merged tip is listed here too, with the wt remove\n" +

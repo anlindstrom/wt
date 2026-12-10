@@ -11,6 +11,13 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 20:21 — wt sweep keeps a worktree nothing was committed on
+
+Trunk contains a branch from the moment it is cut, so `wt sweep` took a worktree made a minute ago
+as merged and removed it, provisioned files and all. A worktree whose branch has no commit of its
+own, whether it stayed where it was cut or was brought up to a newer trunk, is now kept, as
+`notStarted` in `--json`; `wt remove` takes it. Such a branch with no worktree is still deleted.
+
 ## 2026-12-10 20:07 — a git cut off at its deadline can clean up first
 
 A git that ran into wt's deadline was killed outright, which could leave an `index.lock` or a ref

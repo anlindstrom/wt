@@ -63,6 +63,10 @@ const (
 	// KeptDeliberateBackup is a branch whose name ref_keep_patterns matches:
 	// a backup made on purpose, never deleted by a sweep.
 	KeptDeliberateBackup = "deliberateBackup"
+	// KeptNotStarted is a branch with a worktree and no commit of its own:
+	// cut from trunk and never moved, which trunk contains without anything
+	// having been merged.
+	KeptNotStarted = "notStarted"
 	// KeptProcesses is processes running in the worktree, which a sweep
 	// without --reap leaves alone; KeptProcessesUnknown is not being able
 	// to tell, which keeps it with --reap too.
@@ -365,7 +369,7 @@ func SweepPlanJSON(ctx *kit.Context, opts SweepOptions, out, progress io.Writer)
 		}
 	}
 	for _, b := range plan.Bases {
-		res.Bases = append(res.Bases, SweepBase(b))
+		res.Bases = append(res.Bases, SweepBase{Name: b.Name, Tip: b.Tip})
 	}
 	res.Items, res.Token = PlanItemsOf(plan), sweepTokenWith(ctx, plan, opts, fingerprint)
 	return writeSweepPlan(out, res, nil)

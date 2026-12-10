@@ -313,7 +313,7 @@ func removePlanOutput(ctx *kit.Context, p Plan, token string) RemovePlanOutput {
 	}
 	if bases, err := ctx.Repo.TrunkBases(ctx.Config.MainBranch); err == nil {
 		for _, b := range bases {
-			o.Bases = append(o.Bases, SweepBase(b))
+			o.Bases = append(o.Bases, SweepBase{Name: b.Name, Tip: b.Tip})
 		}
 	}
 	o.Dirty, o.StatusError = p.Dirty, jsonout.Strp(p.StatusError)
