@@ -97,7 +97,8 @@ func summaryLine(t *testing.T, yaml string, line lineStep) *kit.Context {
 }
 
 // The look sums the fixups up by what the analysis finds of each, one count
-// per fixup commit.
+// per fixup commit. The run stops at the fixup it says conflicts, and folds
+// the one it could not analyse where it said git would.
 func TestFoldLookSumsUpWhatBecomesOfEachFixup(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
@@ -109,6 +110,10 @@ func TestFoldLookSumsUpWhatBecomesOfEachFixup(t *testing.T) {
 		gaps int
 		// noNote says nothing is in contextUnchecked.
 		noNote bool
+		// stops is the fixup a run of the fold stops at, and lands the file
+		// and the commit a run folds it into; both empty for no run.
+		stops string
+		lands [2]string
 	}{
 		"two hunks of one fixup": {
 			line: twoHunkLine,
@@ -137,7 +142,7 @@ func TestFoldLookSumsUpWhatBecomesOfEachFixup(t *testing.T) {
 				g.put("feat: drop")
 				g.put("fixup! feat: o", "n.txt", "three\n")
 			},
-			json: "done 2 1 0 1 0",
+			json: "done 2 1 0 1 0", stops: "fixup! feat: a",
 			text: []string{"  fold: 2 fixups: 1 applies at its target, 1 conflicts", "    {fixup! feat: a} conflicts"},
 		},
 		"a reason with no note": {
@@ -149,7 +154,7 @@ func TestFoldLookSumsUpWhatBecomesOfEachFixup(t *testing.T) {
 				g.put("fixup! feat: a", "f.txt", "1\n")
 				g.put("fixup! feat: x", "c.txt", "c\n")
 			},
-			json: "done 2 1 0 0 1", noNote: true,
+			json: "done 2 1 0 0 1", noNote: true, lands: [2]string{"c.txt", "feat: a"},
 			text: []string{"  fold: 2 fixups: 1 applies at its target, 1 not analysed",
 				"    {fixup! feat: x} not analysed: git drops its target {feat: x} as empty, so it folds into the commit below"},
 		},
@@ -179,6 +184,21 @@ func TestFoldLookSumsUpWhatBecomesOfEachFixup(t *testing.T) {
 				if !strings.Contains(got, want) {
 					t.Errorf("summary lacks %q:\n%s", want, got)
 				}
+			}
+			if c.stops == "" && c.lands[0] == "" {
+				return
+			}
+			tmp := worktreeOf(t, ctx, "tmp/low")
+			res, human, _ := synccmdtest.StackRun(t, ctx, "tmp/low", foldRun())
+			result := synccmdtest.Participant(t, res, "tmp/low").Result
+			if c.stops != "" {
+				if at := testkit.GitOut(t, tmp, "log", "-1", "--format=%s", "REBASE_HEAD"); result != syncrun.ResultHandedOver || at != c.stops {
+					t.Errorf("the run ended %s at %q, want it stopped at %q\n%s", result, at, c.stops, human)
+				}
+				return
+			}
+			if in := testkit.GitOut(t, tmp, "log", "-1", "--format=%s", "tmp/low", "--", c.lands[0]); result != syncrun.ResultRebased || in != c.lands[1] {
+				t.Errorf("the run ended %s with %s in %q, want it in %q\n%s", result, c.lands[0], in, c.lands[1], human)
 			}
 		})
 	}
