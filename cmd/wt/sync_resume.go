@@ -120,7 +120,7 @@ func newSyncResumeCmd() *cobra.Command {
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeWork,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withVerbContext(cmd, args, "sync resume", form, func(ctx *kit.Context, j *syncrun.RunJournal) error {
+			return withVerbContext(cmd, args, resumeVerb, form, func(ctx *kit.Context, j *syncrun.RunJournal) error {
 				return syncResume(cmd, args[0], ctx, yes, allowOwed, adopt, allowDropped, drop, push(), j)
 			})
 		},

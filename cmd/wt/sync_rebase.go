@@ -363,7 +363,7 @@ func newSyncRebaseCmd() *cobra.Command {
 			if sel.selection().Any() {
 				return syncAcross(cmd, args, true, sel.selection(), f)
 			}
-			return withVerbContext(cmd, args, rebaseCommand, form, func(ctx *kit.Context, j *syncrun.RunJournal) error {
+			return withVerbContext(cmd, args, rebaseVerb, form, func(ctx *kit.Context, j *syncrun.RunJournal) error {
 				return syncRebase(cmd, args, ctx, f, j)
 			})
 		},

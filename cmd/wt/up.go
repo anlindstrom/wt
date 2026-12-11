@@ -1,6 +1,8 @@
 package main
 
 import (
+	"io"
+
 	"github.com/spf13/cobra"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -95,33 +97,10 @@ func newUpCmd() *cobra.Command {
 				return usagef("wt up --expect takes the token of wt status --json, which knows no --onto: take it from " +
 					"wt sync <work> --onto <ref> --json, and run wt sync rebase <work> --onto <ref> --expect <token>")
 			}
-			if !asJSON {
-				return withContext(func(cmd *cobra.Command, _ []string, ctx *kit.Context) error {
-					opts, _ := f.options(cmd, false, nil)
-					return synccmd.Up(ctx, work, opts, cmd.OutOrStdout())
-				})(cmd, args)
-			}
-			// stdout carries the one result object and nothing else: the
-			// progress, and any question, go to stderr.
-			journal := syncrun.NewRunJournal(cmd.OutOrStdout())
-			cmd.SetOut(cmd.ErrOrStderr())
-			ctx, err := openLenient(cmd.ErrOrStderr())
-			if err != nil {
-				journal.Fail(err)
-				return err
-			}
-			switch {
-			case ctx == nil:
-				err = kit.ErrNotInRepo
-			case ctx.ConfigError != nil:
-				err = ctx.ConfigError
-			}
-			if err != nil {
-				journal.Fail(err)
-				return err
-			}
-			opts, _ := f.options(cmd, false, journal)
-			return synccmd.Up(ctx, work, opts, cmd.OutOrStdout())
+			return withVerbContext(cmd, args, upVerb, jsonForm{on: asJSON}, func(ctx *kit.Context, j *syncrun.RunJournal) error {
+				opts, _ := f.options(cmd, false, j)
+				return synccmd.Up(ctx, work, opts, cmd.OutOrStdout())
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&noFetch, "no-fetch", false, "rebase onto origin/<trunk> as last fetched")
@@ -135,4 +114,18 @@ func newUpCmd() *cobra.Command {
 	addOntoFlags(cmd, &onto, &upstream, "rebase onto <ref> instead of trunk: a branch, origin/<branch>, a tag or a commit")
 	push = addPushFlags(cmd, "push when it is done, without asking", "neither push nor ask; print the push command")
 	return cmd
+}
+
+// upVerb is wt up: its --json object follows the up schema. With --json, it
+// refuses outside a repository with kit.ErrNotInRepo, and names a
+// configuration that does not load on stderr before the refusal.
+var upVerb = verb{
+	journal: func(out io.Writer, _ bool) *syncrun.RunJournal { return syncrun.NewRunJournal(out) },
+	open: func(warn io.Writer) (*kit.Context, error) {
+		ctx, err := openLenientRepo(warn)
+		if err == nil && ctx.ConfigError != nil {
+			return nil, ctx.ConfigError
+		}
+		return ctx, err
+	},
 }

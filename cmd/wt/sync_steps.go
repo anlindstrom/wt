@@ -60,7 +60,7 @@ func newSyncStepsCmd() *cobra.Command {
 			if err := f.check(false); err != nil {
 				return err
 			}
-			return withVerbContext(cmd, args, "sync steps", form, func(ctx *kit.Context, j *syncrun.RunJournal) error {
+			return withVerbContext(cmd, args, stepsVerb, form, func(ctx *kit.Context, j *syncrun.RunJournal) error {
 				opts, _ := f.options(cmd, false, j)
 				return synccmd.SyncRebase(ctx, args, opts, cmd.OutOrStdout())
 			})

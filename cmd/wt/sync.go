@@ -209,12 +209,9 @@ func newSyncCmd() *cobra.Command {
 		}
 		// Lenient: a repository without worktree.conf still has worktrees
 		// worth reporting on, and the trunk name falls back to origin/HEAD.
-		ctx, err := openLenient(cmd.ErrOrStderr())
+		ctx, err := openLenientRepo(cmd.ErrOrStderr())
 		if err != nil {
 			return err
-		}
-		if ctx == nil {
-			return kit.ErrNotInRepo
 		}
 		opts := synccmd.SyncOptions{NoFetch: noFetch, Onto: onto, Upstream: upstream, Alone: alone,
 			Progress: cmd.ErrOrStderr()}
@@ -385,12 +382,9 @@ func syncOverviewJSON(cmd *cobra.Command, args []string, sel reposel.Selection, 
 	case sel.Any():
 		return synccmd.SyncAllJSON(loadUserWarn(cmd.ErrOrStderr()), sel, opts, cmd.OutOrStdout())
 	}
-	ctx, err := openLenient(cmd.ErrOrStderr())
+	ctx, err := openLenientRepo(cmd.ErrOrStderr())
 	if err != nil {
 		return err
-	}
-	if ctx == nil {
-		return kit.ErrNotInRepo
 	}
 	return synccmd.SyncJSON(ctx, opts, cmd.OutOrStdout())
 }
@@ -411,24 +405,56 @@ func (f *jsonForm) addFlags(cmd *cobra.Command, jsonUsage string) {
 	}
 }
 
-// rebaseCommand names wt sync rebase in its --json result.
-const rebaseCommand = "sync rebase"
-
 // noRunLog is a test hook: it skips the copy, to compare a run's output with
 // and without it.
 var noRunLog bool
 
-// runLogged are the verbs whose output wt sync wait can follow.
-var runLogged = map[string]bool{rebaseCommand: true, "sync steps": true, "sync resume": true}
+// verb is what withVerbContext needs to know of a command that runs.
+type verb struct {
+	// journal is the --json object the verb writes to out; full keeps every
+	// row of it.
+	journal func(out io.Writer, full bool) *syncrun.RunJournal
+	// open opens the repository for --json; without --json the verb opens
+	// as every command does.
+	open func(warn io.Writer) (*kit.Context, error)
+	// logged is whether wt sync wait can follow its output.
+	logged bool
+}
 
-// withVerbContext runs a wt sync verb in the repository it is in. With
-// asJSON its result is one object on stdout, written however the verb ends,
-// and everything it prints, questions included, goes to stderr; command
-// names the verb in that object.
-func withVerbContext(cmd *cobra.Command, args []string, command string, form jsonForm,
+// syncVerb is a wt sync verb: its --json object follows the sync-run schema
+// with command set, cut to a summary unless --full is passed.
+func syncVerb(command string) verb {
+	return verb{open: openContext, journal: func(out io.Writer, full bool) *syncrun.RunJournal {
+		j := syncrun.NewSyncRunJournal(out, command)
+		if !full {
+			j.Summarize()
+		}
+		return j
+	}}
+}
+
+// loggedSyncVerb is a wt sync verb whose output wt sync wait can follow.
+func loggedSyncVerb(command string) verb {
+	v := syncVerb(command)
+	v.logged = true
+	return v
+}
+
+var (
+	rebaseVerb = loggedSyncVerb("sync rebase")
+	stepsVerb  = loggedSyncVerb("sync steps")
+	resumeVerb = loggedSyncVerb("sync resume")
+	pushVerb   = syncVerb("sync push")
+	undoVerb   = syncVerb("sync undo")
+)
+
+// withVerbContext runs a verb in the repository it is in. With --json its
+// result is one object on stdout, written however the verb ends, and
+// everything it prints, questions included, goes to stderr.
+func withVerbContext(cmd *cobra.Command, args []string, v verb, form jsonForm,
 	fn func(ctx *kit.Context, j *syncrun.RunJournal) error) error {
 	asJSON := form.on
-	if runLogged[command] && !noRunLog {
+	if v.logged && !noRunLog {
 		// The run's log is a copy of what it prints to the person: both
 		// writers copy into it, the JSON result object (written on the
 		// original stdout below) never does.
@@ -443,12 +469,9 @@ func withVerbContext(cmd *cobra.Command, args []string, command string, form jso
 			return fn(ctx, nil)
 		})(cmd, args)
 	}
-	journal := syncrun.NewSyncRunJournal(cmd.OutOrStdout(), command)
-	if !form.full {
-		journal.Summarize()
-	}
+	journal := v.journal(cmd.OutOrStdout(), form.full)
 	cmd.SetOut(cmd.ErrOrStderr())
-	ctx, err := openContext(cmd.ErrOrStderr())
+	ctx, err := v.open(cmd.ErrOrStderr())
 	if err != nil {
 		journal.Fail(err)
 		return err
