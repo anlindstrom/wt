@@ -65,7 +65,7 @@ func newSyncKeepRunCmd() *cobra.Command {
 		Long: "What the keeper's job runs every interval, and what to run from cron\n" +
 			"where there is no launchd. Fetch trunk; when its tip is the one the last\n" +
 			"pass recorded, say so and exit 0. Otherwise rebase every ready worktree\n" +
-			"as wt sync rebase --yes would, except that a worktree with any Claude\n" +
+			"as wt sync rebase --yes would, except that a worktree with any agent\n" +
 			"session in it is left alone and named with the session as the reason,\n" +
 			"and push each worktree that finished with nothing owed, with\n" +
 			"--force-with-lease --force-if-includes. A branch behind its own remote\n" +
@@ -129,7 +129,9 @@ func newSyncKeepStartCmd() *cobra.Command {
 			"main checkout, running this wt binary's sync keep once from that checkout\n" +
 			"every --every (30m), with its output under the checkout's .git, and load\n" +
 			"it with launchctl bootstrap. The first pass is one interval after this.\n" +
-			"Refused when a job is already installed: wt sync keep status says so.\n" +
+			"Refused when a job is already installed (wt sync keep status says so),\n" +
+			"when launchd still has a job loaded whose plist is gone, and in a\n" +
+			"repository whose trunk has no .wt-sync.yaml, where every pass would fail.\n" +
 			"macOS only; elsewhere this exits 3 and wt sync keep once is for cron.\n" +
 			"\n" +
 			"A launchd job inherits nothing from your shell, so start captures what\n" +

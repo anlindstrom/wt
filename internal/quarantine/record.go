@@ -220,7 +220,7 @@ func Begin(dir string, r Record, h *Hooks) (*Record, error) {
 	if err := MakeDir(dir); err != nil {
 		return nil, err
 	}
-	r.Schema, r.SchemaVersion = 1, schema.VersionOf("recovery")
+	r.Schema, r.SchemaVersion = schema.MajorOf("recovery"), schema.VersionOf("recovery")
 	r.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 	r.Dir = dir
 	r.hooks = h

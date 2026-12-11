@@ -153,7 +153,7 @@ func (p *CreatePlan) problem(code, format string, args ...any) {
 // basePlan is the part of a plan that does not depend on the name: the
 // configuration, and which provisioning steps these options would run.
 func basePlan(ctx *kit.Context, command string, opts NewOptions) CreatePlan {
-	p := CreatePlan{Schema: 1, SchemaVersion: schema.VersionOf(command + "-plan"), Command: command,
+	p := CreatePlan{Schema: schema.MajorOf(command + "-plan"), SchemaVersion: schema.VersionOf(command + "-plan"), Command: command,
 		Types: append([]string{}, ctx.Config.Types...), DefaultType: jsonout.Strp(ctx.Config.DefaultType),
 		TrunkSource: ctx.TrunkSource(), Configured: ctx.Configured(), Problems: []Problem{}}
 	switch {
@@ -379,7 +379,7 @@ func NewJSON(ctx *kit.Context, spec string, opts NewOptions, expect string, j *C
 		j.addressed(devports.Addresses(path))
 	}
 	j.Finish()
-	return err
+	return j.Ended(err)
 }
 
 // CheckoutJSON is wt checkout --json, as NewJSON is wt new --json.
@@ -403,7 +403,7 @@ func CheckoutJSON(ctx *kit.Context, arg, work string, opts NewOptions, expect st
 	}
 	_, err := AddAndProvision(ctx, *p.Path, CheckoutAdd(ctx, *p.Path, t, j, w), opts, w, j)
 	j.Finish()
-	return err
+	return j.Ended(err)
 }
 
 // CreateJournal collects what one wt new or wt checkout did, step by step,
@@ -446,7 +446,7 @@ func (j *CreateJournal) addressed(a []devports.Address) {
 // NewCreateJournal is a journal for command ("new" or "checkout") that
 // writes its object to out. Every step starts as not run.
 func NewCreateJournal(out io.Writer, command string) *CreateJournal {
-	res := CreateResult{Schema: 1, SchemaVersion: schema.VersionOf(command), Command: command, Problems: []Problem{}}
+	res := CreateResult{Schema: schema.MajorOf(command), SchemaVersion: schema.VersionOf(command), Command: command, Problems: []Problem{}}
 	for _, s := range createSteps {
 		res.Steps = append(res.Steps, CreateStep{Step: s, Result: jsonout.StepNotRun})
 	}

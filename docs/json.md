@@ -51,12 +51,20 @@ or flags). Exit 3 means launchd is unavailable for `wt sync keep start` or
 `--json`, exits with the code of the run it follows, and 124 when its `--timeout`
 passed with that run still going.
 
+A run that changes things and could not write its result object (stdout
+closed, a full disk) exits 1 although the run itself succeeded, with
+`the result object was not written: <why>` on stderr: what it did is done,
+and `wt status --json` says where things stand.
+
 ## Signals and what wt starts
 
 Every git, script and build wt runs gets a process group of its own. Its
 deadline and a handled SIGINT or SIGTERM to wt stop that whole group, however
 many processes it forked, before wt writes its object and exits 130 for SIGINT
 or 143 for SIGTERM. Each verb's section below says what that object holds.
+A hangup (SIGHUP: a closed terminal, a dropped connection) is handled the same
+way wherever those two are, and exits 129, unless wt was started with it
+ignored, as `nohup` starts it: then it stays ignored.
 
 SIGKILL, or a crash, leaves wt no chance to do that. So a command that can write
 or run long — a `provision.sh`, a build, a deferred step, a git that changes
@@ -767,6 +775,13 @@ git's `--force-if-includes` draws the same line. `noPushReason` says so when
 it applies.
 
 `-u` is there only for a branch with no upstream; a push never rewrites one.
+
+wt's own push sends the commit the run left the branch at
+(`<commit>:refs/heads/<branch>`), not the branch by name, and refuses a branch
+that is no longer at that commit: a commit made while the push question waited
+is nothing the run checked. It sets the upstream itself where `-u` would.
+`pushCommand` names the branch, since whoever runs it pushes what the branch
+holds then.
 
 A branch has **nowhere to push** when it tracks a remote branch of another
 name and nothing is recorded for it. Then `ownRemote` is `state` `unknown`

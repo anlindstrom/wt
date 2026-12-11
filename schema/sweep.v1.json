@@ -3,7 +3,7 @@
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep.v1.json",
   "x-version": "1.5.0",
   "title": "wt sweep --yes --json",
-  "description": "What a wt sweep did, item by item. Printed by `wt sweep --yes --json [--expect <token>]` as the only thing on stdout, also when a handled SIGINT or SIGTERM ends the run. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
+  "description": "What a wt sweep did, item by item. Printed by `wt sweep --yes --json [--expect <token>]` as the only thing on stdout, also when a handled SIGINT, SIGTERM or hangup ends the run. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
   "required": ["schema", "schemaVersion", "command", "repo", "trunk", "fetched", "token", "outcome", "error", "items", "recovery", "quarantine", "runId"],
   "properties": {

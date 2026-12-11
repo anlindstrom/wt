@@ -41,7 +41,7 @@ func ConfigJSON(ctx *kit.Context, w io.Writer) error {
 		names = map[string]string{}
 	}
 	return jsonout.WriteJSON(w, configResult{
-		Schema: 1, SchemaVersion: schema.VersionOf("config"), Command: "config",
+		Schema: schema.MajorOf("config"), SchemaVersion: schema.VersionOf("config"), Command: "config",
 		Repo: ctx.Repo.Name, MainRoot: ctx.Repo.MainRoot, Configured: ctx.Configured(),
 		Trunk: jsonout.Strp(c.MainBranch), TrunkSource: ctx.TrunkSource(),
 		BranchPrefix: jsonout.Strp(c.BranchPrefix), TypeSuffix: jsonout.Strp(c.TypeSuffix),

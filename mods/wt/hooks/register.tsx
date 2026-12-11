@@ -36,6 +36,7 @@ const PULSE_MS = 10_000
 const STALE_MS = 60 * 60_000
 
 const plan = atom({ plugin: 'wt', key: 'plan' } as const, null)
+const trouble = atom({ plugin: 'wt', key: 'trouble' } as const, null)
 const busy = atom({ plugin: 'wt', key: 'busy' } as const, 'idle')
 const outcome = atom({ plugin: 'wt', key: 'outcome' } as const, null)
 const inputs = atom({ plugin: 'wt', key: 'inputs' } as const, 0)
@@ -148,6 +149,10 @@ const lingerOf = (typed: Input | null, review: Review | null, first: number | nu
   return parts.join(' · ')
 }
 
+// The major of each wt schema this mod was written for. wt gives a breaking
+// change a new major, and one read with these field names would be misread.
+const READS = { status: 1, up: 1, 'sync-run': 2 } as const
+
 const planOf = (stdout: string): Plan | null => {
   const s = parse(stdout)
 
@@ -193,7 +198,6 @@ const planOf = (stdout: string): Plan | null => {
     stack: stack.map(member => String(member.work)).filter(name => name !== String(w.work)),
     sessions: sessions.map(one => ({ name: String(one.name), kind: String(one.kind), state: String(one.state) })),
     sessionsError: typeof s.sessionsError === 'string' ? s.sessionsError : null,
-    schemaVersion: String(s.schemaVersion ?? ''),
   }
 }
 
@@ -337,6 +341,9 @@ const standing = (p: Plan, now: number): Part[] => {
   return parts
 }
 
+// What a command answers where wt status found no worktree and did not fail.
+const NO_WORKTREE = 'No wt worktree here.'
+
 // The same as text, for a command's answer.
 const statusText = (p: Plan | null, now: number): string | undefined =>
   p === null
@@ -346,10 +353,15 @@ const statusText = (p: Plan | null, now: number): string | undefined =>
         .join(' · ')
 
 // The line above the prompt, or null outside a worktree of wt's: a run under
-// way, what the last run came to, or how the worktree stands.
-const lineOf = (p: Plan | null, last: Outcome | null, state: Busy, now: number): Part[] | null => {
+// way, what the last run came to, how the worktree stands, or why wt status
+// could not say.
+const lineOf = (p: Plan | null, last: Outcome | null, state: Busy, now: number, why: string | null): Part[] | null => {
   if (state !== 'idle') {
     return [{ text: RUNNING[state], tone: 'suggestion' }]
+  }
+
+  if (p === null && why !== null) {
+    return [{ text: why, tone: 'error' }]
   }
 
   // An outcome is shown, and acted on, only for the worktree it was run on.
@@ -479,6 +491,17 @@ const outcomeOf = (action: Outcome['action'], ran: Ran, p: Plan): Outcome => {
     return failed(action, p, lastLine(ran.stderr) || `wt exited ${ran.exitCode} and printed no result`, `wt ${action} failed for ${p.work}`)
   }
 
+  const name = action === 'up' ? 'up' : 'sync-run'
+
+  if (result.schema !== READS[name]) {
+    return failed(
+      action,
+      p,
+      `wt ${action} ran on ${p.work}, but this mod reads its result at ${name} schema ${READS[name]} and wt printed schema ${result.schema ?? 'none'}: wt sync ${p.work} shows where it stands. Update the mod.`,
+      `wt ${action} ran on ${p.work}; this mod cannot read its result`,
+    )
+  }
+
   const list: Loose[] = Array.isArray(result.worktrees) ? result.worktrees : []
   const mine = list.find(one => one.path === p.path) ?? list.find(one => one.work === p.work)
   const error = typeof result.error === 'string' && result.error !== '' ? result.error : null
@@ -589,6 +612,36 @@ const fetched = async ($: Engine, path: string): Promise<Pick<Plan, 'gitDir' | '
   }
 }
 
+// wt's answer outside a repository: no worktree, and nothing to report.
+const NOT_A_REPOSITORY = /not (inside )?a git repository/
+
+// What `wt status --json` came to: the worktree, or why there is none to
+// show when that is a failure and not simply a folder wt does not know.
+const statusOf = async ($: Engine): Promise<{ found: Plan | null; why: string | null }> => {
+  let ran: Ran
+
+  try {
+    ran = await $.process.run(['wt', 'status', '--json'], { timeoutMs: 20_000 })
+  } catch (error) {
+    // wt is not installed, or did not answer in time.
+    return { found: null, why: `wt status did not run: ${error instanceof Error ? error.message : String(error)}` }
+  }
+
+  const said = lastLine(ran.stderr)
+
+  if (ran.exitCode !== 0) {
+    return { found: null, why: NOT_A_REPOSITORY.test(said) ? null : `wt status failed: ${said || `it exited ${ran.exitCode}`}` }
+  }
+
+  const s = parse(ran.stdout)
+
+  if (s !== null && s.command === 'status' && s.schema !== READS.status) {
+    return { found: null, why: `this mod reads wt status schema ${READS.status}, and wt printed schema ${s.schema ?? 'none'}: update the mod` }
+  }
+
+  return { found: planOf(ran.stdout), why: null }
+}
+
 // Reads the worktree again. One `wt status` at a time: a second ask while
 // one runs is served by one more run after it.
 const refresh = async ($: Engine): Promise<Plan | null> => {
@@ -604,16 +657,12 @@ const refresh = async ($: Engine): Promise<Plan | null> => {
     // Read before the worktree is, so that what is read of the worktree is
     // from after the run it came from.
     const shown = await read($, outcome)
-    let found: Plan | null = null
+    const answer = await statusOf($)
+    const why = answer.why
+    const found = answer.found === null ? null : { ...answer.found, ...(await fetched($, answer.found.path)) }
 
-    try {
-      found = planOf((await $.process.run(['wt', 'status', '--json'], { timeoutMs: 20_000 })).stdout)
-    } catch {
-      // wt is not installed, or did not answer in time: nothing to show.
-    }
-
-    if (found !== null) {
-      found = { ...found, ...(await fetched($, found.path)) }
+    if ((await read($, trouble)) !== why) {
+      await update($, trouble, () => why)
     }
 
     const held = await read($, plan)
@@ -788,7 +837,7 @@ const act = async ($: Engine, action: Action): Promise<string> => {
   }
 
   if (action === 'refresh') {
-    return statusText(await refresh($), await $.clock.now()) ?? 'No wt worktree here.'
+    return statusText(await refresh($), await $.clock.now()) ?? (await read($, trouble)) ?? NO_WORKTREE
   }
 
   if (action === 'gittree') {
@@ -809,7 +858,7 @@ const act = async ($: Engine, action: Action): Promise<string> => {
   }
 
   if (p === null) {
-    return 'No wt worktree here.'
+    return (await read($, trouble)) ?? NO_WORKTREE
   }
 
   if (action === 'fetch') {
@@ -1108,7 +1157,7 @@ export const register: Register = (on, options) => {
     const p = await refresh($)
     await openPane($)
 
-    return { text: statusText(p, await $.clock.now()) ?? 'No wt worktree here.' }
+    return { text: statusText(p, await $.clock.now()) ?? (await read($, trouble)) ?? NO_WORKTREE }
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -1119,7 +1168,7 @@ export const register: Register = (on, options) => {
     }
 
     const now = await $.clock.now()
-    const line = lineOf(await read($, plan), await read($, outcome), await read($, busy), now)
+    const line = lineOf(await read($, plan), await read($, outcome), await read($, busy), now, await read($, trouble))
     const linger = knobs.hasReview
       ? lingerOf(await read($, lastInput), await read($, lastReview), await read($, firstInput), await read($, inputs), now)
       : ''
@@ -1170,11 +1219,19 @@ export const register: Register = (on, options) => {
     )
 
     if (p === null) {
+      const why = await read($, trouble)
+
       return (
         <Box flexDirection="column">
-          <Text dimColor wrap="wrap">
-            No wt worktree here: this folder is not in a repository wt knows, or wt is not installed.
-          </Text>
+          {why === null ? (
+            <Text dimColor wrap="wrap">
+              No wt worktree here: this folder is not in a repository wt knows.
+            </Text>
+          ) : (
+            <Text color="error" wrap="wrap">
+              {why}
+            </Text>
+          )}
           <Box gap={3} marginTop={1}>
             {keyFor('refresh')}
             {knobs.hasGittree && keyFor('gittree')}

@@ -604,8 +604,11 @@ func TestSyncKeepStartAndStopDriveLaunchd(t *testing.T) {
 	if strings.Contains(string(body), "GIT_SSH_COMMAND") {
 		t.Errorf("GIT_SSH_COMMAND captured though the shell had none:\n%s", body)
 	}
+	// It asks launchd whether a job with no plist is still loaded, then loads.
 	called, _ := os.ReadFile(calls)
-	if want := "bootstrap gui/" + strconv.Itoa(os.Getuid()) + " " + plist + "\n"; string(called) != want {
+	domain := "gui/" + strconv.Itoa(os.Getuid())
+	label := strings.TrimSuffix(filepath.Base(plist), ".plist")
+	if want := "print " + domain + "/" + label + "\nbootstrap " + domain + " " + plist + "\n"; string(called) != want {
 		t.Fatalf("launchctl was called with %q, want %q", called, want)
 	}
 
@@ -634,7 +637,6 @@ func TestSyncKeepStartAndStopDriveLaunchd(t *testing.T) {
 	if err := Stop(ctx, &out); err != nil {
 		t.Fatalf("stop: %v\n%s", err, out.String())
 	}
-	label := strings.TrimSuffix(filepath.Base(plist), ".plist")
 	if want := "stopped " + label + "; removed " + plist + "\n"; out.String() != want {
 		t.Fatalf("stop printed %q, want %q", out.String(), want)
 	}
@@ -992,5 +994,183 @@ func TestLookingAtTheKeeperLeavesNoLockFile(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "pass     running") {
 		t.Fatalf("nothing runs, yet:\n%s", out.String())
+	}
+}
+
+// A pass that ends just as the next one starts leaves a push to retry: the
+// next pass reads the state once the lock is its own, so it retries that push
+// and keeps it on record.
+func TestSyncKeepRunReadsItsStateUnderTheLock(t *testing.T) {
+	t.Parallel()
+	ctx, _ := provisiontest.RunFixture(t, false)
+	testkit.BareOrigin(t, ctx)
+	opts := keepOpts(syncrun.PushNever)
+	var out bytes.Buffer
+	if err := Run(ctx, opts, &out); err != nil {
+		t.Fatalf("err %v\n%s", err, out.String())
+	}
+	_, statePath := keepFiles(t, ctx)
+	left := readKeep(t, ctx)
+	if len(left.Unpushed) != 1 {
+		t.Fatalf("state %+v", left)
+	}
+	// The state as it was before that pass wrote what it left unpushed, and
+	// the pass writing it as this one comes to the lock.
+	before := left
+	before.Unpushed = nil
+	if err := writeKeepState(statePath, before); err != nil {
+		t.Fatal(err)
+	}
+	opts.BeforeLock = func() {
+		if err := writeKeepState(statePath, left); err != nil {
+			t.Error(err)
+		}
+	}
+	out.Reset()
+	if err := Run(ctx, opts, &out); err != nil {
+		t.Fatalf("err %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "1 push to retry") {
+		t.Errorf("the push the earlier pass left was not retried:\n%s", out.String())
+	}
+	if st := readKeep(t, ctx); len(st.Unpushed) != 1 {
+		t.Errorf("the push the earlier pass left is off the record: %+v", st)
+	}
+}
+
+// A start that cannot keep its state leaves no job behind: one loaded with
+// nothing on record would run with no first pass known to the table.
+func TestSyncKeepStartLeavesNoJobWhenItsStateCannotBeKept(t *testing.T) {
+	t.Parallel()
+	ctx, _ := provisiontest.RunFixture(t, false)
+	calls := onMachine(t, ctx, "darwin")
+	gitDir, _, _, err := keepstate.KeepPaths(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The lock is there to take, and nothing new can be written beside it.
+	if err := os.WriteFile(filepath.Join(gitDir, keepstate.KeepLockName), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(gitDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(gitDir, 0o755) })
+	opts := KeepStartOptions{Every: time.Hour, Getenv: func(string) string { return "" }, Now: func() time.Time { return keepDay }}
+	var out bytes.Buffer
+	if err := Start(ctx, opts, &out); err == nil {
+		t.Fatalf("a start that could not write its state went through:\n%s", out.String())
+	}
+	if plists, _ := filepath.Glob(filepath.Join(ctx.Machine.Home, "Library", "LaunchAgents", "*.plist")); len(plists) != 0 {
+		t.Errorf("the plist is left: %v", plists)
+	}
+	called, _ := os.ReadFile(calls)
+	if lines := strings.Split(strings.TrimSpace(string(called)), "\n"); !strings.HasPrefix(lines[len(lines)-1], "bootout ") {
+		t.Errorf("the job is left loaded; launchctl calls:\n%s", called)
+	}
+}
+
+// A look at the keeper (the overview, the status, the doctor) takes the pass
+// lock for an instant to ask whether a pass holds it. A pass that starts in
+// that instant is not refused as overlapping one.
+func TestSyncKeepRunIsNotRefusedByALookAtTheLock(t *testing.T) {
+	t.Parallel()
+	ctx, _ := provisiontest.RunFixture(t, false)
+	gitDir, _, _, err := keepstate.KeepPaths(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	look, held, err := acquireKeepLock(gitDir)
+	if err != nil || held {
+		t.Fatalf("lock: %v, held %v", err, held)
+	}
+	opts := keepOpts(syncrun.PushNever)
+	opts.BeforeLock = func() {
+		time.AfterFunc(10*time.Millisecond, func() { _ = keepstate.ReleaseKeepLock(look) })
+	}
+	var out bytes.Buffer
+	if err := Run(ctx, opts, &out); err != nil {
+		t.Fatalf("err %v\n%s", err, out.String())
+	}
+}
+
+// onOutput is a writer that calls then once, when what is written holds mark.
+type onOutput struct {
+	bytes.Buffer
+	mark string
+	then func()
+}
+
+func (o *onOutput) Write(p []byte) (int, error) {
+	if o.then != nil && strings.Contains(string(p), o.mark) {
+		then := o.then
+		o.then = nil
+		then()
+	}
+	return o.Buffer.Write(p)
+}
+
+// What a pass leaves unpushed is on record at the commit its run left the
+// branch at. A commit made on the branch after that is nobody's the keeper
+// checked: the next pass finds the branch moved and does not push it.
+func TestSyncKeepRunRecordsTheTipItsRunLeft(t *testing.T) {
+	t.Parallel()
+	ctx, bump := provisiontest.RunFixture(t, false)
+	testkit.BareOrigin(t, ctx)
+	// The push command is printed once the run has finished the branch.
+	out := &onOutput{mark: "push: git -C"}
+	out.then = func() {
+		testkit.GitOut(t, bump, "commit", "-q", "--allow-empty", "-m", "made after the run finished")
+	}
+	if err := Run(ctx, keepOpts(syncrun.PushNever), out); err != nil {
+		t.Fatalf("err %v\n%s", err, out.String())
+	}
+	left := testkit.GitOut(t, bump, "rev-parse", "HEAD~1")
+	if st := readKeep(t, ctx); len(st.Unpushed) != 1 || st.Unpushed[0].Tip != left {
+		t.Fatalf("unpushed %+v, want bump at %s, the commit the run left", st.Unpushed, left)
+	}
+}
+
+// failGitWhen puts a git on the PATH that fails the one command whose
+// arguments contain match once the returned file exists, and runs the real
+// git for everything else.
+func failGitWhen(t *testing.T, match string) (armed string) {
+	t.Helper()
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := t.TempDir()
+	armed = filepath.Join(stub, "armed")
+	body := "#!/bin/sh\nif [ -e '" + armed + "' ]; then case \"$*\" in\n*'" + match + "'*) echo 'fatal: boom' >&2; exit 128 ;;\nesac; fi\nexec " + gitPath + " \"$@\"\n"
+	path := filepath.Join(stub, "git")
+	gittest.WriteExecutable(t, path, body)
+	// The first exec of a new file can be slow (macOS vets it).
+	if err := exec.Command(path, "--version").Run(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return armed
+}
+
+// A branch whose tip the run could not read is not pushed, and with --push
+// the run has said so: the pass's problem names it once.
+func TestSyncKeepRunNamesABranchWithAnUnreadTipOnce(t *testing.T) {
+	// Not parallel: puts a fake git on the process-wide PATH.
+	ctx, _ := provisiontest.RunFixture(t, false)
+	testkit.BareOrigin(t, ctx)
+	armed := failGitWhen(t, "rev-parse --verify --quiet refs/heads/feat_wt/bump^{commit}")
+	out := &onOutput{mark: "✓ rebased"}
+	out.then = func() {
+		if err := os.WriteFile(armed, nil, 0o644); err != nil {
+			t.Error(err)
+		}
+	}
+	err := Run(ctx, keepOpts(syncrun.PushAlways), out)
+	if err == nil || strings.Count(err.Error(), "bump (") != 1 || !strings.Contains(err.Error(), "bump (not pushed: tip unread)") {
+		t.Fatalf("err %v, want bump named once, as not pushed\n%s", err, out.String())
+	}
+	if st := readKeep(t, ctx); len(st.Unpushed) != 0 {
+		t.Errorf("unpushed %+v, want none: a branch with no tip on record is not the keeper's to push", st.Unpushed)
 	}
 }

@@ -119,7 +119,7 @@ type UpPlan struct {
 // A worktree wt up would not start on is a plan with upEligible false and
 // the reason, not an error; only a worktree that cannot be found is.
 func UpPlanJSON(ctx *kit.Context, arg string, w io.Writer) error {
-	pl := &upPlanner{ctx: ctx, trunk: ctx.Config.MainBranch, p: UpPlan{Schema: 1, SchemaVersion: schema.VersionOf("status"),
+	pl := &upPlanner{ctx: ctx, trunk: ctx.Config.MainBranch, p: UpPlan{Schema: schema.MajorOf("status"), SchemaVersion: schema.VersionOf("status"),
 		Command: "status", Stack: []PlanStack{}, Sessions: []PlanSession{}}}
 	// Listed at most once, and only when asked: by the trunk check, when
 	// local trunk is checked out, and for the stack's sessions.
@@ -269,7 +269,9 @@ func (pl *upPlanner) judgeWorktree() {
 		pl.ineligible(IneligibleOnTrunk, "this worktree is on trunk itself")
 	}
 	if gitDir, err := wtsync.GitDir(wt.Path); err == nil {
-		if _, ok, _ := wtsync.ReadState(gitDir); ok {
+		// As the run's triage asks it: a handover that is there, readable
+		// or not.
+		if handedOver, err := wtsync.HasPlan(gitDir); handedOver || err != nil {
 			pl.ineligible(IneligibleHandedOver, "an earlier wt sync rebase is waiting on you here: wt sync resume or wt sync undo")
 		}
 	}
@@ -317,18 +319,16 @@ func (pl *upPlanner) readStack() {
 	}
 	stack := []string{wt.Branch}
 	all, err := ctx.Repo.Worktrees()
+	var parents map[string]string
 	if err == nil && pl.base != "" {
-		if parents, _, err := wtsync.Parents(ctx.Repo.MainRoot, pl.base, all); err == nil {
+		var perr error
+		if parents, _, perr = wtsync.Parents(ctx.Repo.MainRoot, pl.base, all); perr == nil {
 			stack = wtsync.Order(parents, wtsync.Members(parents, wt.Branch))
 		}
 	}
 	byBranch := map[string]repo.Worktree{}
 	for _, o := range all {
 		byBranch[o.Branch] = o
-	}
-	var parents map[string]string
-	if err == nil && pl.base != "" {
-		parents, _, _ = wtsync.Parents(ctx.Repo.MainRoot, pl.base, all)
 	}
 	for _, b := range stack {
 		o := byBranch[b]

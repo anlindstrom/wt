@@ -49,7 +49,6 @@ export type Plan = {
   sessions: WtSession[]
   /** Why the sessions could not be listed, when they could not. */
   sessionsError: string | null
-  schemaVersion: string
 }
 
 /** What the last action from the dialog or `/wt` came to. */
@@ -80,6 +79,8 @@ declare module 'claude-code' {
   interface PluginState {
     wt: {
       plan: Plan | null
+      /** Why `wt status` gave no plan, when it failed; null when it answered or the folder is no repository. */
+      trouble: string | null
       busy: Busy
       outcome: Outcome | null
       /** The person's own inputs so far in this conversation. */

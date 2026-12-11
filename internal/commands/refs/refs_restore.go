@@ -215,7 +215,10 @@ func RestoreRefs(ctx *kit.Context, runID string, opts RestoreRefsOptions, w io.W
 	if j != nil {
 		defer kit.SetInterruptJournal(j)()
 		defer kit.WatchSignals(w, nil)()
-		defer func() { j.Fail(err) }()
+		defer func() {
+			j.Fail(err)
+			err = j.Ended(err)
+		}()
 	}
 	plan, err := PlanRefsRestore(ctx, runID)
 	j.planned(plan, nil)
@@ -468,7 +471,7 @@ func restorePlanItem(r restoreRow) RefRestorePlanItem {
 // RestoreRefsPlanJSON writes wt refs restore <runId> --dry-run --json. It
 // changes nothing; a plan that cannot be made is one object too.
 func RestoreRefsPlanJSON(ctx *kit.Context, runID string, only []string, out, progress io.Writer) error {
-	o := RestoreRefsPlanOutput{Schema: 1, SchemaVersion: schema.VersionOf("refs-restore-plan"),
+	o := RestoreRefsPlanOutput{Schema: schema.MajorOf("refs-restore-plan"), SchemaVersion: schema.VersionOf("refs-restore-plan"),
 		Command: refsRestoreCommand, RunID: runID, Items: []RefRestorePlanItem{}}
 	var err error
 	if ctx == nil {
@@ -510,7 +513,7 @@ type RestoreRefsJournal struct {
 // NewRefsRestoreJournal is a journal that writes its object to out.
 func NewRefsRestoreJournal(out io.Writer, runID string) *RestoreRefsJournal {
 	j := &RestoreRefsJournal{rows: map[string]restoreRow{}, byID: map[string]*RefRestoreItem{}}
-	j.Journal = jsonout.NewJournal(out, RestoreRefsResult{Schema: 1, SchemaVersion: schema.VersionOf("refs-restore"),
+	j.Journal = jsonout.NewJournal(out, RestoreRefsResult{Schema: schema.MajorOf("refs-restore"), SchemaVersion: schema.VersionOf("refs-restore"),
 		Command: refsRestoreCommand, RunID: runID, Items: []*RefRestoreItem{}},
 		jsonout.JournalRules[RestoreRefsResult]{Error: func(r *RestoreRefsResult, err error) { r.Error = jsonout.Strp(err.Error()) },
 			Caught: j.caught, Close: closeRestoreRefs})

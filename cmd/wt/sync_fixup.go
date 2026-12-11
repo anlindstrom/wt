@@ -78,6 +78,7 @@ func newSyncFixupCmd() *cobra.Command {
 			if rev, found := synccmd.RevAmong(ctx, opts.Paths); found {
 				return usageError{fmt.Errorf("--by-owner takes paths, not a commit: %s names no file here", rev)}
 			}
+			opts.Progress = cmd.ErrOrStderr()
 			return synccmd.SyncFixup(ctx, opts, cmd.OutOrStdout())
 		},
 	}

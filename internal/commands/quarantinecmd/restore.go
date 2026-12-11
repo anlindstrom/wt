@@ -253,7 +253,7 @@ func restoreBranchOf(r *quarantine.Record, action, occupiedBy string) *RestoreBr
 
 // restorePlanOutput is the plan as --json reports it.
 func restorePlanOutput(p quarantine.RestorePlan) RestorePlanOutput {
-	out := RestorePlanOutput{Schema: 1, SchemaVersion: schema.VersionOf("restore-plan"), Command: "restore",
+	out := RestorePlanOutput{Schema: schema.MajorOf("restore-plan"), SchemaVersion: schema.VersionOf("restore-plan"), Command: "restore",
 		Dir: p.Dir, Locked: p.Locked, Orphan: jsonout.Strp(p.Orphan), Problems: []RestoreProblem{}}
 	for _, pr := range p.Problems {
 		out.Problems = append(out.Problems, RestoreProblem(pr))
@@ -311,7 +311,7 @@ func RestoreJSON(ctx *kit.Context, dir string, opts RestoreOptions, out, progres
 	}
 	j.Edit(func(r *restoreRecord) { r.res, r.err = res, err })
 	j.Finish()
-	return err
+	return j.Ended(err)
 }
 
 // restoreRecord is what wt restore --json's journal holds: what the restore
@@ -327,7 +327,7 @@ func restoreOutput(dir string, rp *repo.Repo, outcome string, res quarantine.Res
 	if outcome == "" {
 		outcome = quarantine.OutcomeRefused
 	}
-	o := RestoreOutput{Schema: 1, SchemaVersion: schema.VersionOf("restore"), Command: "restore",
+	o := RestoreOutput{Schema: schema.MajorOf("restore"), SchemaVersion: schema.VersionOf("restore"), Command: "restore",
 		Dir: dir, Outcome: outcome, Unlocked: res.Unlocked, Steps: []quarantine.Step{},
 		Recovery: jsonout.Strp(recovery)}
 	if err != nil {

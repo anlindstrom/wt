@@ -25,7 +25,21 @@ const InterruptStatus = 130
 // "interrupted"; syncrun.WatchSignals is the one a run that rebases passes.
 type Interrupt func(w io.Writer) (inFlight string)
 
-// WatchSignals handles Ctrl-C and SIGTERM for the length of one command,
+// hangupIgnored is whether wt was started with SIGHUP ignored, as nohup
+// starts it. Read once, before any Notify: Notify takes a signal out of the
+// ignored set, and signal.Ignored answers false from then on.
+var hangupIgnored = signal.Ignored(syscall.SIGHUP)
+
+// EndingSignals are the signals that end a command: Ctrl-C, SIGTERM, and a
+// hangup unless wt was started to outlive one.
+func EndingSignals() []os.Signal {
+	if hangupIgnored {
+		return []os.Signal{os.Interrupt, syscall.SIGTERM}
+	}
+	return []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP}
+}
+
+// WatchSignals handles EndingSignals for the length of one command,
 // exiting 128+signal after on has cleaned up. The returned function stops
 // the handler and must be deferred: a signal after the command has finished
 // is the shell's business, not wt's.
@@ -41,7 +55,7 @@ func WatchSignals(w io.Writer, on Interrupt) func() {
 	if len(watchStack) == 1 {
 		watchCh = make(chan os.Signal, 1)
 		watchDone, watchFinished = make(chan struct{}), make(chan struct{})
-		signal.Notify(watchCh, os.Interrupt, syscall.SIGTERM)
+		signal.Notify(watchCh, EndingSignals()...)
 		go handleSignals(watchCh, watchDone, watchFinished)
 	}
 	watchMu.Unlock()
@@ -235,7 +249,7 @@ func CurrentInterruptJournal() Interruptible {
 	return interruptJournals[len(interruptJournals)-1].j
 }
 
-// WatchJournal makes a handled SIGINT or SIGTERM, until the returned function
+// WatchJournal makes a handled signal (EndingSignals), until the returned function
 // is called, stop every git and script still running with its process group,
 // have j write its object with the step in flight caught, and exit
 // 128+signal.

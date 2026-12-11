@@ -827,7 +827,10 @@ func Sweep(ctx *kit.Context, opts Options, w io.Writer) (err error) {
 	if j != nil {
 		defer kit.SetInterruptJournal(j)()
 		defer kit.WatchSignals(w, nil)()
-		defer func() { j.Fail(err) }()
+		defer func() {
+			j.Fail(err)
+			err = j.Ended(err)
+		}()
 	}
 	if opts.RunID != "" {
 		if !refpins.RunIDPattern.MatchString(opts.RunID) {

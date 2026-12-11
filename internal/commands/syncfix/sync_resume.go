@@ -1357,7 +1357,10 @@ func (r *resume) keepSettling(res wtsync.Result, head string, owed []string) err
 func (r *resume) push() error {
 	ctx, st := r.ctx, r.st
 	r.sayKeptNoPush()
-	t := syncrun.PushTarget{Work: r.name, Branch: st.Branch, Path: r.target.Path}
+	// The tip the finish left, read under the resume's lock: unread is no
+	// tip, and no push.
+	tip, _, _ := ctx.Repo.ResolveRef("refs/heads/" + st.Branch)
+	t := syncrun.PushTarget{Work: r.name, Branch: st.Branch, Path: r.target.Path, Tip: tip}
 	targets := []syncrun.PushTarget{t}
 	unverified := r.stacked && !r.stack.Pushable(r.stackErr)
 	r.j.Set(st.Branch, func(p *syncrun.UpParticipant) {

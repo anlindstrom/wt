@@ -42,7 +42,7 @@ var gitWriteAllowlist = []struct {
 	{"syncrun/own_remote.go", "FetchOwn", "unread", 1, "git fetch of the remote and its refspecs: writes remote-tracking refs, no local branch and no checkout"},
 	{"syncrun/own_remote.go", "onRemote", "unread", 1, "git ls-remote --heads: a read"},
 	{"syncrun/own_remote.go", "OwnCandidates", "unread", 1, "git for-each-ref with the patterns as arguments: a read"},
-	{"syncrun/sync_push.go", "OfferPush", "unread", 1, "git push built by wtsync.Push.Args, force-with-lease and force-if-includes: writes the remote's ref only, no local branch and no checkout"},
+	{"syncrun/sync_push.go", "OfferPush", "unread", 1, "git push built by wtsync.Push.ArgsAt, of the commit the finish left, force-with-lease and force-if-includes: writes the remote's ref only, no local branch and no checkout"},
 	{"admin/pr.go", "checkoutPullRef", "checkout", 1, "git checkout <branch> in a worktree wt created a moment before, so it holds nothing to lose"},
 	{"admin/pr.go", "checkoutPullRef", "fetch", 1, "fetch of refs/pull/<n>/head into the pull request's local branch, not forced: git creates the branch or fast-forwards it, and refuses one that diverged or is checked out, as the gh checkout it stands in for does"},
 	{"admin/pr.go", "divergedFromPR", "fetch", 1, "fetch of refs/pull/<n>/head with no destination, --refmap= and --no-write-fetch-head: it brings commits and writes no ref"},

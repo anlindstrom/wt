@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -38,6 +39,12 @@ type Options struct {
 	// still runs; nil is wtsync.ProcessRunning. Tests inject a slow or a
 	// scripted one.
 	Running func(pid int, notAfter time.Time) bool
+	// Hold is how long a wait with no Timeout holds on for a run to take a
+	// lock; zero is a minute.
+	Hold time.Duration
+	// Last follows the run the pointer names even though it ended before the
+	// wait began: its log is printed and its code is the wait's.
+	Last bool
 	// Resolve finds the worktree's own git dir and the name to call it by;
 	// nil is the kit's lookup of <work> in the repository. Tests inject a
 	// slow one.
@@ -45,7 +52,8 @@ type Options struct {
 }
 
 // Wait follows the log of the latest run to take the lock of the worktree
-// work names ("." for the one the caller is in), printing it to w. It returns
+// work names ("." for the one the caller is in), printing it to w. A run that
+// ended before the wait began is followed only with Options.Last. It returns
 // nil when the run ended 0, kit.ExitError with the run's code when it did not
 // and TimeoutStatus when the timeout came first, and an error for the cases
 // where there is no run it can follow.
@@ -112,6 +120,9 @@ func follow(gitDir, name, work string, opts Options, started time.Time, w io.Wri
 	if opts.Quiet <= 0 {
 		opts.Quiet = time.Minute
 	}
+	if opts.Hold <= 0 {
+		opts.Hold = time.Minute
+	}
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
@@ -154,12 +165,47 @@ func follow(gitDir, name, work string, opts Options, started time.Time, w io.Wri
 		}
 	}
 
-	ptr, ok, err := runlog.ReadPointer(gitDir)
+	ptr, seen, err := runlog.ReadPointer(gitDir)
 	if err != nil {
 		return fmt.Errorf("cannot read the run pointer of %s: %w", name, err)
 	}
-	if !ok {
+	if opts.Last && !seen {
 		return fmt.Errorf("no run has been seen in %s", name)
+	}
+	// The run this wait was started for fetches and asks before its first
+	// lock: until then the worktree points at the run before it, or at none.
+	// The wait holds on for that lock until the timeout, or for Hold.
+	holdUntil, held := deadline, opts.TimeoutLabel
+	if deadline.IsZero() {
+		holdUntil, held = started.Add(opts.Hold), short(opts.Hold)
+	}
+	for said := false; !opts.Last; {
+		end, stale := "", !seen
+		if seen {
+			end, stale, err = endedBefore(gitDir, ptr, name, started, probe)
+			if probeTimedOut {
+				fmt.Fprintf(w, "… still running after %s; %s again to keep waiting\n", opts.TimeoutLabel, againLine(work))
+				return kit.ExitError{Code: TimeoutStatus}
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if !stale {
+			break
+		}
+		d := holdUntil.Sub(now())
+		if d <= 0 {
+			return noRun(name, work, end, held)
+		}
+		if !said {
+			fmt.Fprintln(w, holdLine(name, work, end, held))
+			said = true
+		}
+		time.Sleep(min(opts.Poll, d))
+		if ptr, seen, err = runlog.ReadPointer(gitDir); err != nil {
+			return fmt.Errorf("cannot read the run pointer of %s: %w", name, err)
+		}
 	}
 	f, err := os.Open(ptr.Log) //nolint:gosec // G304: the log a run of wt wrote, named by its pointer
 	if err != nil {
@@ -279,6 +325,14 @@ func follow(gitDir, name, work string, opts Options, started time.Time, w io.Wri
 	}
 }
 
+// short is d as a person writes it: 1m, not 1m0s.
+func short(d time.Duration) string {
+	if m, ok := strings.CutSuffix(d.String(), "m0s"); ok {
+		return m + "m"
+	}
+	return d.String()
+}
+
 // againLine is the command that waits again.
 func againLine(work string) string {
 	if work == "" {
@@ -286,6 +340,49 @@ func againLine(work string) string {
 	}
 	return "wt sync wait " + work
 }
+
+// holdLine says what a wait holds on for, and for how long at most: end is
+// when and how the worktree's last run ended, "" when it has seen none.
+func holdLine(name, work, end, held string) string {
+	if end == "" {
+		return fmt.Sprintf("… no run has been seen in %s: waiting up to %s for one to take a lock there", name, held)
+	}
+	return fmt.Sprintf("… the last run in %s %s, before this wait began: waiting up to %s for a run to take a lock there (%s --last prints the ended one)",
+		name, end, held, againLine(work))
+}
+
+// noRun is the refusal of a wait that held on for waited and saw no run take
+// a lock; end is as holdLine's.
+func noRun(name, work, end, waited string) error {
+	const since = "A run started since ended before any lock, or keeps no log (" + unlogged + ")"
+	if end == "" {
+		return fmt.Errorf("no run has been seen in %s, and none took a lock there in the %s this wait waited. %s", name, waited, since)
+	}
+	return fmt.Errorf("no run took a lock in %s in the %s this wait waited: the last one %s, before this wait began. "+
+		"%s --last prints it and exits with its code. %s", name, waited, end, againLine(work), since)
+}
+
+// endedBefore says whether the pointer's run ended before the wait began:
+// stale, with end saying when and how. It is the last run the worktree saw,
+// not one the caller can be waiting for. A newer run holding the worktree is
+// the error, said before the wait holds on for a lock.
+func endedBefore(gitDir string, ptr runlog.Pointer, name string, started time.Time, probe func(int, time.Time) bool) (end string, stale bool, err error) {
+	code, ended, err := runlog.ReadEnd(ptr.Log)
+	if err != nil || !ended {
+		return "", false, err
+	}
+	at, err := os.Stat(runlog.EndPath(ptr.Log))
+	if err != nil || !at.ModTime().Before(started) {
+		return "", false, nil //nolint:nilerr // an end that cannot be dated is followed as before
+	}
+	if err := newerRun(gitDir, ptr, name, func() bool { return probe(ptr.PID, ptr.Started()) }, probe); err != nil {
+		return "", false, err
+	}
+	return fmt.Sprintf("ended at %s with exit %d", at.ModTime().Format("2006-01-02 15:04:05"), code), true, nil
+}
+
+// unlogged names the runs that hold a worktree's lock and keep no log.
+const unlogged = "wt up, wt sync undo, push and fixup, the keeper, a rebase across repositories"
 
 // newerRun is the error for a worktree that a run this wait cannot follow
 // holds now: a lock taken after the log's run began by a process other than
@@ -306,7 +403,7 @@ func newerRun(gitDir string, ptr runlog.Pointer, name string, writerRunning func
 	if !probe(lock.PID, lock.Started) {
 		return nil
 	}
-	return fmt.Errorf("a newer run (pid %d) holds %s that wt sync wait cannot follow: its log could not be written, or it rebases across repositories", lock.PID, name)
+	return fmt.Errorf("a newer run (pid %d) holds %s that wt sync wait cannot follow: it keeps no log (%s), or its log could not be written", lock.PID, name, unlogged)
 }
 
 // finish ends the wait with the run's code, pointing a failed run's reader at

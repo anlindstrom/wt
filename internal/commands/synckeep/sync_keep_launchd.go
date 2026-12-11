@@ -149,7 +149,23 @@ func (s *keepStarter) job(ctx *kit.Context) (keepstate.KeepJob, error) {
 // install writes the job's plist, loads it, and records in ctx's state file
 // when the first pass is due, which it returns.
 func (s *keepStarter) install(ctx *kit.Context, job keepstate.KeepJob) (time.Time, error) {
-	_, _, statePath, err := keepstate.KeepPaths(ctx)
+	gitDir, _, statePath, err := keepstate.KeepPaths(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	// The state is the passes' too, so it changes under their lock, read
+	// before anything is installed: a job is not loaded on a state that
+	// cannot be kept.
+	lock, held, err := acquireKeepLock(gitDir)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if held {
+		return time.Time{}, fmt.Errorf("%s; start the keeper once it has ended", passRunning(gitDir, statePath, s.now()))
+	}
+	defer func() { _ = keepstate.ReleaseKeepLock(lock) }()
+	// What an earlier keeper recorded is kept.
+	st, _, err := keepstate.ReadKeepState(statePath)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -166,34 +182,71 @@ func (s *keepStarter) install(ctx *kit.Context, job keepstate.KeepJob) (time.Tim
 		_ = os.Remove(job.PlistPath)
 		return time.Time{}, err
 	}
-	// The state file says when the first pass is due, for the table line;
-	// what an earlier keeper recorded is kept.
-	st, _, err := keepstate.ReadKeepState(statePath)
-	if err != nil {
-		return time.Time{}, err
-	}
+	// The state file says when the first pass is due, for the table line.
 	st.Interval = keepstate.FmtEvery(s.every)
 	st.NextRun = s.now().Add(s.every)
 	st.Job = job.Label
 	if err := writeKeepState(statePath, st); err != nil {
+		if serr := stopKeepJob(job, true); serr != nil {
+			return time.Time{}, fmt.Errorf("%w; and the job it loaded could not be stopped (%w): wt sync keep stop", err, serr)
+		}
 		return time.Time{}, err
 	}
 	return st.NextRun, nil
 }
 
+// keepStart is what a start finds in a repository: the job it would install,
+// and what stands in its way.
+type keepStart struct {
+	job keepstate.KeepJob
+	// installed is a keeper there already; orphan a job launchd still has
+	// loaded though its plist is gone.
+	installed, orphan bool
+	// ineligible is why the repository is not one to keep, "" when it is.
+	ineligible string
+}
+
+// orphanJob is what is said of a job with no plist that is still loaded.
+const orphanJob = "loaded but its plist is gone; wt sync keep stop, then start"
+
+// look is what start, in one repository or across many, decides from.
+func (s *keepStarter) look(ctx *kit.Context) (keepStart, error) {
+	job, err := s.job(ctx)
+	if err != nil {
+		return keepStart{}, err
+	}
+	found := keepStart{job: job}
+	installed, present := keepJobPresent(job)
+	switch {
+	case installed:
+		found.installed = true
+	case present:
+		found.orphan = true
+	default:
+		found.ineligible, err = keepIneligible(ctx)
+	}
+	return found, err
+}
+
 // Start installs the keeper as a launchd job for this repository
-// and loads it. It refuses when one is already installed.
+// and loads it. It refuses when one is already installed, when launchd still
+// has a job whose plist is gone, and in a repository that is not one to keep.
 func Start(ctx *kit.Context, opts KeepStartOptions, w io.Writer) error {
 	s, err := newKeepStarter(ctx.Machine, opts)
 	if err != nil {
 		return err
 	}
-	job, err := s.job(ctx)
-	if err != nil {
+	found, err := s.look(ctx)
+	job := found.job
+	switch {
+	case err != nil:
 		return err
-	}
-	if _, err := os.Stat(job.PlistPath); err == nil {
+	case found.installed:
 		return fmt.Errorf("a keeper is already installed here: %s; wt sync keep status", job.PlistPath)
+	case found.orphan:
+		return fmt.Errorf("%s is %s", job.Label, orphanJob)
+	case found.ineligible != "":
+		return fmt.Errorf("no keeper is installed: %s, and every pass is a wt sync rebase, which needs one", found.ineligible)
 	}
 	next, err := s.install(ctx, job)
 	if err != nil {

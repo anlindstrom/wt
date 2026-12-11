@@ -269,3 +269,30 @@ func TestSyncKeepStartAndStopAllAreRefusedWithoutLaunchd(t *testing.T) {
 		t.Fatalf("stop: %v", err)
 	}
 }
+
+// start in one repository makes the checks start across repositories makes:
+// no job where every pass would fail for want of a .wt-sync.yaml, and none
+// beside a job launchd still has loaded with its plist gone.
+func TestSyncKeepStartRefusesWhatStartAllSkips(t *testing.T) {
+	t.Parallel()
+	_, kept, _, undeclared, m, _ := keepFleet(t)
+	var out bytes.Buffer
+	err := Start(undeclared, keepStartOpts(time.Hour), &out)
+	if err == nil || !strings.Contains(err.Error(), "no .wt-sync.yaml on origin/main") {
+		t.Errorf("start in a repository with no declaration: %v\n%s", err, out.String())
+	}
+	job, err := keepstate.KeepJobFor(kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(job.PlistPath); err != nil {
+		t.Fatal(err)
+	}
+	err = Start(kept, keepStartOpts(time.Hour), &out)
+	if err == nil || !strings.Contains(err.Error(), "loaded but its plist is gone; wt sync keep stop, then start") {
+		t.Errorf("start beside a loaded job with no plist: %v\n%s", err, out.String())
+	}
+	if plists := plistsIn(t, m.Home); len(plists) != 0 {
+		t.Errorf("plists %v", plists)
+	}
+}

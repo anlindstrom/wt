@@ -83,7 +83,7 @@ func RefuseMove(w io.Writer, work string, opts MoveOptions, err error) error {
 }
 
 func newMoveResult(work string, opts MoveOptions) moveResult {
-	return moveResult{Schema: 1, SchemaVersion: schema.VersionOf("sync-move"), Command: "sync move", Work: work,
+	return moveResult{Schema: schema.MajorOf("sync-move"), SchemaVersion: schema.VersionOf("sync-move"), Command: "sync move", Work: work,
 		Paths: append([]string{}, opts.Paths...), Lines: append([]wtsync.LineRange{}, opts.Lines...)}
 }
 

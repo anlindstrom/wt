@@ -185,7 +185,10 @@ func Purge(ctx *kit.Context, opts PurgeOptions, w io.Writer) (err error) {
 	if j != nil {
 		defer kit.SetInterruptJournal(j)()
 		defer kit.WatchSignals(w, nil)()
-		defer func() { j.Fail(err) }()
+		defer func() {
+			j.Fail(err)
+			err = j.Ended(err)
+		}()
 	}
 	plan, err := planRefsPurge(ctx, opts)
 	j.planned(plan, nil)
@@ -375,7 +378,7 @@ func purgePin(s refpins.SweptRef) RefPurgePin {
 // PurgePlanJSON writes wt refs purge --dry-run --json. It deletes
 // nothing; a plan that cannot be made is one object too.
 func PurgePlanJSON(ctx *kit.Context, opts PurgeOptions, out, progress io.Writer) error {
-	o := PurgePlanOutput{Schema: 1, SchemaVersion: schema.VersionOf("refs-purge-plan"), Command: refsPurgeCommand,
+	o := PurgePlanOutput{Schema: schema.MajorOf("refs-purge-plan"), SchemaVersion: schema.VersionOf("refs-purge-plan"), Command: refsPurgeCommand,
 		OlderThan: jsonout.Strp(opts.OlderThan), Runs: []RefPurgeRunPlan{}}
 	var err error
 	if ctx == nil {
@@ -419,7 +422,7 @@ type PurgeJournal struct {
 // NewRefsPurgeJournal is a journal that writes its object to out.
 func NewRefsPurgeJournal(out io.Writer) *PurgeJournal {
 	j := &PurgeJournal{byPin: map[string]*RefPurgePinResult{}}
-	j.Journal = jsonout.NewJournal(out, PurgeResult{Schema: 1, SchemaVersion: schema.VersionOf("refs-purge"),
+	j.Journal = jsonout.NewJournal(out, PurgeResult{Schema: schema.MajorOf("refs-purge"), SchemaVersion: schema.VersionOf("refs-purge"),
 		Command: refsPurgeCommand, Runs: []RefPurgeRun{}},
 		jsonout.JournalRules[PurgeResult]{Error: func(r *PurgeResult, err error) { r.Error = jsonout.Strp(err.Error()) },
 			Caught: j.caught, Close: closeRefsPurge})
@@ -625,7 +628,7 @@ type SweptOutput struct {
 // Swept lists every run whose pins are there, oldest first: as JSON on
 // out with asJSON, else as a table.
 func Swept(ctx *kit.Context, asJSON bool, out io.Writer) error {
-	o := SweptOutput{Schema: 1, SchemaVersion: schema.VersionOf("refs-swept"), Command: "refs swept",
+	o := SweptOutput{Schema: schema.MajorOf("refs-swept"), SchemaVersion: schema.VersionOf("refs-swept"), Command: "refs swept",
 		Runs: []RefSweptRun{}}
 	var runs []refpins.SweptRun
 	var err error

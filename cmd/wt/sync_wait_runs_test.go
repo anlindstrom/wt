@@ -100,7 +100,7 @@ func TestSyncWaitAfterAHandoverAndItsResume(t *testing.T) {
 		t.Errorf("the log does not end with the error line %q:\n%s", errLine, log)
 	}
 
-	out, code := wtOut(t, dir, gate, "sync", "wait", "feat/a")
+	out, code := wtOut(t, dir, gate, "sync", "wait", "feat/a", "--last")
 	if code != 1 || !strings.Contains(out, "wt sync resume feat/a") || !strings.Contains(out, "wt-sync-plan.md") {
 		t.Fatalf("wait exited %d:\n%s", code, out)
 	}
@@ -114,7 +114,7 @@ func TestSyncWaitAfterAHandoverAndItsResume(t *testing.T) {
 	if len(logsOf(t, dir)) != 2 {
 		t.Fatalf("the resume wrote no log of its own: %v", logsOf(t, dir))
 	}
-	out, code = wtOut(t, dir, gate, "sync", "wait", "feat/a")
+	out, code = wtOut(t, dir, gate, "sync", "wait", "feat/a", "--last")
 	if code != 0 {
 		t.Fatalf("wait after the resume exited %d:\n%s", code, out)
 	}
@@ -146,7 +146,7 @@ func TestSyncWaitOnEachWorktreeOfOneRun(t *testing.T) {
 		if err := json.Unmarshal(raw, &p); err != nil || p.Log != logs[0] {
 			t.Errorf("%s: pointer %s, want %s (%v)", b, raw, logs[0], err)
 		}
-		if out, code := wtOut(t, dir, gate, "sync", "wait", b); code != 0 {
+		if out, code := wtOut(t, dir, gate, "sync", "wait", b, "--last"); code != 0 {
 			t.Errorf("wait %s exited %d:\n%s", b, code, out)
 		}
 	}
@@ -174,7 +174,7 @@ func TestARunWhoseLogCannotBeWrittenFinishesAsBefore(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(gitDirOfWork(t, paths["feat/a"]), "wt-sync-run.json")); err == nil {
 		t.Error("a pointer was written")
 	}
-	if out, code := wtOut(t, dir, gate, "sync", "wait", "feat/a"); code != 1 || !strings.Contains(out, "no run has been seen") {
+	if out, code := wtOut(t, dir, gate, "sync", "wait", "feat/a", "--timeout", "1s"); code != 1 || !strings.Contains(out, "no run has been seen") {
 		t.Errorf("wait exited %d:\n%s", code, out)
 	}
 }

@@ -59,6 +59,9 @@ func TestTheNewestMajorOfASchemaIsTheOneServed(t *testing.T) {
 	if !ok || d.File != "sync-run.v2.json" {
 		t.Errorf("sync-run is %q, want sync-run.v2.json", d.File)
 	}
+	if MajorOf("sync-run") != 2 || MajorOf("up") != 1 {
+		t.Errorf("majors: sync-run %d, up %d; want 2 and 1", MajorOf("sync-run"), MajorOf("up"))
+	}
 	seen := map[string]bool{}
 	for _, d := range All() {
 		if seen[d.Name] {

@@ -29,6 +29,9 @@ const (
 // kind a run offers to push.
 type PushTarget struct {
 	Work, Branch, Path string
+	// Tip is the commit the finish left the branch at: the only commit
+	// OfferPush sends, and only while the branch is still there.
+	Tip string
 }
 
 // PushOf is where t's branch pushes, read now: after the rebase, and after
@@ -139,6 +142,12 @@ func OfferPush(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, ta
 	}
 	for _, g := range going {
 		t, to := g.PushTarget, g.to
+		if short, why := notAtTip(ctx, t); why != "" {
+			fmt.Fprintf(w, "  ✗ %s not pushed: %s\n", t.Branch, why)
+			fmt.Fprintln(w, PushLine(t, to))
+			failed = append(failed, t.Work+" (not pushed: "+short+")")
+			continue
+		}
 		where := ""
 		if to.Renamed() {
 			// Said before the push, not after: nobody should learn from the
@@ -150,26 +159,39 @@ func OfferPush(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, ta
 		if before, err := git.Run(t.Path, "rev-parse", "--verify", "--quiet", to.Tracking); err == nil {
 			from = git.ShortID(before, 7)
 		}
-		if _, err := git.RunTimeout(t.Path, kit.NetworkTimeout, to.Args()...); err != nil {
+		if _, err := git.RunTimeout(t.Path, kit.NetworkTimeout, to.ArgsAt(t.Tip)...); err != nil {
 			fmt.Fprintf(w, "  ✗ push of %s%s failed: %s\n", t.Branch, where, pushReason(err))
 			failed = append(failed, t.Work+" (push failed)")
 			continue
 		}
-		tip, err := git.Run(t.Path, "rev-parse", "--verify", t.Branch)
-		if err != nil {
-			// The push went through; only reading the tip to report it did
-			// not. Returning here would take the run's whole report with it
-			// — every worktree that did not finish would go unnamed — so
-			// this is named like any other push that did not come off and
-			// the loop carries on.
-			fmt.Fprintf(w, "  ✗ pushed %s%s, but its new tip could not be read: %s\n", t.Branch, where, pushReason(err))
-			failed = append(failed, t.Work+" (pushed, tip unread)")
-			continue
-		}
-		fmt.Fprintf(w, "  ✓ pushed %s%s  %s → %s\n", t.Branch, where, from, git.ShortID(tip, 7))
+		fmt.Fprintf(w, "  ✓ pushed %s%s  %s → %s\n", t.Branch, where, from, git.ShortID(t.Tip, 7))
 		pushed = append(pushed, t.Work)
+		if to.SetUpstream && ctx.Repo.Upstream(t.Branch) == "" {
+			if err := wtsync.SetUpstream(ctx.Repo.MainRoot, to.Remote, to.Branch, t.Branch); err != nil {
+				fmt.Fprintf(w, "    note: %s was pushed, but its upstream could not be set: %s\n", t.Branch, pushReason(err))
+			}
+		}
 	}
 	return pushed, failed, nil
+}
+
+// notAtTip is why t's branch is not pushed, in a few words and in full: it
+// is gone, or no longer at the commit the finish left it at, so what it
+// holds now is nothing the run checked. Both "" when it is still there.
+func notAtTip(ctx *kit.Context, t PushTarget) (short, why string) {
+	now, ok, err := ctx.Repo.ResolveRef("refs/heads/" + t.Branch)
+	switch {
+	case err != nil:
+		return "tip unread", "its tip could not be read: " + pushReason(err)
+	case !ok:
+		return "branch gone", "the branch is gone (deleted or renamed since the rebase)"
+	case t.Tip == "":
+		return "tip unread", "the commit the rebase left it at is not known"
+	case now != t.Tip:
+		return "moved since the rebase", fmt.Sprintf("it moved since the rebase left it at %s, to %s, which this run did not check",
+			git.ShortID(t.Tip, 7), git.ShortID(now, 7))
+	}
+	return "", ""
 }
 
 // pushReason is the line of git's refusal that says why — the "!" line

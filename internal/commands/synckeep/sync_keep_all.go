@@ -136,32 +136,22 @@ func StartAll(m kit.Machine, u *config.User, sel reposel.Selection, opts KeepSta
 	return kit.Bulk[*keepRow]{
 		Plan: func(repos []reposel.Target) ([]*keepRow, error) {
 			return keepRowsOf(m, repos, func(r *keepRow) {
-				job, err := s.job(r.ctx)
-				if err != nil {
-					r.failed, r.verdict = true, err.Error()
-					return
-				}
-				r.job = job
-				installed, present := keepJobPresent(job)
+				found, err := s.look(r.ctx)
+				r.job = found.job
 				switch {
-				case installed:
+				case err != nil:
+					r.failed, r.verdict = true, err.Error()
+				case found.installed:
 					k, err := keepstate.Keeper(r.ctx, false)
 					if err != nil {
 						r.failed, r.verdict = true, err.Error()
 						return
 					}
 					r.verdict = "already kept, every " + keepstate.FmtEvery(k.St.IntervalOrDefault()) + "; left as it is"
-					return
-				case present:
-					r.failed, r.verdict = true, "loaded but its plist is gone; wt sync keep stop, then start"
-					return
-				}
-				why, err := keepIneligible(r.ctx)
-				switch {
-				case err != nil:
-					r.failed, r.verdict = true, err.Error()
-				case why != "":
-					r.verdict = "skipped: " + why
+				case found.orphan:
+					r.failed, r.verdict = true, orphanJob
+				case found.ineligible != "":
+					r.verdict = "skipped: " + found.ineligible
 				default:
 					r.act, r.verdict = true, "to install, every "+keepstate.FmtEvery(s.every)
 				}

@@ -34,6 +34,8 @@ type KeepOptions struct {
 	// NoFFTrunk leaves local trunk where it is after the fetch, as the user
 	// setting ff_trunk false does.
 	NoFFTrunk bool
+	// BeforeLock is a test's hook just before the pass lock is tried.
+	BeforeLock func()
 	syncrun.VerbOptions
 }
 
@@ -47,11 +49,32 @@ func writeKeepState(path string, st keepstate.KeepState) error {
 	return atomicfile.WriteUnsynced(path, append(data, '\n'))
 }
 
-// acquireKeepLock takes the pass lock without waiting, creating the file
-// on a first pass. held is true when another pass has it; the file is
-// returned open, and keepstate.ReleaseKeepLock releases the lock.
+// keepLockGrace is how long a lock found held is tried again before it is
+// another pass's: a look at the keeper (the overview, the status, the doctor)
+// takes the lock for an instant to ask whether a pass holds it.
+const keepLockGrace = 200 * time.Millisecond
+
+// acquireKeepLock takes the pass lock, creating the file on a first pass.
+// held is true when another pass has it, which is one that still holds it
+// after keepLockGrace; the file is returned open, and
+// keepstate.ReleaseKeepLock releases the lock.
 func acquireKeepLock(gitDir string) (f *os.File, held bool, err error) {
-	return keepstate.TryKeepLock(gitDir, os.O_CREATE)
+	for deadline := time.Now().Add(keepLockGrace); ; time.Sleep(10 * time.Millisecond) {
+		f, held, err = keepstate.TryKeepLock(gitDir, os.O_CREATE)
+		if err != nil || !held || !time.Now().Before(deadline) {
+			return f, held, err
+		}
+	}
+}
+
+// passRunning says that another pass holds the lock, with the pid and start
+// the state file gives for it when it gives any.
+func passRunning(gitDir, statePath string, now time.Time) string {
+	st, _, err := keepstate.ReadKeepState(statePath)
+	if err != nil || st.PID == 0 {
+		return fmt.Sprintf("a keeper pass is already running (it holds %s)", filepath.Join(gitDir, keepstate.KeepLockName))
+	}
+	return fmt.Sprintf("a keeper pass is already running (pid %d since %s)", st.PID, keepstate.KeepClock(st.Started, now))
 }
 
 // Run is one unattended pass of the keeper: fetch trunk, and when
@@ -66,21 +89,23 @@ func Run(ctx *kit.Context, opts KeepOptions, w io.Writer) error {
 		return err
 	}
 	now := opts.Clock()
-	st, _, err := keepstate.ReadKeepState(statePath)
-	if err != nil {
-		return err
+	if opts.BeforeLock != nil {
+		opts.BeforeLock()
 	}
 	lock, held, err := acquireKeepLock(gitDir)
 	if err != nil {
 		return err
 	}
 	if held {
-		if st.PID == 0 {
-			return fmt.Errorf("a keeper pass is already running (it holds %s); nothing rebased", filepath.Join(gitDir, keepstate.KeepLockName))
-		}
-		return fmt.Errorf("a keeper pass is already running (pid %d since %s); nothing rebased", st.PID, keepstate.KeepClock(st.Started, now))
+		return fmt.Errorf("%s; nothing rebased", passRunning(gitDir, statePath, now))
 	}
 	defer func() { _ = keepstate.ReleaseKeepLock(lock) }()
+	// Read under the lock: what this pass writes back is what the pass
+	// before it left, the pushes it owes included.
+	st, _, err := keepstate.ReadKeepState(statePath)
+	if err != nil {
+		return err
+	}
 	pass := keepPass{ctx: ctx, opts: opts, w: w, now: now, logPath: logPath, prev: st.Unpushed}
 	// Signals from here on: the fetch is a git of its own, and a Ctrl-C or
 	// a bootout during it has to take it down too. The run watches again
@@ -309,12 +334,19 @@ func (p *keepPass) pass(recorded string) error {
 	if perr != nil {
 		rerr = perr
 	}
-	// What is still unpushed after this pass, at the tip it sits at now.
+	// What is still unpushed after this pass, at the commit its run left it
+	// at: a branch that has moved since is not the keeper's to push.
 	p.unpushed = nil
 	for _, t := range r.Pushable {
-		if !contains(r.Pushed, t.Work) {
-			tip, _ := git.Run(t.Path, "rev-parse", "HEAD")
-			p.unpushed = append(p.unpushed, keepstate.UnpushedTarget{Work: t.Work, Branch: t.Branch, Path: t.Path, Tip: tip})
+		switch {
+		case contains(r.Pushed, t.Work):
+		case t.Tip == "":
+			// With --push the run has named it already, as not pushed.
+			if p.opts.Push != syncrun.PushAlways {
+				failed = append(failed, t.Work+" (left unpushed: its tip could not be read)")
+			}
+		default:
+			p.unpushed = append(p.unpushed, keepstate.UnpushedTarget{Work: t.Work, Branch: t.Branch, Path: t.Path, Tip: t.Tip})
 		}
 	}
 	for _, u := range retry {

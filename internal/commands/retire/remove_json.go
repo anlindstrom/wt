@@ -377,7 +377,7 @@ func reapedProcesses(reaped []agents.Reaped) []ReapedProcess {
 }
 
 func emptyRemovePlan() RemovePlanOutput {
-	return RemovePlanOutput{Schema: 1, SchemaVersion: schema.VersionOf("remove-plan"), Command: "remove",
+	return RemovePlanOutput{Schema: schema.MajorOf("remove-plan"), SchemaVersion: schema.VersionOf("remove-plan"), Command: "remove",
 		Bases: []SweepBase{}, HiddenFiles: []string{}, MovedSubmodules: []string{}, NestedWorktrees: []string{},
 		Sessions: []RemoveSession{}, Unreachable: []RemoveLost{}, Processes: []RemoveProcess{}, ForceWith: []string{},
 		Problems: []RemoveProblem{}}
@@ -436,7 +436,7 @@ func RemoveJSON(ctx *kit.Context, t RemoveTarget, opts RemoveOptions, out, progr
 		err = removeWorktree(ctx, wt, opts, progress)
 	}
 	j.finish(res, err)
-	return err
+	return j.Ended(err)
 }
 
 // RemoveJournal holds what a removal planned and how far it got, so that
@@ -531,7 +531,7 @@ func (j *RemoveJournal) Interrupted(inFlight, recovery string) {
 // from the disk either way, and the branch too for an interrupted run.
 func removeOutput(ctx *kit.Context, plan *Plan, token, runID string, started bool, res *RemoveResult, err error,
 	recovery string) RemoveOutput {
-	o := RemoveOutput{Schema: 1, SchemaVersion: schema.VersionOf("remove"), Command: "remove",
+	o := RemoveOutput{Schema: schema.MajorOf("remove"), SchemaVersion: schema.VersionOf("remove"), Command: "remove",
 		StaleRoutes: []RemoveStaleRoute{}, Token: jsonout.Strp(token), Problems: []RemoveProblem{}, Forced: []string{}, Recovery: jsonout.Strp(recovery),
 		Reaped: []ReapedProcess{}}
 	if res != nil {

@@ -16,6 +16,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/jsonout"
+	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
 // The plan names the stack wt up would move, parents first, with a token, and
@@ -55,6 +56,20 @@ func TestPlanSaysWhyWtUpWouldNotStart(t *testing.T) {
 		if p := synccmdtest.PlanOfWork(t, ctx, work); p.UpEligible || p.UpIneligibleCode == nil || *p.UpIneligibleCode != code || p.Token != nil {
 			t.Errorf("%s: %+v", work, p)
 		}
+	}
+	// A handover wt cannot read is still a handover: the run refuses it too.
+	gitDir, err := wtsync.GitDir(bump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wtsync.StatePath(gitDir), []byte("not json\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if p := synccmdtest.PlanOfWork(t, ctx, bump); p.UpEligible || testkit.Str(p.UpIneligibleCode) != synccmd.IneligibleHandedOver {
+		t.Errorf("an unreadable handover: eligible %v, code %q", p.UpEligible, testkit.Str(p.UpIneligibleCode))
+	}
+	if err := os.Remove(wtsync.StatePath(gitDir)); err != nil {
+		t.Fatal(err)
 	}
 	testkit.GitIn(t, bump, "checkout", "-q", "--detach")
 	if p := synccmdtest.PlanOfWork(t, ctx, bump); p.UpEligible || *p.UpIneligibleCode != synccmd.IneligibleDetached {

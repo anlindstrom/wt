@@ -38,6 +38,15 @@ reports it.
   reads the branch, trunk and remote refs and runs `wt status` again when one
   has moved, and every three minutes it refreshes in full to catch file edits
   and session changes.
+- When `wt status` fails (wt is not installed, is too old for `--json`, or does
+  not answer in 20 seconds), the line says why in the error colour, and so do
+  `/wt refresh` and the dialog. A folder that is in no git repository has no
+  line.
+- It reads `status` and `up` at schema 1 and `sync-run` at schema 2. A wt that
+  prints another major is not read with the old field names: the line says
+  which schema the mod reads and which wt printed, and a run's result of
+  another major is reported as run but unreadable, with no push or undo offered
+  from it.
 - It never fetches by itself. A count against trunk is as of the last fetch
   anyone made in the repository, and once that is over an hour old it says so:
   `fetched 3h ago`. `wt up` fetches before it rebases.

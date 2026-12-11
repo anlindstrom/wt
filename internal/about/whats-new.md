@@ -11,6 +11,85 @@ A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) ha
 lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
 whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
 
+## 2026-12-10 21:22 — a --json run that could not print its result exits 1
+
+A run with `--json` that succeeded but could not write its result object (stdout closed, a full disk) exited 0
+with nothing on stdout. It exits 1 now and says `the result object was not written` on stderr; what the run did
+is done.
+
+## 2026-12-10 21:17 — wt sync keep start checks one repository as --all does
+
+`wt sync keep start` in a repository with no `.wt-sync.yaml` on trunk installed a keeper whose every pass
+failed, and beside a job launchd still had loaded with its plist gone it installed a second. Both are refused
+now, with the reason `--all` already gave.
+
+## 2026-12-10 21:10 — the keeper retries only the commit its pass left
+
+A keeper pass recorded a branch it left unpushed at whatever `HEAD` was a moment later, so a commit made
+just after the rebase could be pushed by the next pass unchecked. It records the commit its run left; a
+branch that has moved since is left to whoever moved it.
+
+## 2026-12-10 21:08 — the wt mod refuses a schema it was not written for
+
+The mod read whatever `wt status`, `wt up` and the sync verbs printed without looking at `schema`, so a new
+major would have been shown with the old field names. It now says which schema it reads and which wt printed,
+and offers no push or undo from a result it cannot read.
+
+## 2026-12-10 21:06 — the wt mod says when wt status fails
+
+When `wt status --json` failed (wt missing, too old, or no answer in 20 seconds) the mod's line vanished and
+`/wt refresh` said "No wt worktree here." The line, `/wt refresh` and the dialog now show wt's own error; only
+a folder outside any git repository stays quiet.
+
+## 2026-12-10 20:57 — wt status --json sees a handover it cannot read
+
+A worktree whose handover file does not parse was reported as `upEligible` by `wt status --json`, while
+`wt up` refused it. The plan now reports it as `handedOver`, as the run treats it.
+
+## 2026-12-10 20:56 — --push-line without --stack is refused
+
+`wt sync rebase <work> --push-line` without `--stack` took the flag and ignored it. It is a usage error
+now, like the other flags that only mean something for a stack.
+
+## 2026-12-10 20:54 — a look at the keeper no longer makes a pass skip
+
+`wt sync`, `wt sync keep status` and the doctor take the keeper's lock for an instant to see whether a pass is
+running. A pass that started in that instant exited as "already running" with nothing recorded; it now
+tries the lock again for a moment before it concludes another pass holds it.
+
+## 2026-12-10 20:54 — the keeper keeps a push another pass just left
+
+A keeper pass read its state before it took its lock, so a pass starting as another ended could drop the
+push that one left to retry. It reads under the lock now. `wt sync keep start` changes the state under the
+same lock, and a start whose state cannot be written unloads the job it loaded instead of leaving it running.
+
+## 2026-12-10 20:48 — wt sync wait no longer follows a run that already ended
+
+`wt sync wait <work>` used to replay the last run the worktree ever saw and exit with its code, so a wait
+started before the new run took its lock reported the old one as done. The wait now says when that run ended
+and with what code, holds on for a run to take a lock in the worktree and follows that one; with none by
+`--timeout`, or in a minute without one, it exits 1. A worktree no run has been seen in is held on for the same
+way. `wt sync wait <work> --last` prints the ended run and exits with its code. The
+"newer run" refusal names the runs that keep no log (`wt up`, undo, push, fixup, the keeper).
+
+## 2026-12-10 20:45 — a hangup ends a run cleanly
+
+A closed terminal or a dropped connection (SIGHUP) now ends every command as Ctrl-C does: git is stopped,
+the locks are let go, the way back is printed and `--json` gets its object; exit 129. Before, only
+`wt sync fixup` did, and a hangup left a live lock for up to 30 minutes. Under `nohup` a hangup stays ignored,
+`wt sync fixup` included.
+
+## 2026-12-10 20:42 — a run pushes only the commit it left
+
+A plain `wt sync rebase`, `wt up` or resume pushed the branch by name, so a commit made while the push
+question waited went out unchecked. It now pushes the commit its finish left, and refuses with "moved since
+the rebase" when the branch is no longer there, printing the push to run by hand.
+
+## 2026-12-10 20:30 — wt up --expect holds without --json
+
+Without `--json`, `wt up --expect <token>` took the token and ignored it. It now refuses a run whose plan is
+no longer the one `wt status --json` gave the token for, as it does with `--json`.
+
 ## 2026-12-10 20:21 — wt sweep keeps a worktree nothing was committed on
 
 Trunk contains a branch from the moment it is cut, so `wt sweep` took a worktree made a minute ago

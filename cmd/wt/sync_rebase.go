@@ -354,7 +354,7 @@ func newSyncRebaseCmd() *cobra.Command {
 			if err := f.checkOnto(args, sel.selection()); err != nil {
 				return err
 			}
-			if err := f.checkAlone(args, sel.selection()); err != nil {
+			if err := f.checkAlone(false, args, sel.selection()); err != nil {
 				return err
 			}
 			if f.stack && (sel.selection().Any() || len(args) != 1) {
