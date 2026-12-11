@@ -540,14 +540,26 @@ func (r *Repo) OriginHead() (branch string, ok bool, err error) {
 // own compare-and-delete, so a commit that lands after the caller last looked
 // is never deleted with it.
 //
-// A branch a worktree is using is refused with a *BranchInUseError: the delete
-// is update-ref's, which unlike `git branch -D` will take a branch out from
-// under a checkout, a bisect or a stopped rebase. A worktree list that cannot
-// be read is ErrWorktreesUnknown — not knowing is not the same answer as
-// nobody using it. The branch's config section is removed after the ref, as
-// `git branch -D` would. afterRef, when set, runs between the two, and an
-// error from it ends the delete there, as a crash would; nil but in tests.
+// The rest is RetireBranch's.
 func (r *Repo) DeleteBranchAt(name, tip string, afterRef func(name string) error) error {
+	return r.RetireBranch(name, func() error {
+		_, err := git.Run(r.MainRoot, "update-ref", "-d", "refs/heads/"+name, tip)
+		return err
+	}, afterRef)
+}
+
+// RetireBranch deletes branch name with del, which deletes its ref only at
+// the tip the caller read, and then removes the branch's config section, as
+// `git branch -D` would.
+//
+// A branch a worktree is using is refused with a *BranchInUseError before del
+// runs: del is an update-ref, which unlike `git branch -D` will take a branch
+// out from under a checkout, a bisect or a stopped rebase. A worktree list
+// that cannot be read is ErrWorktreesUnknown — not knowing is not the same
+// answer as nobody using it. afterRef, when set, runs between the ref and the
+// config, and an error from it ends the delete there, as a crash would; nil
+// but in tests.
+func (r *Repo) RetireBranch(name string, del func() error, afterRef func(name string) error) error {
 	users, err := r.BranchUsers()
 	if err != nil {
 		return err
@@ -555,7 +567,7 @@ func (r *Repo) DeleteBranchAt(name, tip string, afterRef func(name string) error
 	if use, ok := users[name]; ok {
 		return &BranchInUseError{Path: use.Path, By: use.By}
 	}
-	if _, err := git.Run(r.MainRoot, "update-ref", "-d", "refs/heads/"+name, tip); err != nil {
+	if err := del(); err != nil {
 		return err
 	}
 	if afterRef != nil {

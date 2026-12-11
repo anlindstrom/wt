@@ -37,6 +37,9 @@ type Lock struct {
 	// on: what lets another fixup there take over a dead one's (AcquireFixup).
 	Fixup bool
 	Host  string
+	// Undated is a lock file that does not say when it was taken: Started is
+	// then when the file was last written.
+	Undated bool
 	// kept is set by Keep and read by Release, both under held's mutex. A
 	// kept lock is the run's deliberate leftover, so Release must leave the
 	// file alone however the caller reaches it — a deferred release two
@@ -73,6 +76,13 @@ type LockHeld struct {
 }
 
 func (e *LockHeld) Error() string {
+	if e.Undated {
+		msg := fmt.Sprintf("locked by %s, which does not say when it was taken", e.Path)
+		if e.Running {
+			return msg + fmt.Sprintf("; pid %d is still running, and stopping it frees the worktree", e.PID)
+		}
+		return msg + "; it holds until " + e.Started.Add(LockExpiry).Format(time.RFC3339)
+	}
 	msg := fmt.Sprintf("locked by pid %d (%s) since %s", e.PID, e.Owner, e.Started.Format(time.RFC3339))
 	if e.Running {
 		msg += "; that process is still running, and stopping it frees the worktree"
@@ -380,18 +390,20 @@ func lockGitDir(gitDir string) (func(), error) {
 }
 
 // Release removes the lock, but only while it is still this acquisition's: a
-// displaced owner must not delete its replacement's lock. PID alone is not
-// enough to tell the two apart when the same process re-acquires its own
-// expired lock, so Started (set once, at Acquire) is compared too. A lock
+// displaced owner must not delete its replacement's lock. Within this
+// process that is the handle held registers for the path, so a handle
+// released twice, or displaced by a later Acquire here, removes nothing.
+// Against another process it is the pid and start the file records. A lock
 // Keep was called on is never removed.
 func (l *Lock) Release() error {
 	held.Lock()
-	if held.locks[l.Path] == l {
+	mine := held.locks[l.Path] == l
+	if mine {
 		delete(held.locks, l.Path)
 	}
 	kept := l.kept
 	held.Unlock()
-	if kept {
+	if kept || !mine {
 		return nil
 	}
 	unlock, err := lockGitDir(filepath.Dir(l.Path))
@@ -417,7 +429,8 @@ func (l *Lock) Release() error {
 	return err
 }
 
-// ReadLock parses an existing lock file; ok is false when there is none.
+// ReadLock parses an existing lock file; ok is false when there is none. A
+// file with no start it can read is Undated, and as old as the file.
 func ReadLock(gitDir string) (*Lock, bool, error) {
 	path := filepath.Join(gitDir, LockName)
 	data, err := os.ReadFile(path)
@@ -427,15 +440,16 @@ func ReadLock(gitDir string) (*Lock, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	l := &Lock{Path: path}
+	l := &Lock{Path: path, Undated: true}
 	for _, line := range strings.Split(string(data), "\n") {
 		k, v, _ := strings.Cut(line, "=")
 		switch k {
 		case "pid":
 			l.PID, _ = strconv.Atoi(v)
 		case "start":
-			sec, _ := strconv.ParseInt(v, 10, 64)
-			l.Started = time.Unix(sec, 0)
+			if sec, err := strconv.ParseInt(v, 10, 64); err == nil {
+				l.Started, l.Undated = time.Unix(sec, 0), false
+			}
 		case "owner":
 			l.Owner = v
 		case "by":
@@ -443,6 +457,16 @@ func ReadLock(gitDir string) (*Lock, bool, error) {
 		case "host":
 			l.Host = v
 		}
+	}
+	if l.Undated {
+		info, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		l.Started = info.ModTime()
 	}
 	return l, true, nil
 }

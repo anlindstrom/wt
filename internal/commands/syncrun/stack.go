@@ -433,23 +433,11 @@ func SetSides(s *Stack, sides []wtsync.SideBranch, holders []wtsync.LayerHolder,
 // ReadSideHolders reads what holds each of sides, as ReadHolders does for
 // the layers.
 func ReadSideHolders(ctx *kit.Context, sides []wtsync.SideBranch, listed []agents.Agent) ([]wtsync.LayerHolder, error) {
-	worktrees, err := ctx.Repo.Worktrees()
-	if err != nil {
-		return nil, err
-	}
-	var scan *agents.ProcessScan
-	var scanErr error
-	for _, x := range sides {
-		if _, ok := worktrees.ByBranch(x.Branch); ok {
-			scan, scanErr = agents.ScanHolders(listed)
-			break
-		}
-	}
-	holders := make([]wtsync.LayerHolder, len(sides))
+	branches := make([]string, len(sides))
 	for i, x := range sides {
-		holders[i] = wtsync.ReadHolder(x.Branch, worktrees, listed, scan, scanErr)
+		branches[i] = x.Branch
 	}
-	return holders, nil
+	return readHolders(ctx, branches, listed)
 }
 
 // ContextGaps is, for a fold of line read in dir, its worktree, under the
@@ -510,21 +498,31 @@ func GapsJSON(gaps []wtsync.ContextGap) []StackContextGap {
 // ReadHolders reads what holds each layer of line: its worktree, and in it
 // tracked changes, a rebase, a session or a process.
 func ReadHolders(ctx *kit.Context, line wtsync.Line, listed []agents.Agent) ([]wtsync.LayerHolder, error) {
+	branches := make([]string, len(line.Layers))
+	for i, l := range line.Layers {
+		branches[i] = l.Branch
+	}
+	return readHolders(ctx, branches, listed)
+}
+
+// readHolders reads what holds each of branches, in their order. The
+// processes are scanned once, and only when a branch has a worktree.
+func readHolders(ctx *kit.Context, branches []string, listed []agents.Agent) ([]wtsync.LayerHolder, error) {
 	worktrees, err := ctx.Repo.Worktrees()
 	if err != nil {
 		return nil, err
 	}
 	var scan *agents.ProcessScan
 	var scanErr error
-	for _, l := range line.Layers {
-		if _, ok := worktrees.ByBranch(l.Branch); ok {
+	for _, b := range branches {
+		if _, ok := worktrees.ByBranch(b); ok {
 			scan, scanErr = agents.ScanHolders(listed)
 			break
 		}
 	}
-	holders := make([]wtsync.LayerHolder, len(line.Layers))
-	for i, l := range line.Layers {
-		holders[i] = wtsync.ReadHolder(l.Branch, worktrees, listed, scan, scanErr)
+	holders := make([]wtsync.LayerHolder, len(branches))
+	for i, b := range branches {
+		holders[i] = wtsync.ReadHolder(b, worktrees, listed, scan, scanErr)
 	}
 	return holders, nil
 }
@@ -650,17 +648,14 @@ func layerState(l StackLayer) string {
 	return l.State
 }
 
-// StackFinish is what FinishStack needs: the run's record, the rebase's
-// result, what it rebased onto, and how to move.
+// StackFinish is what FinishStack needs: what the caller decides
+// (StackFinishCaller), the run's record, the rebase's result, what it
+// rebased onto, and how to move.
 type StackFinish struct {
-	// Head is the tip the rebase and the steps after it left, "" when the
-	// worktree's HEAD says it.
-	Head   string
+	StackFinishCaller
 	Record *wtsync.StackRecord
-	OldTip string // the line's tip before the rebase
-	NewTip string // the line's tip after it, before any deferred step
+	NewTip string // the line's tip after the rebase, before any deferred step
 	Onto   string
-	Own    *wtsync.Own
 	Listed []agents.Agent
 	// ListErr is why the sessions could not be listed: every layer in a
 	// worktree is then held, since who is in it is not known.
@@ -670,6 +665,23 @@ type StackFinish struct {
 	// Folds is the paths of the per-layer steps that folded their output
 	// into the line: a fold in place may change them, and nothing else.
 	Folds []string
+	// Dropped is the commits the finished rebase dropped as empty, as
+	// ReportReplay names them. Only with Confirmed are the drops it is
+	// certain of taken out of the plan.
+	Dropped []wtsync.Dropped
+}
+
+// StackFinishCaller is what a run and a resume each decide for themselves
+// when they finish a stack: the tip the line was rebased from, who owns the
+// branch, the paths the rebase stopped on, whether wt drove the replay (the
+// tree guard's strictness depends on it), and the fold's report inputs. No
+// field has a default.
+type StackFinishCaller struct {
+	// Head is the tip the rebase and the steps after it left, "" when the
+	// worktree's HEAD says it.
+	Head   string
+	OldTip string // the line's tip before the rebase
+	Own    *wtsync.Own
 	// Stopped is the paths the rebase stopped on, resolved by a strategy or
 	// by a person.
 	Stopped []string
@@ -679,11 +691,7 @@ type StackFinish struct {
 	// Fixed is what a person changed at the check stops wt handed over,
 	// which the content check takes as intended the same way.
 	Fixed []wtsync.CheckFix
-	// Dropped is the commits the finished rebase dropped as empty, as
-	// ReportReplay names them, and Confirmed says wt drove that rebase from
-	// start to end: only then are the drops it is certain of taken out of
-	// the plan.
-	Dropped   []wtsync.Dropped
+	// Confirmed says wt drove the rebase from start to end.
 	Confirmed bool
 	// Gaps is, for a fold, the fixup hunks named before the rebase as
 	// lacking their context: the report keeps them.
@@ -692,31 +700,7 @@ type StackFinish struct {
 	// report keeps it with the gaps.
 	Unchecked []string
 	// AfterMove and Between are a test's hooks into the moves; nil in a
-	// real run.
-	AfterMove func(wtsync.LayerMove) error
-	Between   func(stage string, m wtsync.LayerMove) error
-	// Planned is the record's reorder as the caller already checked it; nil
-	// has the finish check it from the record.
-	Planned *wtsync.Reordered
-}
-
-// StackFinishCaller is what a run and a resume each decide for themselves
-// when they finish a stack: the tip the line was rebased from, who owns the
-// branch, the paths the rebase stopped on, whether wt drove the replay (the
-// tree guard's strictness depends on it), and the fold's report inputs. No
-// field has a default.
-type StackFinishCaller struct {
-	// Head is StackFinish.Head.
-	Head      string
-	OldTip    string
-	Own       *wtsync.Own
-	Stopped   []string
-	Resolved  []wtsync.StopResolution
-	Fixed     []wtsync.CheckFix
-	Confirmed bool
-	Gaps      []wtsync.ContextGap
-	Unchecked []string
-	// AfterMove and Between are a test's hooks; nil in a real run and a resume.
+	// real run and a resume.
 	AfterMove func(wtsync.LayerMove) error
 	Between   func(stage string, m wtsync.LayerMove) error
 	// Planned is the record's reorder as the caller already checked it; nil
@@ -768,9 +752,8 @@ func UnprovedReorder(work string) string {
 // the rebase and the sessions listed after it say, and c what only the caller
 // knows.
 func StackFinishFor(rec *wtsync.StackRecord, res wtsync.Result, cfg *wtsync.Config, now time.Time, listed []agents.Agent, listErr error, c StackFinishCaller) StackFinish {
-	return StackFinish{Head: c.Head, Record: rec, OldTip: c.OldTip, NewTip: res.NewTip,
-		Onto: rec.Onto, Own: c.Own, Listed: listed, ListErr: listErr, Force: rec.Force, Now: now, AfterMove: c.AfterMove, Between: c.Between,
-		Folds: FoldPaths(cfg), Stopped: c.Stopped, Resolved: c.Resolved, Fixed: c.Fixed, Dropped: res.Emptied, Confirmed: c.Confirmed, Gaps: c.Gaps, Unchecked: c.Unchecked, Planned: c.Planned}
+	return StackFinish{StackFinishCaller: c, Record: rec, NewTip: res.NewTip, Onto: rec.Onto,
+		Listed: listed, ListErr: listErr, Force: rec.Force, Now: now, Folds: FoldPaths(cfg), Dropped: res.Emptied}
 }
 
 // FinishStack checks every layer's new tip and moves the layers, once the
@@ -832,14 +815,19 @@ func FinishStack(ctx *kit.Context, w io.Writer, in StackFinish) (s *Stack, failu
 			return s, "", err
 		}
 	}
-	forks := f.followDrops(rec.Forks)
+	// The fork plans follow the rebase as the layers' do, for the commands
+	// --alone prints as much as for the carry.
+	var ferr error
+	if f.forks, ferr = f.follow(rec.Forks); ferr != nil {
+		f.forksWhy = "where the rebase put its fork cannot be told: " + ferr.Error()
+	}
 	if IsAlone(main, rec.Epoch) {
 		// Read for the report of the fixups only: no layer is checked or moved.
 		if plans, why := f.followPlans(); why == "" {
 			tips, _ := f.verifyTips(plans)
 			s.noteEnds(tips)
 		}
-		return f.alone(forks)
+		return f.alone()
 	}
 	plans, why := f.followPlans()
 	if why != "" {
@@ -852,7 +840,7 @@ func FinishStack(ctx *kit.Context, w io.Writer, in StackFinish) (s *Stack, failu
 	s.noteEnds(tips)
 	merr := f.moveLayers(tips)
 	held, moved := f.reportLayers(tips)
-	return f.moveSides(forks, merr, held, moved)
+	return f.moveSides(merr, held, moved)
 }
 
 // noteEnds keeps where the rebase left the end of each layer of tips.
@@ -872,6 +860,10 @@ type stackFinisher struct {
 	s    *Stack
 	// unchecked is why the fold's content check could not be made.
 	unchecked error
+	// forks is the fork plans as they are once the rebase finished (follow);
+	// forksWhy is why they could not be followed.
+	forks    []wtsync.LayerPlan
+	forksWhy string
 }
 
 // refuse ends the finish with no layer moved. An edit run is never left
@@ -1026,18 +1018,6 @@ func reorderWhy(rec *wtsync.StackRecord, branch string) string {
 	return strings.Join(moved, "; ")
 }
 
-// followDrops is a set of plans as they are once the rebase dropped and
-// added what it did (follow); plans that cannot be followed come back nil.
-// The fork plans follow it as the layers' do, for the commands --alone
-// prints as much as for the carry.
-func (f *stackFinisher) followDrops(plans []wtsync.LayerPlan) []wtsync.LayerPlan {
-	got, err := f.follow(plans)
-	if err != nil {
-		return nil
-	}
-	return got
-}
-
 // follow is plans as they are once the rebase finished: an edit's emptied
 // commits dropped, or the drops wt is certain of taken out (git empties the
 // picks the target already has, above an upstream, and the ones a conflict
@@ -1057,11 +1037,11 @@ func (f *stackFinisher) follow(plans []wtsync.LayerPlan) ([]wtsync.LayerPlan, er
 
 // alone ends the finish of an --alone run: the line is rebased, and no layer
 // is checked, moved or held. Each was named when the run began.
-func (f *stackFinisher) alone(forks []wtsync.LayerPlan) (*Stack, string, error) {
+func (f *stackFinisher) alone() (*Stack, string, error) {
 	w, s, rec, main := f.w, f.s, f.rec, f.main
 	defer ClearAlone(main, rec.Epoch)
 	leave := "--alone leaves every side branch on the old commits"
-	if _, serr := carrySides(main, w, s, rec, f.in, forks, leave); serr != nil {
+	if _, serr := f.carrySides(leave); serr != nil {
 		fmt.Fprintf(w, "  note: the side branches could not be read against the rebase: %v\n", serr)
 	}
 	if ferr := wtsync.ForgetStack(main, rec.Epoch); ferr != nil {
@@ -1275,7 +1255,7 @@ func layerBranches(tips []wtsync.LayerTip) []string {
 
 // moveSides carries the side branches, forgets the record and says how to
 // put it all back; the failure the run ends with is what stayed held.
-func (f *stackFinisher) moveSides(forks []wtsync.LayerPlan, merr error, held, moved int) (*Stack, string, error) {
+func (f *stackFinisher) moveSides(merr error, held, moved int) (*Stack, string, error) {
 	w, s, rec, main := f.w, f.s, f.rec, f.main
 	if merr != nil {
 		// The record stays: it says what moved, and undo reads it. What did
@@ -1284,7 +1264,7 @@ func (f *stackFinisher) moveSides(forks []wtsync.LayerPlan, merr error, held, mo
 		sidesNotMoved(w, s, "the layer moves stopped before it")
 		return s, "", merr
 	}
-	sides, serr := carrySides(main, w, s, rec, f.in, forks, "")
+	sides, serr := f.carrySides("")
 	if serr != nil {
 		// The record stays: it says what moved, and undo reads it.
 		return s, "", serr
@@ -1307,21 +1287,6 @@ func (f *stackFinisher) moveSides(forks []wtsync.LayerPlan, merr error, held, mo
 		failures = append(failures, countSides(sides.held)+" held")
 	}
 	return s, strings.Join(failures, ", "), nil
-}
-
-// foldChanged is why the tree guard refuses a fold, "" for none; see
-// wtsync.TreeGuard.
-func foldChanged(main, base, onto, oldTip, newTip string, folds, stopped []string) string {
-	return foldCheck(main, base, onto, oldTip, newTip, folds, stopped).Why
-}
-
-// foldResult is what the tree guard found; see wtsync.GuardResult.
-type foldResult = wtsync.GuardResult
-
-// foldCheck holds newTip's tree to what the fold may change; see
-// wtsync.TreeGuard.
-func foldCheck(main, base, onto, oldTip, newTip string, folds, stopped []string) foldResult {
-	return wtsync.TreeGuard(main, wtsync.GuardInput{Base: base, Onto: onto, OldTip: oldTip, NewTip: newTip, Folds: folds, Stopped: stopped})
 }
 
 // guardPassed is what a passed tree guard compared, as one line: the old

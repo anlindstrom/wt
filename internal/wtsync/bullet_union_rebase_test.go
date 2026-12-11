@@ -91,7 +91,7 @@ func TestBulletUnionFinishesAStackRunAndUndoRestoresIt(t *testing.T) {
 	if moved == oldLayer || len(tips) != 1 || moved != tips[0].New {
 		t.Fatalf("l1 is at %s, want its rewritten tip %v (was %s)", moved, tips, oldLayer)
 	}
-	if _, err := Undo(dir, worktreesOf(t, dir), nil, "feature", time.Now(), false); err != nil {
+	if _, err := Undo(dir, listing(worktreesOf(t, dir)), nil, "feature", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	if gitIn(t, dir, "rev-parse", "feature") != oldTip || gitIn(t, dir, "rev-parse", "l1") != oldLayer {

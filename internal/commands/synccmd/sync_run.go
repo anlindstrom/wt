@@ -447,8 +447,8 @@ func (r *RunPlan) run(works []string) error {
 		st.AfterExpect()
 	}
 	if err := r.readStack(); err != nil {
-		// A line with layers and no marker moves trunk before it fails, as
-		// ever; one that could not be read leaves it.
+		// A line with layers and no marker moves trunk before it fails; one
+		// that could not be read leaves it.
 		if r.trunkHeld && r.layered && !r.reorderSeen && !r.namesReorder(works) {
 			r.syncTrunk()
 		}
@@ -508,7 +508,7 @@ func (r *RunPlan) run(works []string) error {
 	}
 	// A --stack run pushes the line's moved layers and the line's own branch
 	// in one atomic push per remote; OfferPush takes what is left.
-	unlock := r.stack.HoldLine(opts.Push)
+	unlock := r.stack.HoldLine(opts.Push, opts.Clock())
 	defer unlock()
 	left, leftMode, pushed, pushFailed := syncrun.PushStack(r.ctx, w, opts.Push, opts.PushOptions, r.stack, r.Pushable)
 	// What it left unpushed is kept, with its leases, for wt sync push --stack.
@@ -1148,14 +1148,7 @@ func (r *RunPlan) lockAll() error {
 		// rather than reporting the state it never managed to read.
 		stand := wtsync.Recheck(p.wt.Path, gitDir, fresh)
 		if stand.Err != nil {
-			// In git's own words, as this line has always read them: the
-			// form wtsync gives its errors adds the exit status.
-			msg := stand.Err.Error()
-			var gerr *git.Error
-			if errors.As(stand.Err, &gerr) {
-				msg = gerr.Error()
-			}
-			r.refuseStack(b, p.work+": changed since triage: could not check: "+msg)
+			r.refuseStack(b, p.work+": changed since triage: could not check: "+stand.Err.Error())
 			continue
 		}
 		if stand.Rebasing {
@@ -1168,6 +1161,17 @@ func (r *RunPlan) lockAll() error {
 		}
 		if stand.Dirty {
 			r.refuseStack(b, p.work+": changed since triage: tracked changes")
+			continue
+		}
+		switch tip, there, err := r.ctx.Repo.ResolveRef("refs/heads/" + b); {
+		case err != nil:
+			r.refuseStack(b, p.work+": changed since triage: could not check: "+git.Reason(err))
+			continue
+		case !there:
+			r.refuseStack(b, fmt.Sprintf("%s: changed since triage: %s is gone", p.work, b))
+			continue
+		case tip != p.a.Tip:
+			r.refuseStack(b, fmt.Sprintf("%s: changed since triage: %s moved (%s then, %s now)", p.work, b, git.ShortID(p.a.Tip, 7), git.ShortID(tip, 7)))
 			continue
 		}
 		if why := syncrun.SessionsChanged(p.a.Sessions, stand.Sessions); why != "" && !r.opts.Force {

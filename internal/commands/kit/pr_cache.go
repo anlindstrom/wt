@@ -3,7 +3,6 @@ package kit
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/github"
 )
 
@@ -166,25 +166,7 @@ func WritePRCacheChecks(ctx *Context, r github.Remote, answers map[string]*githu
 	if err != nil {
 		return
 	}
-	_ = writeThroughRename(path, data)
-}
-
-// writeThroughRename puts data at path through a temporary file beside it, so
-// a reader sees the whole of one version or the whole of the other. A write
-// that fails at either step takes its temporary file with it.
-func writeThroughRename(path string, data []byte) error {
-	tmp := fmt.Sprintf("%s.%d", path, os.Getpid())
-	// #nosec G703 -- path is PRCachePath's: the git dir git itself reported,
-	// plus a fixed file name. Nothing a caller passes reaches it.
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	_ = atomicfile.WriteUnsynced(path, data)
 }
 
 // prCacheWritable reports what stops the cache being written, or nil when it

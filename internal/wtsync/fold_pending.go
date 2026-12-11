@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/git"
 )
 
@@ -59,7 +60,7 @@ func writePendingFold(wtPath string, p *pendingFold) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(path, b)
+	return atomicfile.WriteDurable(path, b)
 }
 
 // noteFolding records a fold about to move HEAD to the commits made, which

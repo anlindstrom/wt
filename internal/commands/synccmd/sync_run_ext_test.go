@@ -913,9 +913,7 @@ func TestSyncRunReleasesEachLockAsSoonAsItIsDoneWithTheWorktree(t *testing.T) {
 }
 
 // A worktree whose state can no longer be read between triage and the lock
-// is refused for that, in git's own words: the check under the lock reads
-// through wtsync, whose error form appends the exit status, and the run's
-// line never carried it.
+// is refused for that, in git's own words, with no exit status after them.
 func TestSyncRunSaysWhyARecheckCouldNotBeMadeInGitsOwnWords(t *testing.T) {
 	t.Parallel()
 	ctx, bump := provisiontest.RunFixture(t, false)

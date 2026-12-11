@@ -595,30 +595,12 @@ func BeginRun(mainRoot, runID string, at time.Time, endpoint *Endpoint, wtVersio
 		WtVersion: wtVersion})
 }
 
-// AfterBranchMoved runs, when set, between MoveBranch's transaction and its
-// config removal. Tests set it to deliver a signal there.
-var AfterBranchMoved func(name string)
-
 // MoveBranch pins branch name at pin and deletes it, in one transaction and
-// only at tip, then drops its config, as git branch -D does. A branch a
-// worktree uses is refused with a repo.BranchInUseError.
-func MoveBranch(r *repo.Repo, name, tip, pin, message string) error {
-	users, err := r.BranchUsers()
-	if err != nil {
-		return err
-	}
-	if use, ok := users[name]; ok {
-		return &repo.BranchInUseError{Path: use.Path, By: use.By}
-	}
-	if err := UpdateRefs(r.MainRoot, message, "create "+pin+" "+tip, "delete refs/heads/"+name+" "+tip); err != nil {
-		return err
-	}
-	if AfterBranchMoved != nil {
-		AfterBranchMoved(name)
-	}
-	// A branch with no config has no section to remove; that is not a failure.
-	_, _ = git.Run(r.MainRoot, "config", "--remove-section", "branch."+name)
-	return nil
+// only at tip; the rest, and afterRef, are repo.RetireBranch's.
+func MoveBranch(r *repo.Repo, name, tip, pin, message string, afterRef func(name string) error) error {
+	return r.RetireBranch(name, func() error {
+		return UpdateRefs(r.MainRoot, message, "create "+pin+" "+tip, "delete refs/heads/"+name+" "+tip)
+	}, afterRef)
 }
 
 // BranchPins is the run wt sweep or wt remove moves the branches it deletes
@@ -633,8 +615,11 @@ type BranchPins struct {
 	// Begun, when set, is told the run id before its meta is written, so a
 	// journal names the run even when a signal comes next.
 	Begun func(runID string)
-	RunID string
-	err   error
+	// AfterRef is MoveBranch's afterRef for every branch moved; nil but in
+	// tests.
+	AfterRef func(name string) error
+	RunID    string
+	err      error
 }
 
 // Move pins branch name and deletes it, at tip, and returns its pin.
@@ -649,7 +634,7 @@ func (b *BranchPins) Move(r *repo.Repo, name, tip string) (string, error) {
 		}
 	}
 	pin := PinOf(b.RunID, RefBranch, name)
-	return pin, MoveBranch(r, name, tip, pin, b.Command)
+	return pin, MoveBranch(r, name, tip, pin, b.Command, b.AfterRef)
 }
 
 // begin mints the run and writes its meta. An id another run holds is

@@ -14,6 +14,11 @@ import (
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
+// listing answers wts every time the worktrees are listed.
+func listing(wts []repo.Worktree) func() (repo.Worktrees, error) {
+	return func() (repo.Worktrees, error) { return wts, nil }
+}
+
 // completed pins the result ref a finished run would write: the tip the
 // branch was left at once its rebase and deferred steps were done. Rebase
 // alone does not write one; SyncRebase does, after the deferred steps.
@@ -35,7 +40,7 @@ func TestUndoResetsEveryBranchOfTheNewestEpoch(t *testing.T) {
 		t.Fatal("rebase did nothing; the test is vacuous")
 	}
 	completed(t, dir, wt, "feature", 5)
-	got, err := Undo(dir, []repo.Worktree{{Path: dir, Branch: "main", IsMain: true}, {Path: wt, Branch: "feature"}}, nil, "feature", time.Now(), false)
+	got, err := Undo(dir, listing([]repo.Worktree{{Path: dir, Branch: "main", IsMain: true}, {Path: wt, Branch: "feature"}}), nil, "feature", time.Now(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +74,7 @@ func TestUndoRestoresTwoBranchesThatShareAnEpoch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature"}}, nil, "second", time.Now(), false)
+	got, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature"}}), nil, "second", time.Now(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +93,7 @@ func TestUndoRefusesADirtyCheckoutBeforeTouchingAnything(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(wt, "b.txt"), []byte("dirty\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature"}}, nil, "feature", time.Now(), false)
+	_, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature"}}), nil, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), "tracked changes") {
 		t.Fatalf("err %v", err)
 	}
@@ -104,7 +109,7 @@ func TestUndoRefusesACheckoutWithAnAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolved, _ := filepath.EvalSymlinks(wt)
-	_, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature"}}, []agents.Agent{{Name: "f-1", Cwd: resolved}}, "feature", time.Now(), false)
+	_, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature"}}), []agents.Agent{{Name: "f-1", Cwd: resolved}}, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), "f-1") {
 		t.Fatalf("err %v", err)
 	}
@@ -123,7 +128,7 @@ func TestUndoRestoresTheMainCheckoutLikeAnyOther(t *testing.T) {
 	if err := WriteResult(dir, "main", gitIn(t, dir, "rev-parse", "main"), 3); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Undo(dir, []repo.Worktree{{Path: dir, Branch: "main", IsMain: true}}, nil, "main", time.Now(), false)
+	got, err := Undo(dir, listing([]repo.Worktree{{Path: dir, Branch: "main", IsMain: true}}), nil, "main", time.Now(), false)
 	if err != nil || len(got) != 1 || got[0].Path != dir || gitIn(t, dir, "rev-parse", "HEAD") != old {
 		t.Fatalf("got %+v err %v", got, err)
 	}
@@ -132,7 +137,7 @@ func TestUndoRestoresTheMainCheckoutLikeAnyOther(t *testing.T) {
 func TestUndoWithoutARunIsAnError(t *testing.T) {
 	t.Parallel()
 	dir, wt, _ := runRepo(t, nil, nil)
-	_, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature"}}, nil, "feature", time.Now(), false)
+	_, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature"}}), nil, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), "no run to undo") {
 		t.Fatalf("err %v", err)
 	}
@@ -150,7 +155,7 @@ func TestUndoRestoresABranchWithNoCheckoutThroughUpdateRef(t *testing.T) {
 	if err := WriteResult(dir, "loose", gitIn(t, dir, "rev-parse", "loose"), 4); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Undo(dir, nil, nil, "loose", time.Now(), false)
+	got, err := Undo(dir, listing(nil), nil, "loose", time.Now(), false)
 	if err != nil || len(got) != 1 || got[0].Path != "" || gitIn(t, dir, "rev-parse", "loose") != old {
 		t.Fatalf("got %+v err %v", got, err)
 	}
@@ -165,10 +170,10 @@ func TestUndoASecondTimeIsANoOp(t *testing.T) {
 	}
 	completed(t, dir, wt, "feature", 5)
 	wts := []repo.Worktree{{Path: wt, Branch: "feature"}}
-	if _, err := Undo(dir, wts, nil, "feature", time.Now(), false); err != nil {
+	if _, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Undo(dir, wts, nil, "feature", time.Now(), false)
+	got, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false)
 	if err != nil || len(got) != 1 || got[0].From != old || got[0].To != old {
 		t.Fatalf("got %+v err %v", got, err)
 	}
@@ -183,7 +188,7 @@ func TestUndoRefusesABranchThatMovedAfterTheRun(t *testing.T) {
 	completed(t, dir, wt, "feature", 5)
 	gitIn(t, wt, "commit", "-q", "--allow-empty", "-m", "after the run")
 	after := gitIn(t, wt, "rev-parse", "HEAD")
-	_, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature"}}, nil, "feature", time.Now(), false)
+	_, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature"}}), nil, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), "moved since that run") || !strings.Contains(err.Error(), "wt sync undo --force feature") {
 		t.Fatalf("err %v; want the refusal to name the forced undo", err)
 	}
@@ -200,7 +205,7 @@ func TestUndoNamesTheForcedUndoForAFinishedRebaseWithACommitInside(t *testing.T)
 	t.Parallel()
 	dir, wt, _, _ := handedOverRepo(t, 5, false)
 	finishedByHand(t, wt, 1)
-	_, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature"}}, nil, "feature", time.Now(), false)
+	_, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature"}}), nil, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), "moved since that run") || !strings.Contains(err.Error(), "wt sync undo --force feature") {
 		t.Fatalf("err %v; want moved since, naming the forced undo", err)
 	}
@@ -220,7 +225,7 @@ func TestUndoForcedPastAMovedBranchPinsWhatItDiscards(t *testing.T) {
 	gitIn(t, wt, "commit", "-q", "--allow-empty", "-m", "after the run")
 	discarded := gitIn(t, wt, "rev-parse", "HEAD")
 	now := time.Unix(0, 1234)
-	got, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature"}}, nil, "feature", now, true)
+	got, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature"}}), nil, "feature", now, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +259,7 @@ func TestUndoRefusesABranchWithALaterRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	completed(t, dir, dir, "sibling", 5)
-	_, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature"}}, nil, "sibling", time.Now(), true)
+	_, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature"}}), nil, "sibling", time.Now(), true)
 	if err == nil || !strings.Contains(err.Error(), "feature has a later run") {
 		t.Fatalf("err %v", err)
 	}
@@ -287,7 +292,7 @@ func TestUndoForcedLeavesNoSafetyRefWhenALaterBranchRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature"}}, nil, "feature", time.Unix(0, 4321), true)
+	_, err = Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature"}}), nil, "feature", time.Unix(0, 4321), true)
 	if err == nil || !strings.Contains(err.Error(), "later run") {
 		t.Fatalf("err %v", err)
 	}
@@ -315,14 +320,14 @@ func TestAForcedUndoIsItselfUndoneByAPlainUndo(t *testing.T) {
 	discarded := gitIn(t, wt, "rev-parse", "HEAD")
 
 	wts := []repo.Worktree{{Path: wt, Branch: "feature"}}
-	if _, err := Undo(dir, wts, nil, "feature", time.Unix(0, 4321), true); err != nil {
+	if _, err := Undo(dir, listing(wts), nil, "feature", time.Unix(0, 4321), true); err != nil {
 		t.Fatal(err)
 	}
 	if got := gitIn(t, wt, "rev-parse", "HEAD"); got != old {
 		t.Fatalf("forced undo left HEAD at %s, want %s", got, old)
 	}
 	// The plain undo puts back what the forced one discarded.
-	got, err := Undo(dir, wts, nil, "feature", time.Now(), false)
+	got, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false)
 	if err != nil {
 		t.Fatalf("a forced undo must be undoable without --force: %v", err)
 	}
@@ -394,7 +399,7 @@ func handedOverRepoWith(t *testing.T, epoch int64, keepLock bool, trunkEdits, br
 func TestUndoAbortsAHandedOverRebase(t *testing.T) {
 	t.Parallel()
 	dir, wt, gitDir, old := handedOverRepo(t, 5, false)
-	got, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}, nil, "feature", time.Now(), false)
+	got, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}), nil, "feature", time.Now(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +434,7 @@ func TestUndoStillRefusesAForeignRebase(t *testing.T) {
 	if _, err := gittest.Try(t, wt, "rebase", "--no-update-refs", "--no-gpg-sign", "main"); err == nil {
 		t.Fatal("rebase did not stop; the test is vacuous")
 	}
-	_, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}, nil, "feature", time.Now(), false)
+	_, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}), nil, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), "mid-rebase") {
 		t.Fatalf("err %v", err)
 	}
@@ -499,7 +504,7 @@ func TestUndoRefusesARebaseThatIsNotTheRuns(t *testing.T) {
 	}
 	wts := []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}
 	for _, force := range []bool{true, false} {
-		_, err := Undo(dir, wts, nil, "feature", time.Now(), force)
+		_, err := Undo(dir, listing(wts), nil, "feature", time.Now(), force)
 		if err == nil || !strings.Contains(err.Error(), "not the one wt sync rebase left") || !strings.Contains(err.Error(), "rebase --abort") {
 			t.Fatalf("force=%v: err %v; want the foreign rebase refused and the abort named", force, err)
 		}
@@ -617,14 +622,14 @@ func TestUndoRefusesAnOldHandoverWithACommitBehindADroppedPick(t *testing.T) {
 	sha := gitIn(t, wt, "rev-parse", "HEAD")
 
 	wts := []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}
-	_, err := Undo(dir, wts, nil, "feature", time.Now(), false)
+	_, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), "did not record where it left HEAD") || !strings.Contains(err.Error(), "wt sync undo --force feature") || !strings.Contains(err.Error(), "1 commit on top") {
 		t.Fatalf("err %v; want the old handover refused", err)
 	}
 	if busy, err := RebaseInProgress(wt); err != nil || !busy {
 		t.Fatalf("RebaseInProgress = %v, %v; the refusal aborted the rebase", busy, err)
 	}
-	got, err := Undo(dir, wts, nil, "feature", time.Unix(0, 4321), true)
+	got, err := Undo(dir, listing(wts), nil, "feature", time.Unix(0, 4321), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -634,7 +639,7 @@ func TestUndoRefusesAnOldHandoverWithACommitBehindADroppedPick(t *testing.T) {
 	if pinned := gitIn(t, dir, "rev-parse", SafetyRef("feature", 4321)); pinned != sha {
 		t.Fatalf("the forced undo pinned %s, want the commit behind the dropped pick %s", pinned, sha)
 	}
-	if _, err := Undo(dir, wts, nil, "feature", time.Now(), false); err != nil || gitIn(t, wt, "rev-parse", "HEAD") != sha {
+	if _, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false); err != nil || gitIn(t, wt, "rev-parse", "HEAD") != sha {
 		t.Fatalf("plain undo of the forced undo: err %v, HEAD %s want %s", err, gitIn(t, wt, "rev-parse", "HEAD"), sha)
 	}
 }
@@ -648,14 +653,14 @@ func TestUndoRefusesAnOldHandoverEvenWithNothingOnTopOfOnto(t *testing.T) {
 	olderSidecar(t, gitDir)
 	head := gitIn(t, wt, "rev-parse", "HEAD")
 	wts := []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}
-	_, err := Undo(dir, wts, nil, "feature", time.Now(), false)
+	_, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), "did not record where it left HEAD") || strings.Contains(err.Error(), "on top of") {
 		t.Fatalf("err %v; want the old handover refused without a count", err)
 	}
 	if busy, err := RebaseInProgress(wt); err != nil || !busy {
 		t.Fatalf("RebaseInProgress = %v, %v; the refusal aborted the rebase", busy, err)
 	}
-	if _, err := Undo(dir, wts, nil, "feature", time.Unix(0, 4321), true); err != nil || gitIn(t, wt, "rev-parse", "HEAD") != old {
+	if _, err := Undo(dir, listing(wts), nil, "feature", time.Unix(0, 4321), true); err != nil || gitIn(t, wt, "rev-parse", "HEAD") != old {
 		t.Fatalf("forced undo: err %v, HEAD %s want %s", err, gitIn(t, wt, "rev-parse", "HEAD"), old)
 	}
 	if pinned := gitIn(t, dir, "rev-parse", SafetyRef("feature", 4321)); pinned != head {
@@ -667,7 +672,7 @@ func TestUndoRefusesACommitMadeInsideTheHandover(t *testing.T) {
 	t.Parallel()
 	dir, wt, gitDir, _ := handedOverRepo(t, 5, false)
 	sha := resolveAndCommit(t, wt)
-	_, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}, nil, "feature", time.Now(), false)
+	_, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}), nil, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), sha[:7]) || !strings.Contains(err.Error(), "wt sync undo --force feature") || !strings.Contains(err.Error(), "wt sync resume feature") {
 		t.Fatalf("err %v; want the commit named and both ways forward", err)
 	}
@@ -705,7 +710,7 @@ func TestUndoRefusesAContinueThatStoppedAgain(t *testing.T) {
 	if gitIn(t, wt, "log", "-1", "--format=%s") != "branch 1" {
 		t.Fatalf("HEAD is %q, not the first pick", gitIn(t, wt, "log", "-1", "--format=%s"))
 	}
-	_, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}, nil, "feature", time.Now(), false)
+	_, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}), nil, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), picked[:7]) || !strings.Contains(err.Error(), "wt sync undo --force feature") {
 		t.Fatalf("err %v; want pick 1's commit named", err)
 	}
@@ -722,7 +727,7 @@ func TestUndoForcedPastACommitInsideKeepsItUnderASafetyRef(t *testing.T) {
 	dir, wt, gitDir, old := handedOverRepo(t, 5, false)
 	sha := resolveAndCommit(t, wt)
 	wts := []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}
-	got, err := Undo(dir, wts, nil, "feature", time.Unix(0, 4321), true)
+	got, err := Undo(dir, listing(wts), nil, "feature", time.Unix(0, 4321), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -749,7 +754,7 @@ func TestUndoForcedPastACommitInsideKeepsItUnderASafetyRef(t *testing.T) {
 	}
 	// The forced undo is itself undone by a plain undo, which lands the
 	// branch on the person's commit: onto, the picks so far, their resolution.
-	got, err = Undo(dir, wts, nil, "feature", time.Now(), false)
+	got, err = Undo(dir, listing(wts), nil, "feature", time.Now(), false)
 	if err != nil {
 		t.Fatalf("a forced undo must be undoable without --force: %v", err)
 	}
@@ -770,7 +775,7 @@ func TestUndoRefusesAMovedBranchWithCommitsInsideEvenWhenForced(t *testing.T) {
 	sha := resolveAndCommit(t, wt)
 	gitIn(t, dir, "update-ref", "refs/heads/feature", "main")
 	moved := gitIn(t, dir, "rev-parse", "feature")
-	_, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}, nil, "feature", time.Unix(0, 4321), true)
+	_, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}), nil, "feature", time.Unix(0, 4321), true)
 	// The abort it names discards the very commits it refuses to discard,
 	// so it has to say so.
 	if err == nil || !strings.Contains(err.Error(), "moved since that run and carries commits") || !strings.Contains(err.Error(), "rebase --abort) and lose those commits") {
@@ -804,7 +809,7 @@ func TestUndoChecksEverythingBeforeAborting(t *testing.T) {
 	moved := gitIn(t, dir, "rev-parse", "second")
 	staged := gitIn(t, wt, "rev-parse", ":v.txt")
 
-	_, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}, nil, "feature", time.Now(), false)
+	_, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}), nil, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), "second has moved since that run") {
 		t.Fatalf("err %v", err)
 	}
@@ -828,7 +833,7 @@ func TestUndoTakesOverTheLockAHandoverLeft(t *testing.T) {
 	if _, ok, err := ReadLock(gitDir); err != nil || !ok {
 		t.Fatalf("ReadLock = %v, %v; the fixture kept no lock", ok, err)
 	}
-	got, err := Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}, nil, "feature", time.Now(), false)
+	got, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}), nil, "feature", time.Now(), false)
 	if err != nil {
 		t.Fatalf("undo refused the lock its own handover left: %v", err)
 	}
@@ -855,7 +860,7 @@ func TestUndoRefusesAHandoverItCannotRead(t *testing.T) {
 	}
 	staged := gitIn(t, wt, "rev-parse", ":v.txt")
 
-	_, err = Undo(dir, []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}, nil, "feature", time.Now(), false)
+	_, err = Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}), nil, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), StatePath(gitDir)) || !strings.Contains(err.Error(), "nothing undone") || strings.Contains(err.Error(), "locked by") {
 		t.Fatalf("err %v; want the unreadable sidecar named", err)
 	}
@@ -952,7 +957,7 @@ func TestUndoForcedThatStopsPartwayLeavesNoPinForABranchItNeverMoved(t *testing.
 	later, brief := unremovableHandover(t, dir, old, 5)
 
 	wts := []repo.Worktree{{Path: wt, Branch: "feature"}, {Path: later, Branch: "later", Rebasing: true}}
-	got, err := Undo(dir, wts, nil, "feature", time.Unix(0, 4321), true)
+	got, err := Undo(dir, listing(wts), nil, "feature", time.Unix(0, 4321), true)
 	if err == nil || !strings.Contains(err.Error(), "handover was not removed") {
 		t.Fatalf("err %v; want later's handover removal to fail", err)
 	}
@@ -970,13 +975,13 @@ func TestUndoForcedThatStopsPartwayLeavesNoPinForABranchItNeverMoved(t *testing.
 	// The real run is still the newest: a plain undo says what it said
 	// before the failed attempt, and a forced one gets through once the
 	// handover can go.
-	if _, err := Undo(dir, wts, nil, "feature", time.Now(), false); err == nil || !strings.Contains(err.Error(), "moved since that run") {
+	if _, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false); err == nil || !strings.Contains(err.Error(), "moved since that run") {
 		t.Fatalf("plain undo after the failure: err %v; want the moved-since refusal of the real run", err)
 	}
 	if err := os.RemoveAll(brief); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Undo(dir, wts, nil, "feature", time.Unix(0, 8765), true); err != nil {
+	if _, err := Undo(dir, listing(wts), nil, "feature", time.Unix(0, 8765), true); err != nil {
 		t.Fatalf("forced undo after the failure: %v", err)
 	}
 	if gitIn(t, wt, "rev-parse", "HEAD") != old {
@@ -1021,7 +1026,7 @@ func TestUndoForcedThatStopsAfterAResetKeepsThatBranchesPin(t *testing.T) {
 	}
 
 	wts := []repo.Worktree{{Path: wt, Branch: "feature"}, {Path: second, Branch: "second"}}
-	got, err := Undo(dir, wts, nil, "feature", time.Unix(0, 4321), true)
+	got, err := Undo(dir, listing(wts), nil, "feature", time.Unix(0, 4321), true)
 	if err == nil || !strings.Contains(err.Error(), "index.lock") {
 		t.Fatalf("err %v; want second's reset to fail", err)
 	}
@@ -1041,7 +1046,7 @@ func TestUndoForcedThatStopsAfterAResetKeepsThatBranchesPin(t *testing.T) {
 		t.Fatalf("ResultTip(second, 4321) = %v, %v; the forced pin's result ref survived", ok, err)
 	}
 	// feature's forced undo is undoable on its own, as any forced undo is.
-	if _, err := Undo(dir, wts, nil, "feature", time.Now(), false); err != nil {
+	if _, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false); err != nil {
 		t.Fatalf("plain undo of feature's forced undo: %v", err)
 	}
 	if gitIn(t, wt, "rev-parse", "HEAD") != movedF {
@@ -1069,7 +1074,7 @@ func TestUndoForcedPastAMovedHandoverKeepsItsPinWhenALaterStepFails(t *testing.T
 	later, _ := unremovableHandover(t, dir, old, 5)
 
 	wts := []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}, {Path: later, Branch: "later", Rebasing: true}}
-	got, err := Undo(dir, wts, nil, "feature", time.Unix(0, 4321), true)
+	got, err := Undo(dir, listing(wts), nil, "feature", time.Unix(0, 4321), true)
 	if err == nil || !strings.Contains(err.Error(), "handover was not removed") {
 		t.Fatalf("err %v; want later's handover removal to fail", err)
 	}
@@ -1086,7 +1091,7 @@ func TestUndoForcedPastAMovedHandoverKeepsItsPinWhenALaterStepFails(t *testing.T
 		t.Fatalf("ResultTip = %s, %v, %v; want %s", res, ok, err, old)
 	}
 	// A plain undo of the forced epoch restores the hand-moved tip.
-	if _, err := Undo(dir, wts, nil, "feature", time.Now(), false); err != nil {
+	if _, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false); err != nil {
 		t.Fatalf("plain undo of the forced undo: %v", err)
 	}
 	if cur := gitIn(t, wt, "rev-parse", "HEAD"); cur != moved {
@@ -1105,7 +1110,7 @@ func TestUndoForcedPastACommitInsideKeepsItsPinWhenALaterStepFails(t *testing.T)
 	later, _ := unremovableHandover(t, dir, old, 5)
 
 	wts := []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}, {Path: later, Branch: "later", Rebasing: true}}
-	got, err := Undo(dir, wts, nil, "feature", time.Unix(0, 4321), true)
+	got, err := Undo(dir, listing(wts), nil, "feature", time.Unix(0, 4321), true)
 	if err == nil || !strings.Contains(err.Error(), "handover was not removed") {
 		t.Fatalf("err %v; want later's handover removal to fail", err)
 	}
@@ -1153,7 +1158,7 @@ func TestUndoReportsWhatItAbortedBeforeALaterAbortFailed(t *testing.T) {
 	later := unabortableHandover(t, dir, old, 5)
 
 	wts := []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}, {Path: later, Branch: "later", Rebasing: true}}
-	got, err := Undo(dir, wts, nil, "feature", time.Now(), false)
+	got, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), "later: rebase --abort") {
 		t.Fatalf("err %v; want later's abort to fail", err)
 	}
@@ -1220,11 +1225,11 @@ func TestUndoPassesAnIdleSessionAndRefusesABusyOne(t *testing.T) {
 	resolved, _ := filepath.EvalSymlinks(wt)
 	wts := []repo.Worktree{{Path: wt, Branch: "feature"}}
 	busy := []agents.Agent{{Name: "f-1", Cwd: resolved, Kind: "interactive", Status: "idle"}, {Name: "f-2", Cwd: resolved, Kind: "interactive", Status: "busy"}}
-	if _, err := Undo(dir, wts, busy, "feature", time.Now(), false); err == nil || !strings.Contains(err.Error(), "busy in it: f-2 +1") {
+	if _, err := Undo(dir, listing(wts), busy, "feature", time.Now(), false); err == nil || !strings.Contains(err.Error(), "busy in it: f-2 +1") {
 		t.Fatalf("err %v", err)
 	}
 	idle := busy[:1]
-	if _, err := Undo(dir, wts, idle, "feature", time.Now(), false); err != nil {
+	if _, err := Undo(dir, listing(wts), idle, "feature", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	if gitIn(t, wt, "rev-parse", "HEAD") != old {
@@ -1282,7 +1287,7 @@ func TestUndoRefusesABusySessionWithoutReadingGit(t *testing.T) {
 	resolved, _ := filepath.EvalSymlinks(wt)
 	wts := []repo.Worktree{{Path: wt, Branch: "feature"}}
 	busy := []agents.Agent{{Name: "f-2", Cwd: resolved, Kind: "interactive", Status: "busy"}}
-	_, err := Undo(dir, wts, busy, "feature", time.Now(), false)
+	_, err := Undo(dir, listing(wts), busy, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), "busy in it: f-2") {
 		t.Fatalf("err %v", err)
 	}
@@ -1290,7 +1295,7 @@ func TestUndoRefusesABusySessionWithoutReadingGit(t *testing.T) {
 		t.Fatalf("git ran in a worktree refused for a busy session:\n%s", strings.Join(got, "\n"))
 	}
 	idle := []agents.Agent{{Name: "f-1", Cwd: resolved, Kind: "interactive", Status: "idle"}}
-	if _, err := Undo(dir, wts, idle, "feature", time.Now(), false); err != nil {
+	if _, err := Undo(dir, listing(wts), idle, "feature", time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	if got := ran(); !strings.Contains(strings.Join(got, "\n"), "status") || gitIn(t, wt, "rev-parse", "HEAD") != old {
@@ -1323,7 +1328,7 @@ func TestUndoNamesAFinishedByHandRebaseInsteadOfCallingItMoved(t *testing.T) {
 	finishedByHand(t, wt, 0)
 	finished := gitIn(t, wt, "rev-parse", "HEAD")
 	wts := []repo.Worktree{{Path: wt, Branch: "feature"}}
-	_, err := Undo(dir, wts, nil, "feature", time.Now(), false)
+	_, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), "finished by hand") || !strings.Contains(err.Error(), "wt sync resume feature") {
 		t.Fatalf("err %v; want the finished rebase named and resume pointed at", err)
 	}
@@ -1337,7 +1342,7 @@ func TestUndoNamesAFinishedByHandRebaseInsteadOfCallingItMoved(t *testing.T) {
 		t.Fatalf("HasPlan = %v, %v; the refusal removed the handover", has, err)
 	}
 	now := time.Unix(0, 4321)
-	if _, err := Undo(dir, wts, nil, "feature", now, true); err != nil {
+	if _, err := Undo(dir, listing(wts), nil, "feature", now, true); err != nil {
 		t.Fatalf("forced undo: %v", err)
 	}
 	if gitIn(t, wt, "rev-parse", "HEAD") != old {
@@ -1348,5 +1353,65 @@ func TestUndoNamesAFinishedByHandRebaseInsteadOfCallingItMoved(t *testing.T) {
 	}
 	if has, _ := HasPlan(gitDir); has {
 		t.Fatal("the forced undo left the handover")
+	}
+}
+
+// listingThen lists dir's worktrees, and runs then once its first listing is
+// read: what changes between undo's first read of them and its locks.
+func listingThen(t *testing.T, dir string, then func()) func() (repo.Worktrees, error) {
+	first := true
+	return func() (repo.Worktrees, error) {
+		wts := worktreesOf(t, dir)
+		if first {
+			first = false
+			then()
+		}
+		return wts, nil
+	}
+}
+
+// The worktree is switched to another branch after undo read the worktrees:
+// a reset there would rewind that branch, so nothing is undone.
+func TestUndoRefusesACheckoutSwitchedToAnotherBranchSinceItWasListed(t *testing.T) {
+	t.Parallel()
+	dir, wt, cfg := runRepo(t, []map[string]string{{"a.txt": "a2\n"}}, []map[string]string{{"b.txt": "b2\n"}})
+	if _, err := Rebase(dir, cfg, trunkReq(wt, 5), nil); err != nil {
+		t.Fatal(err)
+	}
+	completed(t, dir, wt, "feature", 5)
+	rebased := gitIn(t, wt, "rev-parse", "HEAD")
+	_, err := Undo(dir, listingThen(t, dir, func() { gitIn(t, wt, "checkout", "-q", "-b", "elsewhere") }), nil, "feature", time.Now(), false)
+	if err == nil || !strings.Contains(err.Error(), "nothing undone") {
+		t.Errorf("err %v", err)
+	}
+	for _, b := range []string{"elsewhere", "feature"} {
+		if got := gitIn(t, dir, "rev-parse", b); got != rebased {
+			t.Errorf("%s moved from %s to %s", b, rebased, got)
+		}
+	}
+}
+
+// A branch in no worktree is checked out in one after undo read the
+// worktrees: moving its ref would leave that checkout's files behind, so
+// nothing is undone.
+func TestUndoRefusesABranchCheckedOutSinceTheWorktreesWereListed(t *testing.T) {
+	t.Parallel()
+	dir, _, _ := runRepo(t, nil, nil)
+	gitIn(t, dir, "branch", "loose", "main")
+	if _, err := WriteSafety(dir, "loose", gitIn(t, dir, "rev-parse", "loose"), 4); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "update-ref", "refs/heads/loose", "feature")
+	moved := gitIn(t, dir, "rev-parse", "loose")
+	if err := WriteResult(dir, "loose", moved, 4); err != nil {
+		t.Fatal(err)
+	}
+	at := filepath.Join(t.TempDir(), "loose")
+	_, err := Undo(dir, listingThen(t, dir, func() { gitIn(t, dir, "worktree", "add", "-q", at, "loose") }), nil, "loose", time.Now(), false)
+	if err == nil || !strings.Contains(err.Error(), "nothing undone") {
+		t.Errorf("err %v", err)
+	}
+	if got := gitIn(t, dir, "rev-parse", "loose"); got != moved {
+		t.Errorf("loose moved from %s to %s under its new checkout", moved, got)
 	}
 }

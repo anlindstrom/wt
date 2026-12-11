@@ -73,7 +73,8 @@ told not to look at (assume-unchanged, skip-worktree). The session
 running wt remove — the one a WorktreeRemove hook fires in — does not
 count, and without claude on the PATH there are none. A git lock whose
 process has exited is released; one whose holder is still running
-refuses. Bare --force goes past a session, a failed listing, a held lock,
+refuses. A lock wt released is put back, with its reason, when git then
+refuses to remove the checkout. Bare --force goes past a session, a failed listing, a held lock,
 and hidden files still as committed; an edited one is uncommitted work.
 --force=<list> goes past only what it names: idle-sessions,
 busy-sessions (idle ones too), sessions-unknown, hidden-files, lock;

@@ -447,7 +447,7 @@ func removeWorktreeResult(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions
 	}
 	opts.Journal.applying()
 	if plan.Quarantine == "" {
-		plan.pins = &refpins.BranchPins{Command: "wt remove", WtVersion: kit.Version, Begun: opts.Journal.ran}
+		plan.pins = &refpins.BranchPins{Command: "wt remove", WtVersion: kit.Version, Begun: opts.Journal.ran, AfterRef: opts.AfterRefDeleted}
 	}
 	res, err := plan.run(ctx, w)
 	res.RunID = plan.pins.Finish(ctx.Repo, w)
@@ -1349,7 +1349,7 @@ func (p Plan) remove(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 			return res, err
 		}
 		if err := ctx.Repo.RemoveWorktree(p.Path); err != nil {
-			return res, removalFailed(p.Path, err)
+			return res, p.lockAgain(ctx, w, removalFailed(p.Path, err))
 		}
 		res.Worktree = WorktreeRemoved
 	}
@@ -1417,6 +1417,20 @@ func (p Plan) releaseLock(ctx *kit.Context, w io.Writer) error {
 		fmt.Fprintf(w, "- released a stale lock: %s\n", p.LockHolder)
 	}
 	return nil
+}
+
+// lockAgain puts back, with its reason, the lock releaseLock took off a
+// checkout git then refused to remove, and says so; failed is that refusal,
+// returned with the lock that could not be put back when it could not.
+func (p Plan) lockAgain(ctx *kit.Context, w io.Writer, failed error) error {
+	if !p.Locked {
+		return failed
+	}
+	if err := ctx.Repo.LockWorktree(p.Path, p.LockReason); err != nil {
+		return fmt.Errorf("%w; its lock is released and could not be put back: %s", failed, gitSaid(err))
+	}
+	fmt.Fprintf(w, "- put the lock back: %s\n", p.LockHolder)
+	return failed
 }
 
 // ErrMovedSincePlan is a branch or checkout kept because it is no longer at

@@ -62,8 +62,7 @@ var rebaseConfig = []string{
 	// Not passing --rerere-autoupdate does not disable autoupdate: a user
 	// with rerere.autoupdate=true would still get cached resolutions staged,
 	// which removes them from ls-files -u before any strategy sees them and
-	// before a handover can record what it staged. The run plan believed the
-	// flag's absence was enough; it is not.
+	// before a handover can record what it staged.
 	"-c", "rerere.autoupdate=false",
 	// The run edits the sequencer's list to stop around the picks that may
 	// need a version lift and to leave out the picks trunk already carries,
@@ -457,6 +456,8 @@ type driver struct {
 	// layer branch, once read; owedUnknown when it could not be read.
 	owedSet               map[string]bool
 	owedRead, owedUnknown bool
+	// unsavedNoted is that noteUnsaved has said its line.
+	unsavedNoted bool
 }
 
 func (d *driver) git(args ...string) (string, error) {
@@ -596,6 +597,10 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 		return d.res, err
 	}
 	d.old, d.res.OldTip = old, old
+	if err := d.checkedOut(); err != nil {
+		d.res.Safety = req.Safety
+		return d.res, err
+	}
 	// A line with no layer is one layer, so fold: owner has no marker to cross.
 	if why := cfg.StackFoldRefusal(); req.Stack != nil && len(req.Stack.Line.Layers) > 0 && why != "" {
 		return d.res, errors.New(why)
@@ -756,8 +761,14 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 		// what it wrote is the plan every layer is checked against.
 		todo, rerr := os.ReadFile(plan.stack.copy)
 		_ = os.Remove(plan.stack.copy)
-		if rerr != nil && err == nil {
-			return d.fail(fmt.Errorf("the rebase's list could not be read back: %w", rerr))
+		if rerr != nil {
+			// The editor leaves the list only when it ran: a list wt does
+			// not edit has no layer to plan, and a rebase git refused to
+			// start is drive's to report. One that started, finished or
+			// stopped, has no plan for its layers without the list.
+			if busy, _ := RebaseInProgress(req.Path); plan.edits() && (err == nil || busy) {
+				return d.fail(fmt.Errorf("the rebase's list could not be read back: %w", rerr))
+			}
 		}
 		if rerr == nil {
 			if d.res.Layers, rerr = planLayers(req.Path, req.Epoch, req.Stack.Line, string(todo)); rerr != nil {
@@ -783,6 +794,26 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 		}
 	}
 	return d.drive(err)
+}
+
+// checkedOut refuses a worktree that is not on the request's branch at the
+// tip the run read: git rebases whatever HEAD is on. Nothing is put back,
+// since a restore resets whatever is checked out too; a branch the run
+// fast-forwarded first stays there, and the error names its old tip.
+func (d *driver) checkedOut() error {
+	why := ""
+	if ref, on := repo.OnBranch(d.req.Path, d.req.Branch); !on {
+		why = fmt.Sprintf("the worktree is no longer on %s (HEAD is %q)", d.req.Branch, ref)
+	} else if head, err := d.git("rev-parse", "--verify", "HEAD"); err != nil || head != d.old {
+		why = fmt.Sprintf("%s is at %s and the worktree at %s", d.req.Branch, git.ShortID(d.old, 7), git.ShortID(head, 7))
+	}
+	switch {
+	case why == "":
+		return nil
+	case d.req.Safety.Ref != "":
+		return fmt.Errorf("%s; nothing is rebased: run it again; the tip before the fast-forward is %s", why, d.req.Safety.Ref)
+	}
+	return fmt.Errorf("%s; nothing is rebased: run it again", why)
 }
 
 // foldRefusal is why the sequence editor refused git's list, as the file at
@@ -1756,8 +1787,9 @@ func (d *driver) drive(err error) (Result, error) {
 				return d.fail(err)
 			}
 			if !d.req.Closes {
-				// Unrecorded folds are left unconfirmed, which warns.
-				_ = d.saveFolds()
+				// Not a failure: unrecorded folds are left unconfirmed, which
+				// warns.
+				d.noteUnsaved(d.saveFolds())
 			} else if err := d.saveChecks(); err != nil {
 				return d.fail(err)
 			}
@@ -1882,7 +1914,7 @@ func (d *driver) finish() (Result, error) {
 		d.res.Replay.Folded = slices.Clone(d.watch.executed)
 		// Before anything after the rebase runs: an interrupt there must
 		// leave the record with them.
-		_ = d.saveFolds()
+		d.noteUnsaved(d.saveFolds())
 	}
 	if d.res.Replay != nil && !d.keep {
 		// A rebase wt drove from its start to its end carried out its plan.
@@ -2127,7 +2159,19 @@ func (d *driver) seeFolds() {
 	if len(d.watch.executed) != before || len(d.res.Replay.Parted) != len(was.Parted) || d.res.Replay.Seen != was.Seen || d.res.Replay.SeenLast != was.SeenLast || d.res.Replay.Floor != was.Floor {
 		// Recorded as they are seen, so a handover or an interrupt at any
 		// point leaves the record with them.
-		_ = d.saveFolds()
+		d.noteUnsaved(d.saveFolds())
+	}
+}
+
+// noteUnsaved says, once, that the folds this resume saw could not be kept
+// in the stack's record.
+func (d *driver) noteUnsaved(err error) {
+	if err == nil || d.unsavedNoted {
+		return
+	}
+	d.unsavedNoted = true
+	if d.log != nil {
+		fmt.Fprintf(d.log, "  note: the folds seen so far could not be kept in the stack's record, so a later resume or report cannot confirm them: %v\n", err)
 	}
 }
 

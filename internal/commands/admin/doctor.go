@@ -147,8 +147,7 @@ func doctor(ctx *kit.Context, f *kit.Findings, withRepos bool) error {
 			f.OK("worktrees.layout", "%s", wt.Path)
 		case naming.Superset:
 			// Not a problem: Superset puts every workspace here and stores the
-			// absolute path, so the migrate this used to prescribe would have
-			// broken the workspace it was aimed at.
+			// absolute path, so a migrate would break the workspace.
 			f.OK("worktrees.layout", "%s (Superset's layout)", wt.Path)
 		case naming.T3:
 			// Not a problem either: T3 Code puts every worktree under its

@@ -349,3 +349,30 @@ func TestReplaySideReplaysOnlyItsOwnCommits(t *testing.T) {
 		t.Errorf("got %q conflict %q err %v, want a conflict in x2.txt", got, conflict, err)
 	}
 }
+
+// Fork plans that could not be followed hold a branch forked mid-line for
+// that reason, not for a marker the rebase is then said never to have
+// planned.
+func TestCarrySidesHoldsAForkedBranchForWhyItsForkPlansCouldNotBeFollowed(t *testing.T) {
+	t.Parallel()
+	s := stackLine(t, stackYAML)
+	sideCommit(t, s.Dir, "side", s.Tips["s2"]+"~1", "x1.txt")
+	line, err := ReadLine(s.Dir, gittest.StackTmp, "origin/main", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sides, err := ReadSides(s.Dir, line, nil, SideGuard{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := rebasedLine(t, s, 41)
+	rec.Sides = sides
+	carries, err := CarrySides(s.Dir, rec, CarryOptions{MoveOptions: moveOpts(t), Head: gitIn(t, s.Dir, "rev-parse", gittest.StackTmp),
+		Onto: "origin/main", ForksWhy: "its fork plans could not be followed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(carries) != 1 || carries[0].Move.Result != MoveHeld || carries[0].Move.Held != "its fork plans could not be followed" {
+		t.Fatalf("carries %+v", carries)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -324,5 +325,69 @@ func TestAcquireFixupTakesOverOnlyADeadFixupOfThisHost(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A handle released twice must not remove the lock the same process took in
+// the same second after the first release: pid and start second are then
+// the same on disk.
+func TestASecondReleaseLeavesTheLockTakenSince(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	now := time.Unix(1_700_000_000, 0)
+	first, err := Acquire(dir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Release(); err != nil {
+		t.Fatal(err)
+	}
+	second, err := Acquire(dir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := ReadLock(dir); !ok {
+		t.Fatal("the second release removed the lock taken since")
+	}
+	if err := second.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := ReadLock(dir); ok {
+		t.Fatal("the lock survived its own release")
+	}
+}
+
+// A lock file that does not say when it was taken is somebody's lock all the
+// same: it holds the worktree until the file itself is older than LockExpiry.
+func TestALockThatDoesNotParseHoldsUntilItsFileIsOld(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	now := time.Now()
+	writeLockFile(t, dir, "junk\n")
+	var held *LockHeld
+	if _, err := Acquire(dir, now); !errors.As(err, &held) {
+		t.Fatalf("Acquire = %v, want LockHeld", err)
+	}
+	old := now.Add(-LockExpiry - time.Minute)
+	if err := os.Chtimes(filepath.Join(dir, LockName), old, old); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Acquire(dir, now)
+	if err != nil {
+		t.Fatalf("an old lock that does not parse was not broken: %v", err)
+	}
+	_ = l.Release()
+}
+
+// A lock with no start time that holds only because its process still runs
+// says that, and gives no time it would end at: that time has passed.
+func TestAnUndatedLockHeldByARunningProcessSaysSo(t *testing.T) {
+	t.Parallel()
+	held := &LockHeld{Lock: Lock{Path: "wt-sync.lock", PID: 7, Undated: true, Started: time.Now().Add(-2 * LockExpiry)}, Running: true}
+	if msg := held.Error(); !strings.Contains(msg, "pid 7 is still running") || strings.Contains(msg, "holds until") {
+		t.Fatalf("the refusal reads %q", msg)
 	}
 }

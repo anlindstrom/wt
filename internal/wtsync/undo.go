@@ -46,13 +46,19 @@ type Restored struct {
 // A rebase with no handover is still refused.
 //
 // An idle session is not a refusal here: naming it, and asking about it
-// before a single lock is taken, is the caller's.
-func Undo(mainRoot string, worktrees []repo.Worktree, listed []agents.Agent, branch string, now time.Time, force bool) ([]Restored, error) {
+// before a single lock is taken, is the caller's. list reads the worktrees
+// as they are when it is called.
+func Undo(mainRoot string, list func() (repo.Worktrees, error), listed []agents.Agent, branch string, now time.Time, force bool) ([]Restored, error) {
 	run, all, err := newestRun(mainRoot, branch)
 	if err != nil {
 		return nil, err
 	}
+	worktrees, err := list()
+	if err != nil {
+		return nil, err
+	}
 	u := newUndo(mainRoot, run, worktrees, now)
+	u.list = list
 	defer u.release()
 	// A layer move a --stack run left under way, ref moved and files not,
 	// is only recognised here; its ref is put back with the resets, once
@@ -101,6 +107,7 @@ func Undo(mainRoot string, worktrees []repo.Worktree, listed []agents.Agent, bra
 type undo struct {
 	mainRoot string
 	run      []Safety
+	list     func() (repo.Worktrees, error)
 	all      []repo.Worktree
 	byBranch map[string]repo.Worktree
 	// Each worktree's git dir, read once and reused: an undo asks for the
@@ -147,16 +154,47 @@ type undo struct {
 }
 
 func newUndo(mainRoot string, run []Safety, worktrees []repo.Worktree, now time.Time) *undo {
-	u := &undo{mainRoot: mainRoot, run: run, all: worktrees, byBranch: map[string]repo.Worktree{}, gitDirs: map[string]string{},
+	return &undo{mainRoot: mainRoot, run: run, all: worktrees, byBranch: checkouts(worktrees), gitDirs: map[string]string{},
 		aborting: map[string]bool{}, insideHead: map[string]string{}, states: map[string]State{},
 		tips: map[string]string{}, forceEpoch: now.UnixNano(), aborted: map[string]bool{}, moved: map[string]bool{},
 		moving: map[string]LayerMove{}, settling: map[string]bool{}}
+}
+
+// checkouts is the worktree each branch is checked out in.
+func checkouts(worktrees []repo.Worktree) map[string]repo.Worktree {
+	by := map[string]repo.Worktree{}
 	for _, wt := range worktrees {
 		if wt.Branch != "" && !wt.Detached {
-			u.byBranch[wt.Branch] = wt
+			by[wt.Branch] = wt
 		}
 	}
-	return u
+	return by
+}
+
+// relist reads the worktrees again, with the lock of every checkout the
+// first listing showed held, and refuses a branch of the run that is no
+// longer where that listing had it: a reset moves whatever its worktree has
+// checked out, and a ref moved under a checkout leaves its files behind.
+func (u *undo) relist() error {
+	fresh, err := u.list()
+	if err != nil {
+		return err
+	}
+	now := checkouts(fresh)
+	for _, s := range u.run {
+		was, had := u.byBranch[s.Branch]
+		is, has := now[s.Branch]
+		switch {
+		case had && !has:
+			return fmt.Errorf("%s is no longer checked out in %s; nothing undone", s.Branch, was.Path)
+		case had && !samePath(was.Path, is.Path):
+			return fmt.Errorf("%s is checked out in %s now, not in %s; nothing undone", s.Branch, is.Path, was.Path)
+		case !had && has:
+			return fmt.Errorf("%s was checked out in %s meanwhile; nothing undone: run it again", s.Branch, is.Path)
+		}
+	}
+	u.all, u.byBranch = fresh, now
+	return nil
 }
 
 func (u *undo) gitDirOf(wt repo.Worktree) (string, error) {
@@ -177,9 +215,10 @@ func (u *undo) release() {
 	}
 }
 
-// lockCheckouts takes the lock of every checkout the run touched and checks
-// each under it: no busy session, no tracked changes, and no rebase but one
-// the run handed over, which it marks for aborting.
+// lockCheckouts takes the lock of every checkout the run touched, reads the
+// worktrees again, and checks each checkout under its lock: no busy session,
+// no tracked changes, and no rebase but one the run handed over, which it
+// marks for aborting.
 func (u *undo) lockCheckouts(listed []agents.Agent, now time.Time, force bool) error {
 	for _, s := range u.run {
 		wt, ok := u.byBranch[s.Branch]
@@ -208,6 +247,20 @@ func (u *undo) lockCheckouts(listed []agents.Agent, now time.Time, force bool) e
 			return fmt.Errorf("%s: %w; nothing undone", s.Branch, err)
 		}
 		u.locks = append(u.locks, lock)
+	}
+	if err := u.relist(); err != nil {
+		return err
+	}
+	for _, s := range u.run {
+		wt, ok := u.byBranch[s.Branch]
+		if !ok {
+			continue
+		}
+		gitDir, err := u.gitDirOf(wt)
+		if err != nil {
+			return err
+		}
+		st, stateOK := u.states[s.Branch]
 		// The busy session first, from the listing alone: a worktree refused
 		// for it is not read at all, so an interrupt during the reads below
 		// cannot land on one that was already refused.
@@ -734,7 +787,7 @@ func (u *undo) checkMoving(m LayerMove, wt repo.Worktree) (settle bool, err erro
 	refuse := func(why string) (bool, error) {
 		return false, fmt.Errorf("%s: its move was interrupted, and %s; nothing undone, and its pins are kept", m.Branch, why)
 	}
-	use, inUse := repo.Worktrees(u.listed()).Users()[m.Branch]
+	use, inUse := repo.Worktrees(u.all).Users()[m.Branch]
 	switch {
 	case !inUse:
 		return refuse("it is not checked out in " + m.Path + ", where the record says")
@@ -766,11 +819,6 @@ func (u *undo) checkMoving(m LayerMove, wt repo.Worktree) (settle bool, err erro
 	// Index and files at the new tip: the move was cut after its files
 	// followed, and undo puts it back as it does a finished move.
 	return at == m.Old, nil
-}
-
-// listed is the worktrees undo was handed.
-func (u *undo) listed() []repo.Worktree {
-	return u.all
 }
 
 // samePath compares two worktree paths with their symlinks resolved.

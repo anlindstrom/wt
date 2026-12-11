@@ -1207,7 +1207,7 @@ func (r *resume) checkDropped() error {
 	}
 	back := "puts everything back"
 	gaps := wtsync.GapsAt(st.Context, p.Commit)
-	// A handover an older wt saved names no git command.
+	// The git command of each gap is worked out here, from the stack's line.
 	rec, ok, err := wtsync.ReadStackRecord(r.ctx.Repo.MainRoot, st.Epoch)
 	if err != nil {
 		return cannot(err)

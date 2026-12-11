@@ -408,7 +408,9 @@ func (r *RunPlan) retargeted(b string, req wtsync.Request, locked lockedLine) st
 func (r *RunPlan) putBackStack(b string, p *participant, res wtsync.Result, why string) {
 	main := r.ctx.Repo.MainRoot
 	head, busy, aerr := wtsync.AbortRebase(p.wt.Path)
-	_ = wtsync.DropStackMap(main, res.Layers)
+	if err := wtsync.DropStackMap(main, res.Layers); err != nil {
+		fmt.Fprintf(r.w, "  note: the markers of the layers' new tips could not all be removed (%v): wt sync doctor --prune clears them\n", err)
+	}
 	ferr := wtsync.ForgetStack(main, r.epoch)
 	if aerr != nil || busy || head != res.OldTip {
 		r.rebaseFailed(b, p, res, fmt.Errorf("%s, and the rebase could not be put back", why))

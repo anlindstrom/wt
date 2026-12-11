@@ -34,7 +34,7 @@ version they found: put `/opt/homebrew/bin` first on the PATH. A new test that
 depends on a newer git's behaviour does the same.
 
 `make test-unit` covers internal/config, find, naming, about, quarantine,
-gittest, superset, textwrap, jsonout, refpins, schema, and
+gittest, superset, textwrap, jsonout, refpins, atomicfile, schema, and
 internal/commands/testkit. internal/git, internal/github and
 internal/reposel are not in it: their tests build real git repositories.
 
@@ -164,7 +164,7 @@ and its first line says which, as `// Not parallel: <why>`:
   `git`, `claude`, `superset` or `tmutil` on the PATH, HOME, XDG_CONFIG_HOME,
   CODEX_HOME, TMPDIR;
 - a package-level variable that other tests read, for example
-  `kit.MachineAgents`, `retire`'s `vanishWait`, `refpins.AfterBranchMoved`,
+  `kit.MachineAgents`, `retire`'s `vanishWait`,
   `supersetws.Probe` and `HostCommand`, provision's
   `cloneDir` and `cloneOneFile`, `synccmd`'s `assessWorkers`,
   superset's `readDeadline`, agents' process listers and `Deadline`;
@@ -196,7 +196,8 @@ A test's own fakes go with the call, not into a package variable:
   write of a restore among them), goes in the `QuarantineHooks` field of
   the remove, sweep, restore or purge options, and what a removal does
   after its last look at the checkout, or between a branch's ref and its
-  config, in `RemoveOptions.AfterFinalCheck` and `AfterRefDeleted`.
+  config, in `RemoveOptions.AfterFinalCheck` and `AfterRefDeleted`; a sweep
+  takes the second as `SweepOptions.AfterRefDeleted`.
 - the platform, the home directory and the launchctl the keeper sees go
   in `ctx.Machine` (`kit.Machine`), and the `--all` commands of wt sync
   keep take the machine they open each repository on: a zero field is

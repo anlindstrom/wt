@@ -92,9 +92,28 @@ pull request number is resolved by `kit.Find` through `findPR`
 | `supersetws` | registering a worktree as a Superset workspace, and deleting it |
 | `commands` (the root package) | `wt list` and `wt status`, and the tests that cross command packages |
 
-Inside the family: `synccmd` imports `syncrun`, `retire` and `keepstate`;
-`syncfix` imports `syncrun`; `synckeep` imports `synccmd`; `admin` imports
-`provision`, `retire` and `synccmd`. `syncrun` imports no sibling but `kit`.
+Inside the family, from `go list` (`make arch-docs` writes this table):
+
+<!-- imports:begin commands -->
+| Package | Imports, of the command packages |
+|---|---|
+| `commands` | `kit`, `session`, `synccmd`, `syncrun` |
+| `admin` | `kit`, `provision`, `retire`, `supersetws`, `synccmd` |
+| `provision` | `kit`, `supersetws` |
+| `quarantinecmd` | `kit`, `supersetws` |
+| `refs` | `kit`, `retire` |
+| `retire` | `kit`, `supersetws` |
+| `session` | `kit` |
+| `supersetws` | `kit` |
+| `synccmd` | `kit`, `retire`, `synckeep/keepstate`, `syncrun` |
+| `syncfix` | `kit`, `syncrun` |
+| `synckeep` | `kit`, `synccmd`, `synckeep/keepstate`, `syncrun` |
+| `synckeep/keepstate` | `kit`, `syncrun` |
+| `syncrun` | `kit` |
+| `syncwait` | `kit` |
+
+None: `kit`.
+<!-- imports:end -->
 
 ### The domain packages
 
@@ -113,10 +132,31 @@ Inside the family: `synccmd` imports `syncrun`, `retire` and `keepstate`;
 | `reposel` | roots, profiles and the repositories a `--all`, `--roots` or `--profile` command runs across |
 | `github` | pull requests through `gh`; writes nothing to GitHub, but `CheckoutInto` runs `gh pr checkout`, which changes the local checkout and sets up its branch, remote and push config |
 | `superset`, `devports`, `timemachine` | the optional outside tools, each bounded and silent when absent |
+| `atomicfile` | replacing a file through a temporary one and a rename: `WriteDurable` (fsynced first) for what a later command decides from, the handover, the stack record, the push record and what is owed; `WriteUnsynced` for what is made again when lost, the PR cache, the keeper's state and the run log's pointer |
 | `find`, `textwrap`, `colour`, `about` | fuzzy matching, wrapping, colour, `wt about` and the embedded what's-new |
 
-`wtsync` imports `agents`, `config`, `git` and `repo`; `repo` imports
-`config` and `git`; `runlog` imports `wtsync` for `ProcessRunning`.
+What each imports, from `go list` (`make arch-docs` writes this table);
+`runlog` imports `wtsync` for `ProcessRunning`, and `quarantine` imports it
+for `RenameKeepingPush`:
+
+<!-- imports:begin domain -->
+| Package | Imports, of this module |
+|---|---|
+| `about` | `textwrap` |
+| `agents` | `git`, `repo` |
+| `config` | `naming` |
+| `github` | `git` |
+| `quarantine` | `git`, `repo`, `wtsync`, `schema` |
+| `refpins` | `git`, `repo` |
+| `repo` | `config`, `git` |
+| `reposel` | `config`, `repo` |
+| `runlog` | `atomicfile`, `wtsync` |
+| `superset` | `git` |
+| `timemachine` | `git` |
+| `wtsync` | `agents`, `atomicfile`, `config`, `git`, `repo` |
+
+None: `atomicfile`, `colour`, `devports`, `find`, `git`, `jsonout`, `naming`, `textwrap`.
+<!-- imports:end -->
 
 Outside `internal/`: `schema/` embeds the JSON Schemas (`schema.All`), `shell/`
 the shell layer `wt shell` prints, `compat/` the `worktree_functions.sh`
@@ -181,13 +221,16 @@ leaves out.
    `selectBranches`, `readStack`, `readOwed`;
 4. `triage` asks the one question (idle sessions, more than one worktree);
 5. `lockAll` takes `wt-sync.lock` in the git dir of every worktree the run
-   rebases (local trunk's fast-forward in step 2 is not under it);
+   rebases (local trunk's fast-forward in step 2 is not under it) and
+   refuses one that changed since triage, a branch no longer at the tip it
+   was assessed at (`Assessment.Tip`) among them;
 6. `rebaseOne` per branch: `syncrun.TrackedRebase` around `wtsync.Rebase`,
    timings reported by `syncrun.ReportTimings`;
 7. the follow-ups, the counts line, and `syncrun.OfferPush`.
 
-`wtsync.Rebase` (`internal/wtsync/rebase.go`) writes the safety ref
-(`WriteSafety`), plans version lifts and checks, writes the rebase's todo with
+`wtsync.Rebase` (`internal/wtsync/rebase.go`) refuses a worktree that is no
+longer on the branch at the tip it read (`driver.checkedOut`), writes the
+safety ref (`WriteSafety`), plans version lifts and checks, writes the rebase's todo with
 its own marks, runs `git rebase --interactive --empty=drop --no-update-refs
 --no-gpg-sign`, and `driver.drive` loops: at each stop the strategies resolve
 what they own; a stop nobody owns becomes a handover (`driver.handover`);
@@ -368,7 +411,9 @@ same `syncrun.Finish` as a run.
 
 `wt sync undo` is `syncfix.SyncUndo` → `wtsync.Undo`
 (`internal/wtsync/undo.go`): every ref the newest run moved (all safety refs of
-its epoch) is reset, after every checkout involved is locked and checked
+its epoch) is reset, after every checkout involved is locked, the worktrees
+are read again under those locks (`undo.relist`: a branch that is no longer
+where the first listing had it refuses the undo), and each checkout is checked
 clean, not mid-rebase and free of busy sessions. A branch that moved since the
 run is refused; `--force` pins its current tip first, so the forced undo can
 itself be undone. A handed-over rebase is aborted only after every branch
@@ -398,7 +443,8 @@ wt's job is to move branches without losing anything. Every change keeps these:
   `refs/wt-quarantine/`. A branch wt deletes or rewrites is pinned first. A run
   drops a safety ref by itself only for a move that did not stand: a rebase
   put back, or a layer move that was refused or failed and was rolled back to
-  its old tip (`unpin`). That includes a branch someone else moved meanwhile:
+  its old tip (`holdUnpinned`, which names in the layer's reason a pin it
+  could not drop). That includes a branch someone else moved meanwhile:
   it then has no pin from this run and is held. Otherwise the pins go when
   you run `wt refs purge`, `wt purge` or `wt sync doctor --prune`, or
   `wt sweep` once a quarantine folder is gone.
@@ -442,10 +488,12 @@ wt's job is to move branches without losing anything. Every change keeps these:
   drove itself and to the planned order (`wtsync.VerifyOrder`), before any layer
   moves or anything is pushed.
 - **The command layer writes no ref or checkout.** Moves go through wtsync,
-  behind its guards; `internal/commands/git_writes_test.go` fails on a git
-  write in a non-test file there unless the site is on its allowlist, which
-  names each one and its guard (trunk's fast-forward, an own remote's, a
-  checkout in a worktree wt just made).
+  behind its guards; `internal/commands/git_writes_test.go` fails on a call
+  of `internal/git` in a non-test file there unless its subcommand is on the
+  test's list of reads or the site is on its allowlist, which names each one
+  and its guard (trunk's fast-forward, an own remote's, a checkout in a
+  worktree wt just made, the fetches into remote-tracking refs and pins, the
+  leased pushes of `wt refs`). A subcommand the test was never told of fails.
 - **Undo restores refs and the files checked out on them.** It resets each
   branch to its safety ref (`git reset --hard` where the branch is checked
   out, `update-ref` where it is not), takes back a fast-forward, and aborts a

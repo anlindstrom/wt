@@ -93,7 +93,7 @@ func TestMoveLayersMovesWhatNothingHoldsAndUndoPutsItBack(t *testing.T) {
 	if on, ok, err := ReadStackRecord(s.Dir, 31); err != nil || !ok || movesOf(on)["s1"].Result != MoveMoved {
 		t.Fatalf("the record on disk: %+v %v %v", on, ok, err)
 	}
-	restored, err := Undo(s.Dir, worktreesOf(t, s.Dir), nil, gittest.StackTmp, time.Now(), false)
+	restored, err := Undo(s.Dir, listing(worktreesOf(t, s.Dir)), nil, gittest.StackTmp, time.Now(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestMoveLayersStoppedPartWayIsRecordedAndUndone(t *testing.T) {
 	if moves["s1"].Result != MoveMoved || moves["s2"].Result != MovePlanned || moves["s4"].Result != MovePlanned {
 		t.Fatalf("record %+v", on.Moves)
 	}
-	if _, err := Undo(s.Dir, worktreesOf(t, s.Dir), nil, gittest.StackTmp, time.Now(), false); err != nil {
+	if _, err := Undo(s.Dir, listing(worktreesOf(t, s.Dir)), nil, gittest.StackTmp, time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	for _, b := range []string{gittest.StackTmp, "s1", "s2"} {
@@ -197,6 +197,39 @@ func TestMoveLayersGuardsACheckedOutLayerOnItsOldTip(t *testing.T) {
 	}
 	if refs := gitIn(t, s.Dir, "for-each-ref", "refs/wt-sync/s1/", "refs/wt-sync-result/s1/"); refs != "" {
 		t.Errorf("a held layer has pins: %s", refs)
+	}
+}
+
+// A pin that cannot be dropped for a layer the run did not move is named in
+// why the layer is held: left unsaid, wt sync undo would take the layer for
+// one the run moved.
+func TestMoveLayersNamesThePinItCouldNotDropForAHeldLayer(t *testing.T) {
+	t.Parallel()
+	s := stackLine(t, stackYAML)
+	rec, tips := rebasedLine(t, s, 36)
+	// git refuses to delete s1's safety ref.
+	gittest.WriteExecutable(t, filepath.Join(s.Dir, ".git", "hooks", "reference-transaction"), `#!/bin/sh
+[ "$1" = prepared ] || exit 0
+while read -r old new ref; do
+	case "$new $ref" in
+	"0000000000000000000000000000000000000000 refs/wt-sync/s1/"*) exit 1 ;;
+	esac
+done
+exit 0
+`)
+	opts := moveOpts(t)
+	s1 := s.Paths["s1"]
+	opts.Between = func(stage string, m LayerMove) error {
+		if stage == StageBeforeMove && m.Branch == "s1" {
+			gitIn(t, s1, "commit", "-q", "--allow-empty", "-m", "late")
+		}
+		return nil
+	}
+	if err := MoveLayers(s.Dir, rec, tips, opts); err != nil {
+		t.Fatal(err)
+	}
+	if m := movesOf(rec)["s1"]; m.Result != MoveHeld || !strings.Contains(m.Held, "refs/wt-sync/s1/36") {
+		t.Errorf("s1 %+v, want held, naming the pin left behind", m)
 	}
 }
 
@@ -341,7 +374,7 @@ func TestUndoPutsBackALayerInterruptedBetweenItsRefAndItsFiles(t *testing.T) {
 	if err != nil || !ok || movesOf(on)["s1"].Result != MoveMoving {
 		t.Fatalf("record %+v %v %v, want s1 moving", on, ok, err)
 	}
-	if _, err := Undo(s.Dir, worktreesOf(t, s.Dir), nil, gittest.StackTmp, time.Now(), false); err != nil {
+	if _, err := Undo(s.Dir, listing(worktreesOf(t, s.Dir)), nil, gittest.StackTmp, time.Now(), false); err != nil {
 		t.Fatal(err)
 	}
 	for _, b := range []string{gittest.StackTmp, "s1"} {
@@ -379,7 +412,7 @@ func TestUndoRefusedChangesNoRefOfAnInterruptedMove(t *testing.T) {
 	t.Parallel()
 	s, m := interruptedAtS1(t, 51)
 	gittest.WriteFile(t, filepath.Join(s.Paths[gittest.StackTmp], "t.txt"), "dirty\n")
-	if _, err := Undo(s.Dir, worktreesOf(t, s.Dir), nil, gittest.StackTmp, time.Now(), false); err == nil {
+	if _, err := Undo(s.Dir, listing(worktreesOf(t, s.Dir)), nil, gittest.StackTmp, time.Now(), false); err == nil {
 		t.Fatal("undo went over a dirty worktree")
 	}
 	if got := gitIn(t, s.Dir, "rev-parse", "s1"); got != m.New {
@@ -395,7 +428,7 @@ func TestUndoRefusesAnInterruptedMoveCheckedOutElsewhere(t *testing.T) {
 	gitIn(t, s.Paths["s1"], "checkout", "-q", "--detach")
 	other := s.Dir + "-other-s1"
 	gitIn(t, s.Dir, "worktree", "add", "-q", other, "s1")
-	_, err := Undo(s.Dir, worktreesOf(t, s.Dir), nil, gittest.StackTmp, time.Now(), false)
+	_, err := Undo(s.Dir, listing(worktreesOf(t, s.Dir)), nil, gittest.StackTmp, time.Now(), false)
 	if err == nil || !strings.Contains(err.Error(), other) {
 		t.Fatalf("err %v, want a refusal naming %s", err, other)
 	}

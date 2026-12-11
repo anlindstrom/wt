@@ -6,7 +6,18 @@ import (
 	"testing"
 
 	"github.com/anlindstrom/wt/internal/gittest"
+	"github.com/anlindstrom/wt/internal/wtsync"
 )
+
+// foldCheck is wtsync.TreeGuard over a fold of oldTip onto onto that left
+// newTip, and foldChanged why it refuses, "" for none.
+func foldCheck(main, base, onto, oldTip, newTip string, folds, stopped []string) wtsync.GuardResult {
+	return wtsync.TreeGuard(main, wtsync.GuardInput{Base: base, Onto: onto, OldTip: oldTip, NewTip: newTip, Folds: folds, Stopped: stopped})
+}
+
+func foldChanged(main, base, onto, oldTip, newTip string, folds, stopped []string) string {
+	return foldCheck(main, base, onto, oldTip, newTip, folds, stopped).Why
+}
 
 // foldRepo is a base with t.txt of twelve lines, a target that changes the
 // first, and an old line that changes the last: the two hunks are

@@ -14,17 +14,18 @@ import (
 // many were held that are not backups.
 type sideCount struct{ moved, held int }
 
-// carrySides carries the side branches of rec once its layers have moved,
-// or, with leave, holds every one with the command that moves it; it prints
-// a line for each and fills in s. forks is the fork plans brought in line
-// with the rebase's drops. An error is a move that could not be recorded,
-// or moves stopped part way: the record then says what moved.
-func carrySides(main string, w io.Writer, s *Stack, rec *wtsync.StackRecord, in StackFinish, forks []wtsync.LayerPlan, leave string) (sideCount, error) {
+// carrySides carries the side branches of the record once its layers have
+// moved, or, with leave, holds every one with the command that moves it; it
+// prints a line for each and fills in the report. An error is a move that
+// could not be recorded, or moves stopped part way: the record then says
+// what moved.
+func (f *stackFinisher) carrySides(leave string) (sideCount, error) {
+	main, w, s, rec, in := f.main, f.w, f.s, f.rec, f.in
 	var n sideCount
 	if len(rec.Sides) == 0 {
 		return n, nil
 	}
-	opts := wtsync.CarryOptions{Head: in.NewTip, Onto: in.Onto, Forks: forks, Leave: leave}
+	opts := wtsync.CarryOptions{Head: in.NewTip, Onto: in.Onto, Forks: f.forks, ForksWhy: f.forksWhy, Leave: leave}
 	// A branch above the top goes onto the line's tip as it is now, after
 	// any deferred step, which must still carry what the rebase made.
 	top, err := git.Run(main, "rev-parse", "--verify", "refs/heads/"+rec.Branch)

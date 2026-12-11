@@ -65,7 +65,8 @@ func TestGuardFoldRecordsTheGuardAsTheseExactBytes(t *testing.T) {
 	for _, c := range cases {
 		f := &stackFinisher{w: io.Discard, main: c.dir, s: &Stack{Fold: c.fold},
 			rec: &wtsync.StackRecord{Autosquash: true, Work: "w", Line: wtsync.Line{Base: c.base}},
-			in:  StackFinish{Onto: c.onto, OldTip: c.old, NewTip: c.new, Folds: c.folds, Stopped: c.stopped}}
+			in: StackFinish{StackFinishCaller: StackFinishCaller{OldTip: c.old, Stopped: c.stopped},
+				Onto: c.onto, NewTip: c.new, Folds: c.folds}}
 		why := f.guardFold()
 		if (why == "") != (c.wantWhy == "") || !strings.Contains(why, c.wantWhy) {
 			t.Fatalf("%s: why %q", c.name, why)
