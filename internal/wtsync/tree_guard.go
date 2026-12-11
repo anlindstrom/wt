@@ -260,20 +260,27 @@ func (st State) fixedHere(f CheckFix) bool {
 // or a commit added above it. Nothing is recorded unless the rebase is still
 // at the stop wt left (AtHandoverStop), the stop is a failed check and not an
 // edit, and HEAD's tree is not the tree that failed; otherwise the fold is
-// checked as before.
+// checked as before. A resume cut short after the run's layer steps went on
+// from the stop is measured to HEAD as they found it.
 func FixAtCheckStop(wtPath string, st State) []CheckFix {
 	if st.Check == nil || st.AtEdit || st.Edit != nil || st.ByHand || !AtHandoverStop(wtPath, st) {
 		return nil
 	}
+	head, err := git.Run(wtPath, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return nil
+	}
+	if head, err = headBeforeSteps(wtPath, head); err != nil {
+		return nil
+	}
 	before, err1 := git.Run(wtPath, "rev-parse", "--verify", st.Head+"^{tree}")
-	after, err2 := git.Run(wtPath, "rev-parse", "--verify", "HEAD^{tree}")
+	after, err2 := git.Run(wtPath, "rev-parse", "--verify", head+"^{tree}")
 	if err1 != nil || err2 != nil || before == after {
 		return nil
 	}
-	fix := CheckFix{Stop: st.Head, Before: before, After: after}
-	fix.Head, _ = git.Run(wtPath, "rev-parse", "--verify", "HEAD")
-	if parent, err := git.Run(wtPath, "rev-parse", "--verify", "HEAD^"); err == nil && parent == st.Head {
-		fix.Added, _ = git.Run(wtPath, "rev-parse", "--verify", "HEAD")
+	fix := CheckFix{Stop: st.Head, Before: before, After: after, Head: head}
+	if parent, err := git.Run(wtPath, "rev-parse", "--verify", head+"^"); err == nil && parent == st.Head {
+		fix.Added = head
 	}
 	return []CheckFix{fix}
 }

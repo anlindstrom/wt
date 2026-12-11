@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/anlindstrom/wt/internal/atomicfile"
-	"github.com/anlindstrom/wt/internal/git"
 )
 
 // pendingFold is what a layer's steps have done to HEAD while they are not
@@ -131,12 +130,20 @@ func (d *driver) undoFolding() error {
 	if err != nil {
 		return err
 	}
+	note, err := readLayerEnd(d.req.Path)
+	if err != nil {
+		return err
+	}
+	if note != nil && head != p.Head && note.Head == p.Head && note.Tip == head {
+		// The steps were all done.
+		return d.forgetFolding()
+	}
 	made, err := p.leftBySteps(d.req.Path, head)
 	if err != nil {
 		return err
 	}
 	if !made {
-		return fmt.Errorf("the steps at a layer's end were cut short, and HEAD %s is a commit none of them made: keep what you need of it on a branch, git reset --hard %s, where the steps started, and resume", git.ShortID(head, 7), git.ShortID(p.Head, 7))
+		return notLeftBySteps(head, p.Head)
 	}
 	for _, line := range p.Passed {
 		if sha, c, ok := readPassed(line); ok {

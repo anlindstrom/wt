@@ -467,14 +467,7 @@ func (r *resume) verify() error {
 	}
 	// An edit nobody amended ends on the tip it started from.
 	if st.Edit == nil || !wtsync.FinishedUnmoved(r.target.Path, st.Branch, st.OldTip) {
-		total := st.Total
-		if st.Reorder && st.Layers != nil {
-			var err error
-			if total, err = wtsync.WithStepCommits(r.target.Path, st.Onto, total, st.Layers.Made); err != nil {
-				return fmt.Errorf("%s: %w; nothing is resumed", name, err)
-			}
-		}
-		if err := wtsync.VerifyFinished(r.target.Path, st.Branch, name, st.Onto, st.OldTip, total, st.Edit, st.Again); err != nil {
+		if err := wtsync.VerifyHandedOver(r.target.Path, name, st); err != nil {
 			if _, _, perr := r.proveAdopt(); perr == nil {
 				// The one shape --adopt can prove: said, and still refused
 				// here, since a plain resume cannot tell whose the commits are.

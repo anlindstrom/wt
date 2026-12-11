@@ -11,6 +11,14 @@ A resume held the worktree's lock while its push question waited for an answer, 
 before it asks, as `wt sync rebase` does. The question about a `--stack` line's push is still asked under
 the lock, by a run and a resume alike.
 
+## 2026-12-11 17:13 — wt sync resume picks up a run cut short at a layer's end
+
+A resume interrupted while a per-layer step committed, or after a layer end and before the next
+stop, left the next resume one commit short: it could say the step changed nothing, leave the layer
+behind the step's commit, or end "not completed". Each layer end and each step's commit is now
+recorded before the run goes on, so the next resume carries on from it. A commit you make or amend
+there yourself is left alone: the resume refuses, and says how to keep it and go on.
+
 ## 2026-12-11 17:09 — wt restore and wt purge wait for a removal still moving into the folder
 
 `wt remove --move-to` and `wt sweep --move-to` now hold the folder's lock from the moment they make it until

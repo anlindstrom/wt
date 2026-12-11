@@ -555,8 +555,9 @@ In the repository's common git dir (the main checkout's `.git`):
 | `wt-sync-keep.json`, `.log`, `.lock`, `.err` | `wt sync keep` (`keepstate`, launchd) | the overview, `wt sync keep status`, doctor |
 | `wt-pr-cache.json` | `kit` | `wt list`, `wt sweep` |
 
-The handover's `wt-sync-state.json`, the stack record, the push record and the
-owed record each carry `format`, set by their writer (`internal/wtsync/format.go`).
+The handover's `wt-sync-state.json`, the stack record, the push record, the
+owed record and a rebase's `wt-sync-layer-end` each carry `format`, set by their
+writer (`internal/wtsync/format.go`).
 A read refuses a format above the one its build writes (`NewerError`), so an
 older build never reads a newer record in part or writes it back in its own
 shape; a record with no `format` is one written before formats were kept.
@@ -571,9 +572,12 @@ In each worktree's own git dir (`.git/worktrees/<name>/`):
 | `wt-sync-stack-todo`, `wt-sync-fold-index` | a stack run, while it runs | the run itself |
 
 Inside the rebase's own directory, so git's abort removes them:
-`wt-sync-layer-start`, `wt-sync-folding` (what a layer's steps did to HEAD, a
-step's commit recorded before it is made), `wt-sync-before`, `wt-sync-edit`,
-`wt-sync-amended`.
+`wt-sync-layer-end` (what the last layer end left: where that layer and the
+next one start and the layer state, which a resume's stack record also keeps past the
+rebase's end), `wt-sync-folding` (what a layer's steps did to HEAD, a step's
+commit recorded before it is made), `wt-sync-before`, `wt-sync-edit`,
+`wt-sync-amended`. A rebase an older wt stopped has `wt-sync-layer-start` in
+place of `wt-sync-layer-end`, and it is still read.
 
 Refs: `refs/wt-sync/`, `refs/wt-sync-result/`, `refs/wt-sync-ff/`,
 `refs/wt-sync-kept/`, `refs/wt-stack-map/`, `refs/wt-stack-fork/`,

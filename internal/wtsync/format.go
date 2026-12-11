@@ -11,6 +11,8 @@ const (
 	stackFormat Format = 1 // wt-sync-stack/<epoch>.json
 	pushFormat  Format = 1 // wt-sync-push/<branch>.json
 	owedFormat  Format = 1 // wt-sync-owed/<branch>.json
+	// wt-sync-layer-end, in the rebase's own directory
+	layerEndFormat Format = 1
 )
 
 // NewerError is a record a newer wt wrote: this build reads up to Reads.

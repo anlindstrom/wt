@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/git"
 )
 
@@ -150,79 +148,13 @@ func layerNumber(ref, prefix string) (int, bool) {
 	return n, err == nil && n > 0
 }
 
-// layerStartPath is where the run notes the commit each layer above the
-// first starts from, in the sequencer's own directory, for a resume.
-func layerStartPath(wtPath string) (string, error) {
-	dir, err := rebaseDir(wtPath)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "wt-sync-layer-start"), nil
-}
-
-// layerStarts is the note: the commit each layer noted so far starts after.
-func layerStarts(wtPath string) (map[int]string, error) {
-	path, err := layerStartPath(wtPath)
-	if err != nil {
-		return nil, err
-	}
-	b, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	starts := map[int]string{}
-	for _, line := range strings.Split(string(b), "\n") {
-		at, sha, ok := strings.Cut(strings.TrimSpace(line), " ")
-		if n, err := strconv.Atoi(at); ok && err == nil {
-			starts[n] = sha
-		}
-	}
-	return starts, nil
-}
-
-// layerStart is the commit layer n's replayed commits start after: what the
-// rebase is onto for the first layer, and for one above it where the layer
-// below ended, as its stop noted it. A layer above the first with no note
-// is an error: read as "onto", its commits would be every commit replayed
-// so far.
-func (d *driver) layerStart(n int) (string, error) {
-	if n <= 1 {
-		return d.git("rev-parse", "--verify", d.req.Onto+"^{commit}")
-	}
-	starts, err := layerStarts(d.req.Path)
-	if err != nil {
-		return "", fmt.Errorf("where layer %d starts could not be read: %w", n, err)
-	}
-	sha, ok := starts[n]
-	if !ok {
-		return "", fmt.Errorf("where layer %d starts was not noted: the end of layer %d did not run in this rebase", n, n-1)
-	}
-	return sha, nil
-}
-
-// noteLayerStart adds layer n's start to the note, keeping the layers
-// below: a layer end run again after an interrupt reads its own.
-func (d *driver) noteLayerStart(n int, sha string) error {
-	path, err := layerStartPath(d.req.Path)
-	if err != nil {
-		return err
-	}
-	starts, err := layerStarts(d.req.Path)
-	if err != nil {
-		return err
-	}
-	starts[n] = sha
-	var note strings.Builder
-	for _, at := range slices.Sorted(maps.Keys(starts)) {
-		fmt.Fprintf(&note, "%d %s\n", at, starts[at])
-	}
-	return atomicfile.WriteDurable(path, []byte(note.String()))
-}
-
 // atLayerEnd runs the per-layer steps at the end of layer n, HEAD that
 // layer's new tip, and leaves HEAD at the tip the rest of the rebase
 // replays onto: the folded one, or the step's commit, or as it was.
 func (d *driver) atLayerEnd(n int) error {
+	if done, err := d.layerEndDone(n); err != nil || done {
+		return err
+	}
 	total := d.segments()
 	branch, old := d.segment(n)
 	start, err := d.layerStart(n)
@@ -357,10 +289,10 @@ func (d *driver) atLayerEnd(n int) error {
 		d.res.Layers[n-1].StepEnd, d.res.Layers[n-1].StepTip = true, tip
 	}
 	d.subjectMoved = moved
-	if err := d.forgetFolding(); err != nil {
+	if err := d.noteLayerEnd(layerEndNote{Layer: n, Start: start, Head: head, Tip: tip}); err != nil {
 		return err
 	}
-	return d.noteLayerStart(n+1, tip)
+	return d.forgetFolding()
 }
 
 // planEmptied takes out of the plan of layer n, and of every layer above,
@@ -757,13 +689,16 @@ func (d *driver) foldInto(r *LayerStep, run, files []string, head string) error 
 			}
 		}
 	}
-	// A reorder's finish proof matches a step's commit under its new id.
-	// A line with no order! commit keeps the ids it had.
+	// What proves the rebase finished matches a step's commit under its new id.
+	// A line with no order! commit is reported with the ids it had.
 	for i, c := range run {
-		if d.req.reorder() == nil || !d.made[c] {
+		if !d.made[c] {
 			continue
 		}
 		d.made[rewritten[i]] = true
+		if d.req.reorder() == nil {
+			continue
+		}
 		for k := range d.res.LayerSteps {
 			if d.res.LayerSteps[k].Commit == c {
 				d.res.LayerSteps[k].Commit = rewritten[i]
@@ -957,6 +892,9 @@ type LayerState struct {
 	Failed       map[string]int    `json:"failed,omitempty"`
 	Made         []string          `json:"made,omitempty"`
 	SubjectMoved bool              `json:"subjectMoved,omitempty"`
+	// Seq counts the layer ends that made this state: of two, the higher is
+	// the newer.
+	Seq int `json:"seq,omitempty"`
 }
 
 // LayerStepRecord is a LayerStep as the handover keeps it.
@@ -978,7 +916,7 @@ func (d *driver) layerState() *LayerState {
 		return nil
 	}
 	st := &LayerState{ForceSteps: d.req.ForceSteps, Plans: d.res.Layers, Planned: d.planned, Failed: d.stepFailed,
-		SubjectMoved: d.subjectMoved}
+		SubjectMoved: d.subjectMoved, Seq: d.layerSeq}
 	if d.req.Steps != nil {
 		st.Only = true
 		for s := range d.req.Steps {
@@ -1014,7 +952,7 @@ func (s *LayerState) StepSelection() map[string]bool {
 	return set
 }
 
-// restoreLayers puts back what the stops before a handover did.
+// restoreLayers puts back what the layer stops of st did.
 func (d *driver) restoreLayers(st *LayerState) {
 	if st == nil {
 		return
@@ -1022,7 +960,7 @@ func (d *driver) restoreLayers(st *LayerState) {
 	if st.Plans != nil {
 		d.res.Layers = st.Plans
 	}
-	d.planned, d.subjectMoved = st.Planned, st.SubjectMoved
+	d.planned, d.subjectMoved, d.layerSeq = st.Planned, st.SubjectMoved, st.Seq
 	for k, v := range st.Failed {
 		d.stepFailed[k] = v
 	}

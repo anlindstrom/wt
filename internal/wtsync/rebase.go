@@ -452,6 +452,8 @@ type driver struct {
 	passedOver map[string]passedCommit
 	// layerHead is HEAD as the layer's steps found it.
 	layerHead string
+	// layerSeq is LayerState.Seq: how many layer ends the run has had.
+	layerSeq int
 	// owedSet is what the last run of the branch left owed, by step and
 	// layer branch, once read; owedUnknown when it could not be read.
 	owedSet               map[string]bool
@@ -989,7 +991,6 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 	req.EachCommit = mode
 	d := &driver{mainRoot: mainRoot, cfg: cfg, req: req, log: log, old: old, keep: true, resumed: true,
 		res: Result{Branch: req.Branch, OldTip: old, Safety: safety, Edit: req.Edit, EachCommit: mode, Timings: req.timings(), Layered: req.Stack != nil || req.ReportLine != nil}, stepFailed: map[string]int{}, made: map[string]bool{}}
-	d.restoreLayers(req.Resumed)
 	d.res.Unchecked = slices.Clone(req.UncheckedBefore)
 	if req.Epoch != 0 {
 		// The parts the run folds are in its list already; their checks
@@ -1002,6 +1003,14 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 		return d.res, err
 	}
 	busy, err := RebaseInProgress(req.Path)
+	if err != nil {
+		return d.res, err
+	}
+	if busy {
+		err = d.resumeLayersInRebase()
+	} else {
+		err = d.resumeLayersAfterRebase()
+	}
 	if err != nil {
 		return d.res, err
 	}
@@ -1034,7 +1043,7 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 	if err := d.loadPassedOver(true); err != nil {
 		return d.fail(err)
 	}
-	// An interrupt may have left a layer's fold half done.
+	// An interrupt may have left a layer's steps half done.
 	if err := d.undoFolding(); err != nil {
 		return d.fail(err)
 	}
@@ -1341,20 +1350,32 @@ func (d *driver) verifyFinished() error {
 	if d.req.Edit != nil && FinishedUnmoved(d.req.Path, d.req.Branch, d.old) {
 		return nil
 	}
-	total := d.req.Total
-	if d.req.reorder() != nil {
-		var err error
-		if total, err = WithStepCommits(d.req.Path, d.req.Onto, total, slices.Collect(maps.Keys(d.made))); err != nil {
-			return err
-		}
+	total, err := withStepCommits(d.req.Path, d.req.Onto, d.req.Total, slices.Collect(maps.Keys(d.made)))
+	if err != nil {
+		return err
 	}
 	return VerifyFinished(d.req.Path, d.req.Branch, d.work(), d.req.Onto, d.old, total, d.req.Edit, d.req.Again)
 }
 
-// WithStepCommits is total, the commits a rebase set out to replay (zero for
-// not known), and those of made, the commits its per-layer steps made, that
-// are above onto: what a retry of a reorder's finish may find there.
-func WithStepCommits(wtPath, onto string, total int, made []string) (int, error) {
+// VerifyHandedOver is VerifyFinished for the rebase st was handed over from:
+// the commits its per-layer steps made, after the handover too, are the run's.
+func VerifyHandedOver(wtPath, work string, st State) error {
+	total := st.Total
+	layers, err := layersAfterRebase(wtPath, st.Epoch, st.Layers)
+	if err != nil {
+		return err
+	}
+	if layers != nil {
+		if total, err = withStepCommits(wtPath, st.Onto, total, layers.Made); err != nil {
+			return err
+		}
+	}
+	return VerifyFinished(wtPath, st.Branch, work, st.Onto, st.OldTip, total, st.Edit, st.Again)
+}
+
+// withStepCommits is total, zero for not known, and those of made that are
+// above onto.
+func withStepCommits(wtPath, onto string, total int, made []string) (int, error) {
 	if total <= 0 || len(made) == 0 {
 		return total, nil
 	}
@@ -2180,6 +2201,20 @@ func (d *driver) noteUnsaved(err error) {
 	if d.log != nil {
 		fmt.Fprintf(d.log, "  note: the folds seen so far could not be kept in the stack's record, so a later resume or report cannot confirm them: %v\n", err)
 	}
+}
+
+// updateStackRecord applies change to a resume's stack record. The first
+// run's record is its caller's to write.
+func (d *driver) updateStackRecord(change func(rec *StackRecord)) error {
+	if !d.keep || d.req.Epoch == 0 {
+		return nil
+	}
+	rec, ok, err := ReadStackRecord(d.mainRoot, d.req.Epoch)
+	if err != nil || !ok {
+		return err
+	}
+	change(rec)
+	return WriteStackRecord(d.mainRoot, rec)
 }
 
 // saveFolds keeps what a resume saw of the folds and their checks in the

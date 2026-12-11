@@ -267,6 +267,9 @@ type StackRecord struct {
 	// PassedOver is the commits the run's checks passed over as unchanged, each
 	// with what it counts as, kept past the rebase's end.
 	PassedOver []string `json:"passedOver,omitempty"`
+	// Layers is the layer state a resume's last layer end left, kept past the
+	// rebase's end.
+	Layers *LayerState `json:"layers,omitempty"`
 	// Pushes is where each layer and the line's own branch push and the
 	// commit each push is leased on, as read before anything moved.
 	Pushes []BranchPush `json:"pushes,omitempty"`
