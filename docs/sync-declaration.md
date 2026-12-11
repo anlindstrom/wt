@@ -800,6 +800,16 @@ after it do not run, and a worktree with anything owed is not pushed. Run the
 step by hand, then push, or run `wt sync steps <work>`. A stack parent's owed
 step does not stop the run from rebasing its children.
 
+A `--stack` run or resume that ends with steps owed, its layers verified, keeps
+its leases and tips for `wt sync push <work> --stack` as any run does, and that
+push refuses, naming the steps, until `wt sync steps <work> --stack` has run
+them. The steps run then pushes the record, or leaves it for the push. Where
+the line moved since the run, `steps` says so and clears nothing: `wt sync
+undo`, or `wt sync push <work> --stack --forget` and a fresh `--no-push` run.
+A run that owes a check it could not run keeps no record, as `steps` cannot
+clear that. Undoing the run that ran the owed steps drops the record of the run
+that owed them.
+
 ```yaml
 defer:
   - run: npm install --package-lock-only

@@ -1,6 +1,6 @@
 export default {
   "schema": 2,
-  "schemaVersion": "2.4.0",
+  "schemaVersion": "2.5.0",
   "command": "sync undo",
   "repo": "/repos/app",
   "trunk": "main",

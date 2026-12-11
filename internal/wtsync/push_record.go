@@ -47,6 +47,10 @@ type PushRecord struct {
 	// LayersRead says Layers is what the run read, which may be none: a
 	// record from a build that did not keep it cannot show it is complete.
 	LayersRead bool `json:"layersRead,omitempty"`
+	// OwedClearedBy are the epochs of the runs that wrote over what the line
+	// owed while the record held this run (MarkOwedCleared): undoing one of
+	// them takes this run out, as nothing says any more what it left undone.
+	OwedClearedBy []int64 `json:"owedClearedBy,omitempty"`
 	// Rev names this version of the record: every write of it gives it a new
 	// one, so a settle made from an older read, which still has the newest
 	// run's epoch and time, is told from the record it was made from. Empty
@@ -71,13 +75,15 @@ type PushRun struct {
 	Items   []PushRecordItem `json:"items"`
 	Left    []PushLeft       `json:"left,omitempty"`
 	Layers  []PushLayer      `json:"layers,omitempty"`
+	// OwedClearedBy is as on PushRecord.
+	OwedClearedBy []int64 `json:"owedClearedBy,omitempty"`
 	// LayersRead is as on PushRecord.
 	LayersRead bool `json:"layersRead,omitempty"`
 }
 
 // Run is the record's own (newest) run as a PushRun.
 func (r *PushRecord) Run() PushRun {
-	return PushRun{Path: r.Path, Epoch: r.Epoch, Written: r.Written, Head: r.Head, Base: r.Base,
+	return PushRun{Path: r.Path, OwedClearedBy: r.OwedClearedBy, Epoch: r.Epoch, Written: r.Written, Head: r.Head, Base: r.Base,
 		Commits: r.Commits, Subject: r.Subject, Items: r.Items, Left: r.Left, Layers: r.Layers, LayersRead: r.LayersRead}
 }
 
@@ -93,7 +99,7 @@ func withRuns(branch, work string, runs []PushRun) *PushRecord {
 		return nil
 	}
 	n := runs[len(runs)-1]
-	return &PushRecord{Branch: branch, Work: work, Path: n.Path, Epoch: n.Epoch, Written: n.Written,
+	return &PushRecord{Branch: branch, Work: work, Path: n.Path, OwedClearedBy: n.OwedClearedBy, Epoch: n.Epoch, Written: n.Written,
 		Head: n.Head, Base: n.Base, Commits: n.Commits, Subject: n.Subject, Items: n.Items, Left: n.Left, Layers: n.Layers, LayersRead: n.LayersRead,
 		Earlier: slices.Clone(runs[:len(runs)-1])}
 }
@@ -607,9 +613,34 @@ func forgetPushRecord(mainRoot, branch string) error {
 	return nil
 }
 
+// MarkOwedCleared notes, before the run of epoch by writes over what branch
+// owes, which is the owed record of the run of epoch owing, that it did: on
+// every run branch's record holds, when owing is one of them. It does nothing
+// where the line has no such record.
+func MarkOwedCleared(mainRoot, branch string, owing, by int64) error {
+	unlock, err := lockPushRecords(mainRoot)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	rec, ok, err := ReadPushRecord(mainRoot, branch)
+	if err != nil || !ok {
+		return err
+	}
+	runs := rec.Runs()
+	if !slices.ContainsFunc(runs, func(r PushRun) bool { return r.Epoch == owing }) {
+		return nil
+	}
+	for i := range runs {
+		runs[i].OwedClearedBy = append(slices.Clone(runs[i].OwedClearedBy), by)
+	}
+	return writePushRecord(mainRoot, withRuns(rec.Branch, rec.Work, runs))
+}
+
 // ForgetPushRecordOfRun takes the run of epoch out of the record it left,
 // whatever line it names: undo puts the line back, and the tips that run's
-// entries name are gone. The runs before it stay recorded;
+// entries name are gone, and so is a run whose owed record it wrote over
+// (OwedClearedBy). The other runs before it stay recorded;
 // a record left with no run is deleted. A record of a later run is left.
 func ForgetPushRecordOfRun(mainRoot string, epoch int64) error {
 	unlock, err := lockPushRecords(mainRoot)
@@ -635,7 +666,9 @@ func ForgetPushRecordOfRun(mainRoot string, epoch int64) error {
 			continue
 		}
 		runs := rec.Runs()
-		rest := slices.DeleteFunc(slices.Clone(runs), func(r PushRun) bool { return r.Epoch == epoch })
+		rest := slices.DeleteFunc(slices.Clone(runs), func(r PushRun) bool {
+			return r.Epoch == epoch || slices.Contains(r.OwedClearedBy, epoch)
+		})
 		if len(rest) == len(runs) {
 			continue
 		}

@@ -166,6 +166,11 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, s 
 	case s.declined != "":
 		return refuse(s.declined)
 	case top == nil:
+		if rec, ok, err := wtsync.ReadPushRecord(ctx.Repo.MainRoot, s.Branch); err == nil && ok {
+			if why := owedWhy(ctx.Repo.MainRoot, rec); why != "" {
+				return refuse(why)
+			}
+		}
 		// finishRebase did not offer the line: a deferred step failed, a
 		// check is owed, or the completion errored.
 		return refuse("the line " + s.Branch + " was not left pushable: a step or check of it failed or is owed")
@@ -349,7 +354,7 @@ func (s *Stack) withoutLine(ctx *kit.Context, w io.Writer, targets []PushTarget)
 		if t.Branch != s.Branch || PushOf(ctx, t).Remote == "" {
 			return false
 		}
-		if s.kept == nil {
+		if s.kept == nil && !s.stale {
 			fmt.Fprintf(w, "  = %s not pushed, and no push of it is printed: no record of it was kept for wt sync push --stack\n", t.Branch)
 		}
 		return true
@@ -383,7 +388,7 @@ func (s *Stack) pushItems(ctx *kit.Context, head string, pushLine bool) (items [
 		}
 	}
 	s.read = nil
-	if s.kept != nil && len(s.kept.Earlier) > 0 {
+	if s.kept != nil && (len(s.kept.Earlier) > 0 || s.adopted) {
 		read := recordedItems(ctx, s.kept)
 		if read.why != "" {
 			return nil, false, "", read.why

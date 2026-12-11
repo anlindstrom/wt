@@ -895,7 +895,12 @@ func (r *resume) complete(res wtsync.Result) error {
 	if st.Settle != nil {
 		line = "  ✓ rebased"
 	}
+	var owing syncrun.Owing
+	if r.stacked && st.Settle == nil && st.Layers != nil && st.Layers.ForceSteps {
+		owing = syncrun.ReadOwing(r.ctx, r.w, name, st.Branch, r.pinned)
+	}
 	out := syncrun.Finish(r.ctx, r.w, r.cfg, r.tracker, r.j, syncrun.FinishInput{
+		Owing:   owing,
 		Settled: st.Settle, BeforeLayers: settling,
 		Work: name, Path: r.target.Path, Branch: st.Branch, Epoch: st.Epoch, Onto: st.Onto, Res: res,
 		Headline: line, Layered: res.Layered, Extra: extra, Adopt: adopt,
@@ -927,6 +932,7 @@ func (r *resume) complete(res wtsync.Result) error {
 		Settle: func(head string, cerr error, _ bool) []string { return r.checkAdoptedTips(res, head, cerr) },
 	})
 	cerr, owed := out.Err, out.Owed
+	r.stack.TakeOwing(owing)
 	if cerr == nil && keeps && (r.stack == nil || !r.stack.Unkept) {
 		cerr = wtsync.RemovePlan(r.gitDir)
 	}
@@ -969,10 +975,13 @@ func (r *resume) complete(res wtsync.Result) error {
 			r.held = failures
 			return nil
 		}
-		if stackFailure != "" && len(out.OwedFailures) == 0 {
-			// Layers held and nothing pushed: what the resume moved is still
-			// kept for wt sync push --stack, as a run keeps it.
-			r.sayKeptNoPush()
+		keepsOwed := r.stack.Pushable(r.stackErr) && r.stack.KeepsOwed(r.ctx, owed)
+		if stackFailure != "" && len(out.OwedFailures) == 0 || keepsOwed {
+			// Layers held or steps owed, and nothing pushed: what the resume
+			// moved is still kept for wt sync push --stack, as a run keeps it.
+			if !keepsOwed {
+				r.sayKeptNoPush()
+			}
 			var kept []syncrun.PushTarget
 			if r.stack.Pushable(r.stackErr) {
 				kept = []syncrun.PushTarget{{Work: name, Branch: st.Branch, Path: r.target.Path}}

@@ -165,7 +165,7 @@ generating types from it:
 | `wt sync move --json` | [`schema/sync-move.v1.json`](../schema/sync-move.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-move.v1.json` |
 | `wt sync order --json` | [`schema/sync-order.v1.json`](../schema/sync-order.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-order.v1.json` |
 | `wt sync owner --json` | [`schema/sync-owner.v1.json`](../schema/sync-owner.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-owner.v1.json` |
-| `wt sync rebase\|resume\|undo\|steps\|push --json` | [`schema/sync-run.v2.json`](../schema/sync-run.v2.json) | 2.4.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json` |
+| `wt sync rebase\|resume\|undo\|steps\|push --json` | [`schema/sync-run.v2.json`](../schema/sync-run.v2.json) | 2.5.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json` |
 | `wt up --json` | [`schema/up.v1.json`](../schema/up.v1.json) | 1.7.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/up.v1.json` |
 <!-- json-docs:end -->
 
@@ -2223,6 +2223,10 @@ counts: each participant's `result` and `failedSteps` say how its steps went.
 A finished run cannot be asked again: pass `--full` to the verb whose rows you
 want. A resume of a run that printed a summary may pass it.
 
+While steps of the line are still owed a push refuses, so
+`stack.pushLaterCommand` is null and `stack.stepsCommand` holds
+`wt sync steps <work> --stack`, which runs them (since `sync-run` 2.5.0).
+
 `stack.pushLaterCommand` stands for the rows' push commands after `--no-push`,
 a no to the question or nobody to ask: `wt sync push <work> --stack`, which
 pushes what the run left recorded, in one go. It never carries `--push-line`,
@@ -2423,7 +2427,8 @@ checked under its lock as the run settles its push:
 | `worktrees[].stack.counts.sideResults` | object of integer, at least 1 | yes | The side branches by result; one with no result is in none. |
 | `worktrees[].stack.counts.pushed` | integer, at least 0 | yes | The branches of push whose outcome is pushed; 0 when the run pushed nothing. |
 | `worktrees[].stack.counts.layerStepResults` | object of integer, at least 1 | yes | layerSteps by result. |
-| `worktrees[].stack.pushLaterCommand` | array of string \| null, at least 1 items | yes | Since 2.0.0: for a --stack rebase, resume or steps that left branches unpushed and kept a record of them, the command that pushes that record, as an argv: wt sync push <work> --stack. It never carries --push-line, so it leaves out a line's own branch that has no remote branch yet and no destination recorded for it (wt sync push-to records one, and the command then creates that remote branch). It asks before pushing, as ever: add --yes with nobody at a terminal. Set only once the record is verified under its lock as the push is settled. Null when that command would send nothing (the line's own branch is all that is left: push.lineLeftOut says so), when the run pushed all it moved, moved nothing or left the line not pushable, when it could not save the record (layers[] then keeps the push commands), when the record was taken, replaced or could not be checked, or the run was interrupted before settling it (the participant's recovery then says so and names wt sync push <work> --stack --dry-run), and for wt sync push. |
+| `worktrees[].stack.pushLaterCommand` | array of string \| null, at least 1 items | yes | Since 2.0.0: for a --stack rebase, resume or steps that left branches unpushed and kept a record of them, the command that pushes that record, as an argv: wt sync push <work> --stack. It never carries --push-line, so it leaves out a line's own branch that has no remote branch yet and no destination recorded for it (wt sync push-to records one, and the command then creates that remote branch). It asks before pushing, as ever: add --yes with nobody at a terminal. Set only once the record is verified under its lock as the push is settled. Null when that command would send nothing (the line's own branch is all that is left: push.lineLeftOut says so), when the run pushed all it moved, moved nothing or left the line not pushable, when it could not save the record (layers[] then keeps the push commands), when the record was taken, replaced or could not be checked, or the run was interrupted before settling it (the participant's recovery then says so and names wt sync push <work> --stack --dry-run), and for wt sync push. Null too while steps of the line are still owed, which a push refuses: stepsCommand then says what to run. |
+| `worktrees[].stack.stepsCommand` | array of string \| null, at least 1 items | yes | Since 2.5.0: for a --stack rebase, resume or steps that kept a record of branches to push while steps of the line are still owed, the command that runs them, as an argv: wt sync steps <work> --stack. A push of the record is refused until then. Null when the record waits for no step, and wherever pushLaterCommand is null for another reason. |
 | `worktrees[].fold` | object \| null | yes | Since 1.18.0: for a --stack run that folds the line (--autosquash, --edit, or wt sync steps), what it folded on and what its tree guard compared. Null for any other run. |
 | `worktrees[].fold.inPlace` | boolean | yes | The line is folded on its own base, not moved onto a target. |
 | `worktrees[].fold.base` | string, matching `^[0-9a-f]{40,64}$` | yes | The line's own base: what an in-place fold rebases onto. |
@@ -3695,3 +3700,4 @@ change made it.
 | `sync-fixup` 1.1.0 | `wt sync fixup --by-owner --json`: `byOwner`, the fixups of the commits that own the changed lines (`commits`, each with its `hunks` and `fold` verdict) and the changes left (`unassigned`); `tip` and `head` in both forms |
 | `sync-run` 2.2.0 | `worktrees[].droppedRecord.layersToCreate`: the layers the dropped record could still create, none of which is in `branches` |
 | `sync` 1.22.0, `sync-run` 2.3.0 | `reorders` on the fold, in the look and the run: the `order!` commits that move whole commits; `reordered` among the `mapped` values of a layer a run moved; `token` names the reorder of a look of such a line |
+| `sync-run` 2.5.0 | `stack.stepsCommand`: `wt sync steps <work> --stack` where the line is recorded for a later push while steps are still owed; the push refuses until `steps` has run them, and `pushLaterCommand` is null |

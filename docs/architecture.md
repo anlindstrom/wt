@@ -306,7 +306,11 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    A push reads the remote of every branch whose leases differ before it pushes
    anything (`recordedPush.settleLeases`) and goes on only where each is at the
    newest lease, which it is then still leased on. A run that moved nothing, or that is not
-   pushable (a step failed or owed), leaves the record as it is; every write gives it a new
+   pushable (a check failed or owed), leaves the record as it is; a run owing
+   only deferred steps is kept (`Stack.KeepsOwed`), and the push refuses while
+   `wtsync.ReadOwed` names a run the record holds (`syncrun.owedBlock`) until
+   `wt sync steps` removes that owed record (`syncrun.ReadOwing` first holds
+   the line to the recorded tips); every write gives it a new
    `Rev`, which `ReplacePushRecord` compares with the epoch and time, so a settle made from
    an older read is refused; a push that sends everything removes it, and one that sends some
    takes those branches out of every run. A moved layer left out with no remote
@@ -320,7 +324,9 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    is never sent again (`alreadyPublished`). One found at the saved
    destination is settled only after `ls-remote` agrees. A layer whose remote
    branch was gone, or that was emptied, keeps nothing. `wt sync undo` takes out the undone
-   run's contribution only (`ForgetPushRecordOfRun`, by epoch). No run reads it.
+   run's contribution only (`ForgetPushRecordOfRun`, by epoch), with the runs
+   whose owed record it wrote over (`PushRecord.OwedClearedBy`, written by
+   `wtsync.MarkOwedCleared` before the owed record changes). No run reads it.
    `wt sync push <work> --stack` (`syncfix.SyncPushLater` →
    `syncrun.PushRecorded`) holds the line's worktree lock, as a run and undo do (not with
    `--dry-run`, which only reads, the remotes included: `predictPushes` runs

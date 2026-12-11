@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-10 14:55 — a --stack run with owed steps can still be pushed later
+
+`wt sync rebase --stack` that ends with steps owed now records its leases and tips. `wt sync push
+--stack` refuses until `wt sync steps --stack` has run them, then sends them. A "moved since the run"
+refusal now names the run and what to do.
+
 ## 2026-12-10 10:30 — --layer may name the top of the line
 
 `wt sync <top> --stack --layer ...` takes the line's own branch among the named layers, so naming every

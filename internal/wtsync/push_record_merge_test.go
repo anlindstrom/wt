@@ -142,6 +142,37 @@ func TestForgetPushRecordOfRunTakesOnlyThatRun(t *testing.T) {
 	}
 }
 
+// A run that writes over an owed record a push record holds marks its runs:
+// undoing it takes them out, and a run added since stays.
+func TestForgetPushRecordOfRunTakesTheRunsWhoseOwedStepsItCleared(t *testing.T) {
+	dir := gittest.NewRepo(t, t.TempDir(), "r")
+	if err := WritePushRecord(dir, run(1, item("s1", "l1", "a1"))); err != nil {
+		t.Fatal(err)
+	}
+	// Run 9 owes nothing here: the record holds no run 8.
+	if err := MarkOwedCleared(dir, "line", 8, 9); err != nil {
+		t.Fatal(err)
+	}
+	if err := MarkOwedCleared(dir, "line", 1, 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AddPushRun(dir, run(4, item("s4", "l4", "a4"))); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		undo int64
+		want string
+	}{{9, "s1,s4"}, {3, "s4"}} {
+		if err := ForgetPushRecordOfRun(dir, step.undo); err != nil {
+			t.Fatal(err)
+		}
+		rec, ok, err := ReadPushRecord(dir, "line")
+		if err != nil || !ok || strings.Join(rec.Branches(), ",") != step.want {
+			t.Fatalf("after undo of %d: %+v %v %v, want %s", step.undo, rec, ok, err, step.want)
+		}
+	}
+}
+
 func TestWithoutTakesASentBranchOutOfEveryRun(t *testing.T) {
 	rec := withRuns("line", "line", []PushRun{run(1, item("s1", "l", "a"), item("s2", "l", "a")).Run(), run(2, item("s2", "l", "b")).Run()})
 	left := rec.Without(map[string]bool{"s2": true})
