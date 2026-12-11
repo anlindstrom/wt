@@ -171,10 +171,13 @@ func TestUpBehindAndNotFastForwardableTouchesNothing(t *testing.T) {
 	}
 	f := synccmdtest.NewTrunkFixture(t)
 	x, opts := f.PushedWork(t)
-	before := testkit.GitOut(t, x, "rev-parse", "HEAD")
 	f.Theirs(t, "feat_wt/x", "t.txt", "t\n")
 	f.AdvanceOrigin(t, 1) // fetches everything, so the plan sees the remote
 	testkit.WriteFile(t, x, "x.txt", "edited\n")
+	// Local trunk is level: a run fast-forwards it before it looks at the
+	// worktree, and that move is not this refusal's.
+	testkit.GitIn(t, f.Main, "merge", "-q", "--ff-only", "origin/main")
+	before := testkit.SyncState(t, f.Main)
 
 	p := synccmdtest.PlanOfWork(t, f.Ctx, "x")
 	if p.UpEligible || testkit.Str(p.UpIneligibleCode) != synccmd.IneligibleOwnBehind || p.Token != nil {
@@ -195,8 +198,8 @@ func TestUpBehindAndNotFastForwardableTouchesNothing(t *testing.T) {
 		testkit.Str(o.SkippedReason) != wtsync.OwnBlockDirty || o.FastForwarded {
 		t.Fatalf("%+v %+v", r.Worktrees[0], o)
 	}
-	if got := testkit.GitOut(t, x, "rev-parse", "HEAD"); got != before || testkit.SafetyRefs(t, f.Main) != "" {
-		t.Fatalf("something moved: HEAD %s, refs %q", got, testkit.SafetyRefs(t, f.Main))
+	if diff := testkit.StateDiff(before, testkit.SyncState(t, f.Main)); diff != "" {
+		t.Fatalf("the plan and the refused run changed the repository:\n%s", diff)
 	}
 	// A busy session blocks it too, and --force, which takes the run past
 	// the session, takes the fast-forward past it as well.

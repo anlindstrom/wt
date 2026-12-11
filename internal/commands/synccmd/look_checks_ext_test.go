@@ -431,7 +431,10 @@ func TestTargetsLookAtAConflict(t *testing.T) {
 // An environment that points git at the source reaches nothing the look
 // writes.
 func TestTargetsLookIgnoresAGitEnvironment(t *testing.T) {
-	// Not parallel: sets GIT_DIR and GIT_INDEX_FILE.
+	// In its own process: sets GIT_DIR and GIT_INDEX_FILE.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	skipShort(t)
 	ctx, s, logPath := synccmdtest.InPlaceCheckedLine(t, "")
 	passing(t, logPath)

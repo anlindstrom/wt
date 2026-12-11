@@ -222,7 +222,10 @@ func probeUnchecked(t *testing.T) string {
 
 // A finished fold keeps, in its report, what it could not analyse.
 func TestAFinishedFoldKeepsWhatItCouldNotAnalyse(t *testing.T) {
-	// Not parallel: it swaps syncrun.AnalyseFixupsOf.
+	// In its own process: it swaps syncrun.AnalyseFixupsOf.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
@@ -262,7 +265,10 @@ func handedAtFixup(t *testing.T, nanos int64, state string) (*kit.Context, *gitt
 // on; the next stop is an ordinary conflict, resumed as ever; the fold
 // finishes with the line's content what it was, and undo puts it back.
 func TestResumeRefusesAResolutionThatDropsAFixupsHunk(t *testing.T) {
-	// Not parallel: probeUnchecked swaps syncrun.AnalyseFixupsOf for every test.
+	// In its own process: probeUnchecked swaps syncrun.AnalyseFixupsOf for every test.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
@@ -397,7 +403,10 @@ func TestUndoAfterARefusedResumePutsTheLineBack(t *testing.T) {
 // --json has the failure in contextUnchecked, not an empty contextGaps
 // that reads as nothing found.
 func TestTheLookSaysWhenItCannotTellTheContext(t *testing.T) {
-	// Not parallel: it swaps syncrun.AnalyseFixupsOf.
+	// In its own process: it swaps syncrun.AnalyseFixupsOf.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}

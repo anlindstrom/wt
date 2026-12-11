@@ -124,14 +124,13 @@ func NewMoveLineShaped(t testing.TB, dir, wtDir, yaml string, shape MoveShape) *
 		s.Layers = append([]string{"l0"}, s.Layers...)
 	}
 	write := func(rel, content string) { WriteFile(t, filepath.Join(dir, rel), content) }
-	commit := func(msg ...string) string {
+	commit := func(msg ...string) {
 		Git(t, dir, "add", "-A")
 		args := []string{"commit", "-q", "--no-verify", "--allow-empty"}
 		for _, m := range msg {
 			args = append(args, "-m", m)
 		}
 		Git(t, dir, args...)
-		return Git(t, dir, "rev-parse", "HEAD")
 	}
 	lines := map[int]string{}
 	refuse := func(n int, with string) {
@@ -143,7 +142,8 @@ func NewMoveLineShaped(t testing.TB, dir, wtDir, yaml string, shape MoveShape) *
 	if shape.LiftAtSource {
 		write("v.txt", "1.0.0\n"+notes)
 	}
-	s.Base = commit("base")
+	commit("base")
+	s.Base = Git(t, dir, "rev-parse", "HEAD")
 	Git(t, dir, "checkout", "-q", "-b", MoveTmp)
 	branch := func(name string) {
 		s.Tips[name] = Git(t, dir, "rev-parse", "HEAD")

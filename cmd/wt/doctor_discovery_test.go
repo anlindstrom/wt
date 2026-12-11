@@ -84,6 +84,10 @@ func TestDoctorJSONKeepsGitsDiscoveryError(t *testing.T) {
 
 // A git that does not answer while the repository is opened is unknown.
 func TestDoctorJSONUnansweredDiscoveryIsUnknown(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	testkit.UserConfigIn(t)
 	repo := testkit.CommittedRepo(t, testkit.MinimalConf)
 	t.Chdir(repo)

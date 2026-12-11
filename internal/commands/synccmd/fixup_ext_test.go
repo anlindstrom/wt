@@ -343,9 +343,11 @@ func TestSyncFixupPublishesOnlyToTheBranchCheckedOut(t *testing.T) {
 
 // An index or a repository named by the environment is not the worktree's own,
 // whose lock the commit holds.
-//
-// Not parallel: sets GIT_INDEX_FILE.
 func TestSyncFixupRefusesAnIndexOfTheEnvironments(t *testing.T) {
+	// In its own process: sets GIT_INDEX_FILE.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	skipShort(t)
 	ctx, _, tmp := ownLine(t, synccmdtest.StackYAML)
 	stage(t, tmp, "s.txt")

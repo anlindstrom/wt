@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anlindstrom/wt/internal/gittest"
+
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/retire"
 )
@@ -119,6 +121,10 @@ func TestRemoveForceFlagForms(t *testing.T) {
 // other command does, rather than running with every integration off in
 // silence.
 func TestRemoveWarnsAboutAnUnreadableUserFile(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	path := userConfigIn(t)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)

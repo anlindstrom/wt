@@ -95,7 +95,10 @@ func TestUpFetchesExactlyTheBranchItChecks(t *testing.T) {
 // a newer one. A git that does not know fetch --porcelain stands in for one
 // older than 2.41.
 func TestUpRunsOnAGitWithoutFetchPorcelain(t *testing.T) {
-	// Not parallel: puts a fake git on the process-wide PATH.
+	// In its own process: puts a fake git on the process-wide PATH.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: real repositories with an origin to push to")
 	}
@@ -260,7 +263,10 @@ func TestADivergedBranchARunWouldNotRebaseIsNotBlocked(t *testing.T) {
 // A branch deleted on the remote between the listing and the fetch is gone,
 // not a fetch that failed: the run goes on, and trunk is not blamed.
 func TestABranchDeletedBetweenTheListingAndTheFetchIsGone(t *testing.T) {
-	// Not parallel: puts a fake git on the process-wide PATH.
+	// In its own process: puts a fake git on the process-wide PATH.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: real repositories with an origin to push to")
 	}

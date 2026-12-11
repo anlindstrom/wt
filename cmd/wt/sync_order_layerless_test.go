@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anlindstrom/wt/internal/gittest"
+
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
@@ -33,6 +35,10 @@ func markOrder(t *testing.T, l *synccmdtest.Layerless) {
 }
 
 func TestLayerlessOrderWritesTheMarker(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "", false)
 	old := tip(t, l, work)
 	out, err := wtRun("sync", "order", work, "feat: filler 9", "--before", "feat: parse")
@@ -48,6 +54,10 @@ func TestLayerlessOrderWritesTheMarker(t *testing.T) {
 // The writer writes no marker the run of a line with no layer would refuse,
 // the line as it is once the marker is on it.
 func TestLayerlessOrderWritesNoMarkerTheRunRefuses(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	const owner = "defer:\n  - run: 'true'\n    fold: owner\n    paths: [parse.txt]\n"
 	for name, c := range map[string]struct {
 		yaml, subject, layer, why string
@@ -82,6 +92,10 @@ func TestLayerlessOrderWritesNoMarkerTheRunRefuses(t *testing.T) {
 // line's own base where a replay onto trunk would conflict, and the token
 // refuses a line that has gained a layer.
 func TestLayerlessOrderLookAndRunHoldTheToken(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "", false)
 	markOrder(t, l)
 	testkit.WriteFile(t, l.Main, "parse.txt", "trunk's own\n")
@@ -134,6 +148,10 @@ func TestLayerlessOrderLookAndRunHoldTheToken(t *testing.T) {
 // A line with an order! commit and a fixup or move! is refused for the same
 // reason by the looks and the run, whatever else is wrong with the other.
 func TestLayerlessOrderRefusesAMixedLine(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	const mixed = "fold the line's fixups and moves first"
 	for name, c := range map[string]struct {
 		subject, why string
@@ -157,6 +175,10 @@ func TestLayerlessOrderRefusesAMixedLine(t *testing.T) {
 // A reorder stopped at a check resumes to the planned order, and undo puts
 // the line back.
 func TestLayerlessOrderResumeAndUndo(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	fail := filepath.Join(t.TempDir(), "fail")
 	l := layerless(t, "each_commit:\n  - run: |\n      if [ -f '"+fail+"' ] && [ \"$(git log -1 --format=%s)\" = 'feat: parse' ]; then rm '"+fail+"'; exit 1; fi\n", false)
 	markOrder(t, l)
@@ -173,6 +195,10 @@ func TestLayerlessOrderResumeAndUndo(t *testing.T) {
 }
 
 func TestLayerlessOrderPush(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	l := layerless(t, "", false)
 	bare := l.BareOrigin(t, true)
 	markOrder(t, l)

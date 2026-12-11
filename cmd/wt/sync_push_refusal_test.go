@@ -21,6 +21,10 @@ import (
 // stdout and stderr together, exits 1, lists the branch under --dry-run and
 // keeps the reason in --json.
 func TestSyncPushSaysALeaseRefusalOnce(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	childMain()
 	ctx, s := synccmdtest.StackLine(t, "")
 	main := ctx.Repo.MainRoot

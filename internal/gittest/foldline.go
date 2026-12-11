@@ -1,9 +1,11 @@
 package gittest
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -68,10 +70,9 @@ func NewFoldLine(t testing.TB, dir, wtDir, yaml string) *FoldLine {
 		Paths: map[string]string{}, Owners: map[string]string{"f1": "feat(f1): a", "f3": "feat(f3): c"}}
 	write := func(rel, content string) { WriteFile(t, filepath.Join(dir, rel), content) }
 	gen := func() { RunGen(t, dir) }
-	commit := func(msg string) string {
+	commit := func(msg string) {
 		Git(t, dir, "add", "-A")
 		Git(t, dir, "commit", "-q", "--no-verify", "-m", msg)
-		return Git(t, dir, "rev-parse", "HEAD")
 	}
 	write("v.txt", "1.0.0\n")
 	write("src/core.txt", "core\n")
@@ -80,7 +81,8 @@ func NewFoldLine(t testing.TB, dir, wtDir, yaml string) *FoldLine {
 		t.Fatal(err)
 	}
 	gen()
-	s.Base = commit("base")
+	commit("base")
+	s.Base = Git(t, dir, "rev-parse", "HEAD")
 	Git(t, dir, "checkout", "-q", "-b", FoldTmp)
 	branch := func(name string) {
 		s.Tips[name] = Git(t, dir, "rev-parse", "HEAD")
@@ -137,6 +139,13 @@ func NewFoldLine(t testing.TB, dir, wtDir, yaml string) *FoldLine {
 	WriteFile(t, filepath.Join(f3, "docs/m.txt"), "work in progress\n")
 	add(FoldTmp)
 	return s
+}
+
+// CopyAt is the line for a test whose directories are a copy of the ones s
+// was built in, as a Template's are: its paths mapped by move.
+func (s *FoldLine) CopyAt(move Move) *FoldLine {
+	return &FoldLine{Dir: move(s.Dir), Base: s.Base, Layers: slices.Clone(s.Layers), Tips: maps.Clone(s.Tips),
+		Paths: movedPaths(s.Paths, move), Owners: maps.Clone(s.Owners)}
 }
 
 // RunGen runs the generator in dir.

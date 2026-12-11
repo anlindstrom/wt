@@ -221,7 +221,10 @@ func TestFoldLookCountsNoMoveAsAFixup(t *testing.T) {
 // summary, whether the analysis read the fixups or failed; the stack keeps
 // what it found.
 func TestARefusedFoldLookWithholdsTheSummary(t *testing.T) {
-	// Not parallel: it swaps syncrun.AnalyseFixupsOf.
+	// In its own process: it swaps syncrun.AnalyseFixupsOf.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	skipShort(t)
 	ctx := summaryLine(t, "conflicts: []\ndefer:\n  - run: 'true'\n    needs: [docker]\n", twoHunkLine)
 	opts := summaryLook()

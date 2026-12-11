@@ -26,18 +26,35 @@ var (
 	builtErr  error
 )
 
+// builtDir names, in the environment, the directory the wt binary is built
+// in: the first test binary's, so one a test runs in a process of its own
+// (gittest.OwnProcess) finds the build instead of repeating it.
+const builtDir = "WT_TEST_BUILT_DIR"
+
 // builtWt is the wt binary, built once for the package.
 func builtWt(t *testing.T) string {
 	t.Helper()
 	builtOnce.Do(func() {
 		// Under the suite's own temporary directory, which testkit.Main
 		// removes when the tests end.
-		dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "wt-bin")
+		dir := os.Getenv(builtDir)
 		if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // G703: under the XDG_CONFIG_HOME testkit.Main made
 			builtErr = err
 			return
 		}
 		builtPath = filepath.Join(dir, "wt")
+		lock, err := os.OpenFile(builtPath+".lock", os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // G304: as above
+		if err != nil {
+			builtErr = err
+			return
+		}
+		defer func() { _ = lock.Close() }()
+		if builtErr = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); builtErr != nil { //nolint:gosec // G115: a descriptor
+			return
+		}
+		if _, err := os.Stat(builtPath); err == nil {
+			return
+		}
 		out, err := exec.Command("go", "build", "-o", builtPath, ".").CombinedOutput()
 		if err != nil {
 			builtErr = &buildError{err, string(out)}

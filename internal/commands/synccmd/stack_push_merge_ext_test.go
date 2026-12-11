@@ -248,8 +248,7 @@ func TestPushLaterForgetDropsOnlyTheRecord(t *testing.T) {
 func TestPushLaterPushesARecordOfTheOldShape(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
-	p := newPushedLine(t)
-	p.noPushRun(t)
+	p, _ := newUnpushedLine(t)
 	common := testkit.GitOut(t, p.ctx.Repo.MainRoot, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	raw, err := os.ReadFile(filepath.Join(common, "wt-sync-push", "tmp%2Fstack.json"))
 	if err != nil {
@@ -297,8 +296,7 @@ func TestKeepStackPushKeepsEarlierRunsWhenANewerRunIsNotPushable(t *testing.T) {
 func TestPushLaterForgetRemovesAnUnreadableRecord(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
-	p := newPushedLine(t)
-	p.noPushRun(t)
+	p, _ := newUnpushedLine(t)
 	common := testkit.GitOut(t, p.ctx.Repo.MainRoot, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	file := filepath.Join(common, "wt-sync-push", "tmp%2Fstack.json")
 	if err := os.WriteFile(file, []byte("{not json"), 0o644); err != nil {

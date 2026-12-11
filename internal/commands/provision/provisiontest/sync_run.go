@@ -2,6 +2,7 @@ package provisiontest
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/provision"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
+	"github.com/anlindstrom/wt/internal/gittest"
 )
 
 // RunFixture builds a main checkout that is its own origin; trunk declares v.txt
@@ -19,7 +21,21 @@ import (
 // moved on v.txt; origin fetched.
 func RunFixture(t *testing.T, withDefer bool) (ctx *kit.Context, bump string) {
 	t.Helper()
-	main := testkit.CommittedRepo(t, testkit.MinimalConf)
+	bump, dirs, move := gittest.Template(t, fmt.Sprintf("RunFixture %v", withDefer), 1, func(dirs []string) string {
+		return buildRunFixture(t, dirs[0], withDefer)
+	})
+	ctx, err := kit.Open(filepath.Join(dirs[0], "demo"), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ctx, move(bump)
+}
+
+// buildRunFixture builds RunFixture's repository as parent/demo, with its
+// worktrees beside it, and returns the bump worktree.
+func buildRunFixture(t *testing.T, parent string, withDefer bool) (bump string) {
+	t.Helper()
+	main := testkit.CommittedRepoIn(t, parent, testkit.MinimalConf)
 	write := func(rel, content string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(main, rel), []byte(content), 0o644); err != nil {
@@ -56,7 +72,7 @@ func RunFixture(t *testing.T, withDefer bool) (ctx *kit.Context, bump string) {
 	}
 	testkit.GitIn(t, main, "remote", "add", "origin", main)
 	testkit.GitIn(t, main, "fetch", "-q", "origin")
-	return ctx, bump
+	return bump
 }
 
 // ContestedFixture is RunFixture's repository with one more file in play:

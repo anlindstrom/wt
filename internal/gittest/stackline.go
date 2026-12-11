@@ -1,8 +1,10 @@
 package gittest
 
 import (
+	"maps"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -46,17 +48,48 @@ const (
 // base, so the line itself does not carry it.
 func NewStackLine(t testing.TB, dir, wtDir, yaml string) *StackLine {
 	t.Helper()
+	s := BuildStackLine(t, dir, wtDir, yaml)
+	s.Process = startIn(t, s.Paths["s5"])
+	return s
+}
+
+// CopyAt is the line for a test whose directories are a copy of the ones s
+// was built in, as a Template's are: its paths mapped by move, and a process
+// of the test's own working in s5's worktree.
+func (s *StackLine) CopyAt(t testing.TB, move Move) *StackLine {
+	t.Helper()
+	c := &StackLine{Dir: move(s.Dir), Base: s.Base, Layers: slices.Clone(s.Layers), Tips: maps.Clone(s.Tips),
+		Paths: movedPaths(s.Paths, move), Subjects: map[string][]string{}}
+	for layer, subjects := range s.Subjects {
+		c.Subjects[layer] = slices.Clone(subjects)
+	}
+	c.Process = startIn(t, c.Paths["s5"])
+	return c
+}
+
+func movedPaths(paths map[string]string, move Move) map[string]string {
+	moved := map[string]string{}
+	for branch, path := range paths {
+		moved[branch] = move(path)
+	}
+	return moved
+}
+
+// BuildStackLine is NewStackLine without the process in s5's worktree: what
+// a Template keeps, each copy starting its own with CopyAt.
+func BuildStackLine(t testing.TB, dir, wtDir, yaml string) *StackLine {
+	t.Helper()
 	s := &StackLine{Dir: dir, Layers: []string{"s1", "s2", "s3", "s4", "s5"},
 		Tips: map[string]string{}, Paths: map[string]string{}, Subjects: map[string][]string{}}
 	write := func(rel, content string) { WriteFile(t, filepath.Join(dir, rel), content) }
-	commit := func(msg string) string {
+	commit := func(msg string) {
 		Git(t, dir, "add", "-A")
 		Git(t, dir, "commit", "-q", "--no-verify", "-m", msg)
-		return Git(t, dir, "rev-parse", "HEAD")
 	}
 	write("v.txt", "1.0.0\n")
 	write("t.txt", tLines("t"))
-	s.Base = commit("base")
+	commit("base")
+	s.Base = Git(t, dir, "rev-parse", "HEAD")
 	Git(t, dir, "checkout", "-q", "-b", StackTmp)
 	layer := func(name string, files ...string) {
 		for _, f := range files {
@@ -104,9 +137,8 @@ func NewStackLine(t testing.TB, dir, wtDir, yaml string) *StackLine {
 	add("s1")
 	s3 := add("s3")
 	WriteFile(t, filepath.Join(s3, "c1.txt"), "work in progress\n")
-	s5 := add("s5")
+	add("s5")
 	add(StackTmp)
-	s.Process = startIn(t, s5)
 	return s
 }
 
@@ -117,9 +149,25 @@ func StartIn(t testing.TB, dir string) int {
 	return startIn(t, dir)
 }
 
+// WhileIn runs do while a process works in dir, and ends the process before
+// it returns: for a Template's build, which leaves none running.
+func WhileIn(t testing.TB, dir string, do func()) {
+	t.Helper()
+	cmd := workIn(t, dir)
+	defer end(cmd)
+	do()
+}
+
 // startIn starts a process that works in dir until the test ends, as a dev
 // server started in a terminal tab would.
 func startIn(t testing.TB, dir string) int {
+	t.Helper()
+	cmd := workIn(t, dir)
+	t.Cleanup(func() { end(cmd) })
+	return cmd.Process.Pid
+}
+
+func workIn(t testing.TB, dir string) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command("sleep", "600")
 	cmd.Dir = dir
@@ -127,11 +175,12 @@ func startIn(t testing.TB, dir string) int {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
-	return cmd.Process.Pid
+	return cmd
+}
+
+func end(cmd *exec.Cmd) {
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
 }
 
 // tLines is t.txt: first, then filler lines to make room for a second hunk

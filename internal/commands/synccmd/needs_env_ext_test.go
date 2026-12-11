@@ -89,6 +89,10 @@ func assertNoValue(t *testing.T, ctx *kit.Context, s *gittest.FoldLine, out ...s
 }
 
 func TestEnvNeedUnsetRefusesBeforeAnythingMoves(t *testing.T) {
+	// In its own process: unsets the variable the step needs.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
@@ -124,6 +128,10 @@ func TestEnvNeedUnsetRefusesBeforeAnythingMoves(t *testing.T) {
 }
 
 func TestEnvNeedAllowOwedMovesAndStepsNamesTheVariable(t *testing.T) {
+	// In its own process: unsets and sets the variable the step needs.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
@@ -180,6 +188,10 @@ func TestEnvNeedAllowOwedMovesAndStepsNamesTheVariable(t *testing.T) {
 }
 
 func TestEnvNeedSetRunsTheStepAndTheValueIsNowhere(t *testing.T) {
+	// In its own process: sets the variable the step needs.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
@@ -203,6 +215,10 @@ func TestEnvNeedSetRunsTheStepAndTheValueIsNowhere(t *testing.T) {
 }
 
 func TestOverviewAndDoctorShowAnEnvNeedWithoutItsValue(t *testing.T) {
+	// In its own process: sets and unsets the variable the step needs.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}

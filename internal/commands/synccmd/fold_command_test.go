@@ -9,6 +9,7 @@ import (
 // The printed fold command is read by a shell as the arguments it was built
 // from, whatever the names hold.
 func TestFoldCommandQuotesForAShell(t *testing.T) {
+	t.Parallel()
 	for _, work := range []string{"tmp/line", "it's$HOME", "-x", "=y"} {
 		command := foldCommand(work, &OntoTarget{Ref: "v$1"}, &StackLook{Autosquash: true}, false)
 		out, err := exec.Command("sh", "-c", "printf '%s\\n' "+command).Output()

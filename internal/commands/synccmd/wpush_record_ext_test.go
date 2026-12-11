@@ -82,8 +82,7 @@ func TestPushLaterAfterAPartialPushSendsOnlyWhatIsLeft(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and a bare remote")
 	}
-	m := newMappedLine(t)
-	m.noPushRun(t)
+	m, _ := newUnpushedMappedLine(t)
 	if human, err := m.pushLater(t, false, false); err != nil {
 		t.Fatalf("first push: %v\n%s", err, human)
 	}
@@ -184,8 +183,7 @@ func TestPushLaterComparesARenamedLayerItCannotPushTo(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and a bare remote")
 	}
-	m := newMappedLine(t)
-	m.noPushRun(t)
+	m, _ := newUnpushedMappedLine(t)
 	if human, err := m.pushLater(t, false, false); err != nil {
 		t.Fatalf("first push: %v\n%s", err, human)
 	}

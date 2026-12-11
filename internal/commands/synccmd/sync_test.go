@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anlindstrom/wt/internal/gittest"
+
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/provision"
@@ -43,7 +45,7 @@ func SyncBlock(t *testing.T, out, work string) string {
 func TestSyncPrintsTheTriageAndChangesNothing(t *testing.T) {
 	t.Parallel()
 	ctx := provisiontest.SyncRepo(t)
-	before := testkit.GitOut(t, ctx.Repo.MainRoot, "for-each-ref", "refs/heads")
+	before := testkit.SyncState(t, ctx.Repo.MainRoot)
 	var buf bytes.Buffer
 	if err := Sync(ctx, SyncOptions{NoFetch: true}, &buf); err != nil {
 		t.Fatalf("Sync: %v", err)
@@ -62,8 +64,8 @@ func TestSyncPrintsTheTriageAndChangesNothing(t *testing.T) {
 	if !strings.Contains(block, "1/1") || !strings.Contains(block, "v.txt✓") {
 		t.Errorf("the stop line names the stop and the resolved file:\n%s", out)
 	}
-	if after := testkit.GitOut(t, ctx.Repo.MainRoot, "for-each-ref", "refs/heads"); after != before {
-		t.Error("sync changed a ref")
+	if diff := testkit.StateDiff(before, testkit.SyncState(t, ctx.Repo.MainRoot)); diff != "" {
+		t.Errorf("sync changed the repository:\n%s", diff)
 	}
 	if !strings.Contains(out, "against origin/main ") || !strings.Contains(out, "as last fetched") {
 		t.Errorf("expected the header to name trunk as last fetched:\n%s", out)
@@ -75,7 +77,10 @@ func TestSyncPrintsTheTriageAndChangesNothing(t *testing.T) {
 // a failed assessment on its own row. The fixture has one worktree of every
 // kind the table files differently, plus one whose directory is gone.
 func TestSyncAssessedInParallelPrintsTheSequentialResult(t *testing.T) {
-	// Not parallel: swaps the package-level assessWorkers.
+	// In its own process: swaps the package-level assessWorkers.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	ctx := provisiontest.SyncRepo(t)
 	main := ctx.Repo.MainRoot
 	var buf bytes.Buffer

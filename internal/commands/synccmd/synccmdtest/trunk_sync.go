@@ -23,19 +23,24 @@ type TrunkFixture struct {
 // NewTrunkFixture builds a TrunkFixture.
 func NewTrunkFixture(t *testing.T) *TrunkFixture {
 	t.Helper()
-	main := testkit.CommittedRepo(t, testkit.MinimalConf)
-	testkit.GitIn(t, main, "add", "-A")
-	testkit.GitIn(t, main, "commit", "-q", "-m", "configure")
-	origin := gittest.WithOrigin(t, main)
-	other := filepath.Join(t.TempDir(), "other")
-	testkit.GitIn(t, filepath.Dir(other), "clone", "-q", origin, other)
-	testkit.GitIn(t, other, "config", "user.email", "t@example.com")
-	testkit.GitIn(t, other, "config", "user.name", "T")
-	ctx, err := kit.Open(main, io.Discard)
+	built, _, move := gittest.Template(t, "TrunkFixture", 3, func(dirs []string) TrunkFixture {
+		main := testkit.CommittedRepoIn(t, dirs[0], testkit.MinimalConf)
+		testkit.GitIn(t, main, "add", "-A")
+		testkit.GitIn(t, main, "commit", "-q", "-m", "configure")
+		origin := gittest.WithOriginIn(t, main, dirs[1])
+		other := filepath.Join(dirs[2], "other")
+		testkit.GitIn(t, dirs[2], "clone", "-q", origin, other)
+		testkit.GitIn(t, other, "config", "user.email", "t@example.com")
+		testkit.GitIn(t, other, "config", "user.name", "T")
+		return TrunkFixture{Main: main, Origin: origin, Other: other}
+	})
+	f := &TrunkFixture{Main: move(built.Main), Origin: move(built.Origin), Other: move(built.Other)}
+	ctx, err := kit.Open(f.Main, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &TrunkFixture{Ctx: ctx, Main: main, Origin: origin, Other: other}
+	f.Ctx = ctx
+	return f
 }
 
 // AdvanceOrigin commits n times on origin's main and fetches it into the
