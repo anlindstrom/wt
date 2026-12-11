@@ -18,6 +18,7 @@ import (
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/supersetws"
+	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/naming"
@@ -283,9 +284,10 @@ type planFacts struct {
 	LockHeld   bool
 	// LockPid is the process the reason named, 0 when it named none.
 	LockPid int
-	// SyncRun is the wt sync run whose lock on the worktree is live, in the
-	// lock's own words, or why that lock could not be read; "" for none.
-	SyncRun string
+	// SyncLock is what holds the worktree's wt-sync.lock — a sync run,
+	// another removal or wt migrate — or why that cannot be told; "" for
+	// nothing.
+	SyncLock string
 	// Force is what the caller lets the removal go past.
 	Force kit.ForceSet
 	// MainBranch is carried on the plan so rendering needs nothing but the
@@ -327,6 +329,8 @@ type planDeps struct {
 	// pins is the run a deleted branch is moved into; nil deletes it
 	// outright, as a quarantine does, which pins it itself.
 	pins *refpins.BranchPins
+	// syncLock is the worktree's wt-sync.lock while the removal holds it.
+	syncLock *wtsync.Lock
 }
 
 // Lost is a tip a removal would leave nothing holding.
@@ -491,9 +495,9 @@ func planFor(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions) Plan {
 	p.setSessions(ctx.SessionsIn(listed, agentsErr, p.Path))
 	p.readProcesses(ctx, opts.Scan, listed, agentsErr)
 	p.readLock(wt)
-	p.readSyncRun()
-	p.readCheckout()
 	p.AdminDir, _ = repo.AdminDir(wt.Path)
+	p.readSyncLock()
+	p.readCheckout()
 	p.deps.afterFinalCheck, p.deps.afterRefDeleted = opts.AfterFinalCheck, opts.AfterRefDeleted
 	if opts.Quarantine != "" {
 		p.Quarantine, p.deps.quarantineBy, p.deps.quarantineHooks = opts.Quarantine, "remove", opts.QuarantineHooks
@@ -610,22 +614,17 @@ func (p *Plan) readCheckout() {
 	p.Head = head
 }
 
-// readSyncRun reads wt sync's own lock on the worktree, which no git
-// operation file shows while a run sits between two of its steps. A git dir
-// that cannot be found is readCheckout's to report.
-func (p *Plan) readSyncRun() {
-	gitDir, err := wtsync.GitDir(p.Path)
-	if err != nil {
-		return
-	}
-	var held *wtsync.LockHeld
-	switch err := wtsync.Held(gitDir, time.Now()); {
-	case errors.As(err, &held):
-		p.SyncRun = held.Error()
-	case err != nil:
-		p.SyncRun = "its lock cannot be read (" + kit.OneLine(err.Error()) + ")"
+// readSyncLock reads wt sync's own lock on the worktree, which no git
+// operation file shows while a run sits between two of its steps. An admin
+// dir that cannot be read is readCheckout's to report.
+func (p *Plan) readSyncLock() {
+	if p.AdminDir != "" {
+		p.setSyncLock(wtsync.HeldFor(p.AdminDir, time.Now(), wtsync.LockByRemoval))
 	}
 }
+
+// setSyncLock records err, why wt sync's lock keeps the removal out.
+func (p *Plan) setSyncLock(err error) { p.SyncLock = syncrun.SyncLockRefusal("it", err) }
 
 // readReach works out what the whole removal leaves unreachable: the
 // branch it deletes and this checkout's HEAD, each counted against every
@@ -716,8 +715,8 @@ func (p Plan) problems() []problem {
 	if p.Locked && p.LockHeld {
 		add(KeptLockHeld, heldLock(p), kit.ForceLock)
 	}
-	if p.SyncRun != "" {
-		add(KeptSyncRun, "a wt sync run holds it: "+p.SyncRun, kit.ForceLock)
+	if p.SyncLock != "" {
+		add(KeptSyncRun, p.SyncLock, kit.ForceLock)
 	}
 	if p.StatusError != "" {
 		add(KeptStatusUnknown, "cannot read its status ("+p.StatusError+")", 0)
@@ -1191,8 +1190,8 @@ func (p Plan) Render(w io.Writer) {
 	if p.Locked {
 		rows = append(rows, []string{"  lock", p.lockLine()})
 	}
-	if p.SyncRun != "" {
-		rows = append(rows, []string{"  sync run", p.SyncRun})
+	if p.SyncLock != "" {
+		rows = append(rows, []string{"  sync lock", p.SyncLock})
 	}
 	_ = kit.PrintTable(w, rows)
 	fmt.Fprintln(w)
@@ -1370,7 +1369,17 @@ func (p Plan) remove(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 			return res, fmt.Errorf("%s was not removed: %w", p.Path, err)
 		}
 	}
-	now, why := p.recheck()
+	admin, err := repo.AdminDir(p.Path)
+	if err != nil {
+		return res, fmt.Errorf("%s was not removed: its git dir cannot be read: %w", p.Path, err)
+	}
+	// Held until the checkout is gone, so no sync run starts in it after the
+	// last check.
+	defer syncrun.WatchSignals(w, nil)()
+	lock, lockErr := wtsync.AcquireAs(admin, time.Now(), wtsync.LockByRemoval)
+	defer syncrun.ReleaseSyncLock(w, p.Path, lock)
+	p.deps.syncLock = lock
+	now, why := p.recheck(lockErr)
 	if why != nil {
 		hint := ""
 		if f := now.forceWould(); f != 0 {
@@ -1687,6 +1696,7 @@ func (p Plan) quarantine(ctx *kit.Context, w io.Writer, res *RemoveResult) (*qua
 		_ = r.Set(quarantine.StepMoveAdmin, quarantine.Failed, err)
 		res.Outcome = RemovePartial
 		if quarantine.Locate(r.Admin) != quarantine.AtOriginal {
+			p.deps.syncLock.Moved(r.Admin.Quarantined)
 			res.AdminMoved, res.Worktree = true, WorktreeQuarantined
 			fmt.Fprintf(w, "! partly done: the worktree is in %s\n  wt restore %s puts it back\n", dir, dir)
 			return nil, fmt.Errorf("%s was moved, and then: %w", p.Path, err)
@@ -1695,6 +1705,7 @@ func (p Plan) quarantine(ctx *kit.Context, w io.Writer, res *RemoveResult) (*qua
 			"  wt restore %s puts it back\n", dir, dir)
 		return nil, fmt.Errorf("%s was moved, but its git dir was not: %w", p.Path, err)
 	}
+	p.deps.syncLock.Moved(r.Admin.Quarantined)
 	res.AdminMoved, res.Worktree = true, WorktreeQuarantined
 	if err := r.Set(quarantine.StepMoveAdmin, quarantine.Done, nil); err != nil {
 		res.Outcome = RemovePartial
@@ -1834,15 +1845,16 @@ func (p Plan) clearProcesses(w io.Writer) ([]agents.Reaped, error) {
 // that turned busy or arrived one it never weighed. A session refuses unless
 // --force names its state now. The sessions are listed first, because that
 // can take seconds, and the checkout is read last, as close to the delete as
-// it gets. It returns that reading, and why is nil when it can still go.
-func (p Plan) recheck() (now Plan, why error) {
+// it gets. lockErr is why the removal could not take wt sync's lock, nil when
+// it did. It returns that reading, and why is nil when it can still go.
+func (p Plan) recheck(lockErr error) (now Plan, why error) {
 	now = Plan{planFacts: planFacts{Path: p.Path, Force: p.Force}, deps: planDeps{who: p.deps.who}}
 	listed, err := p.listSessionsAgain()
 	if listed == nil {
 		listed = []agents.Agent{}
 	}
 	now.setSessions(p.deps.who.SessionsIn(listed, err, p.Path))
-	now.readSyncRun()
+	now.setSyncLock(lockErr)
 	now.readCheckout()
 	if now.Head != p.Head && now.StatusError == "" {
 		return now, fmt.Errorf("its HEAD %w", ErrMovedSincePlan)

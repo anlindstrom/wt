@@ -139,9 +139,10 @@ func fixupStart(ctx *kit.Context, opts FixupOptions, w io.Writer) (wt repo.Workt
 	// first, so it is the last thing to end.
 	guard = &fixupGuard{}
 	if opts.DryRun {
-		held, err := wtsync.LockedForFixup(gitDir, time.Now())
-		if err == nil && held != "" {
-			err = nothingCommitted(held)
+		err := wtsync.HeldFor(gitDir, time.Now(), wtsync.LockByFixup)
+		var held *wtsync.LockHeld
+		if errors.As(err, &held) {
+			err = nothingCommitted(held.Error())
 		}
 		return wt, guard, func() {}, err
 	}
@@ -150,7 +151,7 @@ func fixupStart(ctx *kit.Context, opts FixupOptions, w io.Writer) (wt repo.Workt
 		said = io.Discard
 	}
 	unwatch := guard.watch(w, said, opts)
-	lock, err := wtsync.AcquireFixup(gitDir, time.Now())
+	lock, err := wtsync.AcquireAs(gitDir, time.Now(), wtsync.LockByFixup)
 	if err != nil {
 		unwatch()
 		return wt, nil, nil, nothingCommitted("locked: " + err.Error())

@@ -241,7 +241,7 @@ func hashRemove(t *jsonout.Token, ctx *kit.Context, p Plan) *jsonout.Token {
 	slices.Sort(ids)
 	t.List("Sessions", ids...).Str("SessionsError", p.SessionsError).
 		Bool("Locked", p.Locked).Bool("LockHeld", p.LockHeld).Int("LockPid", int64(p.LockPid)).Str("LockReason", p.LockReason).
-		Str("SyncRun", p.SyncRun)
+		Str("SyncLock", p.SyncLock)
 	for _, l := range p.Unreachable {
 		t.Str("Unreachable.Kind", l.Kind).Str("Unreachable.OID", l.OID).Int("Unreachable.Count", int64(l.Count)).
 			Str("Unreachable.Path", l.Path)

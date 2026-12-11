@@ -962,6 +962,12 @@ file was last written. Ctrl-C, SIGTERM or a hangup releases every lock the run
 holds; a run
 that hands a stop over leaves its lock for `wt sync resume` to take over.
 
+`wt remove`, `wt sweep` and `wt migrate` take the same lock while they
+change a worktree, and record that they did: a run they hold off is told
+which of them holds it, not a pid alone. Their lock goes with its process:
+one a killed command left on this machine is taken over at once, not after
+30 minutes.
+
 Local trunk's fast-forward after the fetch is not under this lock: it runs
 before the run locks anything, and has its own checks instead (trunk checked
 out nowhere, or in a clean checkout with nothing in progress and no session

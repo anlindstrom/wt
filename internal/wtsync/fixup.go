@@ -566,13 +566,3 @@ func publish(wtPath, ref, tip, commit string, proceed func() bool) error {
 	}
 	return end("commit\n")
 }
-
-// Locked is why a run holds the worktree whose git dir is gitDir, "" when
-// none does: what Acquire would refuse with, read without writing anything.
-func Locked(gitDir string, now time.Time) (string, error) {
-	l, ok, err := ReadLock(gitDir)
-	if err != nil || !ok || !LockLive(l, now) {
-		return "", err
-	}
-	return lockHeld(l, now).Error(), nil
-}

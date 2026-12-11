@@ -124,8 +124,8 @@
 //
 //   - safety.go: the safety refs, result refs and pins (Safety, SafetyRef,
 //     WriteResult, Pin, Disown).
-//   - lock.go: the per-worktree lock (Acquire, TakeOver, LockLive,
-//     ProcessRunning, HeldLocks).
+//   - lock.go: the per-worktree lock (Acquire, AcquireAs, HeldFor,
+//     LockBy, TakeOver, LockLive, ProcessRunning, HeldLocks).
 //   - plan.go: the plan file and the State handed over at a stop
 //     (WritePlanFile, WriteState, ReadState) and the one-line wordings of the
 //     verbs' outcomes.

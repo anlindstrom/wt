@@ -426,6 +426,9 @@ func DoRestore(dir string, rp *repo.Repo, h *Hooks) (RestoreResult, error) {
 		return res, err
 	}
 	res.Admin = AtOriginal
+	if err := wtsync.BreakRemovalLock(r.Admin.Path); err != nil {
+		return res, fmt.Errorf("the lock a removal left in %s cannot be taken off: %w", r.Admin.Path, err)
+	}
 	// The checkout's .git names the original admin dir again before it is
 	// back where git will look for it.
 	if st := r.RestoreStep(StepRelink); st.State != Done {

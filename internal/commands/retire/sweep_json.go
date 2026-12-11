@@ -72,8 +72,8 @@ const (
 	// to tell, which keeps it with --reap too.
 	KeptProcesses        = "processes"
 	KeptProcessesUnknown = "processesUnknown"
-	// KeptSyncRun is a wt sync run holding the worktree: its lock is live,
-	// or cannot be read.
+	// KeptSyncRun is wt sync's lock on the worktree held, by a sync run or
+	// another command, or not readable.
 	KeptSyncRun = "syncRun"
 )
 

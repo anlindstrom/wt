@@ -578,7 +578,7 @@ func (p SweepPlan) keptBecause(b SweepBranch) string {
 	case slices.Contains(b.KeptCodes, KeptSubmoduleUnreachable), slices.Contains(b.KeptCodes, KeptHeadUnreachable):
 		return b.Kept + "; push or branch those commits, then sweep again"
 	case slices.Contains(b.KeptCodes, KeptSyncRun):
-		return b.Kept + "; let the run finish, then sweep again"
+		return b.Kept + "; let it finish, then sweep again"
 	case slices.ContainsFunc(b.KeptCodes, needsForce):
 		return b.Kept + "; wt remove " + target + " --force"
 	case b.Detached, slices.Contains(b.KeptCodes, KeptBranchNotDeletable):
