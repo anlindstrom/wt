@@ -11,6 +11,13 @@ A resume held the worktree's lock while its push question waited for an answer, 
 before it asks, as `wt sync rebase` does. The question about a `--stack` line's push is still asked under
 the lock, by a run and a resume alike.
 
+## 2026-12-11 17:03 — wt migrate holds wt sync's lock while it renames and moves
+
+`wt migrate` takes the worktree's `wt-sync.lock` for the rename of its branch and the move of its checkout,
+the two things a `wt sync` run names it by, so no run starts there halfway. A run that tries is told wt
+migrate holds it, and a migrate that meets a removal's lock names the removal. Under the lock it plans again,
+and refuses a worktree that changed since the plan was printed.
+
 ## 2026-12-11 16:58 — wt remove and wt sweep hold wt sync's lock while they remove
 
 A removal now takes the worktree's `wt-sync.lock` before its last check and holds it until the checkout is
