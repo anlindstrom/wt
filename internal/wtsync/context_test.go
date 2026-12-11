@@ -1,6 +1,7 @@
 package wtsync
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -82,6 +83,7 @@ func TestContextGapsLeaveAFixupThatAppliesAlone(t *testing.T) {
 // twoFixups is a line whose target "feat: a" gets two fixups at the top:
 // the first changes x.txt cleanly and adds f1 below c in y.txt, a line only
 // the later "feat: c" adds; the second is second, written over the first.
+// No commit of the line changes z.txt.
 func twoFixups(t *testing.T, second func(write func(path, content, subject string))) (dir string, commits []string, subjects map[string]string) {
 	t.Helper()
 	parent, err := filepath.EvalSymlinks(t.TempDir())
@@ -97,6 +99,7 @@ func twoFixups(t *testing.T, second func(write func(path, content, subject strin
 		subjects[subject] = gitIn(t, dir, "rev-parse", "HEAD")
 	}
 	gittest.WriteFile(t, filepath.Join(dir, "x.txt"), "x=0\n")
+	gittest.WriteFile(t, filepath.Join(dir, "z.txt"), "z\n")
 	write("y.txt", "y\n", "base")
 	write("y.txt", "y\na\n", "feat: a")
 	write("y.txt", "y\na\nc\n", "feat: c")
@@ -146,5 +149,25 @@ func TestContextGapsCallAFixupOverAConflictingOneUncertain(t *testing.T) {
 	}
 	if len(unchecked) != 1 || !strings.Contains(unchecked[0], second[:7]) {
 		t.Errorf("unchecked %q, want the second fixup named as not analysed", unchecked)
+	}
+}
+
+// The clean part of a fixup that conflicts is what the fixups after it are
+// checked against. Where it cannot be built, nothing was analysed: going on
+// from the target's own tree would name the second fixup for a line the
+// first one's clean part makes.
+func TestContextGapsFailWhereACleanPartCannotBeBuilt(t *testing.T) {
+	t.Parallel()
+	dir, commits, _ := twoFixups(t, func(write func(string, string, string)) {
+		write("x.txt", "x=2\n", "fixup! feat: a")
+	})
+	// A file no commit of the line changes, gone from the store: no merge
+	// reads it, and no tree that holds it can be written.
+	other := gitIn(t, dir, "rev-parse", "HEAD:z.txt")
+	if err := os.Remove(filepath.Join(dir, ".git", "objects", other[:2], other[2:])); err != nil {
+		t.Fatal(err)
+	}
+	if gaps, unchecked, err := ContextGaps(dir, commits, nil); err == nil {
+		t.Fatalf("gaps %+v, unchecked %q; want an error", gaps, unchecked)
 	}
 }

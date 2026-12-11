@@ -1,6 +1,8 @@
 package wtsync
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"slices"
 	"strings"
@@ -249,15 +251,16 @@ func (w *foldWatch) confirmedAt(list []seqCommand, i int) bool {
 
 // look reads the sequencer's lists and counts the folds it has run, and
 // notes the ones it will have run when the rebase wt drives ends. A list that
-// cannot be read counts nothing.
-func (w *foldWatch) look(wtPath string) {
+// is not there counts nothing: the rebase has gone on to its end. One that
+// cannot be read is an error.
+func (w *foldWatch) look(wtPath string) error {
 	done, err := readSequencerList(wtPath, "done")
 	if err != nil {
-		return
+		return listGone(err)
 	}
 	todo, err := readSequencerList(wtPath, "git-rebase-todo")
 	if err != nil {
-		return
+		return listGone(err)
 	}
 	w.seen, w.seenLast = rawDone(wtPath)
 	w.part(partedFolds(wtPath)...)
@@ -280,6 +283,16 @@ func (w *foldWatch) look(wtPath string) {
 			w.inFlight = append(w.inFlight, c.sha)
 		}
 	}
+	return nil
+}
+
+// listGone is nil for the error of a sequencer list that is not there, and
+// err for any other.
+func listGone(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // settle counts what the rebase carried out to its end.
@@ -295,21 +308,20 @@ func (w *foldWatch) settle() {
 // startAt makes a watch of a rebase wt takes up where an earlier look left
 // it: plan carries what wt saw before. A done list longer than the plan says
 // it was when wt handed over was moved by hand from the stop it was left at.
-func startAt(wtPath string, plan *ReplayPlan) *foldWatch {
+func startAt(wtPath string, plan *ReplayPlan) (*foldWatch, error) {
 	w := newFoldWatch(plan)
 	w.executed = slices.Clone(plan.Folded)
 	w.floor, w.parted = plan.Floor, slices.Clone(plan.Parted)
 	done, err := readSequencerList(wtPath, "done")
 	if err != nil {
-		return w
+		return w, listGone(err)
 	}
 	if n, last := rawDone(wtPath); n != plan.Seen || last != plan.SeenLast {
 		// The rebase is not where wt left it: a person moved it, and
 		// what they skipped or continued the list cannot show.
 		w.floor = max(w.floor, len(done))
 	}
-	w.look(wtPath)
-	return w
+	return w, w.look(wtPath)
 }
 
 func newFoldWatch(plan *ReplayPlan) *foldWatch {

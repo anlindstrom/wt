@@ -73,11 +73,6 @@ func (s ListUnion) Resolve(c Conflict) ([]byte, error) {
 	})
 }
 
-// collapse resolves one block of list lines and blank lines. See collapseNew.
-func (s ListUnion) collapse(path string, b Block) ([]string, error) {
-	return s.collapseNew(path, b, nil)
-}
-
 // collapseNew keeps trunk's lines as they are, blank lines included, and adds
 // each item the branch added to the end of the trunk list line its own line
 // shares the most items with (the first on a tie). A branch list line that

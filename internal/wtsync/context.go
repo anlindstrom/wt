@@ -532,10 +532,8 @@ func lineGaps(dir string, blobs blobCache, all []lineCommit, targetOf map[int]in
 		if !tainted {
 			conflicted[j] = i
 		}
-		if kept, err := cleanPart(dir, tree, cur, conflicts); err == nil {
-			folded[j] = kept
-		} else {
-			folded[j] = cur
+		if folded[j], err = cleanPart(dir, tree, cur, conflicts); err != nil {
+			return nil, err
 		}
 		// Everything that lacks its context behind the target and is found
 		// later is at risk: the files, the hunks and the commits that add
@@ -566,15 +564,13 @@ func lineGaps(dir string, blobs blobCache, all []lineCommit, targetOf map[int]in
 				// foldedHas is whether this hunk's context is in commit t's
 				// tree with its fixups folded in so far: what that commit
 				// comes to in the rebase, not the tree of the fixup that
-				// holds the context in the line. A tree that cannot be read
-				// has nothing.
-				foldedHas := func(t int) bool {
+				// holds the context in the line.
+				foldedHas := func(t int) (bool, error) {
 					tree, ok := folded[t]
 					if !ok {
 						tree = all[t].sha + "^{tree}"
 					}
-					has, err := blobs.has(tree, c.Path, h.before)
-					return err == nil && has
+					return blobs.has(tree, c.Path, h.before)
 				}
 				for k := j + 1; k < i; k++ {
 					later := all[k]
@@ -602,11 +598,15 @@ func lineGaps(dir string, blobs blobCache, all []lineCommit, targetOf map[int]in
 						// fixup's share of it cannot be told.
 						t, ok := targetOf[k]
 						laterFold := ok && t > j && cleanFold[k]
-						if laterFold && foldedHas(t) {
-							needs = t
-							break
-						}
 						if laterFold {
+							has, err := foldedHas(t)
+							if err != nil {
+								return nil, err
+							}
+							if has {
+								needs = t
+								break
+							}
 							// The context may be what that fold and the
 							// commits up to a later one come to together.
 							if !replayDone {
@@ -981,12 +981,8 @@ func stopGaps(dir string, blobs blobCache, all []lineCommit, j, i int, tree stri
 	var read []gapHunk
 	var whole laterFile
 	blob := func(rev string) (string, error) {
-		// An absent path is exit 1 under --quiet: absence, not an error.
-		out, code, err := gitEnvAllow(dir, nil, nil, 1, "rev-parse", "--verify", "--quiet", rev)
-		if err != nil || code != 0 {
-			return "", err
-		}
-		return out, nil
+		id, _, err := blobAt(dir, rev)
+		return id, err
 	}
 	for _, path := range conflicted {
 		hunks, err := fixupHunks(dir, all[i].sha, path)
@@ -1335,46 +1331,33 @@ func (h hunk) lines() string {
 
 // fixupHunks is the hunks of commit c's change to path against its parent.
 func fixupHunks(dir, c, path string) ([]hunk, error) {
-	out, err := gitEnv(dir, nil, nil, "--literal-pathspecs", "diff-tree", "-p", "--no-color", "--no-ext-diff", "--no-renames", "-U3",
-		"--src-prefix=a/", "--dst-prefix=b/", c+"^", c, "--", path)
+	d, err := diffContext(dir, c+"^", c, path, 3)
 	if err != nil {
 		return nil, err
 	}
-	return parseHunks(out), nil
+	hunks := make([]hunk, len(d.hunks))
+	for i, h := range d.hunks {
+		hunks[i] = hunkOf(h)
+	}
+	return hunks, nil
 }
 
-// parseHunks reads the hunks of a one-file unified diff.
-func parseHunks(diff string) []hunk {
-	var hunks []hunk
-	var h *hunk
-	newLine := 0
-	flush := func() {
-		if h != nil {
-			hunks = append(hunks, *h)
-		}
-		h = nil
-	}
-	for _, l := range strings.Split(diff, "\n") {
-		if strings.HasPrefix(l, "@@ ") {
-			flush()
-			newLine = hunkNewStart(l)
-			h = &hunk{}
-			continue
-		}
-		if h == nil || l == "" {
-			continue
-		}
+// hunkOf is d as the fixup analysis reads it.
+func hunkOf(d diffHunk) hunk {
+	var h hunk
+	newLine := d.newStart
+	for _, l := range d.body {
 		switch l[0] {
 		case ' ':
-			h.before, h.removed = append(h.before, l[1:]), append(h.removed, false)
+			h.before, h.removed = append(h.before, hunkText(l)), append(h.removed, false)
 			newLine++
 		case '-':
-			h.before, h.removed = append(h.before, l[1:]), append(h.removed, true)
+			h.before, h.removed = append(h.before, hunkText(l)), append(h.removed, true)
 			if h.first == 0 {
 				h.first, h.end = newLine, newLine
 			}
 		case '+':
-			h.added = append(h.added, l[1:])
+			h.added = append(h.added, hunkText(l))
 			if h.first == 0 {
 				h.first = newLine
 			}
@@ -1382,25 +1365,8 @@ func parseHunks(diff string) []hunk {
 			newLine++
 		}
 	}
-	flush()
-	for i := range hunks {
-		if hunks[i].first == 0 {
-			hunks[i].first = 1
-		}
-	}
-	return hunks
-}
-
-// hunkNewStart is the first line of the new side a hunk header names.
-func hunkNewStart(header string) int {
-	_, rest, _ := strings.Cut(header, "+")
-	n, _, _ := strings.Cut(rest, ",")
-	n, _, _ = strings.Cut(n, " ")
-	v, err := strconv.Atoi(n)
-	if err != nil {
-		return 0
-	}
-	return v
+	h.first = max(h.first, 1)
+	return h
 }
 
 // blobCache reads files of trees once each.
@@ -1422,9 +1388,50 @@ func (b blobCache) file(tree, path string) (*string, error) {
 	var s *string
 	if code == 0 {
 		s = &out
+	} else if err := b.absent(tree, path); err != nil {
+		return nil, err
 	}
 	b.got[key] = s
 	return s, nil
+}
+
+// absent is nil when tree has no file at path: no entry there, or a
+// submodule's, which names a commit of another repository. Any other entry
+// is a file cat-file could not print.
+func (b blobCache) absent(tree, path string) error {
+	mode, err := entryMode(b.dir, tree, path)
+	if err != nil || mode == "" || mode == gitlink {
+		return err
+	}
+	return fmt.Errorf("%s:%s could not be read", tree, path)
+}
+
+// entryMode is the mode of the entry rev has at path, "" when it has none
+// or rev is not there. A git that fails is an error, never an absence.
+func entryMode(dir, rev, path string) (string, error) {
+	out, lerr := gitEnv(dir, nil, nil, "ls-tree", "--full-tree", rev, "--", path)
+	if lerr != nil {
+		// ls-tree fails alike for a rev that is not there and a tree it
+		// cannot read.
+		if _, there, err := blobAt(dir, rev+"^{object}"); err != nil || !there {
+			return "", err
+		}
+		return "", lerr
+	}
+	mode, _, _ := strings.Cut(out, " ")
+	return mode, nil
+}
+
+// blobAt is the id of what rev names (a path in a commit or a tree, an
+// entry of the index); ok is false when nothing is there. A git that fails
+// is an error, never an absence.
+func blobAt(dir, rev string) (id string, ok bool, err error) {
+	// An absent path is exit 1 under --quiet.
+	out, code, err := gitEnvAllow(dir, nil, nil, 1, "rev-parse", "--verify", "--quiet", rev)
+	if err != nil || code != 0 {
+		return "", false, err
+	}
+	return out, true, nil
 }
 
 // has is whether path in tree holds lines, one after the other.
@@ -1720,12 +1727,8 @@ func DroppedGaps(wtPath, fixup string, drops []HunkDrop, gaps []ContextGap) ([]C
 // back only when its own change writes that blob.
 func binaryDrop(wtPath, fixup, oldTip, p, at string, later []string, names map[string][]string, rp string) (*HunkDrop, string, error) {
 	blob := func(rev string) (string, error) {
-		// An absent path is exit 1 under --quiet: absence, not an error.
-		out, code, err := gitEnvAllow(wtPath, nil, nil, 1, "rev-parse", "--verify", "--quiet", rev)
-		if err != nil || code != 0 {
-			return "", err
-		}
-		return out, nil
+		id, _, err := blobAt(wtPath, rev)
+		return id, err
 	}
 	mine, err := blob(fixup + ":" + p)
 	if err != nil {
@@ -1845,22 +1848,18 @@ func namesAhead(dir string, later []string, p string) (map[string][]string, erro
 // line it removes, renames followed, so a moved file's lines count as
 // neither.
 func commitChanges(dir, c string, paths ...string) (adds, removes []string, err error) {
-	out, err := gitEnv(dir, nil, nil, append([]string{"--literal-pathspecs", "diff-tree", "-p", "--no-color", "--no-ext-diff", "-M", "-U0",
-		"--src-prefix=a/", "--dst-prefix=b/", c + "^", c, "--"}, paths...)...)
+	d, err := readPatch(dir, 0, append([]string{"-M", c + "^", c, "--"}, paths...)...)
 	if err != nil {
 		return nil, nil, err
 	}
-	body := false
-	for _, l := range strings.Split(out, "\n") {
-		switch {
-		case strings.HasPrefix(l, "diff --git "):
-			body = false
-		case strings.HasPrefix(l, "@@ "):
-			body = true
-		case body && strings.HasPrefix(l, "+"):
-			adds = append(adds, l[1:])
-		case body && strings.HasPrefix(l, "-"):
-			removes = append(removes, l[1:])
+	for _, h := range d.hunks {
+		for _, l := range h.body {
+			switch l[0] {
+			case '+':
+				adds = append(adds, hunkText(l))
+			case '-':
+				removes = append(removes, hunkText(l))
+			}
 		}
 	}
 	return adds, removes, nil
@@ -1914,33 +1913,23 @@ func DropsLine(drops []HunkDrop, fixup, subject string) string {
 // fixupHunkAdds is each run of lines commit c's change to path adds,
 // in order.
 func fixupHunkAdds(dir, c, path string) ([][]string, error) {
-	out, err := gitEnv(dir, nil, nil, "--literal-pathspecs", "diff-tree", "-p", "--no-color", "--no-ext-diff", "--no-renames", "-U0",
-		"--src-prefix=a/", "--dst-prefix=b/", "--root", c, "--", path)
+	// Without context a hunk is one change: its added lines are one run.
+	d, err := readPatch(dir, 0, "--no-renames", "--root", c, "--", path)
 	if err != nil {
 		return nil, err
 	}
 	var runs [][]string
-	var run []string
-	end := func() {
+	for _, h := range d.hunks {
+		var run []string
+		for _, l := range h.body {
+			if l[0] == '+' {
+				run = append(run, hunkText(l))
+			}
+		}
 		if len(run) > 0 {
 			runs = append(runs, run)
 		}
-		run = nil
 	}
-	body := false
-	for _, l := range strings.Split(out, "\n") {
-		switch {
-		case strings.HasPrefix(l, "@@ "):
-			end()
-			body = true
-		case !body:
-		case strings.HasPrefix(l, "+"):
-			run = append(run, l[1:])
-		default:
-			end()
-		}
-	}
-	end()
 	return runs, nil
 }
 
@@ -1967,9 +1956,10 @@ func todoCommits(wtPath string) ([]string, error) {
 				id = f[2]
 			}
 			sha, err := gitEnv(wtPath, nil, nil, "rev-parse", "--verify", "--quiet", id+"^{commit}")
-			if err == nil && sha != "" {
-				out = append(out, sha)
+			if err != nil {
+				return nil, fmt.Errorf("the rebase's list names %s, which is no commit here: %w", id, err)
 			}
+			out = append(out, sha)
 		}
 	}
 	return out, nil

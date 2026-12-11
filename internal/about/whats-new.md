@@ -113,6 +113,19 @@ A plain `wt sync rebase`, `wt up` or resume pushed the branch by name, so a comm
 question waited went out unchecked. It now pushes the commit its finish left, and refuses with "moved since
 the rebase" when the branch is no longer there, printing the push to run by hand.
 
+## 2026-12-10 20:35 — a sync run stops where it could not read or write its own state
+
+A fold whose recheck cannot put HEAD back at the folded tip now fails there, naming the tip, instead of
+going on from the commit the last check ran at. A resume that finds no note of where a layer above the
+first starts stops with that, instead of folding as if the layer were every commit replayed so far. With
+an owed record that cannot be read, `wt sync steps` and the needs asked before a run count every per-layer
+step, as the run itself runs every one. A run, a look or a resume that cannot read git's rebase list, a
+commit's tree or part of a fixup's fold says so and stops, where it used to go on as if the list were
+empty or the file absent. A union strategy keeps a line that looks like a conflict marker, such as a
+heading underlined with seven `=`, on the side it is on. The fixup analysis reads a commit's change the
+same whatever your git diff settings are: under `diff.suppressBlankEmpty` it looked for a fixup's
+context a line off.
+
 ## 2026-12-10 20:30 — wt up --expect holds without --json
 
 Without `--json`, `wt up --expect <token>` took the token and ignored it. It now refuses a run whose plan is

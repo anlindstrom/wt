@@ -135,18 +135,14 @@ func checksDue(wtPath string, cfg *Config, t Target, branch string) ([]Commit, [
 	if cfg == nil || len(cfg.EachCommit) == 0 {
 		return nil, nil, nil
 	}
-	commits, err := t.commits(wtPath, branch, "--right-only", "--no-merges")
+	commits, err := t.replayed(wtPath, branch, cfg, "--right-only", "--no-merges")
 	if err != nil {
 		return nil, nil, err
 	}
-	lift := cfg.liftPatterns()
 	ran := make([]bool, len(cfg.EachCommit))
 	var out []Commit
 	for i := len(commits) - 1; i >= 0; i-- {
 		c := commits[i]
-		if c.OnTrunk && !touchesAny(lift, c.Paths) {
-			continue
-		}
 		checked := false
 		for j, s := range cfg.EachCommit {
 			if len(s.Paths) == 0 || touchesAny(s.Paths, c.Paths) {
@@ -210,17 +206,13 @@ func (d *driver) planCalls() error {
 	if atTips(d.req.EachCommit) && d.req.Edit != nil {
 		return errors.New("--each-commit=tips cannot be combined with --edit: the checks of an edit run sit at the commits above the edit")
 	}
-	commits, err := d.req.target().commits(d.req.Path, d.req.Branch, "--right-only", "--no-merges")
+	commits, err := d.req.target().replayed(d.req.Path, d.req.Branch, cfg, "--right-only", "--no-merges")
 	if err != nil {
 		return err
 	}
-	lift := cfg.liftPatterns()
 	d.callSteps = map[string][]int{}
 	for i := len(commits) - 1; i >= 0; i-- {
 		c := commits[i]
-		if c.OnTrunk && !touchesAny(lift, c.Paths) {
-			continue
-		}
 		var called []int
 		for j, s := range cfg.EachCommit {
 			if len(s.Paths) == 0 || touchesAny(s.Paths, c.Paths) {
@@ -436,17 +428,17 @@ func listCommands(data []byte) [][]string {
 
 // layerEndsNext says the next command of the list is a layer's marker, or
 // there is none: the place a layer's end break sits before.
-func layerEndsNext(dir string) bool {
+func layerEndsNext(dir string) (bool, error) {
 	next, err := readList(dir, "git-rebase-todo")
-	if err != nil {
-		return true
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
 	}
 	for _, line := range strings.Split(string(next), "\n") {
 		if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") && !isForkMark(f) {
-			return f[0] == "update-ref"
+			return f[0] == "update-ref", nil
 		}
 	}
-	return true
+	return true, nil
 }
 
 // layerSegment is the commands of done, backwards from the end, that make
@@ -508,8 +500,11 @@ func (d *driver) tipAt() (sha string, edited bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	if len(cmds) < 2 || cmds[len(cmds)-1][0] != "break" || !layerEndsNext(dir) {
+	if len(cmds) < 2 || cmds[len(cmds)-1][0] != "break" {
 		return "", false, nil
+	}
+	if ends, err := layerEndsNext(dir); err != nil || !ends {
+		return "", false, err
 	}
 	ids, pick, edit := layerSegment(cmds)
 	d.layerIDs, d.layerEdit = ids, edit
@@ -615,8 +610,10 @@ func (d *driver) tipCarry() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if n := len(cmds); n > 0 && cmds[n-1][0] == "break" && layerEndsNext(dir) {
-		return false, nil
+	if n := len(cmds); n > 0 && cmds[n-1][0] == "break" {
+		if ends, err := layerEndsNext(dir); err != nil || ends {
+			return false, err
+		}
 	}
 	ids, _, _ := layerSegment(cmds)
 	return len(d.calledFor(ids)) > 0, nil
@@ -702,24 +699,18 @@ func (d *driver) pickCommitted(sha, head string, edited bool) (bool, error) {
 // dueAt is which each_commit declarations are due at HEAD, the check stop
 // for sha.
 func (d *driver) dueAt(sha string, forced bool) ([]int, error) {
-	paths, err := d.git("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root", "HEAD")
+	changed, err := pathsOfCommit(d.req.Path, "HEAD")
 	if err != nil {
 		return nil, err
 	}
 	if forced {
 		// A resume after a person's fix: HEAD may be a commit they added on
 		// top of the one that failed, so the checks of that one run too.
-		own, err := d.git("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "--root", sha)
+		own, err := pathsOfCommit(d.req.Path, sha)
 		if err != nil {
 			return nil, err
 		}
-		paths += "\x00" + own
-	}
-	var changed []string
-	for _, p := range strings.Split(paths, "\x00") {
-		if p != "" {
-			changed = append(changed, p)
-		}
+		changed = append(changed, own...)
 	}
 	// decls is which each_commit declarations are due.
 	decls := d.cfg.calledBy(changed)
@@ -809,7 +800,11 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 	for j, s := range run {
 		// Judged now, not before the first step ran: an earlier step may
 		// have generated the executable this one runs.
-		if why := d.scriptMissing(s.Run, head); why != "" {
+		why, err := d.scriptMissing(s.Run, head)
+		if err != nil {
+			return nil, err
+		}
+		if why != "" {
 			d.uncheck(s.Run, why)
 			d.lookOwed(visit, at[j], why)
 			if err := note(at[j], CheckOwed, why); err != nil {
@@ -888,23 +883,30 @@ func (d *driver) unavailable(needs []string) string {
 // does not have either is a declaration error. A file the worktree has is
 // there, tracked or not. "" when the command does not
 // start with a repository path, or the script is there.
-func (d *driver) scriptMissing(run, head string) string {
+func (d *driver) scriptMissing(run, head string) (string, error) {
 	script := repoScript(run)
-	if script == "" || gitHas(d.req.Path, head, script) {
-		return ""
+	if script == "" {
+		return "", nil
+	}
+	if has, err := gitHas(d.req.Path, head, script); err != nil || has {
+		return "", err
 	}
 	// A tool the worktree has but git does not track (.venv/bin/pytest,
 	// node_modules/.bin/tsc) is there.
 	if _, err := os.Stat(filepath.Join(d.req.Path, script)); err == nil {
-		return ""
+		return "", nil
 	}
 	trunk := cmp.Or(d.req.Trunk, d.req.Onto)
-	if gitHas(d.req.Path, trunk, script) {
+	onTrunk, err := gitHas(d.req.Path, trunk, script)
+	if err != nil {
+		return "", err
+	}
+	if onTrunk {
 		why := fmt.Sprintf("%s is not in the tree at %s: the commit predates it", script, git.ShortID(head, 7))
 		if d.log != nil {
 			fmt.Fprintf(d.log, "  ⏭ %s not checked at %s: %s\n", run, git.ShortID(head, 7), why)
 		}
-		return why
+		return why, nil
 	}
 	why := fmt.Sprintf("%s is in neither the tree nor trunk: the declaration names a script that is not there", script)
 	if d.log != nil && !d.declared[run] {
@@ -914,7 +916,7 @@ func (d *driver) scriptMissing(run, head string) string {
 		d.declared[run] = true
 		fmt.Fprintf(d.log, "  ✗ declaration: %s: %s\n", run, why)
 	}
-	return why
+	return why, nil
 }
 
 // repoScript is the repository path a step's command starts with, "" when
@@ -936,10 +938,11 @@ func repoScript(run string) string {
 	return path.Clean(first)
 }
 
-// gitHas is whether rev has a file at p.
-func gitHas(dir, rev, p string) bool {
-	_, err := gitEnv(dir, nil, nil, "cat-file", "-e", rev+":"+p)
-	return err == nil
+// gitHas is whether rev has a file at p. A rev that is not there has none,
+// and a submodule's entry is none; a git that fails is an error.
+func gitHas(dir, rev, p string) (bool, error) {
+	mode, err := entryMode(dir, rev, p)
+	return mode != "" && mode != gitlink, err
 }
 
 // uncheck records a check the run did not run, once per step.

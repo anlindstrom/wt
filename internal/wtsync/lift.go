@@ -525,6 +525,12 @@ type commitPaths struct {
 	OnTrunk bool
 }
 
+// carried is whether a rebase leaves c out before it applies it: trunk
+// already carries its patch, and no lifting rule (lift) claims a file it
+// changes. One a rule claims is kept in the list, so that a bump both sides
+// made is replayed and lifted rather than dropped unseen.
+func (c commitPaths) carried(lift []string) bool { return c.OnTrunk && !touchesAny(lift, c.Paths) }
+
 // logWithPaths lists commits with their subjects, cherry marks and changed
 // paths, one git for the whole range; args select and order them as `git
 // log` would. The mark is only meaningful for a symmetric range.

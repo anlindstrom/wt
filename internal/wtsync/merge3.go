@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/anlindstrom/wt/internal/git"
@@ -26,12 +27,35 @@ type Segment struct {
 	Block *Block
 }
 
-const (
-	markBranch = "<<<<<<< branch"
-	markBase   = "||||||| base"
-	markMid    = "======="
-	markTrunk  = ">>>>>>> trunk"
-)
+// markers is the four lines that delimit a conflict block's sides.
+type markers struct{ branch, base, mid, trunk string }
+
+// markersOf is the markers git writes at size, with Merge3's labels.
+func markersOf(size int) markers {
+	run := func(c string) string { return strings.Repeat(c, size) }
+	return markers{branch: run("<") + " branch", base: run("|") + " base", mid: run("="), trunk: run(">") + " trunk"}
+}
+
+// markerSize is how long Merge3 asks git to make its conflict markers: git's
+// own seven, or one more than the longest run of one marker character that
+// starts a line of a blob. No line of the file then reads as a marker: a
+// heading underlined with seven "=" inside a block is a line of its side.
+func markerSize(blobs ...[]byte) int {
+	size := 7
+	for _, blob := range blobs {
+		for _, line := range bytes.Split(blob, []byte("\n")) {
+			if len(line) == 0 || !strings.ContainsRune("<|=>", rune(line[0])) {
+				continue
+			}
+			run := 1
+			for run < len(line) && line[run] == line[0] {
+				run++
+			}
+			size = max(size, run+1)
+		}
+	}
+	return size
+}
 
 // Merge3 merges the three blobs with git's own three-way merge and splits the
 // result into text and conflict blocks. git decides what conflicts; this
@@ -52,7 +76,8 @@ func Merge3(c Conflict) ([]Segment, error) {
 	// on a binary blob it exits outside that range with a specific message.
 	// runGit gives it the deadline every git here has. A deadline that fires
 	// carries no exit status, so it is reported, never read as a count.
-	out, err := runGit(dir, nil, nil, "merge-file", "-p", "--diff3",
+	size := markerSize(c.Branch, c.Base, c.Trunk)
+	out, err := runGit(dir, nil, nil, "merge-file", "-p", "--diff3", "--marker-size="+strconv.Itoa(size),
 		"-L", "branch", "-L", "base", "-L", "trunk",
 		filepath.Join(dir, "branch"), filepath.Join(dir, "base"), filepath.Join(dir, "trunk"))
 	if err != nil {
@@ -64,7 +89,7 @@ func Merge3(c Conflict) ([]Segment, error) {
 			return nil, err
 		}
 	}
-	segs, err := split(string(out))
+	segs, err := split(string(out), markersOf(size))
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +106,7 @@ func Merge3(c Conflict) ([]Segment, error) {
 
 // split walks merge-file's output. A line that is not inside a block is
 // text; the four markers delimit the branch, base and trunk sides.
-func split(out string) ([]Segment, error) {
+func split(out string, mark markers) ([]Segment, error) {
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if out == "" {
 		lines = nil
@@ -98,14 +123,14 @@ func split(out string) ([]Segment, error) {
 	}
 	for _, l := range lines {
 		switch {
-		case blk == nil && l == markBranch:
+		case blk == nil && l == mark.branch:
 			flushText()
 			blk, side = &Block{}, "branch"
-		case blk != nil && l == markBase:
+		case blk != nil && l == mark.base:
 			side = "base"
-		case blk != nil && l == markMid:
+		case blk != nil && l == mark.mid:
 			side = "trunk"
-		case blk != nil && l == markTrunk:
+		case blk != nil && l == mark.trunk:
 			segs = append(segs, Segment{Block: blk})
 			blk, side = nil, ""
 		case blk != nil:

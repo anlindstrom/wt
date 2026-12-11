@@ -4,8 +4,8 @@ import "fmt"
 
 // Resolution is what a strategy answered for one conflict: the outcome as
 // triage reports it, and the bytes to write when it resolved. InPlace means
-// the strategy already wrote and staged the file itself (a script's
-// --resolve, Task 4), so there is nothing to Apply.
+// the strategy resolved in the worktree (inWorktree): it wrote and staged the
+// file itself, so there are no bytes to write.
 type Resolution struct {
 	Outcome FileOutcome
 	Content []byte

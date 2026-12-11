@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/git"
 )
 
@@ -407,7 +408,7 @@ func noteAmended(wtPath, head string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, []byte(head+"\n"), 0o644); err != nil {
+	if err := atomicfile.WriteDurable(path, []byte(head+"\n")); err != nil {
 		return err
 	}
 	// The handover too: git removes the sequencer's directory when the

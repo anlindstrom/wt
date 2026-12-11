@@ -111,18 +111,11 @@ func SimulateRebaseTo(mainRoot string, t Target, branch string, cfg *Config, pro
 	// commit come back with the list: a stop needs the subject, the lift
 	// needs the paths, and asking at each stop is one more git process per
 	// stop.
-	all, err := t.commits(mainRoot, branch, "--reverse", "--topo-order", "--right-only", "--no-merges")
+	commits, err := t.replayed(mainRoot, branch, cfg, "--reverse", "--topo-order", "--right-only", "--no-merges")
 	if err != nil {
 		return rep, err
 	}
 	lifting := cfg.liftPatterns()
-	var commits []commitPaths
-	for _, c := range all {
-		if c.OnTrunk && !touchesAny(lifting, c.Paths) {
-			continue
-		}
-		commits = append(commits, c)
-	}
 	rep.Commits = len(commits)
 	if rep.Reworked, err = reworkedOnTrunk(mainRoot, t, branch, commits); err != nil {
 		return rep, err

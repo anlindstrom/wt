@@ -84,7 +84,7 @@ func TestListUnionRefusesWhenTheLineRegexMatchesMidLine(t *testing.T) {
 		Branch: []string{"xx include 'a'"},
 		Trunk:  []string{"include 'b'"},
 	}
-	_, err := s.collapse("f.txt", b)
+	_, err := s.collapseNew("f.txt", b, nil)
 	if !IsRefusal(err) || !strings.Contains(err.Error(), "match at the start") {
 		t.Errorf("err = %v", err)
 	}

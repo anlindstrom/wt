@@ -1012,7 +1012,9 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 		plan.Folded, plan.Checks = slices.Clone(rp.Folded), slices.Clone(rp.Checks)
 		d.res.Replay = &plan
 		if busy {
-			d.watch = startAt(req.Path, &plan)
+			if d.watch, err = startAt(req.Path, &plan); err != nil {
+				return d.res, err
+			}
 		} else {
 			d.watch = newFoldWatch(&plan)
 			d.watch.executed, d.watch.parted = slices.Clone(rp.Folded), slices.Clone(rp.Parted)
@@ -1612,7 +1614,9 @@ func (d *driver) drive(err error) (Result, error) {
 		if perr != nil {
 			return d.fail(perr)
 		}
-		d.seeFolds()
+		if err := d.seeFolds(); err != nil {
+			return d.fail(err)
+		}
 		// The guard below compares one stop with the one before it, which an
 		// alternating unmerged set would walk straight past; this cap bounds
 		// the loop whatever the sequencer does. Three stops per commit (a
@@ -2147,13 +2151,15 @@ func (r Request) timings() *Timings {
 
 // seeFolds takes the folds the sequencer has run into the plan the result
 // carries, which a stop records for the resume to go on from.
-func (d *driver) seeFolds() {
+func (d *driver) seeFolds() error {
 	if d.watch == nil || d.res.Replay == nil {
-		return
+		return nil
 	}
 	before, was := len(d.watch.executed), *d.res.Replay
 	if busy, err := RebaseInProgress(d.req.Path); err == nil && busy {
-		d.watch.look(d.req.Path)
+		if err := d.watch.look(d.req.Path); err != nil {
+			return err
+		}
 	}
 	d.watch.record(d.res.Replay)
 	if len(d.watch.executed) != before || len(d.res.Replay.Parted) != len(was.Parted) || d.res.Replay.Seen != was.Seen || d.res.Replay.SeenLast != was.SeenLast || d.res.Replay.Floor != was.Floor {
@@ -2161,6 +2167,7 @@ func (d *driver) seeFolds() {
 		// point leaves the record with them.
 		d.noteUnsaved(d.saveFolds())
 	}
+	return nil
 }
 
 // noteUnsaved says, once, that the folds this resume saw could not be kept

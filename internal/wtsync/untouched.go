@@ -149,7 +149,11 @@ func (d *driver) skipUnchanged(sha string) (bool, error) {
 	}
 	passed := passedUncounted
 	for _, s := range d.cfg.declared(decls) {
-		if scriptAbsent(d.req.Path, head, s.Run) {
+		absent, err := scriptAbsent(d.req.Path, head, s.Run)
+		if err != nil {
+			return false, err
+		}
+		if absent {
 			continue
 		}
 		switch NeedsKnown(s.Needs, d.req.Answered, slices.Collect(maps.Keys(d.req.Unavailable))) {

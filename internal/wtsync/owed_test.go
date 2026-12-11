@@ -1,6 +1,7 @@
 package wtsync
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -75,5 +76,38 @@ func TestMayCommitOwedNamesTheLayersAStepCanMove(t *testing.T) {
 	gittest.WriteFile(t, path, "{")
 	if !MayCommitOwed(dir, commits, "tmp/fold")("f5") {
 		t.Error("an unreadable record is taken as owing nothing")
+	}
+}
+
+// A record that cannot be read is not known to be empty. The run then runs
+// every per-layer step, so every one is due: its needs are probed before the
+// run and wt sync steps lists it.
+func TestWithOwedCountsEveryLayerStepWhenTheRecordCannotBeRead(t *testing.T) {
+	t.Parallel()
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := gittest.NewRepo(t, parent, "repo")
+	cfg, err := Parse([]byte("defer:\n  - run: ./gen.sh\n    paths: [gen/**]\n    each: layer\n  - run: ./after.sh\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := (Due{}).WithOwed(dir, cfg, "tmp/fold"); len(got.Deferred) != 0 {
+		t.Fatalf("with no record: %+v", got.Deferred)
+	}
+	if err := WriteOwed(dir, &Owed{Branch: "tmp/fold", Epoch: 7, Steps: []OwedStep{{Step: "./other.sh", Layer: "f3"}}}); err != nil {
+		t.Fatal(err)
+	}
+	path, err := owedPath(dir, "tmp/fold")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := (Due{}).WithOwed(dir, cfg, "tmp/fold")
+	if len(got.Deferred) != 1 || got.Deferred[0].Run != "./gen.sh" {
+		t.Fatalf("with a record that cannot be read: %+v, want the per-layer step ./gen.sh", got.Deferred)
 	}
 }

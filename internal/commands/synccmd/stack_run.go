@@ -171,6 +171,10 @@ func (r *RunPlan) readLocked(b string) lockedLine {
 
 var rereadOwn = (*wtsync.Own).Reread
 
+// rebase is the rebase a run makes: the package's tests hold each one to
+// what wtsync.RewriteDue said of its request.
+var rebase = wtsync.Rebase
+
 // changedSinceRead is why the line's layers, its side branches or its own
 // remote are no longer what the run read; "" when they are.
 func (r *RunPlan) changedSinceRead(b string, now lockedLine) string {

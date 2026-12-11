@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/git"
 )
 
@@ -148,8 +150,8 @@ func layerNumber(ref, prefix string) (int, bool) {
 	return n, err == nil && n > 0
 }
 
-// layerStartPath is where the run notes the commit the next layer starts
-// from, in the sequencer's own directory, for a resume.
+// layerStartPath is where the run notes the commit each layer above the
+// first starts from, in the sequencer's own directory, for a resume.
 func layerStartPath(wtPath string) (string, error) {
 	dir, err := rebaseDir(wtPath)
 	if err != nil {
@@ -158,27 +160,63 @@ func layerStartPath(wtPath string) (string, error) {
 	return filepath.Join(dir, "wt-sync-layer-start"), nil
 }
 
-// layerStart is the commit layer n's replayed commits start after: where
-// the layer below ended, as its stop left it, or what the rebase is onto.
-func (d *driver) layerStart(n int) (string, error) {
-	path, err := layerStartPath(d.req.Path)
+// layerStarts is the note: the commit each layer noted so far starts after.
+func layerStarts(wtPath string) (map[int]string, error) {
+	path, err := layerStartPath(wtPath)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if b, err := os.ReadFile(path); err == nil {
-		if at, sha, ok := strings.Cut(strings.TrimSpace(string(b)), " "); ok && at == strconv.Itoa(n) {
-			return sha, nil
+	b, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	starts := map[int]string{}
+	for _, line := range strings.Split(string(b), "\n") {
+		at, sha, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if n, err := strconv.Atoi(at); ok && err == nil {
+			starts[n] = sha
 		}
 	}
-	return d.git("rev-parse", "--verify", d.req.Onto+"^{commit}")
+	return starts, nil
 }
 
+// layerStart is the commit layer n's replayed commits start after: what the
+// rebase is onto for the first layer, and for one above it where the layer
+// below ended, as its stop noted it. A layer above the first with no note
+// is an error: read as "onto", its commits would be every commit replayed
+// so far.
+func (d *driver) layerStart(n int) (string, error) {
+	if n <= 1 {
+		return d.git("rev-parse", "--verify", d.req.Onto+"^{commit}")
+	}
+	starts, err := layerStarts(d.req.Path)
+	if err != nil {
+		return "", fmt.Errorf("where layer %d starts could not be read: %w", n, err)
+	}
+	sha, ok := starts[n]
+	if !ok {
+		return "", fmt.Errorf("where layer %d starts was not noted: the end of layer %d did not run in this rebase", n, n-1)
+	}
+	return sha, nil
+}
+
+// noteLayerStart adds layer n's start to the note, keeping the layers
+// below: a layer end run again after an interrupt reads its own.
 func (d *driver) noteLayerStart(n int, sha string) error {
 	path, err := layerStartPath(d.req.Path)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(strconv.Itoa(n)+" "+sha+"\n"), 0o644)
+	starts, err := layerStarts(d.req.Path)
+	if err != nil {
+		return err
+	}
+	starts[n] = sha
+	var note strings.Builder
+	for _, at := range slices.Sorted(maps.Keys(starts)) {
+		fmt.Fprintf(&note, "%d %s\n", at, starts[at])
+	}
+	return atomicfile.WriteDurable(path, []byte(note.String()))
 }
 
 // atLayerEnd runs the per-layer steps at the end of layer n, HEAD that
@@ -622,7 +660,7 @@ func (d *driver) foldInto(r *LayerStep, run, files []string, head string) error 
 		if err != nil {
 			return err
 		}
-		sha, err := recommit(d.req.Path, c, tree, parent)
+		sha, err := recommit(d.req.Path, c, tree, parent, true)
 		if err != nil {
 			return err
 		}
@@ -724,9 +762,10 @@ func (d *driver) foldInto(r *LayerStep, run, files []string, head string) error 
 	return nil
 }
 
-// recommit commits tree on parent with c's message, author and committer,
-// dates included.
-func recommit(dir, c, tree, parent string) (string, error) {
+// recommit commits tree on parent with c's message, author and author date.
+// keepCommitter keeps c's committer and its date too; without it the
+// committer is whoever runs it, as in a rebase.
+func recommit(dir, c, tree, parent string, keepCommitter bool) (string, error) {
 	raw, err := gitEnv(dir, nil, nil, "cat-file", "commit", c)
 	if err != nil {
 		return "", err
@@ -740,8 +779,10 @@ func recommit(dir, c, tree, parent string) (string, error) {
 	if len(f) != 6 {
 		return "", fmt.Errorf("the author of %s could not be read", git.ShortID(c, 7))
 	}
-	env := []string{"GIT_AUTHOR_NAME=" + f[0], "GIT_AUTHOR_EMAIL=" + f[1], "GIT_AUTHOR_DATE=" + f[2],
-		"GIT_COMMITTER_NAME=" + f[3], "GIT_COMMITTER_EMAIL=" + f[4], "GIT_COMMITTER_DATE=" + f[5]}
+	env := []string{"GIT_AUTHOR_NAME=" + f[0], "GIT_AUTHOR_EMAIL=" + f[1], "GIT_AUTHOR_DATE=" + f[2]}
+	if keepCommitter {
+		env = append(env, "GIT_COMMITTER_NAME="+f[3], "GIT_COMMITTER_EMAIL="+f[4], "GIT_COMMITTER_DATE="+f[5])
+	}
 	return gitEnv(dir, env, strings.NewReader(message+"\n"), "commit-tree", "--no-gpg-sign", tree, "-p", parent, "-F", "-")
 }
 
@@ -766,7 +807,11 @@ func (d *driver) recheckFold(rewritten, files []string, own map[string][]int) (r
 		rewritten = d.targetsOf(rewritten)
 	}
 	tip := rewritten[len(rewritten)-1]
-	defer func() { _, _ = d.git("reset", "-q", "--hard", tip) }()
+	defer func() {
+		if _, rerr := d.git("reset", "-q", "--hard", tip); rerr != nil {
+			ran, failed, err = nil, nil, errors.Join(err, fmt.Errorf("HEAD was not put back at the folded tip %s: %w", git.ShortID(tip, 7), rerr))
+		}
+	}()
 	for _, c := range rewritten {
 		decls := slices.Concat(changed, own[c])
 		slices.Sort(decls)
@@ -792,7 +837,10 @@ func (d *driver) recheckFold(rewritten, files []string, own map[string][]int) (r
 			why := d.unavailable(s.Needs)
 			if why == "" {
 				// A commit that predates the script owes the check.
-				if why = d.scriptMissing(s.Run, c); why != "" {
+				if why, err = d.scriptMissing(s.Run, c); err != nil {
+					return nil, nil, err
+				}
+				if why != "" {
 					d.uncheck(s.Run, why)
 				}
 			}

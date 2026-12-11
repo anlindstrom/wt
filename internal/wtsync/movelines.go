@@ -51,7 +51,8 @@ type diffHunk struct {
 	atEnd bool
 }
 
-// fileDiff is git's patch of one path.
+// fileDiff is git's patch of one path. Read for several paths at once
+// (readPatch) it holds the hunks of every one, in git's order.
 type fileDiff struct {
 	// head is the lines before the first hunk, each with its newline.
 	head                    []string
@@ -72,16 +73,27 @@ func diffOfPath(dir, from, to, path string) (fileDiff, error) {
 
 // diffContext is diffOfPath with context lines around each change.
 func diffContext(dir, from, to, path string, context int) (fileDiff, error) {
+	return readPatch(dir, context, "--no-renames", from, to, "--", path)
+}
+
+// readPatch is the patch git diff-tree prints for args (how renames are read,
+// what to compare, "--" and the paths), with context lines around each change
+// and every setting a person's config could change it by pinned: each reader
+// of a patch here reads this one.
+func readPatch(dir string, context int, args ...string) (fileDiff, error) {
 	// A patch may read a file of the worktree in place of a blob the index has
 	// for it, which a filesystem monitor can call unchanged when it is not.
-	out, err := runGit(dir, nil, nil, "-c", noMonitor, "-c", "diff.suppressBlankEmpty=false", "--literal-pathspecs", "diff-tree", "-p", "--binary", "--full-index", "--no-renames", "--no-color",
-		"--no-ext-diff", "--no-textconv", "-U"+strconv.Itoa(context), "--inter-hunk-context=0", "--diff-algorithm=myers", "--indent-heuristic", "--src-prefix=a/", "--dst-prefix=b/",
-		from, to, "--", path)
+	out, err := runGit(dir, nil, nil, append([]string{"-c", noMonitor, "-c", "diff.suppressBlankEmpty=false", "--literal-pathspecs", "diff-tree", "-p", "--binary", "--full-index", "--no-color",
+		"--no-ext-diff", "--no-textconv", "-U" + strconv.Itoa(context), "--inter-hunk-context=0", "--diff-algorithm=myers", "--indent-heuristic", "--src-prefix=a/", "--dst-prefix=b/"},
+		args...)...)
 	if err != nil {
 		return fileDiff{}, err
 	}
 	return parseFileDiff(string(out))
 }
+
+// hunkText is a line of a hunk's body without its mark and its newline.
+func hunkText(l string) string { return strings.TrimSuffix(l[1:], "\n") }
 
 func parseFileDiff(out string) (fileDiff, error) {
 	var d fileDiff
