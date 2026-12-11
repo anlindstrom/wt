@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-10 18:40 — wt up moves a stacked branch with nothing of its own
+
+With `--onto` a branch other than trunk, a branch with no commits of its own that is behind it is now
+moved to it, also when that base was rewritten (`--upstream <old tip>`). It was skipped as having
+nothing ahead and left on the old commits. `wt sync undo` takes the move back. Onto trunk it is still skipped.
+
 ## 2026-12-10 14:55 — a --stack run with owed steps can still be pushed later
 
 `wt sync rebase --stack` that ends with steps owed now records its leases and tips. `wt sync push

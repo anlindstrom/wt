@@ -29,6 +29,8 @@ type OntoTarget struct {
 	// Remote is the remote a remote-tracking target is fetched from; empty
 	// for any other ref.
 	Remote string
+	// IsTrunkRef says Ref names trunk: the local branch or origin's copy.
+	IsTrunkRef bool
 	// Upstream is the commit --upstream names, "" without it.
 	Upstream string
 	// UpstreamRef is --upstream as given.
@@ -41,7 +43,8 @@ func (o OntoTarget) Short() string { return o.Ref + " " + git.ShortID(o.SHA, 7) 
 // Target is the target as wtsync assesses and replays against it, with the
 // declaration's scripts read from trunkSHA.
 func (o OntoTarget) Target(trunkSHA string) wtsync.Target {
-	return wtsync.Target{Onto: o.SHA, Upstream: o.Upstream, Trunk: trunkSHA, Name: o.Ref}
+	return wtsync.Target{Onto: o.SHA, Upstream: o.Upstream, Trunk: trunkSHA, Name: o.Ref,
+		MovesEmpty: !o.IsTrunkRef && o.SHA != trunkSHA}
 }
 
 // cutoff is where the commits of a rebase onto o start, in the form
@@ -185,8 +188,12 @@ func resolveOnto(ctx *kit.Context, ref, upstream string) (OntoTarget, error) {
 	if full, err := git.Run(root, "rev-parse", "--symbolic-full-name", ref); err == nil {
 		o.Full = full
 	}
+	trunk := "refs/heads/" + ctx.Config.MainBranch
+	// origin's, as TrunkTip reads it: another remote's main is not trunk.
+	o.IsTrunkRef = o.Full == trunk || o.Full == "refs/remotes/origin/"+ctx.Config.MainBranch
 	if src, ok, _ := remoteSource(ctx, ref); ok {
 		o.Remote = src.Remote
+		o.IsTrunkRef = o.IsTrunkRef || (src.Remote == "origin" && src.Src == trunk)
 	}
 	if upstream != "" {
 		if o.Upstream, err = git.Run(root, "rev-parse", "--verify", "--quiet", "--end-of-options", upstream+"^{commit}"); err != nil || o.Upstream == "" {

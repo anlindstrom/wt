@@ -142,6 +142,9 @@ type Assessment struct {
 	Own OwnRemote
 	// Target names what it was assessed against when that is not trunk.
 	Target string
+	// Moves is a branch with nothing of its own that a run moves to the
+	// target.
+	Moves bool
 	// InPlace is Target.InPlace for a worktree with a rebase to assess:
 	// there is no replay, and the class stays Unknown.
 	InPlace bool
@@ -269,6 +272,12 @@ func AssessTo(mainRoot string, t Target, cfg *Config, wt repo.Worktree, listed [
 	if a.Class, err = t.settled(mainRoot, tip, behind, ahead); err != nil {
 		a.Err = err
 		return a
+	}
+	// An empty range is a rebase like any other, which moves the branch. One
+	// behind its own remote is fast-forwarded there first, and no further.
+	if a.Class == Stale && t.MovesEmpty && ahead == 0 && behind > 0 && !a.Own.FastForwards() {
+		a.Class, a.Moves = Unknown, true
+		a.Notes = append(a.Notes, "nothing of its own: a run moves it to "+t.name())
 	}
 	if a.Class == Current || a.Class == Stale {
 		// Nothing a run would rebase, so nothing it would push over its

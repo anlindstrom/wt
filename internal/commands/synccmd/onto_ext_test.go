@@ -243,7 +243,7 @@ func TestOntoAWorktreeStackMovesOnlyTheOneNamedAndListsTheRest(t *testing.T) {
 
 // Classification is against the target: a branch already on trunk is
 // still rebased onto a target it is not on, and one the target already
-// contains is skipped as nothing ahead of it.
+// contains has nothing of its own and is moved up to it.
 func TestOntoClassifiesAgainstTheTarget(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
@@ -264,13 +264,13 @@ func TestOntoClassifiesAgainstTheTarget(t *testing.T) {
 	if got := testkit.GitOut(t, fresh, "rev-parse", "HEAD~1"); got != integ {
 		t.Fatalf("fresh, on trunk already, was not rebased onto integ:\n%s", out.String())
 	}
-	synccmdtest.Branch(t, ctx, "landed", "feat_wt/bump", map[string]string{"l.txt": "l\n"})
+	landed := synccmdtest.Branch(t, ctx, "landed", "feat_wt/bump", map[string]string{"l.txt": "l\n"})
 	out.Reset()
 	if err := synccmd.SyncRebase(ctx, []string{"bump"}, synccmdtest.Onto("landed", ""), &out); err != nil {
-		t.Fatalf("a skip is not an error: %v\n%s", err, out.String())
+		t.Fatalf("err %v\n%s", err, out.String())
 	}
-	if !strings.Contains(out.String(), "skipped: nothing ahead of landed") {
-		t.Errorf("out %s", out.String())
+	if got := testkit.GitOut(t, ctx.Repo.MainRoot, "rev-parse", "feat_wt/bump"); got != landed {
+		t.Errorf("bump is at %s, want landed %s\n%s", got, landed, out.String())
 	}
 }
 

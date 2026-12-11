@@ -26,6 +26,9 @@ type Target struct {
 	// Onto: nothing is replayed onto it and no divergence from it is read.
 	// Onto still counts behind and ahead, and says current or stale.
 	InPlace bool
+	// MovesEmpty is a target that is not trunk: a branch behind it with
+	// nothing of its own is moved to it rather than skipped as stale.
+	MovesEmpty bool
 }
 
 // cutoff is where the replayed range starts, in the form every reader of
