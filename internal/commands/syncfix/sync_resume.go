@@ -891,7 +891,7 @@ func (r *resume) complete(res wtsync.Result) error {
 	}
 	out := syncrun.Finish(r.ctx, r.w, r.cfg, r.tracker, r.j, syncrun.FinishInput{
 		Owing:   owing,
-		Settled: st.Settle, BeforeLayers: settling, StepsCommand: stepsCommand,
+		Settled: st.Settle, KeepSettling: settling, StepsCommand: stepsCommand,
 		Work: name, Path: r.target.Path, Branch: st.Branch, Epoch: st.Epoch, Onto: st.Onto, Res: res,
 		Headline: line, Layered: res.Layered, Extra: extra, Adopt: adopt,
 		Complete: func() syncrun.CompleteInput {

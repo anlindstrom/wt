@@ -235,17 +235,28 @@ type CompleteInput struct {
 	KeepHandover bool
 }
 
+// Completed is what CompleteRun came to.
+type Completed struct {
+	// Head is the tip the deferred steps left; "" when they could not run
+	// or HEAD could not be read.
+	Head string
+	// Ran is what each deferred step came to.
+	Ran []wtsync.DeferredResult
+	// Err is why the steps did not run, the result ref was not written or
+	// the handover was not removed.
+	Err error
+}
+
 // CompleteRun is what run and resume both do once a rebase has finished: the
 // deferred steps, the result ref that says where the run left the branch,
-// the handover removed, and the undo line. ran is what each deferred step
-// came to; the ones that failed are owed — the rebase stands regardless,
-// and whose they are is the caller's to say. The push is the caller's too,
-// once every worktree is done.
+// the handover removed, and the undo line. The deferred steps that failed
+// are owed — the rebase stands regardless, and whose they are is the
+// caller's to say. The push is the caller's too, once every worktree is done.
 //
 // The worktree is work at path; t is the verb's tracker, and build is asked
 // for the rest of the input only once t says rebased, so nothing the finish
 // needs is prepared outside the span an interrupt reports as rebased.
-func CompleteRun(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTracker, work, path string, build func() CompleteInput) (head string, ran []wtsync.DeferredResult, err error) {
+func CompleteRun(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTracker, work, path string, build func() CompleteInput) Completed {
 	// The rebase is done; from here an interrupt cannot abort it, only
 	// leave the deferred steps and the result ref undone. Cleared last, so
 	// the relay line below is still printed under it.
@@ -263,30 +274,33 @@ func CompleteRun(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTra
 			steps = append(steps, s)
 		}
 	}
-	ran, err = wtsync.RunAfterSteps(path, steps, in.Res.OldTip, in.Res.NewTip, w, in.Unavailable, in.ForceSteps)
+	ran, err := wtsync.RunAfterSteps(path, steps, in.Res.OldTip, in.Res.NewTip, w, in.Unavailable, in.ForceSteps)
 	if err != nil {
-		return "", nil, err
+		return Completed{Err: err}
 	}
 	for _, d := range ran {
 		printDeferred(w, d)
 	}
-	if head, err = git.Run(path, "rev-parse", "HEAD"); err != nil {
-		return "", ran, err
+	c := Completed{Ran: ran}
+	if c.Head, c.Err = git.Run(path, "rev-parse", "HEAD"); c.Err != nil {
+		c.Head = ""
+		return c
 	}
-	if err = wtsync.WriteResult(ctx.Repo.MainRoot, in.Branch, head, in.Epoch); err != nil {
-		return head, ran, err
+	if c.Err = wtsync.WriteResult(ctx.Repo.MainRoot, in.Branch, c.Head, in.Epoch); c.Err != nil {
+		return c
 	}
 	gitDir, err := wtsync.GitDir(path)
 	if err != nil {
-		return head, ran, err
+		c.Err = err
+		return c
 	}
 	if !in.KeepHandover {
-		if err := wtsync.RemovePlan(gitDir); err != nil {
-			return head, ran, err
+		if c.Err = wtsync.RemovePlan(gitDir); c.Err != nil {
+			return c
 		}
 	}
 	fmt.Fprintf(w, "  ↩ %s\n", wtsync.WayOut(wtsync.Way{Work: work, Result: true, Safety: git.ShortID(in.Res.OldTip, 7)}))
-	return head, ran, nil
+	return c
 }
 
 // owedSteps is the deferred steps that failed, by name: owed, to be run by
