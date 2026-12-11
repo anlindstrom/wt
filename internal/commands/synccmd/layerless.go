@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
-	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
@@ -45,13 +44,6 @@ func layerlessMarked(dir string, cfg *wtsync.Config, work string, line wtsync.Li
 		}
 		return refused("no layer branch is on the line of "+work+", and its fold does not take --onto",
 			fmt.Sprintf("fold in place first (%s), then move it (%s)", fold, move))
-	}
-	for _, d := range cfg.Defer {
-		if d.Fold == wtsync.FoldOwner {
-			return refused(fmt.Sprintf("the step %q has fold: owner, which a fold of a line with no layer branch does not take yet", d.Run),
-				fmt.Sprintf("take fold: owner out of that step in %s on trunk, or fold by hand with git rebase -i --autosquash %s",
-					wtsync.ConfigFile, git.ShortID(line.Base, 7)))
-		}
 	}
 	var err error
 	found, err = wtsync.LineMarkers(dir, line.Commits)

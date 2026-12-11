@@ -596,7 +596,8 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 		return d.res, err
 	}
 	d.old, d.res.OldTip = old, old
-	if why := cfg.StackFoldRefusal(); req.Stack != nil && why != "" {
+	// A line with no layer is one layer, so fold: owner has no marker to cross.
+	if why := cfg.StackFoldRefusal(); req.Stack != nil && len(req.Stack.Line.Layers) > 0 && why != "" {
 		return d.res, errors.New(why)
 	}
 	// A fold that has a fixup of a carried commit is refused before any ref

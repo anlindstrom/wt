@@ -1,6 +1,6 @@
 export default {
   "schema": 2,
-  "schemaVersion": "2.5.0",
+  "schemaVersion": "2.6.0",
   "command": "sync undo",
   "repo": "/repos/app",
   "trunk": "main",
@@ -31,6 +31,7 @@ export default {
       "safetyRef": null,
       "deferred": [],
       "undoCommand": null,
+      "owedStepsCommand": null,
       "planFile": null,
       "ownRemoteSync": null,
       "layers": [],

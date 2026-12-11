@@ -53,8 +53,6 @@ func TestLayerlessOrderWritesNoMarkerTheRunRefuses(t *testing.T) {
 		yaml, subject, layer, why string
 		fixups                    bool
 	}{
-		"fold owner":             {yaml: owner, why: "has fold: owner, which a fold"},
-		"fold owner, each layer": {yaml: owner + "    each: layer\n", why: "has fold: owner, which a fold"},
 		// The branch at the old tip is a layer once the marker is on top.
 		"a layer at the tip": {yaml: owner, layer: work, why: "has fold: owner without each: layer"},
 		"fixups":             {fixups: true, why: "fold the line's fixups and moves first"},

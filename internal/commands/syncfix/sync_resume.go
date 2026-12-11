@@ -880,8 +880,12 @@ func (r *resume) complete(res wtsync.Result) error {
 		}
 	}
 	var stackFailure string
-	if rec, ok, err := wtsync.ReadStackRecord(r.ctx.Repo.MainRoot, st.Epoch); err == nil && ok && len(rec.Reorders) > 0 {
-		r.reorder = true
+	var stepsCommand []string
+	if rec, ok, err := wtsync.ReadStackRecord(r.ctx.Repo.MainRoot, st.Epoch); err == nil && ok {
+		r.reorder = r.reorder || len(rec.Reorders) > 0
+		if len(rec.Line.Layers) == 0 {
+			stepsCommand = syncrun.StepsCommand(name)
+		}
 	}
 	// A reorder's handover stays likewise: a resume cut short before its
 	// layers are settled goes on from it.
@@ -901,7 +905,7 @@ func (r *resume) complete(res wtsync.Result) error {
 	}
 	out := syncrun.Finish(r.ctx, r.w, r.cfg, r.tracker, r.j, syncrun.FinishInput{
 		Owing:   owing,
-		Settled: st.Settle, BeforeLayers: settling,
+		Settled: st.Settle, BeforeLayers: settling, StepsCommand: stepsCommand,
 		Work: name, Path: r.target.Path, Branch: st.Branch, Epoch: st.Epoch, Onto: st.Onto, Res: res,
 		Headline: line, Layered: res.Layered, Extra: extra, Adopt: adopt,
 		Complete: func() syncrun.CompleteInput {
