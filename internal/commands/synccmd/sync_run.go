@@ -1627,56 +1627,29 @@ func (r *RunPlan) rebaseFailed(b string, p *participant, res wtsync.Result, rerr
 // handOver hands a rebase that stopped at a stop a person owns over to
 // them, leaving its lock behind, and settles it.
 func (r *RunPlan) handOver(b string, p *participant, req wtsync.Request, res wtsync.Result) {
-	w, j := r.w, r.opts.Journal
-	herr := syncrun.HandOver(r.ctx, w, syncrun.HandoverInput{
+	out := syncrun.HandOver(r.ctx, r.w, r.opts.Journal, syncrun.HandoverInput{
 		Work: p.work, Branch: b, Path: p.wt.Path, TrunkRef: r.onto, TrunkSHA: r.trunkSHA, OntoRef: r.ontoRef(),
 		Onto: req.Onto, Upstream: req.Upstream, Epoch: r.epoch, Cfg: r.cfg, Res: res, Lock: p.lock,
 		Found: p.found, Tracker: r.tracker, FollowUps: r.followUpLines(b, p, res), NoPush: r.opts.Push == syncrun.PushNever,
 		Stack: r.opts.Stack != nil, Again: r.again(p.work),
 	})
-	if herr != nil {
-		fmt.Fprintf(w, "  ✗ failed: %v\n", herr)
-		// The rebase is still in the worktree and there is now no
-		// plan file to explain it, so say the two things a person
-		// cannot see for themselves. Any half-written brief goes:
-		// the sidecar is the marker and it was never written, so
-		// nothing acts on what is left, and a stale markdown would
-		// describe a stop that is not this one.
-		syncrun.ClearHandover(w, p.wt.Path)
-		r.unverified = "the rebase stopped and could not be handed over"
-		// Not wt sync undo: it refuses a mid-rebase worktree, and
-		// there is no handover here for it to abort. The branch ref
-		// never moved, so the abort is the whole of putting it back.
-		way := wtsync.WayOut(wtsync.Way{Work: p.work, Path: p.wt.Path, Rebasing: true})
-		fmt.Fprintf(w, "  ⚠ %s is left mid-rebase with no plan: %s\n", p.work, way)
-		j.SetSync(b, func(jp *syncrun.SyncParticipant) {
-			jp.Result, jp.Reason, jp.Recovery = syncrun.ResultNeedsRecovery, jsonout.Strp(herr.Error()), jsonout.Strp(way)
-			jp.SafetyRef = jsonout.Strp(res.Safety.Ref)
-		})
-		r.settle("failed", "✗ "+p.work+"  left mid-rebase with no plan: "+way, p.work+" (failed)")
+	r.unverified = out.Why
+	if out.Err != nil {
+		r.settle("failed", "✗ "+p.work+"  left mid-rebase with no plan: "+out.Recovery, p.work+" (failed)")
 		r.refuseAbove(b, p.work+" failed")
 		return
 	}
-	r.unverified = syncrun.StoppedWhy(p.work, res.Left)
-	// The lock is left behind on purpose; dropping the handle here
-	// keeps the deferred releases from removing the file.
+	// Kept for resume and undo: dropping the handle keeps the deferred
+	// releases from removing the file.
 	p.lock = nil
-	j.SetSync(b, func(jp *syncrun.SyncParticipant) {
-		jp.Result = syncrun.ResultHandedOver
-		jp.Reason = jsonout.Strp("stopped at a conflict that is yours")
-		if res.Left.Check != nil {
-			jp.Reason = jsonout.Strp("stopped at a commit whose check failed: " + res.Left.Check.Line())
-		}
-		if res.Left.Edit {
-			jp.Reason = jsonout.Strp(syncrun.EditReason(res.Left))
-			if jp.Stack != nil && r.edit != nil {
+	if res.Left.Edit && r.edit != nil {
+		r.opts.Journal.SetSync(b, func(jp *syncrun.SyncParticipant) {
+			if jp.Stack != nil {
 				jp.Stack.Edit = syncrun.EditAtStop(r.edit)
 			}
-		}
-		jp.Recovery = jsonout.Strp(wtsync.WayOut(wtsync.Way{Work: p.work, Plan: true, Rebasing: true, OwesAdd: true}))
-		jp.SafetyRef, jp.UndoCommand, jp.PlanFile = jsonout.Strp(res.Safety.Ref), syncrun.UndoCommand(p.work), syncrun.PlanFileOf(p.wt.Path)
-	})
-	r.settle("needs you", "⚠ "+p.work+"  needs you: "+wtsync.WayOut(wtsync.Way{Work: p.work, Plan: true, Rebasing: true, OwesAdd: true}), p.work+" (needs you)")
+		})
+	}
+	r.settle("needs you", "⚠ "+p.work+"  needs you: "+out.Recovery, p.work+" (needs you)")
 	r.refuseAbove(b, p.work+" is waiting for you")
 }
 

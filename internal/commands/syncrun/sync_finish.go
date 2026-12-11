@@ -18,7 +18,7 @@ import (
 //   - rebasing (resuming for a resume) from just before the rebase starts.
 //     A finished or failed rebase clears it as it returns. A stop being
 //     handed over is still a rebase stopped in the worktree, so it stays
-//     set until HandOver returns, written or not: an interrupt meanwhile
+//     set until the handover is written or has failed: an interrupt meanwhile
 //     still names the worktree and what puts it back.
 //   - rebased from just before CompleteRun starts, its input included,
 //     until it returns. The rebase is done; from there an interrupt cannot
@@ -77,6 +77,18 @@ type HandoverInput struct {
 	Stack bool
 	// Again is the command that starts the run over, for its recovery advice.
 	Again string
+	// Resumed says a resume stopped again: its lines and reasons say so.
+	Resumed bool
+}
+
+// HandedOver is what HandOver came to.
+type HandedOver struct {
+	// Why is why the run's fixups are left unverified.
+	Why string
+	// Recovery is the way out a person is told: resume from the plan, or,
+	// with no handover, abort the rebase.
+	Recovery string
+	Err      error
 }
 
 // PrintFollowUps prints the commands that move the worktrees stacked on
@@ -92,15 +104,53 @@ func PrintFollowUps(w io.Writer, work string, lines []string) {
 	}
 }
 
-// HandOver leaves the worktree mid-rebase for a person: the brief, the
-// sidecar resume and undo verify against, the lock left behind, and the
-// needs-you line. The brief is written first and the sidecar second, both
-// atomically: the sidecar is the marker, so a crash between them leaves a
-// brief nothing acts on rather than a marker with no brief. Keep is called
-// only once the sidecar exists, and a kept lock ignores Release, so a caller
-// that releases it — or a defer it did not write — cannot delete the file
-// the next run has to respect.
-func HandOver(ctx *kit.Context, w io.Writer, in HandoverInput) error {
+// HandOver leaves the worktree mid-rebase for a person, as a run and a
+// resume both do at a stop a person owns, and puts it in the journal. A
+// handover that cannot be written leaves the rebase in the worktree with no
+// plan, and says how to abort it: not wt sync undo, which refuses a
+// mid-rebase worktree, and the branch ref never moved, so the abort is the
+// whole of putting it back.
+func HandOver(ctx *kit.Context, w io.Writer, j *RunJournal, in HandoverInput) HandedOver {
+	left := in.Res.Left
+	if in.Resumed {
+		fmt.Fprintf(w, "  ⚠ stopped again at %d/%d\n", left.Index, left.Total)
+	}
+	if err := writeHandover(ctx, w, in); err != nil {
+		fmt.Fprintf(w, "  ✗ failed: %v\n", err)
+		// The sidecar is the marker and it was never written, so a
+		// half-written brief describes nothing anything acts on; it goes.
+		ClearHandover(w, in.Path)
+		way := wtsync.WayOut(wtsync.Way{Work: in.Work, Path: in.Path, Rebasing: true})
+		fmt.Fprintf(w, "  ⚠ %s is left mid-rebase with no plan: %s\n", in.Work, way)
+		j.SetSync(in.Branch, func(p *SyncParticipant) {
+			p.Result, p.Reason, p.Recovery = ResultNeedsRecovery, jsonout.Strp(err.Error()), jsonout.Strp(way)
+			p.SafetyRef, p.PlanFile = jsonout.Strp(in.Res.Safety.Ref), nil
+		})
+		return HandedOver{Why: "the rebase stopped and could not be handed over", Recovery: way, Err: err}
+	}
+	way := wtsync.WayOut(wtsync.Way{Work: in.Work, Plan: true, Rebasing: true, OwesAdd: true})
+	stopped := "stopped"
+	if in.Resumed {
+		stopped = "stopped again"
+	}
+	j.SetSync(in.Branch, func(p *SyncParticipant) {
+		p.Result, p.Reason = ResultHandedOver, jsonout.Strp(stopped+" at a conflict that is yours")
+		if c := left.Check; c != nil {
+			p.Reason = jsonout.Strp(stopped + " at a commit whose check failed: " + c.Line())
+		}
+		if left.Edit {
+			p.Reason = jsonout.Strp(EditReason(left))
+		}
+		p.Recovery = jsonout.Strp(way)
+		p.SafetyRef, p.UndoCommand, p.PlanFile = jsonout.Strp(in.Res.Safety.Ref), UndoCommand(in.Work), PlanFileOf(in.Path)
+	})
+	return HandedOver{Why: StoppedWhy(in.Work, left), Recovery: way}
+}
+
+// writeHandover writes the brief and the sidecar resume and undo verify
+// against, keeps the lock, and prints the needs-you line. The sidecar is the
+// marker, so it goes last: a crash before it leaves a brief nothing acts on.
+func writeHandover(ctx *kit.Context, w io.Writer, in HandoverInput) error {
 	// The rebase is stopped in the worktree until this returns, however it
 	// returns, and the tracker says so for exactly that long.
 	defer in.Tracker.Set(nil)

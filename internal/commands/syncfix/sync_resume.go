@@ -801,41 +801,18 @@ func (r *resume) fixupContext(rec *wtsync.StackRecord) ([]wtsync.ContextGap, []s
 // handOverAgain hands a rebase that stopped again at a stop a person owns
 // back to them, with a fresh plan file, keeping the lock.
 func (r *resume) handOverAgain(res wtsync.Result) error {
-	st, name, w := r.st, r.name, r.w
-	fmt.Fprintf(w, "  ⚠ stopped again at %d/%d\n", res.Left.Index, res.Left.Total)
-	herr := syncrun.HandOver(r.ctx, w, syncrun.HandoverInput{
+	st, name := r.st, r.name
+	out := syncrun.HandOver(r.ctx, r.w, r.j, syncrun.HandoverInput{
 		Work: name, Branch: st.Branch, Path: r.target.Path, TrunkRef: st.TrunkRef, TrunkSHA: st.Trunk, OntoRef: st.OntoRef,
 		Onto: st.Onto, Upstream: st.Upstream, Epoch: st.Epoch, Cfg: r.cfg, Res: res, Lock: r.lock,
 		Found: st.Found, Earlier: st.Stopped, EarlierResolved: r.resolutions(), EarlierFixed: r.fixes(), Tracker: r.tracker, FollowUps: st.FollowUps, ByHand: st.ByHand || !r.confirmed,
-		NoPush: st.NoPush, Stack: r.stacked, Again: st.Again,
+		NoPush: st.NoPush, Stack: r.stacked, Again: st.Again, Resumed: true,
 	})
-	if herr != nil {
-		fmt.Fprintf(w, "  ✗ failed: %v\n", herr)
-		// As in run: a brief and a sidecar that may now describe different
-		// stops both go, and the person is told where the worktree is. The
-		// branch ref has not moved since the run, so the abort is the whole
-		// of putting it back; undo refuses a mid-rebase worktree.
-		syncrun.ClearHandover(w, r.target.Path)
-		way := wtsync.WayOut(wtsync.Way{Work: name, Path: r.target.Path, Rebasing: true})
-		fmt.Fprintf(w, "  ⚠ %s is left mid-rebase with no plan: %s\n", name, way)
-		r.j.SetSync(st.Branch, func(p *syncrun.SyncParticipant) {
-			p.Result, p.Reason, p.Recovery, p.PlanFile = syncrun.ResultNeedsRecovery, jsonout.Strp(herr.Error()), jsonout.Strp(way), nil
-		})
+	if out.Err != nil {
 		return fmt.Errorf("not completed: %s (failed)", name)
 	}
 	r.lock = nil // kept on purpose
-	r.unverified = syncrun.StoppedWhy(name, res.Left)
-	r.j.SetSync(st.Branch, func(p *syncrun.SyncParticipant) {
-		p.Result, p.Reason = syncrun.ResultHandedOver, jsonout.Strp("stopped again at a conflict that is yours")
-		if c := res.Left.Check; c != nil {
-			p.Reason = jsonout.Strp("stopped again at a commit whose check failed: " + c.Line())
-		}
-		if res.Left.Edit {
-			p.Reason = jsonout.Strp(syncrun.EditReason(res.Left))
-		}
-		p.Recovery = jsonout.Strp(wtsync.WayOut(wtsync.Way{Work: name, Plan: true, Rebasing: true, OwesAdd: true}))
-		p.UndoCommand = syncrun.UndoCommand(name)
-	})
+	r.unverified = out.Why
 	return fmt.Errorf("not completed: %s (needs you)", name)
 }
 
