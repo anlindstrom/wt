@@ -291,3 +291,26 @@ func TestApplyRefusesAHeadThatMovedAfterThePlan(t *testing.T) {
 		t.Error("the worktree must still be there")
 	}
 }
+
+// What a removal is run with — the test hooks included — is no part of what
+// the user confirmed, so it does not read as a change to the plan.
+func TestRemoveGoesThroughAConfirmationWithItsHooksSet(t *testing.T) {
+	t.Parallel()
+	ctx, path := provisiontest.SafetyWorktree(t, "fix/hooked")
+	ran := false
+	opts := RemoveOptions{
+		Confirm:         func(Plan) bool { return true },
+		AfterFinalCheck: func() { ran = true },
+		AfterRefDeleted: func(string) error { return nil },
+	}
+	var buf bytes.Buffer
+	if err := RemoveAt(ctx, path, opts, &buf); err != nil {
+		t.Fatalf("the confirmed removal was refused: %v\n%s", err, buf.String())
+	}
+	if !ran {
+		t.Error("the removal went through without running its hook")
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Errorf("the worktree is still there:\n%s", buf.String())
+	}
+}

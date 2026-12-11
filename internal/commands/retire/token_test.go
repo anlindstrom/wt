@@ -16,9 +16,9 @@ import (
 func TestRemoveTokenCoversEveryPlanField(t *testing.T) {
 	t.Parallel()
 	ctx, _ := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf), io.Discard)
-	p := Plan{Path: "/w", Branch: "b", Tip: "t", KeepAs: "k", Force: kit.ForceAll, Reap: true,
+	p := Plan{planFacts: planFacts{Path: "/w", Branch: "b", Tip: "t", KeepAs: "k", Force: kit.ForceAll, Reap: true,
 		Processes:   []agents.Process{{PID: 1, Argv: []string{"x"}}},
-		Unreachable: []Lost{{Kind: LostHead, OID: "o", Count: 1}}}
+		Unreachable: []Lost{{Kind: LostHead, OID: "o", Count: 1}}}}
 	// A plan that refuses has no token, so the fields are read as hashed.
 	tok := hashRemove(jsonout.NewToken("1:", "test"), ctx, p)
 	gaps := jsonout.TokenGaps(tok, Plan{}, "", map[string]string{
