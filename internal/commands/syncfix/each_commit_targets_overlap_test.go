@@ -28,7 +28,9 @@ import (
 //
 // The first step's fold rewrites feat: t, and the second step's fold, which
 // starts at feat: b, reaches the rewritten one.
-func overlapLine(t *testing.T, logPath string) (*kit.Context, string) {
+//
+// more are commits put on top of the line, each writing a file of its own.
+func overlapLine(t *testing.T, logPath string, more ...[2]string) (*kit.Context, string) {
 	t.Helper()
 	main := testkit.CommittedRepo(t, testkit.MinimalConf)
 	testkit.GitIn(t, main, "config", "core.hooksPath", filepath.Join(main, ".git", "hooks"))
@@ -68,6 +70,10 @@ func overlapLine(t *testing.T, logPath string) (*kit.Context, string) {
 	testkit.GitIn(t, main, "branch", "g1")
 	testkit.WriteFile(t, main, "docs/t.txt", "t, fixed\n")
 	commit("fixup! feat: t")
+	for _, c := range more {
+		testkit.WriteFile(t, main, c[1], c[0]+"\n")
+		commit(c[0])
+	}
 	testkit.GitIn(t, main, "checkout", "-q", "main")
 	yaml := "defer:\n" +
 		"  - run: ./gen-a.sh\n    paths: [gen/a.txt]\n    each: layer\n    fold: owner\n    commit: \"chore: regenerate a\"\n" +
@@ -209,5 +215,64 @@ func TestTargetsLookChecksAgainAfterEachFoldAsTheRunDoes(t *testing.T) {
 	}
 	if got := synccmdtest.CheckedSubjects(t, logPath); !slices.Equal(got, looked) {
 		t.Errorf("the run checked %q, the look %q", got, looked)
+	}
+}
+
+// A target that takes two folds is still one to the fold of a per-layer step:
+// it is checked again after each.
+func TestFoldUnderTargetsKeepsATargetOfTwoFixups(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	logPath := filepath.Join(t.TempDir(), "checked.log")
+	testkit.WriteFile(t, filepath.Dir(logPath), "checked.log.pass", "")
+	ctx, work := overlapLine(t, logPath, [2]string{"fixup! feat: t", "docs/t2.txt"})
+	opts := runAt(200, &synccmd.StackOptions{Autosquash: true})
+	opts.EachCommit = "targets"
+	if _, human, err := synccmdtest.StackRun(t, ctx, work, opts); err != nil {
+		t.Fatalf("err %v\n%s", err, human)
+	}
+	seen := map[string]int{}
+	for _, subject := range synccmdtest.CheckedSubjects(t, logPath) {
+		seen[subject]++
+	}
+	if seen["feat: t"] != 3 {
+		t.Errorf("\"feat: t\" was checked %d times, want 3 (%v)", seen["feat: t"], seen)
+	}
+}
+
+// The look names the recheck of a commit that took two folds by that commit,
+// not as one a step made.
+func TestTargetsLookNamesARecheckOfACommitThatTookTwoFixups(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	logPath := filepath.Join(t.TempDir(), "checked.log")
+	testkit.WriteFile(t, filepath.Dir(logPath), "checked.log.pass", "")
+	ctx, work := overlapLine(t, logPath,
+		[2]string{"fixup! chore: bump", "docs/bump.txt"}, [2]string{"fixup! chore: bump", "docs/bump2.txt"})
+	var out bytes.Buffer
+	look := synccmd.SyncOptions{Stack: &synccmd.StackLook{Work: work, Autosquash: true, EachCommit: "targets"}, Probes: synccmdtest.DockerUp()}
+	if err := synccmd.SyncJSON(ctx, look, &out); err != nil {
+		t.Fatalf("look: %v\n%s", err, out.String())
+	}
+	var o synccmd.SyncOverview
+	if err := json.Unmarshal(out.Bytes(), &o); err != nil {
+		t.Fatal(err)
+	}
+	var rechecks []string
+	for _, c := range o.Fold.Checks {
+		if c.Kind == "recheck" && c.AfterStep != nil && *c.TargetSubject == "chore: bump" {
+			named := "a commit a step made"
+			if c.Target != nil {
+				named = testkit.GitOut(t, ctx.Repo.MainRoot, "log", "-1", "--format=%s", *c.Target)
+			}
+			rechecks = append(rechecks, named)
+		}
+	}
+	if want := []string{"chore: bump", "chore: bump"}; !slices.Equal(rechecks, want) {
+		t.Errorf("the look's rechecks of the tip name %q, want %q", rechecks, want)
 	}
 }

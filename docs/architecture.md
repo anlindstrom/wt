@@ -245,9 +245,10 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    checks under the lock, which read the layers, side branches and own remote
    again (`changedSinceRead`).
 4. **Finish.** `syncrun.FinishStack` (`internal/commands/syncrun/stack.go`;
-   its phases are `guardEdit`, `guardFold`, `verifyTips`, `moveLayers`,
-   `reportLayers`, `moveSides`) checks every new tip, runs the tree guard
-   (`wtsync.TreeGuard`) on a fold, and moves each layer
+   its phases are `guardEdit`, `guardFold`, `guardMessages`, `verifyTips`,
+   `moveLayers`, `reportLayers`, `moveSides`) checks every new tip, runs the
+   tree guard (`wtsync.TreeGuard`) on a fold and refuses one that left git's
+   squash template as a message (`wtsync.TemplateLeaks`), and moves each layer
    branch; a layer checked out in a worktree is moved there too, its files
    with it. A layer a holder holds is left, and named.
 5. **Push.** A `--stack` line is offered to a push, now or later, only when

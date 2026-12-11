@@ -26,7 +26,7 @@ import (
 type closingLine struct {
 	ctx      *kit.Context
 	tmp, log string
-	commit   map[string]string // a line commit's id by subject, as the run found it
+	commit   map[string]string // a line commit's id by message, a repeated one as "<message> (2)"
 	passWhen string            // a check written with it passes once this file exists
 	t        *testing.T
 }
@@ -49,7 +49,11 @@ func newClosingLine(t *testing.T, declared string, steps ...[3]string) *closingL
 			gittest.WriteFile(t, filepath.Join(main, rel), content)
 			gittest.Git(t, main, "add", "-A")
 			gittest.Git(t, main, "commit", "-q", "--no-verify", "--date=2026-01-02T03:04:05Z", "-m", msg)
-			l.commit[msg] = testkit.GitOut(t, main, "rev-parse", "HEAD")
+			key := msg
+			for n := 2; l.commit[key] != ""; n++ {
+				key = fmt.Sprintf("%s (%d)", msg, n)
+			}
+			l.commit[key] = testkit.GitOut(t, main, "rev-parse", "HEAD")
 		}
 		commit("base", ".wt-sync.yaml", synccmdtest.StackYAML+declared)
 		gittest.Git(t, main, "checkout", "-q", "-b", "tmp/rev")

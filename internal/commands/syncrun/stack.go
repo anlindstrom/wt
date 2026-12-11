@@ -806,6 +806,9 @@ func FinishStack(ctx *kit.Context, w io.Writer, in StackFinish) (s *Stack, failu
 	} else if why != "" {
 		return f.refuse(why)
 	}
+	if why := f.guardMessages(); why != "" {
+		return f.refuse(why)
+	}
 	// Before an --alone finish too: what moves no layer still says whether
 	// the line is the one planned.
 	if why := f.guardOrder(); why != "" {
@@ -934,6 +937,32 @@ func (f *stackFinisher) guardFold() string {
 	g.replayed = res.Replayed
 	fmt.Fprintf(w, "  ✓ %s\n", guardPassed(g))
 	return ""
+}
+
+// guardMessages holds a fold's rewritten commits to messages git finished:
+// the reason one still carries git's squash template, "" for none or no fold.
+func (f *stackFinisher) guardMessages() string {
+	rec, in := f.rec, f.in
+	if !rec.Autosquash {
+		return ""
+	}
+	onto := in.Onto
+	if onto == "" {
+		onto = rec.Line.Base
+	}
+	leaks, err := wtsync.TemplateLeaks(f.main, rec.Line.Base, in.OldTip, onto, in.NewTip)
+	if err != nil {
+		return "the messages of the folded line could not be read (" + err.Error() + "); wt sync undo " + rec.Work + " puts the line back"
+	}
+	if len(leaks) == 0 {
+		return ""
+	}
+	var named []string
+	for _, l := range leaks {
+		named = append(named, git.ShortID(l.Commit, 7)+" "+strconv.Quote(l.Subject))
+	}
+	return fmt.Sprintf("the fold left git's squash template as the message of %s; wt sync undo %s puts the line back, and an amend! commit carrying the message it should have makes the next fold put it right",
+		strings.Join(named, ", "), rec.Work)
 }
 
 // guardOrder holds a reorder to the list wt wrote and to the planned order;

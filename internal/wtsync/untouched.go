@@ -39,7 +39,7 @@ func (d *driver) unchangedLayers() int {
 	}
 	var cmds [][]string
 	for _, name := range []string{"done", "git-rebase-todo"} {
-		b, err := os.ReadFile(filepath.Join(dir, name))
+		b, err := readList(dir, name)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue

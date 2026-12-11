@@ -117,7 +117,7 @@ func (d *driver) layerAt() (int, bool, error) {
 	if err != nil {
 		return 0, false, err
 	}
-	todo, err := os.ReadFile(filepath.Join(dir, "git-rebase-todo"))
+	todo, err := readList(dir, "git-rebase-todo")
 	if err != nil && !os.IsNotExist(err) {
 		return 0, false, err
 	}

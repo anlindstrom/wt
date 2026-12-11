@@ -623,8 +623,8 @@ func DueAtStop(wtPath string, cfg *Config, due Due) Due {
 	if err != nil || len(cfg.LayerSteps()) > 0 {
 		return due
 	}
-	done, derr := os.ReadFile(filepath.Join(dir, "done"))
-	todo, terr := os.ReadFile(filepath.Join(dir, "git-rebase-todo"))
+	done, derr := readList(dir, "done")
+	todo, terr := readList(dir, "git-rebase-todo")
 	if derr != nil || terr != nil {
 		return due
 	}

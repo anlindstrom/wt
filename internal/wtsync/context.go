@@ -3,8 +3,6 @@ package wtsync
 import (
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -1575,7 +1573,7 @@ func stopTarget(wtPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	done, err := os.ReadFile(filepath.Join(dir, "done"))
+	done, err := readList(dir, "done")
 	if err != nil {
 		return "", err
 	}
@@ -1952,7 +1950,7 @@ func todoCommits(wtPath string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	todo, err := os.ReadFile(filepath.Join(dir, "git-rebase-todo"))
+	todo, err := readList(dir, "git-rebase-todo")
 	if err != nil {
 		return nil, err
 	}

@@ -292,17 +292,9 @@ func (d *driver) checkAt() (sha string, edited bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	done, err := os.ReadFile(filepath.Join(dir, "done"))
+	cmds, err := sequencerList(dir, "done")
 	if err != nil {
 		return "", false, err
-	}
-	var cmds [][]string
-	for _, line := range strings.Split(string(done), "\n") {
-		f := strings.Fields(line)
-		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
-			continue
-		}
-		cmds = append(cmds, f)
 	}
 	if len(cmds) < 2 || cmds[len(cmds)-1][0] != "break" {
 		return "", false, nil
@@ -313,11 +305,8 @@ func (d *driver) checkAt() (sha string, edited bool, err error) {
 	i := len(cmds) - 2
 	d.checkTail = ""
 	var members []string
-	for ; i > 0 && (cmds[i][0] == "fixup" || cmds[i][0] == "squash"); i-- {
-		id := cmds[i][1]
-		if len(cmds[i]) >= 3 && strings.HasPrefix(id, "-") {
-			id = cmds[i][2]
-		}
+	for ; i > 0 && isFoldCommand(cmds[i]); i-- {
+		id := foldID(cmds[i])
 		if d.checkTail == "" {
 			d.checkTail = id
 		}
@@ -367,34 +356,17 @@ func (d *driver) stoppedGroup() (open, due, folded bool, err error) {
 	if err != nil {
 		return false, false, false, err
 	}
-	done, err := os.ReadFile(filepath.Join(dir, "done"))
+	cmds, err := sequencerList(dir, "done")
 	if err != nil {
 		return false, false, false, err
 	}
-	if next, err := os.ReadFile(filepath.Join(dir, "git-rebase-todo")); err == nil {
-		for _, line := range strings.Split(string(next), "\n") {
-			if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") {
-				if f[0] == "break" {
-					return false, false, false, nil
-				}
-				break
-			}
-		}
-	}
-	var cmds [][]string
-	for _, line := range strings.Split(string(done), "\n") {
-		if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") {
-			cmds = append(cmds, f)
-		}
+	if next, err := sequencerList(dir, "git-rebase-todo"); err == nil && len(next) > 0 && next[0][0] == "break" {
+		return false, false, false, nil
 	}
 	i := len(cmds) - 1
 	var ids []string
-	for ; i >= 0 && (cmds[i][0] == "fixup" || cmds[i][0] == "squash"); i-- {
-		id := cmds[i][1]
-		if len(cmds[i]) >= 3 && strings.HasPrefix(id, "-") {
-			id = cmds[i][2]
-		}
-		ids = append(ids, id)
+	for ; i >= 0 && isFoldCommand(cmds[i]); i-- {
+		ids = append(ids, foldID(cmds[i]))
 	}
 	if i < 0 || (cmds[i][0] != "pick" && cmds[i][0] != "edit") || len(cmds[i]) < 2 {
 		return false, false, false, nil
@@ -422,29 +394,50 @@ func (d *driver) stoppedGroup() (open, due, folded bool, err error) {
 	return true, false, false, nil
 }
 
-// doneCommands is the sequencer's done list as fields, comments left out.
+// doneCommands is the sequencer's done list, and the directory it is in.
 func (d *driver) doneCommands() ([][]string, string, error) {
 	dir, err := rebaseDir(d.req.Path)
 	if err != nil {
 		return nil, "", err
 	}
-	done, err := os.ReadFile(filepath.Join(dir, "done"))
+	cmds, err := sequencerList(dir, "done")
+	return cmds, dir, err
+}
+
+// readList is the sequencer's list name in dir, done or git-rebase-todo, less
+// the fixups of foldEnd's commit, which are no command of the line's. Every
+// reader of a list takes it from here, but foldsLeft.
+func readList(dir, name string) ([]byte, error) {
+	data, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
+	lines := strings.Split(string(data), "\n")
+	return []byte(strings.Join(slices.DeleteFunc(lines, func(l string) bool { return isFoldEnd(strings.Fields(l)) }), "\n")), nil
+}
+
+// sequencerList is the commands of readList, each as its fields, comments left
+// out.
+func sequencerList(dir, name string) ([][]string, error) {
+	data, err := readList(dir, name)
+	return listCommands(data), err
+}
+
+// listCommands is a list's lines as fields, comments and blank lines left out.
+func listCommands(data []byte) [][]string {
 	var cmds [][]string
-	for _, line := range strings.Split(string(done), "\n") {
+	for _, line := range strings.Split(string(data), "\n") {
 		if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") {
 			cmds = append(cmds, f)
 		}
 	}
-	return cmds, dir, nil
+	return cmds
 }
 
 // layerEndsNext says the next command of the list is a layer's marker, or
 // there is none: the place a layer's end break sits before.
 func layerEndsNext(dir string) bool {
-	next, err := os.ReadFile(filepath.Join(dir, "git-rebase-todo"))
+	next, err := readList(dir, "git-rebase-todo")
 	if err != nil {
 		return true
 	}
@@ -697,12 +690,13 @@ func (d *driver) pickCommitted(sha, head string, edited bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	f := strings.Fields(lines[len(lines)-1])
-	if len(f) < 2 || f[1] != head {
-		return false, nil
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 2 && f[1] == head && (f[0] == sha || (d.checkTail != "" && strings.HasPrefix(f[0], d.checkTail))) {
+			return true, nil
+		}
 	}
-	return f[0] == sha || (d.checkTail != "" && strings.HasPrefix(f[0], d.checkTail)), nil
+	return false, nil
 }
 
 // dueAt is which each_commit declarations are due at HEAD, the check stop

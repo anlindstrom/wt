@@ -157,3 +157,13 @@ func TestProbeEnvInTakesTheFirstEntryOfAName(t *testing.T) {
 		t.Error("an absent name passed")
 	}
 }
+
+// A step is the person's own command: it sorts and prints in their locale.
+func TestAStepSeesThePersonsLocale(t *testing.T) {
+	t.Setenv("LC_ALL", "sv_SE.UTF-8")
+	t.Setenv("LANG", "de_DE.UTF-8")
+	out, _, err := runStep(t.TempDir(), `printf '%s %s' "$LC_ALL" "$LANG"`, time.Minute)
+	if err != nil || out != "sv_SE.UTF-8 de_DE.UTF-8" {
+		t.Errorf("step saw %q, err %v", out, err)
+	}
+}

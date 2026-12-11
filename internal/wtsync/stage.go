@@ -122,11 +122,11 @@ func RebaseProgress(wtPath string) (Progress, error) {
 	}
 	dir, mergeMsg := dirs[0], dirs[1]
 	var p Progress
-	done, err := os.ReadFile(filepath.Join(dir, "done"))
+	done, err := readList(dir, "done")
 	if err != nil {
 		return p, fmt.Errorf("rebase progress: %w", err)
 	}
-	todo, err := os.ReadFile(filepath.Join(dir, "git-rebase-todo"))
+	todo, err := readList(dir, "git-rebase-todo")
 	if err != nil {
 		return p, fmt.Errorf("rebase progress: %w", err)
 	}

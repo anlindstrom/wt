@@ -241,7 +241,7 @@ func (d *driver) todoLeft() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "git-rebase-todo"))
+	b, err := readList(dir, "git-rebase-todo")
 	if os.IsNotExist(err) {
 		return false, nil
 	}
