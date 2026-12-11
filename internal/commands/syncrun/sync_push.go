@@ -75,6 +75,33 @@ func PushJSON(t PushTarget, to wtsync.Push) (command []string, noPush *string, f
 	return nil, jsonout.Strp(to.Why), nil
 }
 
+// EndPush is what the push a run or a resume ends with needs.
+type EndPush struct {
+	Stack   *Stack
+	Targets []PushTarget
+	Options PushOptions
+	// Release lets go of the lock the stack's push and its record are
+	// settled under. OfferPush's question may wait for a person, so it is
+	// put after.
+	Release func()
+}
+
+// PushAtEnd ends a run or a resume that has kept its line's push record: the
+// stack's push and its settling under the lock, then OfferPush with what that
+// left, and the command that pushes the rest later. It returns the works
+// pushed and the pushes that did not come off, the stack's first.
+func PushAtEnd(ctx *kit.Context, w io.Writer, in EndPush) (pushed, failed []string, err error) {
+	left, leftMode, pushed, failed := PushStack(ctx, w, in.Options.Push, in.Options, in.Stack, in.Targets)
+	SettleStackPush(ctx, w, in.Stack)
+	in.Release()
+	more, moreFailed, err := OfferPush(ctx, w, leftMode, in.Options, left)
+	if err != nil {
+		return nil, nil, err
+	}
+	SayPushLater(w, in.Stack)
+	return append(pushed, more...), append(failed, moreFailed...), nil
+}
+
 // OfferPush ends a run or a resume: it pushes the branches that finished, or
 // prints the command for each when told not to, when the answer is no, or
 // when there is nobody to ask. A branch with nowhere to push is named with

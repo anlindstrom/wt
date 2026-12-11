@@ -2,6 +2,8 @@ package synccmd_test
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
+	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
 func TestSyncRunPushesAFinishedWorktreeWithPush(t *testing.T) {
@@ -108,6 +111,35 @@ func TestSyncRunPushesWhenTheAnswerIsYes(t *testing.T) {
 	}
 	if !testkit.Pushed(t, bare, bump) {
 		t.Fatalf("origin does not have the rebased tip:\n%s", out.String())
+	}
+}
+
+func TestSyncRunLetsItsLocksGoBeforeItAsksToPush(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: real repositories with an origin to push to")
+	}
+	ctx, bump := provisiontest.RunFixture(t, false)
+	testkit.PushOrigin(t, ctx)
+	gitDir, err := wtsync.GitDir(bump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := false
+	opts := synccmdtest.NoAgents()
+	opts.ConfirmPush = func([]string) bool {
+		asked = true
+		if _, err := os.Stat(filepath.Join(gitDir, wtsync.LockName)); err == nil {
+			t.Error("the push question was put with the worktree still locked")
+		}
+		return false
+	}
+	var out bytes.Buffer
+	if err := synccmd.SyncRebase(ctx, []string{"bump"}, opts, &out); err != nil {
+		t.Fatalf("err %v\n%s", err, out.String())
+	}
+	if !asked {
+		t.Fatalf("no push question was put:\n%s", out.String())
 	}
 }
 
