@@ -106,11 +106,7 @@ func syncResume(ctx *kit.Context, work string, opts ResumeOptions, w io.Writer) 
 	}
 	// Released however the resume ends, the refusal after the take-over
 	// included, unless a fresh handover keeps it.
-	defer func() {
-		if r.lock != nil {
-			_ = r.lock.Release()
-		}
-	}()
+	defer r.releaseLock()
 	if r.opts.Hooks.BeforeLock != nil {
 		r.opts.Hooks.BeforeLock()
 	}
@@ -278,12 +274,14 @@ func (r *resume) joinJournal() {
 	})
 }
 
-// recordEnd records where the branch is as the resume ends, and a resume
-// that ended in err before anything else was recorded as refused.
+// recordEnd records where the branch is, unless push recorded it under the
+// lock, and a resume that ended in err before anything else as refused.
 func (r *resume) recordEnd(err error) {
 	after, _, _ := r.ctx.Repo.ResolveRef("refs/heads/" + r.st.Branch) // recorded as none when unreadable
 	r.j.SetSync(r.st.Branch, func(p *syncrun.SyncParticipant) {
-		p.After = jsonout.Strp(after)
+		if p.After == nil {
+			p.After = jsonout.Strp(after)
+		}
 		if p.Result == syncrun.ResultNotRun && err != nil {
 			p.Result, p.Reason = syncrun.ResultRefused, jsonout.Strp(err.Error())
 		}
@@ -1309,6 +1307,7 @@ func (r *resume) push() error {
 	targets := []syncrun.PushTarget{t}
 	unverified := r.stacked && !r.stack.Pushable(r.stackErr)
 	r.j.Set(st.Branch, func(p *syncrun.UpParticipant) {
+		p.After = jsonout.Strp(tip)
 		if unverified {
 			why := syncrun.Unverified(r.name)
 			if r.reorder {
@@ -1322,19 +1321,14 @@ func (r *resume) push() error {
 	if unverified {
 		targets = nil
 	}
-	// A --stack run's layers and its line go in one atomic push; OfferPush
-	// takes what that leaves.
-	// The resume still holds the line's lock: what may be left unpushed is
-	// kept first, and what the push sends taken out of it after.
 	syncrun.KeepStackPush(ctx, r.w, r.stack, targets, "")
-	left, leftMode, stackPushed, stackFailed := syncrun.PushStack(ctx, r.w, r.opts.Push, r.opts.PushOptions, r.stack, targets)
-	syncrun.SettleStackPush(ctx, r.w, r.stack)
-	pushed, failed, err := syncrun.OfferPush(ctx, r.w, leftMode, r.opts.PushOptions, left)
+	pushed, failed, err := syncrun.PushAtEnd(ctx, r.w, syncrun.EndPush{
+		Stack: r.stack, Targets: targets, Options: r.opts.PushOptions, Release: r.releaseLock,
+	})
 	if err != nil {
 		return err
 	}
-	syncrun.SayPushLater(r.w, r.stack)
-	pushed, failed = append(pushed, stackPushed...), append(append(slices.Clone(r.held), failed...), stackFailed...)
+	failed = append(slices.Clone(r.held), failed...)
 	r.j.Set(st.Branch, func(p *syncrun.UpParticipant) {
 		if moved := r.stack.Moved(); moved != "" {
 			p.PushCommand, p.NoPushReason, p.FixCommand = nil, jsonout.Strp(moved), nil
@@ -1351,6 +1345,14 @@ func (r *resume) push() error {
 		return fmt.Errorf("not completed: %s", strings.Join(failed, ", "))
 	}
 	return nil
+}
+
+// releaseLock lets go of the lock the resume took over.
+func (r *resume) releaseLock() {
+	if r.lock != nil {
+		_ = r.lock.Release()
+		r.lock = nil
+	}
 }
 
 // recordResumeFailed records a resume whose rebase failed, by what it left:

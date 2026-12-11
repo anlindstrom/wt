@@ -48,6 +48,31 @@ func TestSyncResumeJSONReportsTheFinishedRebase(t *testing.T) {
 	}
 }
 
+func TestSyncResumeJSONReportsTheTipItLeftNotOneMovedWhileItAskedToPush(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: real repositories with an origin to push to")
+	}
+	ctx, bump, _, _ := synccmdtest.HandedOver(t)
+	testkit.PushOrigin(t, ctx)
+	testkit.WriteFile(t, bump, "a.txt", "merged by hand\n")
+	testkit.GitOut(t, bump, "add", "--", "a.txt")
+	var left string
+	opts := noResumeAgents()
+	opts.ConfirmPush = func([]string) bool {
+		left = testkit.GitOut(t, bump, "rev-parse", "HEAD")
+		testkit.GitOut(t, bump, "commit", "-q", "--allow-empty", "-m", "made while the question waited")
+		return false
+	}
+	r, err := syncResumeJSON(t, ctx, "bump", opts)
+	if err != nil || left == "" {
+		t.Fatalf("err %v, asked at %q", err, left)
+	}
+	if p := r.Worktrees[0]; p.After == nil || *p.After != left {
+		t.Errorf("after is not %s, the tip the resume left: %+v", left, p)
+	}
+}
+
 // A resume refused leaves the handover as it was, and says so.
 func TestSyncResumeJSONReportsARefusal(t *testing.T) {
 	t.Parallel()
