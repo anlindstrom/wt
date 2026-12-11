@@ -87,18 +87,17 @@ func newUpCmd() *cobra.Command {
 				work = args[0]
 			}
 			f := runFlags{yes: yes, noFetch: noFetch, noFFTrunk: noFFTrunk, ifReady: true, force: force,
-				allowDiverged: allowDiverged, allowOwed: allowOwed, push: push(), onto: onto, upstream: upstream}
-			switch {
-			case upstream != "" && onto == "":
-				return usagef("--upstream needs --onto: it says where the commits rebased onto --onto's ref start")
-			case onto != "" && expect != "":
+				allowDiverged: allowDiverged, allowOwed: allowOwed, push: push(), onto: onto, upstream: upstream, expect: expect}
+			if err := f.check(false); err != nil {
+				return err
+			}
+			if f.onto != "" && f.expect != "" {
 				return usagef("wt up --expect takes the token of wt status --json, which knows no --onto: take it from " +
 					"wt sync <work> --onto <ref> --json, and run wt sync rebase <work> --onto <ref> --expect <token>")
 			}
 			if !asJSON {
 				return withContext(func(cmd *cobra.Command, _ []string, ctx *kit.Context) error {
-					opts, _ := runOptions(cmd, f, false)
-					opts.Expect = expect
+					opts, _ := f.options(cmd, false, nil)
 					return synccmd.Up(ctx, work, opts, cmd.OutOrStdout())
 				})(cmd, args)
 			}
@@ -121,8 +120,7 @@ func newUpCmd() *cobra.Command {
 				journal.Fail(err)
 				return err
 			}
-			opts, _ := runOptions(cmd, f, false)
-			opts.Journal, opts.Expect = journal, expect
+			opts, _ := f.options(cmd, false, journal)
 			return synccmd.Up(ctx, work, opts, cmd.OutOrStdout())
 		},
 	}

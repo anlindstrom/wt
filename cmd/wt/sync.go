@@ -241,8 +241,8 @@ func newSyncCmd() *cobra.Command {
 	return sync
 }
 
-// runFlags is what a wt sync rebase or steps run, or the overview of wt sync,
-// takes from its flags; the overview sets only the few it has.
+// runFlags is what a wt sync rebase or steps run, wt up, or the overview of
+// wt sync takes from its flags; the overview sets only the few it has.
 type runFlags struct {
 	yes, force, noFetch bool
 	ifReady, noFFTrunk  bool
@@ -276,11 +276,20 @@ type runFlags struct {
 	// onto is the ref the named worktrees are looked at against, or
 	// rebased onto, instead of trunk; upstream where their commits start.
 	onto, upstream string
+	// steps is wt sync steps, nil for any other run.
+	steps *synccmd.StepsOptions
 }
 
 // check refuses flags that do not go together. look is the overview of wt
 // sync, which has no run to give --edit, --each-commit and the rest to.
 func (f runFlags) check(look bool) error {
+	eachCommit := f.eachCommit
+	if f.steps != nil {
+		eachCommit = f.steps.EachCommit
+	}
+	if _, err := wtsync.EachCommitMode(eachCommit); err != nil {
+		return usagef("%v", err)
+	}
 	switch {
 	case len(f.layers) > 0 && !f.stack:
 		return usagef("--layer needs --stack")
@@ -296,8 +305,6 @@ func (f runFlags) check(look bool) error {
 		return usagef("--edit and --autosquash are two runs: edit in place first (--stack --edit <rev>), then fold (--stack --autosquash)")
 	case f.edit != "" && f.onto != "":
 		return usagef("--edit and --onto are two runs: edit in place first (--stack --edit <rev>), then move (--stack --onto <ref>)")
-	case f.eachCommit != "" && !validEachCommit(f.eachCommit):
-		return usagef("--each-commit takes all, tips, targets or off, not %q", f.eachCommit)
 	case f.eachCommit == wtsync.EachTargets && (!f.autosquash || f.edit != ""):
 		return usagef("%s", wtsync.TargetsRefusal(f.edit != ""))
 	case f.eachCommit == wtsync.EachTips && f.edit != "":
@@ -314,12 +321,6 @@ func (f runFlags) check(look bool) error {
 		return usagef("--upstream needs --onto: it says where the commits rebased onto --onto's ref start")
 	}
 	return nil
-}
-
-// validEachCommit is whether mode is one --each-commit takes.
-func validEachCommit(mode string) bool {
-	_, err := wtsync.EachCommitMode(mode)
-	return err == nil
 }
 
 // checkAlone refuses --alone without the one worktree it is about. look is
@@ -455,18 +456,20 @@ func withVerbContext(cmd *cobra.Command, args []string, command string, form jso
 	return fn(ctx, journal)
 }
 
-// runOptions is a run's options from its flags, and the prompter asking its
-// questions, nil with no terminal. One prompter for every question, so an
-// answer typed ahead for the push is not lost to the rebase question's reader.
+// options is the only place a flag becomes a run option: the run's options,
+// with j for --json, and the prompter asking its questions, nil with no
+// terminal. One prompter for every question, so an answer typed ahead for the
+// push is not lost to the rebase question's reader.
 //
 // --yes answers yes to every question, the push included, unless --no-push
 // says otherwise. A bulk run — nothing named, or many
 // repositories — with nobody at a terminal to ask and no --yes rebases
 // nothing, as a sweep deletes nothing: what nobody named and nobody
 // confirmed does not move. A worktree named on the line goes ahead.
-func runOptions(cmd *cobra.Command, f runFlags, bulk bool) (synccmd.RunOptions, *prompter) {
+func (f runFlags) options(cmd *cobra.Command, bulk bool, j *syncrun.RunJournal) (synccmd.RunOptions, *prompter) {
 	opts := synccmd.RunOptions{NoFetch: f.noFetch, NoFFTrunk: f.noFFTrunk, IfReady: f.ifReady, Force: f.force,
-		AllowDiverged: f.allowDiverged, Onto: f.onto, Upstream: f.upstream, EachCommit: f.eachCommit}
+		AllowDiverged: f.allowDiverged, Alone: f.alone, Onto: f.onto, Upstream: f.upstream,
+		EachCommit: f.eachCommit, Expect: f.expect, Stack: f.stackOptions(), Steps: f.steps, Journal: j}
 	opts.AllowOwed = f.allowOwed
 	opts.Push = f.push
 	opts.PushLine = f.pushLine
@@ -510,7 +513,7 @@ func syncAcross(cmd *cobra.Command, args []string, rebase bool, sel reposel.Sele
 	case !rebase:
 		return synccmd.SyncAll(u, sel, synccmd.SyncOptions{NoFetch: f.noFetch}, cmd.OutOrStdout())
 	}
-	opts, p := runOptions(cmd, f, true)
+	opts, p := f.options(cmd, true, nil)
 	all := synccmd.SyncRebaseAllOptions{RunOptions: opts}
 	switch {
 	case p != nil:

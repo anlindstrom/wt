@@ -396,7 +396,6 @@ func newSyncRebaseCmd() *cobra.Command {
 // syncRebase is wt sync rebase. j, when not nil,
 // gets its result for --json.
 func syncRebase(cmd *cobra.Command, works []string, ctx *kit.Context, f runFlags, j *syncrun.RunJournal) error {
-	opts, _ := runOptions(cmd, f, len(works) == 0)
-	opts.Journal, opts.Expect, opts.Stack, opts.Alone = j, f.expect, f.stackOptions(), f.alone
+	opts, _ := f.options(cmd, len(works) == 0, j)
 	return synccmd.SyncRebase(ctx, works, opts, cmd.OutOrStdout())
 }
