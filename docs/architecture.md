@@ -190,7 +190,7 @@ checked, `refusal` refuses what `--force` does not cover, a confirmation
 re-reads the plan and refuses if it changed, and only then `plan.run`. Its
 `Plan.remove` takes `wt-sync.lock`, checks the checkout and the sessions once
 more under it (`recheck`), and deletes the checkout or, with `--move-to`, moves
-it into the folder (`Plan.quarantine`). A merged
+it into the folder (`beginQuarantine`, `moveIntoQuarantine`). A merged
 branch it deletes is pinned first (`refpins.BranchPins`), so `wt refs restore`
 can bring it back. `wt sweep` (`retire/sweep.go`) does the same for every
 landed worktree. [remove.md](remove.md) lists every check.

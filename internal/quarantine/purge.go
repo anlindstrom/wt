@@ -42,7 +42,7 @@ const (
 )
 
 // Why a purge refuses before it deletes anything. It also uses
-// ProblemNoRecord, ProblemRepository and ProblemWorktrees.
+// ProblemNoRecord, ProblemRepository, ProblemWorktrees and ProblemBusy.
 const (
 	ProblemMissing        = "missing"
 	ProblemNotAFolder     = "notAFolder"
@@ -191,6 +191,14 @@ func (p PurgePlan) Fields(add func(name string, values ...string)) {
 // and nothing of the repository — a registered worktree, its git dir, a
 // lock taken for it — is in it or around it.
 func PlanPurge(dir string) PurgePlan {
+	if why := busy(dir); why != nil {
+		return PurgePlan{Dir: dir, Bytes: -1, Problems: []Problem{*why}}
+	}
+	return planPurge(dir)
+}
+
+// planPurge is PlanPurge for a caller that holds the folder's lock.
+func planPurge(dir string) PurgePlan {
 	p := PurgePlan{Dir: dir, Bytes: -1}
 	info, err := os.Lstat(dir)
 	switch {
@@ -614,18 +622,42 @@ func InsideQuarantine(dir string) string {
 // plan it was given read.
 var ErrPurgeChanged = errors.New("the folder or its pins changed since the plan was read; nothing was purged: read it again")
 
-// LockDir takes the lock a restore and a purge of dir hold while they run,
-// so neither changes a quarantine the other is working on; the function it
-// returns lets it go. It fails at once when somebody holds it.
-func LockDir(dir string) (func(), error) {
-	f, err := os.Open(dir)
+// LockDir takes the lock a removal into dir, a restore and a purge of it
+// hold while they run, so none changes a quarantine another is working on;
+// the function it returns lets it go. It fails at once when somebody holds
+// it.
+func LockDir(dir string) (func(), error) { return flockDir(dir, syscall.LOCK_EX) }
+
+// errBusy is the folder whose lock somebody holds.
+type errBusy string
+
+func (dir errBusy) Error() string {
+	return fmt.Sprintf("a removal is moving a worktree into %s, or another wt is restoring or purging it", string(dir))
+}
+
+// busy is the problem of a folder LockDir would refuse as held, nil for any
+// other. Two looks at once do not see each other.
+func busy(dir string) *Problem {
+	unlock, err := flockDir(dir, syscall.LOCK_SH)
+	var held errBusy
+	if errors.As(err, &held) {
+		return &Problem{Code: ProblemBusy, Text: held.Error()}
+	}
+	if err == nil {
+		unlock()
+	}
+	return nil
+}
+
+func flockDir(dir string, how int) (func(), error) {
+	f, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY, 0)
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil { //nolint:gosec // an fd fits an int
+	if err := syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB); err != nil { //nolint:gosec // an fd fits an int
 		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, fmt.Errorf("another wt is restoring or purging %s", dir)
+			return nil, errBusy(dir)
 		}
 		return nil, err
 	}
@@ -656,7 +688,7 @@ func DoPurge(plan PurgePlan, h *Hooks) (PurgeResult, error) {
 		return res, err
 	}
 	defer unlock()
-	p := PlanPurge(plan.Dir)
+	p := planPurge(plan.Dir)
 	p.hooks = h
 	if why := p.Refusal(); why != "" {
 		return res, errors.New(why)

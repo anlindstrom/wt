@@ -11,6 +11,14 @@ A resume held the worktree's lock while its push question waited for an answer, 
 before it asks, as `wt sync rebase` does. The question about a `--stack` line's push is still asked under
 the lock, by a run and a resume alike.
 
+## 2026-12-11 17:09 — wt restore and wt purge wait for a removal still moving into the folder
+
+`wt remove --move-to` and `wt sweep --move-to` now hold the folder's lock from the moment they make it until
+the branch step is recorded, the lock `wt restore` and `wt purge` take. A restore or purge started while a
+worktree is still being moved in is refused ("a removal is moving a worktree into …") instead of working from
+a half-written `recovery.json`; run it again once the removal is done. `--dry-run` refuses the same way, with
+the new problem code `busy` in `--json`.
+
 ## 2026-12-11 17:03 — wt migrate holds wt sync's lock while it renames and moves
 
 `wt migrate` takes the worktree's `wt-sync.lock` for the rename of its branch and the move of its checkout,

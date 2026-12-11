@@ -197,6 +197,8 @@ type Record struct {
 	// hooks are what Begin or PlanRestore were given; nil but in tests, and
 	// nil on a record from Load.
 	hooks *Hooks
+	// unlockDir lets go of the folder's lock Begin took; nil once let go.
+	unlockDir func()
 }
 
 // LockReason is the git worktree lock a quarantine into dir holds while it
@@ -214,12 +216,18 @@ func DirOf(reason string) (string, bool) {
 
 // Begin makes dir — the folder itself, never its parents, and never one
 // that is there already — and writes r into it as the first journal, every
-// removal step pending. Nothing else has changed when it returns. h is nil
-// but in tests.
+// removal step pending. It returns holding the folder's lock, the one a
+// restore and a purge take, until UnlockDir. Nothing else has changed when it
+// returns. h is nil but in tests.
 func Begin(dir string, r Record, h *Hooks) (*Record, error) {
 	if err := MakeDir(dir); err != nil {
 		return nil, err
 	}
+	unlock, err := LockDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	r.unlockDir = unlock
 	r.Schema, r.SchemaVersion = schema.MajorOf("recovery"), schema.VersionOf("recovery")
 	r.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 	r.Dir = dir
@@ -233,7 +241,21 @@ func Begin(dir string, r Record, h *Hooks) (*Record, error) {
 	if r.Branch != nil {
 		r.Pins.Tip = strPtr(pinRef(key, "tip"))
 	}
-	return &r, r.save("begin")
+	if err := r.save("begin"); err != nil {
+		r.UnlockDir()
+		return nil, err
+	}
+	return &r, nil
+}
+
+// UnlockDir lets go of the folder's lock Begin took, once the removal is
+// done with the folder. Safe to call twice, and on a record Begin did not
+// make.
+func (r *Record) UnlockDir() {
+	if r.unlockDir != nil {
+		r.unlockDir()
+		r.unlockDir = nil
+	}
 }
 
 // MakeDir makes dir — never its parents, never one that is there already —

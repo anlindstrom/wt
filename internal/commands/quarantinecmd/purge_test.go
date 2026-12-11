@@ -388,12 +388,13 @@ func TestPurgeGoesByThePlanItWasGiven(t *testing.T) {
 	})
 	t.Run("restore holds the lock", func(t *testing.T) {
 		_, _, _, _, dir := retiretest.Quarantined(t, "fix/stale-lock", false)
+		plan := quarantine.PlanPurge(dir)
 		unlock, err := quarantine.LockDir(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer unlock()
-		if _, err := quarantine.DoPurge(quarantine.PlanPurge(dir), nil); err == nil || !testkit.Exists(dir) {
+		if _, err := quarantine.DoPurge(plan, nil); err == nil || !testkit.Exists(dir) {
 			t.Fatalf("a purge must wait for nobody: %v", err)
 		}
 	})

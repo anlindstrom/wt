@@ -95,6 +95,9 @@ func Purge(dir string, opts PurgeOptions, w io.Writer) error {
 		if opts.Planned != nil {
 			opts.Planned(plan)
 		}
+		if why := purgeRefusal(plan); why != "" {
+			return report(fmt.Errorf("nothing was purged: %s", why))
+		}
 		if jsonout.Deref(purgeToken(plan)) != jsonout.Deref(token) {
 			return report(errPurgePlanChanged)
 		}

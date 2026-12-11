@@ -329,8 +329,6 @@ type planDeps struct {
 	// pins is the run a deleted branch is moved into; nil deletes it
 	// outright, as a quarantine does, which pins it itself.
 	pins *refpins.BranchPins
-	// syncLock is the worktree's wt-sync.lock while the removal holds it.
-	syncLock *wtsync.Lock
 }
 
 // Lost is a tip a removal would leave nothing holding.
@@ -1376,9 +1374,8 @@ func (p Plan) remove(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 	// Held until the checkout is gone, so no sync run starts in it after the
 	// last check.
 	defer syncrun.WatchSignals(w, nil)()
-	lock, lockErr := wtsync.AcquireAs(admin, time.Now(), wtsync.LockByRemoval)
-	defer syncrun.ReleaseSyncLock(w, p.Path, lock)
-	p.deps.syncLock = lock
+	syncLock, lockErr := wtsync.AcquireAs(admin, time.Now(), wtsync.LockByRemoval)
+	defer syncrun.ReleaseSyncLock(w, p.Path, syncLock)
 	now, why := p.recheck(lockErr)
 	if why != nil {
 		hint := ""
@@ -1393,8 +1390,11 @@ func (p Plan) remove(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 	}
 	var rec *quarantine.Record
 	if p.Quarantine != "" {
-		var err error
-		if rec, err = p.quarantine(ctx, w, &res); err != nil {
+		if rec, err = p.beginQuarantine(ctx, admin); err != nil {
+			return res, err
+		}
+		defer rec.UnlockDir()
+		if err := p.moveIntoQuarantine(ctx, w, rec, syncLock, &res); err != nil {
 			return res, err
 		}
 	} else {
@@ -1572,18 +1572,10 @@ func (p Plan) branchStep(ctx *kit.Context) (result, msg string, err error) {
 	return quarantine.BranchUntouched, "", nil
 }
 
-// quarantine moves the checkout and its admin dir into p.Quarantine, each
-// step written to recovery.json before and after it runs: the folder and
-// the journal first, then git's lock with the quarantine's reason, so no
-// prune takes the registration while the checkout is away, then the
-// checkout, then the admin dir, whose move is the unregistration. Nothing is
-// deleted. It returns the journal for the branch step.
-func (p Plan) quarantine(ctx *kit.Context, w io.Writer, res *RemoveResult) (*quarantine.Record, error) {
+// beginQuarantine writes the folder p.Quarantine and its journal, before
+// anything moves, and returns the journal holding the folder's lock.
+func (p Plan) beginQuarantine(ctx *kit.Context, admin string) (*quarantine.Record, error) {
 	dir := p.Quarantine
-	admin, err := repo.AdminDir(p.Path)
-	if err != nil {
-		return nil, fmt.Errorf("%s was not removed: its git dir cannot be read: %w", p.Path, err)
-	}
 	if err := quarantine.Check(dir, p.deps.quarantineHooks, p.Path, admin); err != nil {
 		return nil, fmt.Errorf("%s was not removed: %w", p.Path, err)
 	}
@@ -1620,13 +1612,23 @@ func (p Plan) quarantine(ctx *kit.Context, w io.Writer, res *RemoveResult) (*qua
 	if err != nil {
 		return nil, fmt.Errorf("%s was not removed: %w", p.Path, err)
 	}
+	return r, nil
+}
 
+// moveIntoQuarantine moves the checkout and its admin dir into the folder r
+// is the journal of, each step written there before and after it runs: git's
+// lock with the quarantine's reason, so no prune takes the registration while
+// the checkout is away, then the checkout, then the admin dir, whose move is
+// the unregistration. Nothing is deleted. syncLock is let go once the admin
+// dir has moved with it inside.
+func (p Plan) moveIntoQuarantine(ctx *kit.Context, w io.Writer, r *quarantine.Record, syncLock *wtsync.Lock, res *RemoveResult) error {
+	dir, admin := p.Quarantine, r.Admin.Path
 	if err := r.Set(quarantine.StepLock, quarantine.Running, nil); err != nil {
-		return nil, err
+		return err
 	}
 	if err := p.releaseLock(ctx, w); err != nil {
 		_ = r.Set(quarantine.StepLock, quarantine.Failed, err)
-		return nil, err
+		return err
 	}
 	if err := ctx.Repo.LockWorktree(p.Path, quarantine.LockReason(dir)); err != nil {
 		err = fmt.Errorf("%s was not removed: git would not lock it: %s", p.Path, gitSaid(err))
@@ -1634,7 +1636,7 @@ func (p Plan) quarantine(ctx *kit.Context, w io.Writer, res *RemoveResult) (*qua
 		if back := p.relock(ctx, w); back != "" {
 			err = fmt.Errorf("%w\n  not undone: %s", err, back)
 		}
-		return nil, err
+		return err
 	}
 	// From here to the checkout's move nothing has moved: the lock and the
 	// pins are all a failure has to take back. The record stays, and a
@@ -1648,91 +1650,94 @@ func (p Plan) quarantine(ctx *kit.Context, w io.Writer, res *RemoveResult) (*qua
 	// The lock is a file in the admin dir: on disk before it is journalled.
 	if err := quarantine.SyncDir(admin); err != nil {
 		_ = r.Set(quarantine.StepLock, quarantine.Failed, err)
-		return nil, unmoved(err)
+		return unmoved(err)
 	}
 	if err := r.Set(quarantine.StepLock, quarantine.Done, nil); err != nil {
-		return nil, unmoved(err)
+		return unmoved(err)
 	}
 
 	// Once the branch is deleted and the admin dir is out of the
 	// repository, nothing else may hold its commits: gc would take them.
 	if err := r.Set(quarantine.StepPin, quarantine.Running, nil); err != nil {
-		return nil, unmoved(err)
+		return unmoved(err)
 	}
 	if err := r.Pin(ctx.Repo); err != nil {
 		_ = r.Set(quarantine.StepPin, quarantine.Failed, err)
-		return nil, unmoved(err)
+		return unmoved(err)
 	}
 	if err := r.Set(quarantine.StepPin, quarantine.Done, nil); err != nil {
-		return nil, unmoved(err)
+		return unmoved(err)
 	}
 
 	if err := r.Set(quarantine.StepMoveCheckout, quarantine.Running, nil); err != nil {
-		return nil, unmoved(err)
+		return unmoved(err)
 	}
 	if err := quarantine.Move(p.Path, r.Checkout.Quarantined, p.deps.quarantineHooks); err != nil {
 		_ = r.Set(quarantine.StepMoveCheckout, quarantine.Failed, err)
 		if quarantine.Locate(r.Checkout) == quarantine.AtOriginal {
-			return nil, unmoved(err)
+			return unmoved(err)
 		}
 		// It moved and the rest failed: the lock stays, so no prune takes
 		// the registration of a checkout that is not at its path.
 		res.CheckoutMoved, res.Worktree, res.Outcome = true, WorktreePartlyMoved, RemovePartial
 		fmt.Fprintf(w, "! partly done: the checkout is in %s, its git dir is still registered\n"+
 			"  wt restore %s puts it back\n", dir, dir)
-		return nil, fmt.Errorf("%s was moved, and then: %w", p.Path, err)
+		return fmt.Errorf("%s was moved, and then: %w", p.Path, err)
 	}
 	res.CheckoutMoved, res.Worktree = true, WorktreePartlyMoved
 	if err := r.Set(quarantine.StepMoveCheckout, quarantine.Done, nil); err != nil {
 		res.Outcome = RemovePartial
-		return nil, err
+		return err
 	}
 
 	if err := r.Set(quarantine.StepMoveAdmin, quarantine.Running, nil); err != nil {
 		res.Outcome = RemovePartial
-		return nil, err
+		return err
 	}
-	if err := quarantine.Move(admin, r.Admin.Quarantined, p.deps.quarantineHooks); err != nil {
+	err := quarantine.Move(admin, r.Admin.Quarantined, p.deps.quarantineHooks)
+	if quarantine.Locate(r.Admin) != quarantine.AtOriginal {
+		res.AdminMoved, res.Worktree = true, WorktreeQuarantined
+		// Before the folder's lock, or a restore could bring this one back.
+		syncLock.Moved(r.Admin.Quarantined)
+		syncrun.ReleaseSyncLock(w, p.Path, syncLock)
+	}
+	if err != nil {
 		_ = r.Set(quarantine.StepMoveAdmin, quarantine.Failed, err)
 		res.Outcome = RemovePartial
-		if quarantine.Locate(r.Admin) != quarantine.AtOriginal {
-			p.deps.syncLock.Moved(r.Admin.Quarantined)
-			res.AdminMoved, res.Worktree = true, WorktreeQuarantined
+		if res.AdminMoved {
 			fmt.Fprintf(w, "! partly done: the worktree is in %s\n  wt restore %s puts it back\n", dir, dir)
-			return nil, fmt.Errorf("%s was moved, and then: %w", p.Path, err)
+			return fmt.Errorf("%s was moved, and then: %w", p.Path, err)
 		}
 		fmt.Fprintf(w, "! partly done: the checkout is in %s, its git dir is still registered\n"+
 			"  wt restore %s puts it back\n", dir, dir)
-		return nil, fmt.Errorf("%s was moved, but its git dir was not: %w", p.Path, err)
+		return fmt.Errorf("%s was moved, but its git dir was not: %w", p.Path, err)
 	}
-	p.deps.syncLock.Moved(r.Admin.Quarantined)
-	res.AdminMoved, res.Worktree = true, WorktreeQuarantined
 	if err := r.Set(quarantine.StepMoveAdmin, quarantine.Done, nil); err != nil {
 		res.Outcome = RemovePartial
-		return nil, err
+		return err
 	}
 
 	// The id is free now, and a new worktree may take it: git in the
 	// quarantine must work on its own admin dir, never on that one's.
 	if err := r.Set(quarantine.StepRelink, quarantine.Running, nil); err != nil {
 		res.Outcome = RemovePartial
-		return nil, err
+		return err
 	}
 	if err := r.Relink(); err != nil {
 		_ = r.Set(quarantine.StepRelink, quarantine.Failed, err)
 		res.Outcome = RemovePartial
 		fmt.Fprintf(w, "! partly done: the worktree is in %s\n  wt restore %s puts it back\n", dir, dir)
-		return nil, fmt.Errorf("%s was moved, and then: %w", p.Path, err)
+		return fmt.Errorf("%s was moved, and then: %w", p.Path, err)
 	}
 	if err := r.Set(quarantine.StepRelink, quarantine.Done, nil); err != nil {
 		res.Outcome = RemovePartial
-		return nil, err
+		return err
 	}
 	if err := r.BeginBranch(ctx.Repo); err != nil {
 		res.Outcome = RemovePartial
-		return nil, err
+		return err
 	}
-	return r, nil
+	return nil
 }
 
 // takeBack undoes a quarantine that failed with nothing moved: its lock off,

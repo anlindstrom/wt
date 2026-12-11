@@ -43,6 +43,8 @@ const (
 	ProblemVolume          = "volume"
 	ProblemCommitMissing   = "commitMissing"
 	ProblemWorktrees       = "worktreesUnknown"
+	// ProblemBusy is a folder a removal, a restore or a purge is working on.
+	ProblemBusy = "busy"
 )
 
 // Problem is one reason a restore refuses.
@@ -100,6 +102,15 @@ func (p RestorePlan) Refusal() string {
 // in when dir has no recovery.json; nil when there is none to look in. h is
 // nil but in tests.
 func PlanRestore(dir string, rp *repo.Repo, h *Hooks) RestorePlan {
+	if why := busy(dir); why != nil {
+		return RestorePlan{Dir: dir, Problems: []Problem{*why}}
+	}
+	return planRestore(dir, rp, h)
+}
+
+// planRestore is PlanRestore for a caller that holds the folder's lock, or
+// found no folder.
+func planRestore(dir string, rp *repo.Repo, h *Hooks) RestorePlan {
 	p := RestorePlan{Dir: dir, hooks: h}
 	if _, err := os.Lstat(filepath.Join(dir, PurgingName)); err == nil {
 		// Its pins may be gone, and gc with them the commits it needs.
@@ -353,22 +364,20 @@ func occupancy(rp *repo.Repo, self string, names ...string) (string, error) {
 // recovery.json before and after it runs, and each one is idempotent, so a
 // restore stopped anywhere is finished by the next. h is nil but in tests.
 func DoRestore(dir string, rp *repo.Repo, h *Hooks) (RestoreResult, error) {
-	// A purge holds the same lock: neither works on a quarantine the other
-	// is changing.
 	unlock, lerr := LockDir(dir)
-	if lerr == nil {
+	switch {
+	case lerr == nil:
 		defer unlock()
+	case !errors.Is(lerr, os.ErrNotExist):
+		return RestoreResult{Outcome: OutcomeRefused}, lerr
 	}
-	p := PlanRestore(dir, rp, h)
+	// With no folder there is nothing to race: the git lock of a worktree
+	// whose folder is gone is still taken off.
+	p := planRestore(dir, rp, h)
 	res := RestoreResult{Outcome: OutcomeRefused, Action: p.Action, OccupiedBy: p.OccupiedBy,
 		Checkout: p.Checkout, Admin: p.Admin}
 	if why := p.Refusal(); why != "" {
 		return res, errors.New(why)
-	}
-	// With no folder there is nothing for a purge to race: a lock whose
-	// folder is gone is still taken off.
-	if lerr != nil && !errors.Is(lerr, os.ErrNotExist) {
-		return res, lerr
 	}
 	if p.Record == nil {
 		if err := rp.UnlockWorktree(p.Orphan); err != nil {

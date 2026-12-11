@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/quarantine-purge.v1.json",
-  "x-version": "1.0.1",
+  "x-version": "1.1.0",
   "title": "wt purge <dir> --yes --json",
   "description": "What `wt purge <dir> --yes` deleted. Printed by `wt purge <dir> --yes --json` as the only thing on stdout, also when a handled SIGINT, SIGTERM or hangup ends the run. Each pin and the folder are read when the object is written. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
@@ -106,6 +106,7 @@
               "registered",
               "locked",
               "location",
+              "busy",
               "planChanged"
             ],
             "description": "As in the plan, and planChanged: the plan is not the one --expect named, not the one the question was asked about, or not the one read again under the folder's lock."
