@@ -1241,68 +1241,58 @@ func movesOf(gaps []wtsync.ContextGap) string {
 // the run that handed this rebase over was one, exactly as the run would
 // have once its rebase finished. It returns the failure the resume ends with.
 func (r *resume) finishStack(res wtsync.Result, head string) string {
-	main := r.ctx.Repo.MainRoot
-	rec, ok, err := wtsync.ReadStackRecord(main, r.st.Epoch)
-	switch {
-	case err != nil:
-		r.unverified = "no layer moved"
-		fmt.Fprintf(r.w, "  ✗ no layer moved: the stack's record: %v\n", err)
-		return "no layer moved"
-	case !ok && r.stacked:
-		r.unverified = "no layer moved"
-		fmt.Fprintf(r.w, "  ✗ no layer moved: the stack's record is gone; wt sync undo %s puts the line back\n", r.name)
-		return "no layer moved"
-	case !ok:
-		return ""
+	out := syncrun.FinishLayers(r.ctx, r.w, r.j, syncrun.LayersInput{
+		Work: r.name, Branch: r.st.Branch, Epoch: r.st.Epoch, Res: res, Cfg: r.cfg, Verb: r.opts.VerbOptions,
+		Required:    r.stacked,
+		CallerInput: func(rec *wtsync.StackRecord) (syncrun.CallerInput, error) { return r.callerInput(rec, res, head) },
+	})
+	r.stack, r.stackErr = out.Stack, out.Err
+	r.restored = out.Stack != nil && out.Stack.Restored
+	if out.Unverified != "" {
+		r.unverified = out.Unverified
 	}
-	r.stacked = true
+	return out.Failure
+}
+
+// amendRecord brings the run's record up to what the rebase made of it: the
+// plan as the layer stops changed it, the edit as it was amended, and the
+// commits a reorder made.
+func amendRecord(rec *wtsync.StackRecord, res wtsync.Result) {
 	if res.Layers != nil {
-		// The plan as the layer stops changed it, before and after the
-		// handover.
 		rec.Plans = res.Layers
 	}
 	if res.Edit != nil {
-		// The edit as the resume went on from it: what it was amended to.
 		rec.Edit = res.Edit
 	}
+	if len(rec.Reorders) > 0 && res.LayerSteps != nil {
+		rec.Made = syncrun.StepCommits(res.LayerSteps)
+	}
+}
+
+// callerInput is what this resume knows of the finish. It amends rec, and
+// keeps every path stopped on with the handover for a retry.
+func (r *resume) callerInput(rec *wtsync.StackRecord, res wtsync.Result, head string) (syncrun.CallerInput, error) {
+	amendRecord(rec, res)
 	confirmed := r.confirmed
-	if len(rec.Reorders) > 0 {
-		if res.LayerSteps != nil {
-			rec.Made = syncrun.StepCommits(res.LayerSteps)
-		}
-		// A resume that only settles the layers drives no rebase: what the
-		// handover kept says whether the one before it was driven by hand.
-		if r.st.Settle != nil {
-			confirmed = !r.st.ByHand
-		}
+	// A resume that only settles the layers drives no rebase: what the
+	// handover kept says whether the one before it was driven by hand.
+	if len(rec.Reorders) > 0 && r.st.Settle != nil {
+		confirmed = !r.st.ByHand
 	}
 	stopped := append(append(slices.Clone(r.st.Stopped), wtsync.StopPaths(res.Stops)...), res.ByHand...)
 	if err := r.keepStopped(stopped); err != nil {
-		r.unverified = "no layer moved"
-		fmt.Fprintf(r.w, "  ✗ no layer moved: %v\n", err)
-		return "no layer moved"
+		return syncrun.CallerInput{}, err
 	}
-	listed, lerr := r.opts.SessionsAgain(r.ctx, syncrun.RebasedNothing)
 	// Confirmed only for a replay wt drove from start to end: the sequencer
 	// was still at the handover's stop when this resume began (what the
 	// person did there was to resolve it), and no earlier leg was advanced by
 	// hand. Anything else leaves the plan strict.
-	s, failure, ferr := syncrun.FinishStack(r.ctx, r.w, syncrun.StackFinishFor(rec, res, r.cfg, r.opts.Clock(), listed, lerr, syncrun.StackFinishCaller{
-		Head: head, OldTip: r.st.OldTip, Own: wtsync.ReadOwnOrUnknown(main, r.ctx.Config.MainBranch),
-		Stopped:   stopped,
-		Resolved:  r.resolutions(),
-		Fixed:     r.fixes(),
+	return syncrun.CallerInput{
+		Head: head, OldTip: r.st.OldTip, Own: wtsync.ReadOwnOrUnknown(r.ctx.Repo.MainRoot, r.ctx.Config.MainBranch),
+		Stopped: stopped, Resolved: r.resolutions(), Fixed: r.fixes(),
 		Confirmed: confirmed, Gaps: r.gaps, Unchecked: r.unchecked, Planned: r.planned,
-		Hooks: r.opts.Hooks.Hooks}))
-	r.j.SetSync(r.st.Branch, func(p *syncrun.SyncParticipant) { p.Stack = s; syncrun.SetFold(p, s) })
-	r.restored = s != nil && s.Restored
-	r.stack, r.stackErr = s, ferr
-	if ferr != nil {
-		r.unverified = "the layer moves stopped"
-		fmt.Fprintf(r.w, "  ✗ the layer moves stopped: %v; wt sync undo %s puts back the line and every layer moved\n", ferr, r.name)
-		return "layer moves stopped"
-	}
-	return failure
+		Hooks: r.opts.Hooks.Hooks,
+	}, nil
 }
 
 // keepSettling records, once the rebase and its steps are done and before
@@ -1315,15 +1305,7 @@ func (r *resume) keepSettling(res wtsync.Result, head string, owed []string) err
 	if err != nil || !ok {
 		return err
 	}
-	if res.Layers != nil {
-		rec.Plans = res.Layers
-	}
-	if res.Edit != nil {
-		rec.Edit = res.Edit
-	}
-	if len(rec.Reorders) > 0 && res.LayerSteps != nil {
-		rec.Made = syncrun.StepCommits(res.LayerSteps)
-	}
+	amendRecord(rec, res)
 	if err := wtsync.WriteStackRecord(main, rec); err != nil {
 		return err
 	}

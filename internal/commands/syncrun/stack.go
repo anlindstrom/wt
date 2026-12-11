@@ -649,11 +649,11 @@ func layerState(l StackLayer) string {
 	return l.State
 }
 
-// StackFinish is what FinishStack needs: what the caller decides
-// (StackFinishCaller), the run's record, the rebase's result, what it
+// checkAndMoveInput is what checkAndMoveLayers needs: what the caller decides
+// (CallerInput), the run's record, the rebase's result, what it
 // rebased onto, and how to move.
-type StackFinish struct {
-	StackFinishCaller
+type checkAndMoveInput struct {
+	CallerInput
 	Record *wtsync.StackRecord
 	NewTip string // the line's tip after the rebase, before any deferred step
 	Onto   string
@@ -672,12 +672,12 @@ type StackFinish struct {
 	Dropped []wtsync.Dropped
 }
 
-// StackFinishCaller is what a run and a resume each decide for themselves
+// CallerInput is what a run and a resume each decide for themselves
 // when they finish a stack: the tip the line was rebased from, who owns the
 // branch, the paths the rebase stopped on, whether wt drove the replay (the
 // tree guard's strictness depends on it), and the fold's report inputs. No
 // field has a default.
-type StackFinishCaller struct {
+type CallerInput struct {
 	// Head is the tip the rebase and the steps after it left, "" when the
 	// worktree's HEAD says it.
 	Head   string
@@ -746,21 +746,21 @@ func UnprovedReorder(work string) string {
 	return "the reorder was not proved and its layers settled; wt sync undo " + work + " puts the line back"
 }
 
-// StackFinishFor builds the StackFinish a run and a resume both write: what
+// checkAndMoveInputFor builds the input for a run and a resume alike: what
 // the rebase and the sessions listed after it say, and c what only the caller
 // knows.
-func StackFinishFor(rec *wtsync.StackRecord, res wtsync.Result, cfg *wtsync.Config, now time.Time, listed []agents.Agent, listErr error, c StackFinishCaller) StackFinish {
-	return StackFinish{StackFinishCaller: c, Record: rec, NewTip: res.NewTip, Onto: rec.Onto,
+func checkAndMoveInputFor(rec *wtsync.StackRecord, res wtsync.Result, cfg *wtsync.Config, now time.Time, listed []agents.Agent, listErr error, c CallerInput) checkAndMoveInput {
+	return checkAndMoveInput{CallerInput: c, Record: rec, NewTip: res.NewTip, Onto: rec.Onto,
 		Listed: listed, ListErr: listErr, Force: rec.Force, Now: now, Folds: FoldPaths(cfg), Dropped: res.Emptied}
 }
 
-// FinishStack checks every layer's new tip and moves the layers, once the
+// checkAndMoveLayers checks every layer's new tip and moves the layers, once the
 // rebase of the line has finished: in a run, and in the resume of one that
 // was handed over. It prints a line per layer and returns the report and
 // the failure the run ends with, empty when every layer moved. err is a
 // move that could not be recorded, or moves stopped part way; the record on
 // disk then says what moved.
-func FinishStack(ctx *kit.Context, w io.Writer, in StackFinish) (s *Stack, failure string, err error) {
+func checkAndMoveLayers(ctx *kit.Context, w io.Writer, in checkAndMoveInput) (s *Stack, failure string, err error) {
 	rec, main := in.Record, ctx.Repo.MainRoot
 	holders := make([]wtsync.LayerHolder, len(rec.Line.Layers))
 	for i, l := range rec.Line.Layers {
@@ -848,13 +848,13 @@ func (s *Stack) noteEnds(tips []wtsync.LayerTip) {
 	}
 }
 
-// stackFinisher is what FinishStack's phases share: the run's record and
+// stackFinisher is what checkAndMoveLayers' phases share: the run's record and
 // what the rebase came to, the report being built, and where it prints.
 type stackFinisher struct {
 	w    io.Writer
 	main string
 	rec  *wtsync.StackRecord
-	in   StackFinish
+	in   checkAndMoveInput
 	s    *Stack
 	// unchecked is why the fold's content check could not be made.
 	unchecked error

@@ -503,14 +503,14 @@ func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result, head 
 	out := syncrun.FinishLayers(r.ctx, r.w, r.opts.Journal, syncrun.LayersInput{
 		Work: p.work, Branch: b, Epoch: r.epoch, Res: res, Cfg: r.cfg, Verb: r.opts.VerbOptions,
 		Required: true,
-		CallerInput: func(rec *wtsync.StackRecord) (syncrun.StackFinishCaller, error) {
+		CallerInput: func(rec *wtsync.StackRecord) (syncrun.CallerInput, error) {
 			if res.Edit != nil {
 				rec.Edit = res.Edit
 			}
 			if r.opts.Hooks.BeforeCheck != nil {
 				r.opts.Hooks.BeforeCheck(rec)
 			}
-			return syncrun.StackFinishCaller{
+			return syncrun.CallerInput{
 				Head: head, OldTip: res.OldTip, Own: r.own, Stopped: wtsync.StopPaths(res.Stops), Confirmed: res.Replay != nil && res.Replay.Confirmed,
 				Gaps: r.gaps, Unchecked: r.gapsUnchecked, Hooks: r.opts.Hooks.Hooks, Planned: r.reorder,
 			}, nil

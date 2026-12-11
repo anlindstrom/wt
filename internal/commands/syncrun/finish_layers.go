@@ -20,7 +20,7 @@ type LayersInput struct {
 	Required bool
 	// CallerInput amends the record with what the rebase made of it and
 	// returns the caller's part of the finish; an error moves no layer.
-	CallerInput func(rec *wtsync.StackRecord) (StackFinishCaller, error)
+	CallerInput func(rec *wtsync.StackRecord) (CallerInput, error)
 }
 
 // LayersOutcome is what FinishLayers came to.
@@ -37,7 +37,7 @@ type LayersOutcome struct {
 
 // FinishLayers is the stack's part of a finished rebase, for a run and for
 // the resume of one: it reads the stack's record, has the caller amend it,
-// lists the sessions again, checks and moves the layers (FinishStack), and
+// lists the sessions again, checks and moves the layers (checkAndMoveLayers), and
 // puts the stack in the journal.
 func FinishLayers(ctx *kit.Context, w io.Writer, j *RunJournal, in LayersInput) LayersOutcome {
 	noLayer := LayersOutcome{Failure: "no layer moved", Unverified: "no layer moved"}
@@ -61,7 +61,7 @@ func FinishLayers(ctx *kit.Context, w io.Writer, j *RunJournal, in LayersInput) 
 	// layer's worktree while the line was rebased. One that cannot be
 	// listed holds every layer in a worktree.
 	listed, lerr := in.Verb.SessionsAgain(ctx, RebasedNothing)
-	s, failure, ferr := FinishStack(ctx, w, StackFinishFor(rec, in.Res, in.Cfg, in.Verb.Clock(), listed, lerr, caller))
+	s, failure, ferr := checkAndMoveLayers(ctx, w, checkAndMoveInputFor(rec, in.Res, in.Cfg, in.Verb.Clock(), listed, lerr, caller))
 	j.SetSync(in.Branch, func(p *SyncParticipant) { p.Stack = s; SetFold(p, s) })
 	if ferr != nil {
 		fmt.Fprintf(w, "  ✗ the layer moves stopped: %v; wt sync undo %s puts back the line and every layer moved\n", ferr, in.Work)
