@@ -555,6 +555,12 @@ In the repository's common git dir (the main checkout's `.git`):
 | `wt-sync-keep.json`, `.log`, `.lock`, `.err` | `wt sync keep` (`keepstate`, launchd) | the overview, `wt sync keep status`, doctor |
 | `wt-pr-cache.json` | `kit` | `wt list`, `wt sweep` |
 
+The handover's `wt-sync-state.json`, the stack record, the push record and the
+owed record each carry `format`, set by their writer (`internal/wtsync/format.go`).
+A read refuses a format above the one its build writes (`NewerError`), so an
+older build never reads a newer record in part or writes it back in its own
+shape; a record with no `format` is one written before formats were kept.
+
 In each worktree's own git dir (`.git/worktrees/<name>/`):
 
 | File | Written by | Read by |

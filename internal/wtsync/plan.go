@@ -48,6 +48,7 @@ type LeftLock struct {
 // declaration would apply strategies the stopped rebase was never planned
 // with.
 type State struct {
+	Format   Format `json:"format"`
 	Branch   string `json:"branch"`
 	Work     string `json:"work"`
 	Trunk    string `json:"trunk"`
@@ -241,6 +242,7 @@ func WritePlanFile(gitDir, plan string) error {
 // WriteState writes the sidecar. Write the brief first: this is the marker,
 // and a marker present without its brief is worse than the reverse.
 func WriteState(gitDir string, s State) error {
+	s.Format = stateFormat
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
@@ -264,6 +266,9 @@ func ReadState(gitDir string) (State, bool, error) {
 	var s State
 	if err := json.Unmarshal(data, &s); err != nil {
 		return State{}, false, fmt.Errorf("%s: %w", StatePath(gitDir), err)
+	}
+	if err := refuseNewer(StatePath(gitDir), s.Format, stateFormat); err != nil {
+		return State{}, false, err
 	}
 	if s.Resolved == nil {
 		s.Resolved = map[string]string{}

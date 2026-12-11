@@ -1,0 +1,29 @@
+{
+  "branch": "feature-a",
+  "work": "feature-a",
+  "trunk": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "trunk_ref": "origin/main",
+  "onto": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "upstream": "",
+  "epoch": 1700000000,
+  "safety": "refs/wt-sync/feature-a/1700000000",
+  "old_tip": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "stop": 2,
+  "total": 5,
+  "resolved": {
+    "notes.md": "cccccccccccccccccccccccccccccccccccccccc"
+  },
+  "strategy": {
+    "notes.md": "bullet-union"
+  },
+  "deleted": [],
+  "left": [
+    "src/app.go"
+  ],
+  "head": "",
+  "stopped": null,
+  "lock": {
+    "pid": 4242,
+    "started": 1700000000
+  }
+}

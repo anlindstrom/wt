@@ -23,6 +23,7 @@ import (
 // line, apart from the run's own StackRecord, which goes when the run ends.
 // A run never reads it; only wt sync push <work> --stack does.
 type PushRecord struct {
+	Format Format `json:"format"`
 	// Branch is the line's own branch, and Work its worktree's name.
 	Branch string `json:"branch"`
 	Work   string `json:"work"`
@@ -530,7 +531,7 @@ func writePushRecord(mainRoot string, rec *PushRecord) error {
 	if _, err := rand.Read(token[:]); err != nil {
 		return err
 	}
-	rec.Rev = hex.EncodeToString(token[:])
+	rec.Rev, rec.Format = hex.EncodeToString(token[:]), pushFormat
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -555,11 +556,24 @@ func ReadPushRecord(mainRoot, branch string) (*PushRecord, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
+	rec, err := decodePushRecord(path, b)
+	if err != nil {
+		return nil, false, err
+	}
+	return rec, true, nil
+}
+
+// decodePushRecord is every read of a push record: one a newer wt wrote is
+// refused, so no write of this build replaces it with its own shape.
+func decodePushRecord(path string, b []byte) (*PushRecord, error) {
 	var rec PushRecord
 	if err := json.Unmarshal(b, &rec); err != nil {
-		return nil, false, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return &rec, true, nil
+	if err := refuseNewer(path, rec.Format, pushFormat); err != nil {
+		return nil, err
+	}
+	return &rec, nil
 }
 
 // ForgetPushRecord deletes the line's record, if it has one.
@@ -609,11 +623,11 @@ func inspectPushRecord(mainRoot, branch string) (rec *PushRecord, exists bool, u
 	if rerr != nil {
 		return nil, true, rerr, nil
 	}
-	var r PushRecord
-	if derr := json.Unmarshal(b, &r); derr != nil {
-		return nil, true, fmt.Errorf("%s: %w", path, derr), nil
+	r, derr := decodePushRecord(path, b)
+	if derr != nil {
+		return nil, true, derr, nil
 	}
-	return &r, true, nil, nil
+	return r, true, nil, nil
 }
 
 func forgetPushRecord(mainRoot, branch string) error {
@@ -675,8 +689,8 @@ func ForgetPushRecordOfRun(mainRoot string, epoch int64) error {
 		if err != nil {
 			return err
 		}
-		var rec PushRecord
-		if json.Unmarshal(b, &rec) != nil {
+		rec, derr := decodePushRecord(f, b)
+		if derr != nil {
 			continue
 		}
 		runs := rec.Runs()

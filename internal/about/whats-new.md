@@ -34,6 +34,12 @@ it. A removal that meets another removal's lock says so instead of blaming a syn
 lock. One a killed removal left is taken over at once by the next command, a `wt sync` run included, and
 `wt restore` takes it off a worktree it puts back.
 
+## 2026-12-11 16:47 — wt sync leaves a run's records alone when a newer wt wrote them
+
+The handover, a stack run's record, a line's push record and what a run left owed now say which
+format wrote them. A wt that meets a record from a newer wt refuses it by name instead of reading
+it in part, and never writes it back in its own older shape: finish that run with the newer wt.
+
 ## 2026-12-10 22:20 — wt sync push --stack --unrecorded pushes a line moved outside wt
 
 A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) has no push record, so

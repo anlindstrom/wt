@@ -1,0 +1,14 @@
+{
+  "branch": "tmp/line",
+  "epoch": 1700000000,
+  "steps": [
+    {
+      "step": "./gen.sh",
+      "layer": "layer-a",
+      "why": "exit status 1"
+    }
+  ],
+  "eachCommit": "tips",
+  "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "tip": "dddddddddddddddddddddddddddddddddddddddd"
+}

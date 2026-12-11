@@ -1,0 +1,59 @@
+{
+  "epoch": 1700000000,
+  "work": "line",
+  "branch": "tmp/line",
+  "path": "/work/line",
+  "onto": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "autosquash": false,
+  "force": false,
+  "line": {
+    "Branch": "tmp/line",
+    "Head": "dddddddddddddddddddddddddddddddddddddddd",
+    "Base": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "Subject": "feat: top",
+    "Commits": [
+      "1111111111111111111111111111111111111111",
+      "2222222222222222222222222222222222222222"
+    ],
+    "Layers": [
+      {
+        "Branch": "layer-a",
+        "Tip": "1111111111111111111111111111111111111111",
+        "Count": 1,
+        "Subject": "",
+        "Named": false
+      }
+    ],
+    "Skipped": null
+  },
+  "plans": [
+    {
+      "Branch": "layer-a",
+      "Old": "1111111111111111111111111111111111111111",
+      "Ref": "refs/wt-stack-map/1700000000/1",
+      "After": "",
+      "Expect": 1,
+      "Subject": "feat: a",
+      "Mapped": "",
+      "Folded": 0,
+      "LeftOut": 0
+    }
+  ],
+  "moves": [
+    {
+      "Branch": "layer-a",
+      "Old": "1111111111111111111111111111111111111111",
+      "New": "3333333333333333333333333333333333333333",
+      "How": "ref",
+      "Path": "",
+      "Result": "moved",
+      "Held": "",
+      "Command": "",
+      "Note": ""
+    }
+  ],
+  "foldTargets": null,
+  "passedOver": [
+    "2222222222222222222222222222222222222222 1"
+  ]
+}

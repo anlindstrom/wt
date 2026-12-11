@@ -129,6 +129,8 @@
 //   - plan.go: the plan file and the State handed over at a stop
 //     (WritePlanFile, WriteState, ReadState) and the one-line wordings of the
 //     verbs' outcomes.
+//   - format.go: the format each durable record carries, and the refusal of
+//     one a newer wt wrote (Format, NewerError).
 //   - owed.go: the deferred steps a run left owed.
 //   - undo.go: Undo and UndoBranches, putting a line back.
 //   - put_back.go: PutBackLine, an edit run's line put back at the tip the run

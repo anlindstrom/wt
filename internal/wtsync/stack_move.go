@@ -210,6 +210,7 @@ type LayerMove struct {
 // list, and each layer move, recorded before it is made and again once it
 // is.
 type StackRecord struct {
+	Format Format `json:"format"`
 	Epoch  int64  `json:"epoch"`
 	Work   string `json:"work"`
 	Branch string `json:"branch"`
@@ -294,6 +295,7 @@ func WriteStackRecord(mainRoot string, rec *StackRecord) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
+	rec.Format = stackFormat
 	b, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return err
@@ -318,6 +320,9 @@ func ReadStackRecord(mainRoot string, epoch int64) (*StackRecord, bool, error) {
 	var rec StackRecord
 	if err := json.Unmarshal(b, &rec); err != nil {
 		return nil, false, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := refuseNewer(path, rec.Format, stackFormat); err != nil {
+		return nil, false, err
 	}
 	return &rec, true, nil
 }
