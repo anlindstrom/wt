@@ -330,10 +330,10 @@ func (s Sessions) Lead() *Agent {
 			return &s[i]
 		}
 	}
-	if len(s) == 0 {
-		return nil
+	if len(s) > 0 {
+		return &s[0]
 	}
-	return &s[0]
+	return nil
 }
 
 // Label names the sessions in one worktree: the lead by name, "(idle)" when

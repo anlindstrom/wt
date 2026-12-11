@@ -53,7 +53,7 @@ jobs:
       # `golangci-lint version` on the machine you lint on.
       - uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.15.0
+          version: v2.16.0
 
   shell:
     runs-on: ubuntu-latest
