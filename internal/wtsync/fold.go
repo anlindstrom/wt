@@ -477,15 +477,11 @@ func (d *driver) runLayerStep(r *LayerStep, commits []string, touched map[string
 	if err != nil {
 		return err
 	}
-	refuse := func(why string) error {
-		r.Result, r.Why = LayerFailed, why
-		return d.backTo(head, files)
-	}
 	if failed != nil {
-		return refuse(failed.Error())
+		return d.refuseStep(r, head, files, failed.Error())
 	}
 	if len(outside) > 0 {
-		return refuse("changed tracked files outside its paths: " + strings.Join(outside, ", "))
+		return d.refuseStep(r, head, files, "changed tracked files outside its paths: "+strings.Join(outside, ", "))
 	}
 	if len(files) == 0 {
 		r.Result = LayerUnchanged
@@ -501,44 +497,60 @@ func (d *driver) runLayerStep(r *LayerStep, commits []string, touched map[string
 	case step.Fold == FoldOwner && owner >= 0:
 		return d.foldInto(r, commits[owner:], files, head)
 	case step.Commit != "":
-		if _, err := d.git(append([]string{"--literal-pathspecs", "add", "-A", "--"}, files...)...); err != nil {
-			return err
-		}
-		if d.req.look != nil {
-			d.req.look.committed = true
-		}
-		if _, err := d.git("commit", "--no-gpg-sign", "-q", "-m", step.Commit); err != nil {
-			return refuse("commit failed: " + kitOneLine(err.Error()))
-		}
-		sha, err := d.git("rev-parse", "HEAD")
-		if err != nil {
-			return err
-		}
-		ran, f, err := d.recheckFold([]string{sha}, files, nil)
-		if err != nil {
-			return err
-		} else if f != nil {
-			return refuse(fmt.Sprintf("the check %q failed at the step's commit: %s", f.Step, f.Err))
-		}
-		for _, c := range ran {
-			if err := d.noteCheck(c); err != nil {
-				return err
-			}
-		}
-		if err := d.alsoFolding(sha); err != nil {
-			return err
-		}
-		d.made[sha] = true
-		r.Result, r.Commit = LayerCommitted, sha
-		for i := r.Layer - 1; i < len(d.res.Layers); i++ {
-			d.res.Layers[i].Expect++
-		}
-		return nil
+		return d.commitStep(r, head, files)
 	case step.Fold == FoldOwner:
-		return refuse("no commit of the layer changed its paths, and it declares no commit")
+		return d.refuseStep(r, head, files, "no commit of the layer changed its paths, and it declares no commit")
 	default:
-		return refuse("left tracked changes but declares no commit")
+		return d.refuseStep(r, head, files, "left tracked changes but declares no commit")
 	}
+}
+
+// refuseStep fails step r for why and takes its output, files, out of the
+// worktree, with HEAD back at head.
+func (d *driver) refuseStep(r *LayerStep, head string, files []string, why string) error {
+	r.Result, r.Why = LayerFailed, why
+	return d.backTo(head, files)
+}
+
+// commitStep commits files, the output of step r at HEAD head, and checks the
+// commit again.
+func (d *driver) commitStep(r *LayerStep, head string, files []string) error {
+	if _, err := d.git(append([]string{"--literal-pathspecs", "add", "-A", "--"}, files...)...); err != nil {
+		return err
+	}
+	if d.req.look != nil {
+		d.req.look.committed = true
+	}
+	if err := d.noteCommitting(head, r.Step.Commit); err != nil {
+		return err
+	}
+	if _, err := d.git("commit", "--no-gpg-sign", "-q", "-m", r.Step.Commit); err != nil {
+		return errors.Join(d.refuseStep(r, head, files, "commit failed: "+kitOneLine(err.Error())), d.forgetCommitting())
+	}
+	sha, err := d.git("rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	if err := d.noteCommitted(sha); err != nil {
+		return err
+	}
+	ran, f, err := d.recheckFold([]string{sha}, files, nil)
+	if err != nil {
+		return err
+	} else if f != nil {
+		return d.refuseStep(r, head, files, fmt.Sprintf("the check %q failed at the step's commit: %s", f.Step, f.Err))
+	}
+	for _, c := range ran {
+		if err := d.noteCheck(c); err != nil {
+			return err
+		}
+	}
+	d.made[sha] = true
+	r.Result, r.Commit = LayerCommitted, sha
+	for i := r.Layer - 1; i < len(d.res.Layers); i++ {
+		d.res.Layers[i].Expect++
+	}
+	return nil
 }
 
 func kitOneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
@@ -668,8 +680,8 @@ func (d *driver) foldInto(r *LayerStep, run, files []string, head string) error 
 	}
 	tip := rewritten[len(rewritten)-1]
 	refuse := func(why string) error {
-		r.Result, r.Proof, r.Why = LayerFailed, why, "the fold was not proved: "+why
-		return d.backTo(head, files)
+		r.Proof = why
+		return d.refuseStep(r, head, files, "the fold was not proved: "+why)
 	}
 	if tree, err := d.git("rev-parse", tip+"^{tree}"); err != nil {
 		return err

@@ -571,7 +571,9 @@ In each worktree's own git dir (`.git/worktrees/<name>/`):
 | `wt-sync-stack-todo`, `wt-sync-fold-index` | a stack run, while it runs | the run itself |
 
 Inside the rebase's own directory, so git's abort removes them:
-`wt-sync-layer-start`, `wt-sync-before`, `wt-sync-edit`, `wt-sync-amended`.
+`wt-sync-layer-start`, `wt-sync-folding` (what a layer's steps did to HEAD, a
+step's commit recorded before it is made), `wt-sync-before`, `wt-sync-edit`,
+`wt-sync-amended`.
 
 Refs: `refs/wt-sync/`, `refs/wt-sync-result/`, `refs/wt-sync-ff/`,
 `refs/wt-sync-kept/`, `refs/wt-stack-map/`, `refs/wt-stack-fork/`,
