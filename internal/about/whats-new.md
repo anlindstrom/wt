@@ -4,6 +4,13 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-10 22:20 — wt sync push --stack --unrecorded pushes a line moved outside wt
+
+A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) has no push record, so
+`wt sync push --stack` refused it. `--unrecorded` now pushes it in one atomic push, each branch over a
+lease on its remote branch as last fetched, and only where the branch once had that commit. A branch
+whose remote holds somebody else's push is named and nothing is pushed. `--dry-run` shows every lease.
+
 ## 2026-12-10 19:09 — wt remove puts a lock back when the removal fails
 
 `wt remove` releases a stale git lock, or one `--force` breaks, before it removes a checkout. When git

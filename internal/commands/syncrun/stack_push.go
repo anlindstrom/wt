@@ -29,6 +29,9 @@ const (
 	// PushedUnknown: the push ended in a transport failure and the remote's
 	// refs could not say where the branch is.
 	PushedUnknown = "unknown"
+	// PushedPlanned: a --dry-run of wt sync push --stack --unrecorded would
+	// push it, and git's own dry run of the push went through.
+	PushedPlanned = "planned"
 )
 
 // StackPush is, for a --stack run that pushed, what each pushed branch came
@@ -44,6 +47,19 @@ type StackPush struct {
 	// refused for: the runs push it to different places, or took different
 	// leases and the remote is not at the newest. Empty when none did.
 	Conflicted []StackConflicted `json:"conflicted"`
+	// Unrecorded says the push is of a line no run recorded (wt sync push
+	// --stack --unrecorded): each lease is the branch's remote-tracking ref as
+	// last fetched, and LeaseWhy says why it may be pushed over.
+	Unrecorded bool `json:"unrecorded"`
+	// Refused are the branches such a push is refused for: each has no safe
+	// push and differs from its remote branch. Empty when none does.
+	Refused []StackRefused `json:"refused"`
+}
+
+// StackRefused is a branch that stops the push of a line no run recorded.
+type StackRefused struct {
+	Branch string `json:"branch"`
+	Why    string `json:"why"`
 }
 
 // StackConflicted is a branch whose recorded runs cannot be one push.
@@ -76,6 +92,10 @@ type StackPushed struct {
 	// (wt sync push --stack), the run the pushed tip is from: the newest that
 	// moved the branch. Null for a run's own push.
 	From *StackRunRef `json:"from"`
+	// LeaseWhy is, for the push of a line no run recorded, why Old is the
+	// lease: how the branch stands against its remote-tracking ref. Null for
+	// a push over a run's lease.
+	LeaseWhy *string `json:"leaseWhy"`
 	// markOwed says the branch was pushed and its publication not recorded.
 	markOwed bool
 }
@@ -95,6 +115,8 @@ type stackItem struct {
 	// creates is, for a layer the record has no push of yet, the epoch of the
 	// run that left it out; zero otherwise.
 	creates int64
+	// leaseWhy is StackPushed.LeaseWhy, "" for a push over a run's lease.
+	leaseWhy string
 }
 
 // pushOf is where branch pushes, from the leases the record holds: none is
@@ -262,9 +284,9 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, s 
 	if err := s.keepCreations(ctx, items); err != nil {
 		return refuse("the layers to create could not be saved in the push record (" + err.Error() + ")")
 	}
-	results, allIn := pushRemotes(ctx, w, remotes, s.work)
+	results, allIn := pushRemotes(ctx, w, remotes, afterRebase(s.work))
 	// In item order, whatever the remotes: layers bottom first, then the line.
-	s.Push = &StackPush{Branches: []StackPushed{}, Conflicted: []StackConflicted{}}
+	s.Push = &StackPush{Branches: []StackPushed{}, Conflicted: []StackConflicted{}, Refused: []StackRefused{}}
 	if leftOut {
 		s.Push.LineLeftOut = jsonout.Strp(LineLeftOutWhy(*s.top, s.work))
 	}
@@ -436,7 +458,7 @@ func (s *Stack) unchangedOffRemote(ctx *kit.Context) string {
 		}
 		pl := wtsync.PushLayer{Branch: l.Branch, Result: wtsync.MoveUnchanged, Tip: l.OldTip}
 		way := "push " + l.Branch + " first, then " + stackPushCommand(s.work)
-		if why := unsentLayer(ctx, own, pl, "this run", "the run left it unchanged, so it was already off its remote branch before it", way); why != "" {
+		if why := unsentLayer(ctx, own, pl, "where this run left it", "the run left it unchanged, so it was already off its remote branch before it", way); why != "" {
 			return why
 		}
 	}
@@ -460,16 +482,29 @@ func checkEndpoints(main string, remotes map[string][]stackItem) error {
 	return nil
 }
 
-// pushRemotes is one atomic push per remote, in remote name order: what came
-// of each branch, and whether every one is at its new commit.
-func pushRemotes(ctx *kit.Context, w io.Writer, remotes map[string][]stackItem, work string) (map[string]StackPushed, bool) {
+// afterRebase is what a failed push of a run's branches says of the local
+// ones.
+func afterRebase(work string) string {
+	return fmt.Sprintf("every local branch stays where the rebase put it; %s puts back the line and every layer moved", undoCommand(work))
+}
+
+// saySeveralRemotes says that a push to more than one remote is not one
+// atomic push.
+func saySeveralRemotes(w io.Writer, remotes map[string][]stackItem) {
 	if len(remotes) > 1 {
 		fmt.Fprintf(w, "  the branches push to %d remotes: one atomic push per remote; a push is atomic within its remote only\n", len(remotes))
 	}
+}
+
+// pushRemotes is one atomic push per remote, in remote name order: what came
+// of each branch, and whether every one is at its new commit. after is what a
+// failed push says of the local branches.
+func pushRemotes(ctx *kit.Context, w io.Writer, remotes map[string][]stackItem, after string) (map[string]StackPushed, bool) {
+	saySeveralRemotes(w, remotes)
 	results := map[string]StackPushed{}
 	allIn := true
 	for _, remote := range slices.Sorted(maps.Keys(remotes)) {
-		got, ok := pushGroup(ctx, w, remote, remotes[remote], work)
+		got, ok := pushGroup(ctx, w, remote, remotes[remote], after)
 		allIn = ok && allIn
 		maps.Copy(results, got)
 	}
@@ -499,7 +534,7 @@ const noAtomic = "does not support --atomic"
 // pushGroup is the one atomic push to remote: every ref carries a lease on
 // the commit the run recorded, and git moves all of them or none. It returns
 // what came of each branch and whether every one is at its new commit.
-func pushGroup(ctx *kit.Context, w io.Writer, remote string, group []stackItem, work string) (map[string]StackPushed, bool) {
+func pushGroup(ctx *kit.Context, w io.Writer, remote string, group []stackItem, after string) (map[string]StackPushed, bool) {
 	noun := "branches"
 	if len(group) == 1 {
 		noun = "branch"
@@ -513,6 +548,9 @@ func pushGroup(ctx *kit.Context, w io.Writer, remote string, group []stackItem, 
 		}
 		if why != "" {
 			p.Why = jsonout.Strp(why)
+		}
+		if it.leaseWhy != "" {
+			p.LeaseWhy = jsonout.Strp(it.leaseWhy)
 		}
 		out[it.Branch] = p
 	}
@@ -532,10 +570,9 @@ func pushGroup(ctx *kit.Context, w io.Writer, remote string, group []stackItem, 
 		}
 		return out, true
 	}
-	undo := fmt.Sprintf("every local branch stays where the rebase put it; %s puts back the line and every layer moved", undoCommand(work))
 	reasons := refusals(err)
 	if len(reasons) == 0 && !strings.Contains(err.Error(), noAtomic) {
-		reconcile(ctx, w, remote, endpoint, group, err, record, out, undo)
+		reconcile(ctx, w, remote, endpoint, group, err, record, out, after)
 		return out, allAt(out, group)
 	}
 	for _, it := range group {
@@ -554,7 +591,7 @@ func pushGroup(ctx *kit.Context, w io.Writer, remote string, group []stackItem, 
 	if strings.Contains(err.Error(), noAtomic) {
 		fmt.Fprintf(w, "  ✗ %s does not accept an atomic push: nothing was pushed to it, and wt does not push a stack branch by branch\n", remote)
 	}
-	fmt.Fprintf(w, "      %s\n", undo)
+	fmt.Fprintf(w, "      %s\n", after)
 	return out, false
 }
 
@@ -573,7 +610,7 @@ func noteOwed(out map[string]StackPushed, branch string, owed bool) {
 // remote about any ref: a timeout or a dropped connection may come after the
 // remote committed the transaction. The remote's own refs say where each
 // branch is: at the new commit, at the lease, or neither, which is unknown.
-func reconcile(ctx *kit.Context, w io.Writer, remote, endpoint string, group []stackItem, perr error, record func(stackItem, string, string), out map[string]StackPushed, undo string) {
+func reconcile(ctx *kit.Context, w io.Writer, remote, endpoint string, group []stackItem, perr error, record func(stackItem, string, string), out map[string]StackPushed, after string) {
 	names := make([]string, len(group))
 	for i, it := range group {
 		names[i] = it.RemoteBranch
@@ -585,7 +622,7 @@ func reconcile(ctx *kit.Context, w io.Writer, remote, endpoint string, group []s
 		for _, it := range group {
 			record(it, PushedUnknown, "the push failed ("+pushReason(perr)+") and the remote could not be read back")
 		}
-		fmt.Fprintf(w, "      %s\n", undo)
+		fmt.Fprintf(w, "      %s\n", after)
 		return
 	}
 	var in, notIn, unknown []string
@@ -613,7 +650,7 @@ func reconcile(ctx *kit.Context, w io.Writer, remote, endpoint string, group []s
 			parts = append(parts, strings.Join(p.l, ", ")+" "+p.what)
 		}
 	}
-	fmt.Fprintf(w, "%s\n      %s\n", strings.Join(parts, "; "), undo)
+	fmt.Fprintf(w, "%s\n      %s\n", strings.Join(parts, "; "), after)
 }
 
 // afterPushed is what a push to a URL leaves undone for a branch that is at

@@ -180,5 +180,5 @@ func (m *movedBranches) why(rec *wtsync.PushRecord) string {
 	if len(m.names) == 0 {
 		return ""
 	}
-	return strings.Join(m.names, ", ") + " moved since the run of " + runLabel(rec.Written) + ": " + strings.Join(m.how, "; ")
+	return strings.Join(m.names, ", ") + " moved since " + runOf(rec.Run()) + ": " + strings.Join(m.how, "; ")
 }

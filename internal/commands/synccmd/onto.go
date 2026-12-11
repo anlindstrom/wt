@@ -327,7 +327,7 @@ func (r *RunPlan) ontoPrecheck(works []string) error {
 	if r.opts.Stack == nil || len(named) != 1 {
 		return nil
 	}
-	line, err := readLine(ctx, named[0], r.target.cutoff(), r.opts.Stack.Layers)
+	line, err := syncrun.ReadLine(ctx, named[0], r.target.cutoff(), r.opts.Stack.Layers)
 	if err != nil {
 		return err
 	}

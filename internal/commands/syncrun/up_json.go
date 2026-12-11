@@ -189,6 +189,9 @@ type SyncParticipant struct {
 type DroppedRecordJSON struct {
 	Runs     []StackRunRef `json:"runs"`
 	Branches []string      `json:"branches"`
+	// Unrecorded says the record held what an --unrecorded push wrote of
+	// itself and did not finish. No run wrote that: it is not in Runs.
+	Unrecorded bool `json:"unrecorded"`
 	// LayersToCreate is the layers the record held no push for and could
 	// still create.
 	LayersToCreate []string `json:"layersToCreate"`

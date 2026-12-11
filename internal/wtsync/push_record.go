@@ -58,6 +58,10 @@ type PushRecord struct {
 	// run's epoch and time, is told from the record it was made from. Empty
 	// for a record an older build wrote.
 	Rev string `json:"rev,omitempty"`
+	// Unrecorded says no run wrote this: wt sync push --stack --unrecorded
+	// did, from the remote-tracking refs, before it pushed. It has no epoch,
+	// so no undo takes it for a run's.
+	Unrecorded bool `json:"unrecorded,omitempty"`
 	// Earlier are the runs before this one whose pushes are still owed,
 	// oldest first: what the fields above say is the newest run's. A record
 	// of one run, as a build before this one wrote it, has none.
@@ -79,14 +83,15 @@ type PushRun struct {
 	Layers  []PushLayer      `json:"layers,omitempty"`
 	// OwedClearedBy is as on PushRecord.
 	OwedClearedBy []int64 `json:"owedClearedBy,omitempty"`
-	// LayersRead is as on PushRecord.
+	// LayersRead and Unrecorded are as on PushRecord.
 	LayersRead bool `json:"layersRead,omitempty"`
+	Unrecorded bool `json:"unrecorded,omitempty"`
 }
 
 // Run is the record's own (newest) run as a PushRun.
 func (r *PushRecord) Run() PushRun {
 	return PushRun{Path: r.Path, OwedClearedBy: r.OwedClearedBy, Epoch: r.Epoch, Written: r.Written, Head: r.Head, Base: r.Base,
-		Commits: r.Commits, Subject: r.Subject, Items: r.Items, Left: r.Left, Layers: r.Layers, LayersRead: r.LayersRead}
+		Commits: r.Commits, Subject: r.Subject, Items: r.Items, Left: r.Left, Layers: r.Layers, LayersRead: r.LayersRead, Unrecorded: r.Unrecorded}
 }
 
 // Runs is every run the record holds, oldest first.
@@ -103,7 +108,7 @@ func withRuns(branch, work string, runs []PushRun) *PushRecord {
 	n := runs[len(runs)-1]
 	return &PushRecord{Branch: branch, Work: work, Path: n.Path, OwedClearedBy: n.OwedClearedBy, Epoch: n.Epoch, Written: n.Written,
 		Head: n.Head, Base: n.Base, Commits: n.Commits, Subject: n.Subject, Items: n.Items, Left: n.Left, Layers: n.Layers, LayersRead: n.LayersRead,
-		Earlier: slices.Clone(runs[:len(runs)-1])}
+		Unrecorded: n.Unrecorded, Earlier: slices.Clone(runs[:len(runs)-1])}
 }
 
 // Without is the record with the entries for the branches in sent taken out
@@ -206,7 +211,7 @@ func (r *PushRecord) Awaiting() []AwaitedLayer {
 			}
 			decided[l.Branch] = true
 			if runs[i].awaits(l) {
-				out = append(out, AwaitedLayer{PushLeft: l, From: RunRef{Epoch: runs[i].Epoch, Time: runs[i].Written}})
+				out = append(out, AwaitedLayer{PushLeft: l, From: RunRef{Epoch: runs[i].Epoch, Time: runs[i].Written, Unrecorded: runs[i].Unrecorded}})
 			}
 		}
 	}
@@ -311,6 +316,17 @@ type MergedItem struct {
 type RunRef struct {
 	Epoch int64     `json:"epoch"`
 	Time  time.Time `json:"time"`
+	// Unrecorded is as on PushRun: the entry is no run's.
+	Unrecorded bool `json:"unrecorded,omitempty"`
+}
+
+// Name is the run by its epoch, as a person reads it; an entry an
+// --unrecorded push wrote of itself has none, and is named as that push.
+func (r RunRef) Name() string {
+	if r.Unrecorded {
+		return "the --unrecorded push"
+	}
+	return fmt.Sprintf("run %d", r.Epoch)
 }
 
 // PushConflict is a branch the record cannot make one push of, and why.
@@ -330,7 +346,7 @@ func (r *PushRecord) Merged() ([]MergedItem, []PushConflict) {
 	var order []string
 	by := map[string][]MergedItem{}
 	for _, run := range r.Runs() {
-		ref := RunRef{Epoch: run.Epoch, Time: run.Written}
+		ref := RunRef{Epoch: run.Epoch, Time: run.Written, Unrecorded: run.Unrecorded}
 		for _, it := range run.Items {
 			if _, ok := by[it.Branch]; !ok {
 				order = append(order, it.Branch)
@@ -350,7 +366,7 @@ func (r *PushRecord) Merged() ([]MergedItem, []PushConflict) {
 		if slices.ContainsFunc(entries, func(e MergedItem) bool { return e.Lease != oldest.Lease }) {
 			var leases []string
 			for _, e := range entries {
-				leases = append(leases, fmt.Sprintf("run %d over %s", e.TipFrom.Epoch, leaseText(e.Lease)))
+				leases = append(leases, e.TipFrom.Name()+" over "+leaseText(e.Lease))
 			}
 			merged.LeasesDiffer = strings.Join(leases, ", ")
 		} else {
@@ -378,9 +394,9 @@ func destinationsDiffer(entries []MergedItem) string {
 	for _, e := range entries[1:] {
 		switch {
 		case e.Remote != first.Remote || e.RemoteBranch != first.RemoteBranch:
-			return fmt.Sprintf("run %d pushes it to %s/%s, run %d to %s/%s", first.TipFrom.Epoch, first.Remote, first.RemoteBranch, e.TipFrom.Epoch, e.Remote, e.RemoteBranch)
+			return fmt.Sprintf("%s pushes it to %s/%s, %s to %s/%s", first.TipFrom.Name(), first.Remote, first.RemoteBranch, e.TipFrom.Name(), e.Remote, e.RemoteBranch)
 		case e.Endpoint != first.Endpoint:
-			return fmt.Sprintf("%s pushed to %s when run %d took its lease and to %s for run %d", e.Remote, first.Endpoint, first.TipFrom.Epoch, e.Endpoint, e.TipFrom.Epoch)
+			return fmt.Sprintf("%s pushed to %s when %s took its lease and to %s for %s", e.Remote, first.Endpoint, first.TipFrom.Name(), e.Endpoint, e.TipFrom.Name())
 		}
 	}
 	return ""

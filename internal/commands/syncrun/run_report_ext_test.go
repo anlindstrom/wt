@@ -63,7 +63,7 @@ func everyRow(p *syncrun.SyncParticipant) {
 			side("drop-side-moved", func(x *syncrun.StackSide) { x.Result, x.Carry = s("moved"), true }),
 			side("drop-side-backup", func(x *syncrun.StackSide) { x.Backup, x.Result, x.Left = true, s("held"), s("a backup") }),
 		},
-		Push: &syncrun.StackPush{Conflicted: []syncrun.StackConflicted{},
+		Push: &syncrun.StackPush{Conflicted: []syncrun.StackConflicted{}, Refused: []syncrun.StackRefused{},
 			Branches: []syncrun.StackPushed{pushed("drop-pushed", "pushed"), pushed("keep-lease", "leaseFailed"), pushed("keep-unsent", "notSent")}},
 	}
 	step := func(branch, result string) syncrun.LayerStepJSON {

@@ -26,13 +26,13 @@ func (r *RunPlan) readStack() error {
 	if r.target != nil {
 		base = r.target.cutoff()
 	}
-	line, err := readLine(r.ctx, b, base, r.opts.Stack.Layers)
+	line, err := syncrun.ReadLine(r.ctx, b, base, r.opts.Stack.Layers)
 	r.layered = err == nil && len(line.Layers) > 0
 	if r.layered && r.trunkAfterRead {
 		// Read again: local trunk may have been one of the layers, and the
 		// run works on the line as it is once trunk has moved.
 		r.syncTrunk()
-		line, err = readLine(r.ctx, b, base, r.opts.Stack.Layers)
+		line, err = syncrun.ReadLine(r.ctx, b, base, r.opts.Stack.Layers)
 	}
 	r.layerless = err == nil && len(line.Layers) == 0
 	r.alone = r.layerless && r.opts.Stack.Autosquash
@@ -170,7 +170,7 @@ func (r *RunPlan) readLocked(b string) lockedLine {
 	if r.target != nil {
 		base = r.target.cutoff()
 	}
-	now.line, now.err = readLine(r.ctx, b, base, r.opts.Stack.Layers)
+	now.line, now.err = syncrun.ReadLine(r.ctx, b, base, r.opts.Stack.Layers)
 	if now.err == nil && !r.opts.Stack.NoSideBranches {
 		now.sides, now.err = readSides(r.ctx, now.line, r.trunkSHA, r.target)
 	}

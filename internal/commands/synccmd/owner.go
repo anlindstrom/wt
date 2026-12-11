@@ -374,7 +374,7 @@ func heldLine(ctx *kit.Context, wt repo.Worktree) (wtsync.Line, error) {
 	if _, err := git.Run(ctx.Repo.MainRoot, "rev-parse", "--verify", "--quiet", trunk+"^{commit}"); err != nil {
 		trunk = ctx.Config.MainBranch
 	}
-	return readLine(ctx, wt.Branch, trunk, nil)
+	return syncrun.ReadLine(ctx, wt.Branch, trunk, nil)
 }
 
 // onLine is the place in line of the commit rev names, as git reads it in the

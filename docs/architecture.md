@@ -267,12 +267,12 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
 
 ### A stack run (`--stack`)
 
-1. **Read the line.** `readLine` (`synccmd/stack.go`) calls `wtsync.ReadLine`
-   (`internal/wtsync/stack_line.go`): every local branch whose tip is on the
-   line, or the `--layer` names and patterns, minus backup names; without
-   `--layer`, `skipStrays` moves to Skipped a branch with no commits of its own
-   that has uncommitted changes in another worktree. `readSides` adds the side
-   branches (`wtsync.ReadSides`).
+1. **Read the line.** `syncrun.ReadLine` (`syncrun/line.go`) calls
+   `wtsync.ReadLine` (`internal/wtsync/stack_line.go`): every local branch
+   whose tip is on the line, or the `--layer` names and patterns, minus backup
+   names; without `--layer`, `SkipStrays` moves to Skipped a branch with no
+   commits of its own that has uncommitted changes in another worktree.
+   `readSides` adds the side branches (`wtsync.ReadSides`).
 2. **Plan.** `RunPlan.readStack` reads each layer's holder
    (`syncrun.ReadHolders` → `wtsync.ReadHolder`), builds the `syncrun.Stack`
    (`StackOf`, `SetSides`), the context gaps a fold would open, and prints it
@@ -391,6 +391,21 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    recorded), unless `PushOptions.PushLine` (`--push-line`).
    `--forget` (`syncfix.forgetPushRecord`) drops the record under the records'
    flock and does nothing else; it removes a record it cannot read too.
+   `--unrecorded` (`syncrun.PushUnrecorded`) is the push of a line no run
+   recorded, under the same lock and never without the flag. `readUnrecorded`
+   reads the line as a run does (`syncrun.ReadLine`) and takes every lease
+   from `PushesOf`, so from `Own.BranchPush`: the remote-tracking ref, for a
+   rebased branch only where `formerTip` holds. It refuses a line with a push
+   record, one a rebase or a stopped run holds or that owes steps
+   (`inProgress`), and one with a branch that has no safe push and is off its
+   remote branch (`unsentLayer`). After the question it reads again and pushes
+   only an unchanged reading. Before it sends anything it writes the items as
+   a push record marked `Unrecorded`, with no epoch, so a push cut short is
+   taken up by the plain push over the same leases; afterwards it removes the
+   record, but for a publication it could not note and a branch whose push
+   ended with the remote unread. It goes through the same
+   `pushRemotes`, with advice of its own on a failure: no run is behind it, so
+   it never names `wt sync undo`.
 
 ### Stop, resume, undo
 
@@ -516,7 +531,7 @@ In the repository's common git dir (the main checkout's `.git`):
 |---|---|---|
 | `wt-sync-logs/` (a log and its `.end` per invocation) | `runlog` | `wt sync wait` |
 | `wt-sync-stack/<epoch>.json`, `<epoch>.alone` | a stack run: the record of its layer moves, and the mark of an `--alone` run that moves no layer (`syncrun.MarkAlone`) | `FinishStack`, resume, undo |
-| `wt-sync-push/<branch>.json` | a stack run left unpushed (`syncrun.KeepStackPush`): the line's recorded leases and tips for a later push, keyed by the line's branch (escaped) | `wt sync push --stack` only; removed by it (also `--forget`) and by undo, and added to by the next run of the line: one contribution per unpushed run |
+| `wt-sync-push/<branch>.json` | a stack run left unpushed (`syncrun.KeepStackPush`): the line's recorded leases and tips for a later push, keyed by the line's branch (escaped) | `wt sync push --stack` only; removed by it (also `--forget`) and by undo, and added to by the next run of the line: one contribution per unpushed run. `--unrecorded` writes one for the length of its push |
 | `wt-sync-owed/<branch>.json` | a run whose steps failed or were owed, with the run's `--each-commit` mode | the next run (an owed layer step still runs at an unchanged layer), `wt sync steps` (keeps the mode), resume |
 | `wt-sync-keep.json`, `.log`, `.lock`, `.err` | `wt sync keep` (`keepstate`, launchd) | the overview, `wt sync keep status`, doctor |
 | `wt-pr-cache.json` | `kit` | `wt list`, `wt sweep` |

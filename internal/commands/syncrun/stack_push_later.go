@@ -298,7 +298,7 @@ func (s *Stack) nameLater(rec *wtsync.PushRecord, left []string) {
 			continue
 		}
 		if s.Push == nil {
-			s.Push = &StackPush{Branches: []StackPushed{}, Conflicted: []StackConflicted{}}
+			s.Push = &StackPush{Branches: []StackPushed{}, Conflicted: []StackConflicted{}, Refused: []StackRefused{}}
 		}
 		s.Push.LineLeftOut = jsonout.Strp(LineLeftOutWhy(it.BranchPush, s.work))
 	}
@@ -398,7 +398,8 @@ func PushRecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Later
 		return nil, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("nothing recorded to push for %s; rebase with wt sync rebase --stack first", work)
+		return nil, fmt.Errorf("nothing recorded to push for %s; rebase with wt sync rebase --stack first, or %s pushes a line moved outside a wt run, each branch over a lease on its remote branch as last fetched",
+			work, stackPushCommand(work, "--unrecorded"))
 	}
 	s := recordedStack(rec)
 	conflicted := []StackConflicted{}
@@ -406,7 +407,7 @@ func PushRecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Later
 		s.Refusal = jsonout.Strp(why)
 		if len(conflicted) > 0 {
 			// A refusal for conflicted branches says which, for --json.
-			s.Push = &StackPush{Branches: []StackPushed{}, Conflicted: conflicted}
+			s.Push = &StackPush{Branches: []StackPushed{}, Conflicted: conflicted, Refused: []StackRefused{}}
 		}
 		fmt.Fprintf(w, "  ✗ not pushed: %s; nothing was pushed, and the record is kept\n", why)
 		if len(conflicted) > 0 {
@@ -424,9 +425,15 @@ func PushRecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Later
 	isLeftOut := func(it stackItem) bool { return it.Top && it.Creates() && !opts.PushLine }
 	pushing := slices.DeleteFunc(slices.Clone(items), isLeftOut)
 	runs := rec.Runs()
-	if len(runs) > 1 {
+	unfinished := slices.ContainsFunc(runs, func(r wtsync.PushRun) bool { return r.Unrecorded })
+	switch {
+	case len(runs) > 1 && unfinished:
+		fmt.Fprintf(w, "  %s: the push %s and an --unrecorded push that did not finish left for later (%s to %s), %s\n", work, kit.Count(len(runs)-1, "unpushed run"), runLabel(runs[0].Written), runLabel(rec.Written), kit.Count(len(pushing), "branch", "branches"))
+	case len(runs) > 1:
 		fmt.Fprintf(w, "  %s: the push %d unpushed runs left for later (%s to %s), %s\n", work, len(runs), runLabel(runs[0].Written), runLabel(rec.Written), kit.Count(len(pushing), "branch", "branches"))
-	} else {
+	case rec.Unrecorded:
+		fmt.Fprintf(w, "  %s: the push an --unrecorded push of %s did not finish, %s\n", work, runLabel(rec.Written), kit.Count(len(pushing), "branch", "branches"))
+	default:
 		fmt.Fprintf(w, "  %s: the push the run of %s left for later, %s\n", work, rec.Written.Local().Format("2006-01-02 15:04"), kit.Count(len(pushing), "branch", "branches"))
 	}
 	awaited := rec.Awaiting()
@@ -465,11 +472,20 @@ func PushRecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Later
 		return refuse(why)
 	}
 	if opts.DryRun {
-		going, err := predictPushes(w, main, byRemote(pushing))
+		going, _, err := predictPushes(w, main, byRemote(pushing))
 		if notice := read.staleNotice(true, going); notice != "" {
 			fmt.Fprintf(w, "  %s\n", notice)
 		}
-		printWouldPush(w, slices.DeleteFunc(slices.Clone(pushing), func(it stackItem) bool { return !going[it.Remote] }), merged, len(runs) > 1)
+		printWouldPush(w, slices.DeleteFunc(slices.Clone(pushing), func(it stackItem) bool { return !going[it.Remote] }), func(it stackItem) string {
+			m, ok := mergedBy(merged, it.Branch)
+			switch {
+			case !ok || len(runs) < 2:
+				return ""
+			case m.LeaseFrom == m.TipFrom:
+				return m.TipFrom.Name() + ", " + runLabel(m.TipFrom.Time)
+			}
+			return fmt.Sprintf("lease from %s, %s; tip from %s, %s", m.LeaseFrom.Name(), runLabel(m.LeaseFrom.Time), m.TipFrom.Name(), runLabel(m.TipFrom.Time))
+		})
 		fmt.Fprintf(w, "  --dry-run: nothing pushed\n")
 		return s, err
 	}
@@ -535,12 +551,13 @@ func PushRecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Later
 	if notice := read.staleNotice(false, nil); notice != "" {
 		fmt.Fprintf(w, "  %s\n", notice)
 	}
-	results, allIn := pushRemotes(ctx, w, remotes, work)
-	s.Push = &StackPush{Branches: []StackPushed{}, LineLeftOut: lineWhy, Conflicted: []StackConflicted{}}
+	results, allIn := pushRemotes(ctx, w, remotes, afterRebase(work))
+	s.Push = &StackPush{Branches: []StackPushed{}, LineLeftOut: lineWhy, Conflicted: []StackConflicted{}, Refused: []StackRefused{}}
 	pushedOK, owed := read.keepDone(ctx, w), map[string]bool{}
 	for _, it := range pushing {
 		r := results[it.Branch]
-		if m, ok := mergedBy(merged, it.Branch); ok {
+		// What an --unrecorded push wrote of itself is no run's.
+		if m, ok := mergedBy(merged, it.Branch); ok && !m.TipFrom.Unrecorded {
 			r.From = &StackRunRef{Epoch: m.TipFrom.Epoch, Time: m.TipFrom.Time}
 		}
 		s.Push.Branches = append(s.Push.Branches, r)
@@ -564,12 +581,16 @@ func PushRecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Later
 	return s, nil
 }
 
+// pushVerdict is what git's dry run of a push says of a branch it would not
+// take: the outcome the push would report for it, and why.
+type pushVerdict struct{ outcome, why string }
+
 // predictPushes asks git for a dry run of each remote's atomic push, over the
 // leases and refspecs the push would carry. It says what stops each branch of
-// one that would fail, and returns the remotes whose push would go, with an
-// error for the others.
-func predictPushes(w io.Writer, main string, remotes map[string][]stackItem) (map[string]bool, error) {
-	going := map[string]bool{}
+// one that would fail, and returns the remotes whose push would go and the
+// verdict on each branch of the others, with an error for those.
+func predictPushes(w io.Writer, main string, remotes map[string][]stackItem) (map[string]bool, map[string]pushVerdict, error) {
+	going, stopped := map[string]bool{}, map[string]pushVerdict{}
 	var failing []string
 	for _, remote := range slices.Sorted(maps.Keys(remotes)) {
 		group := remotes[remote]
@@ -584,16 +605,19 @@ func predictPushes(w io.Writer, main string, remotes map[string][]stackItem) (ma
 			why = "it " + noAtomic + " push"
 		}
 		for _, it := range group {
+			v := pushVerdict{outcome: PushedNotSent}
 			switch r := reasons[it.RemoteBranch]; {
 			case len(reasons) == 0:
-				fmt.Fprintf(w, "  ✗ %s: the push to %s would fail: %s\n", it.Branch, remote, why)
+				v.why = "the push to " + remote + " would fail: " + why
 			case r == "stale info":
-				fmt.Fprintf(w, "  ✗ %s: %s/%s is not at %s, the lease the push goes over (git: stale info)\n", it.Branch, remote, it.RemoteBranch, leaseWord(it.Lease))
+				v = pushVerdict{PushedLeaseFailed, fmt.Sprintf("%s/%s is not at %s, the lease the push goes over (git: stale info)", remote, it.RemoteBranch, leaseWord(it.Lease))}
 			case r == "" || r == "atomic push failed":
-				fmt.Fprintf(w, "  ✗ %s: not pushed, as %s takes its branches in one atomic push\n", it.Branch, remote)
+				v.why = "not pushed, as " + remote + " takes its branches in one atomic push"
 			default:
-				fmt.Fprintf(w, "  ✗ %s: %s would refuse it: %s\n", it.Branch, remote, r)
+				v.why = remote + " would refuse it: " + r
 			}
+			stopped[it.Branch] = v
+			fmt.Fprintf(w, "  ✗ %s: %s\n", it.Branch, v.why)
 		}
 		if len(reasons) > 0 {
 			why = "git rejects it"
@@ -601,9 +625,9 @@ func predictPushes(w io.Writer, main string, remotes map[string][]stackItem) (ma
 		failing = append(failing, "to "+remote+", "+why)
 	}
 	if len(failing) > 0 {
-		return going, errors.New("the push would fail: " + strings.Join(failing, "; "))
+		return going, stopped, errors.New("the push would fail: " + strings.Join(failing, "; "))
 	}
-	return going, nil
+	return going, stopped, nil
 }
 
 // saidRefusal is a refusal PushRecorded has printed: it ends the command
@@ -1011,7 +1035,7 @@ func unsentLayers(ctx *kit.Context, own *wtsync.Own, rec *wtsync.PushRecord, mer
 				continue
 			}
 			way := "push " + l.Branch + " first, then push again, or " + stackPushCommand(rec.Work, "--forget") + " drops the record"
-			if why := unsentLayer(ctx, own, l, "the run of "+runLabel(runs[i].Written),
+			if why := unsentLayer(ctx, own, l, "where "+runOf(runs[i])+" left it",
 				"the runs left it unchanged, so it was already off its remote branch before them", way); why != "" {
 				reasons = append(reasons, why)
 			}
@@ -1021,16 +1045,16 @@ func unsentLayers(ctx *kit.Context, own *wtsync.Own, rec *wtsync.PushRecord, mer
 }
 
 // unsentLayer is why layer l, which a push of the layers above it does not
-// send, stops that push, "" when it does not: it is no longer at the tip
-// run left it at, or it differs from its remote branch, so the push would
-// leave the stack split on the remote. A layer with nowhere to push, or no
-// remote branch yet, has nothing on the remote to split; one whose remote
-// branch cannot be read is refused. unchanged says why an unchanged layer is
-// off its remote, and way how to go on.
-func unsentLayer(ctx *kit.Context, own *wtsync.Own, l wtsync.PushLayer, run, unchanged, way string) string {
+// send, stops that push, "" when it does not: it is no longer at its tip,
+// which left says where it is from, or it differs from its remote branch, so
+// the push would leave the stack split on the remote. A layer with nowhere to
+// push, or no remote branch yet, has nothing on the remote to split; one whose
+// remote branch cannot be read is refused. unchanged says why an unchanged
+// layer is off its remote, and way how to go on.
+func unsentLayer(ctx *kit.Context, own *wtsync.Own, l wtsync.PushLayer, left, unchanged, way string) string {
 	local, err := git.Run(ctx.Repo.MainRoot, "rev-parse", "--verify", "refs/heads/"+l.Branch)
 	if err != nil || local != l.Tip {
-		return fmt.Sprintf("%s is no longer at %s, where %s left it", l.Branch, git.ShortID(l.Tip, 7), run)
+		return fmt.Sprintf("%s is no longer at %s, %s", l.Branch, git.ShortID(l.Tip, 7), left)
 	}
 	tracking, none, why := own.Destination(l.Branch)
 	switch {
@@ -1076,22 +1100,27 @@ func mergedBy(merged []wtsync.MergedItem, branch string) (wtsync.MergedItem, boo
 
 func runLabel(t time.Time) string { return t.Local().Format("2006-01-02 15:04") }
 
+// runOf names r by when it wrote its entry: a run, or the --unrecorded push
+// that wrote the entry of itself and did not finish.
+func runOf(r wtsync.PushRun) string {
+	if r.Unrecorded {
+		return "the --unrecorded push of " + runLabel(r.Written)
+	}
+	return "the run of " + runLabel(r.Written)
+}
+
 // printWouldPush is --dry-run's line for each branch: where it pushes and by
-// which rule, lease → new, and, for a record of several runs, the runs the
-// lease and the tip are from.
-func printWouldPush(w io.Writer, pushing []stackItem, merged []wtsync.MergedItem, several bool) {
+// which rule, lease → new, and what from says of the lease, "" for nothing:
+// for a record of several runs, the runs the lease and the tip are from.
+func printWouldPush(w io.Writer, pushing []stackItem, from func(stackItem) string) {
 	for _, it := range pushing {
-		from := "new on " + it.Remote
+		lease := "new on " + it.Remote
 		if it.Lease != "" {
-			from = git.ShortID(it.Lease, 7)
+			lease = git.ShortID(it.Lease, 7)
 		}
-		fmt.Fprintf(w, "  would push %s  %s/%s (%s)  %s → %s", it.Branch, it.Remote, it.RemoteBranch, it.Rule, from, git.ShortID(it.New, 7))
-		if m, ok := mergedBy(merged, it.Branch); ok && several {
-			if m.LeaseFrom == m.TipFrom {
-				fmt.Fprintf(w, "  [run %d, %s]", m.TipFrom.Epoch, runLabel(m.TipFrom.Time))
-			} else {
-				fmt.Fprintf(w, "  [lease from run %d, %s; tip from run %d, %s]", m.LeaseFrom.Epoch, runLabel(m.LeaseFrom.Time), m.TipFrom.Epoch, runLabel(m.TipFrom.Time))
-			}
+		fmt.Fprintf(w, "  would push %s  %s/%s (%s)  %s → %s", it.Branch, it.Remote, it.RemoteBranch, it.Rule, lease, git.ShortID(it.New, 7))
+		if note := from(it); note != "" {
+			fmt.Fprintf(w, "  [%s]", note)
 		}
 		fmt.Fprintln(w)
 	}

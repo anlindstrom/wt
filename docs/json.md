@@ -165,7 +165,7 @@ generating types from it:
 | `wt sync move --json` | [`schema/sync-move.v1.json`](../schema/sync-move.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-move.v1.json` |
 | `wt sync order --json` | [`schema/sync-order.v1.json`](../schema/sync-order.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-order.v1.json` |
 | `wt sync owner --json` | [`schema/sync-owner.v1.json`](../schema/sync-owner.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-owner.v1.json` |
-| `wt sync rebase\|resume\|undo\|steps\|push --json` | [`schema/sync-run.v2.json`](../schema/sync-run.v2.json) | 2.6.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json` |
+| `wt sync rebase\|resume\|undo\|steps\|push --json` | [`schema/sync-run.v2.json`](../schema/sync-run.v2.json) | 2.7.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json` |
 | `wt up --json` | [`schema/up.v1.json`](../schema/up.v1.json) | 1.7.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/up.v1.json` |
 <!-- json-docs:end -->
 
@@ -2356,10 +2356,10 @@ checked under its lock as the run settles its push:
 | `worktrees[].stack.top.commits` | integer, at least 0 | yes | Its commits from the line's base, its tip included; 0 for a branch with nothing ahead of trunk. |
 | `worktrees[].stack.top.subject` | string | yes | Its tip's subject. |
 | `worktrees[].stack.top.worktree` | string \| null | yes | The worktree it is checked out in. |
-| `worktrees[].stack.skipped` | array of object | yes | Branches on the line not taken, each with branch, tip and reason. |
+| `worktrees[].stack.skipped` | array of object | yes | Branches on the line not taken as a layer, each with branch, tip and reason. For wt sync push --stack, also the branches of the line the push does not send. |
 | `worktrees[].stack.skipped[].branch` | string | yes |  |
 | `worktrees[].stack.skipped[].tip` | string, matching `^[0-9a-f]{40,64}$` | yes |  |
-| `worktrees[].stack.skipped[].reason` | string | yes | A backup name, unless --layer names it (a pattern never does); without --layer, a branch with no commits of its own that has uncommitted tracked changes in another worktree, which --layer by name or by pattern takes; or a branch a --layer pattern matched whose tip is not on the line. |
+| `worktrees[].stack.skipped[].reason` | string | yes | A backup name, unless --layer names it (a pattern never does); without --layer, a branch with no commits of its own that has uncommitted tracked changes in another worktree, which --layer by name or by pattern takes; or a branch a --layer pattern matched whose tip is not on the line. For wt sync push --stack, why the push does not send the branch; with --unrecorded (since 2.7.0): it is level with its remote branch, so there is nothing of it to push; it has no remote branch of its own yet and no destination recorded, or nowhere safe to push; or it has no commits of its own. |
 | `worktrees[].stack.sideBranches` | array of object | yes | Since 1.16.0: the local branches that hang off the line, parents first: forked from a commit of it above its base, or above its top. Empty with --no-side-branches. In a summary (detail) only those that are no backup and need attention: result held, needsRecovery, moving or planned, or left or moveCommand set. counts.sideBranches is how many there are. |
 | `worktrees[].stack.sideBranches[].branch` | string | yes |  |
 | `worktrees[].stack.sideBranches[].kind` | `"forked"` \| `"above"` | yes | forked: it leaves the line at a commit below its top. above: it carries the line's top. |
@@ -2412,14 +2412,19 @@ checked under its lock as the run settles its push:
 | `worktrees[].stack.push.branches[].remoteBranch` | string | yes | Its name on the remote. |
 | `worktrees[].stack.push.branches[].old` | string \| null, matching `^[0-9a-f]{40,64}$` | yes | The lease the push went over: the commit the remote branch had to be at, as a run last fetched it before moving anything; for wt sync push --stack and a push of several recorded runs, the oldest run's lease, or the newest run's when the older ones were stale. Null for a branch that must not exist on the remote yet. |
 | `worktrees[].stack.push.branches[].new` | string, matching `^[0-9a-f]{40,64}$` | yes | The commit pushed: the branch's new tip. |
-| `worktrees[].stack.push.branches[].outcome` | `"pushed"` \| `"leaseFailed"` \| `"notSent"` \| `"unknown"` | yes | pushed: the remote branch is at new. leaseFailed: git rejected it as stale: the remote branch was not at old any more, somebody pushed to it since; this is the branch that moved under the push. Any other refusal (a hook, a policy) is notSent, with git's own reason in why. notSent: nothing on its remote moved: another branch of the same push failed its lease, or the remote refused the push as a whole (a remote that does not accept --atomic is refused, never pushed branch by branch). unknown: the push ended in a transport failure (a timeout, a dropped connection) and the remote's own refs, read back, show the branch at neither old nor new, or could not be read: whether it moved is not known. A transport failure whose read-back shows the branch at new is pushed, and at old notSent. |
+| `worktrees[].stack.push.branches[].outcome` | `"pushed"` \| `"leaseFailed"` \| `"notSent"` \| `"unknown"` \| `"planned"` | yes | pushed: the remote branch is at new. leaseFailed: git rejected it as stale: the remote branch was not at old any more, somebody pushed to it since; this is the branch that moved under the push. Any other refusal (a hook, a policy) is notSent, with git's own reason in why. notSent: nothing on its remote moved: another branch of the same push failed its lease, or the remote refused the push as a whole (a remote that does not accept --atomic is refused, never pushed branch by branch). unknown: the push ended in a transport failure (a timeout, a dropped connection) and the remote's own refs, read back, show the branch at neither old nor new, or could not be read: whether it moved is not known. A transport failure whose read-back shows the branch at new is pushed, and at old notSent. planned, since 2.7.0: for wt sync push --stack --unrecorded --dry-run, the push would send it and git's own dry run of that push went through; nothing was sent. A branch that dry run would stop is leaseFailed or notSent, with why. |
 | `worktrees[].stack.push.branches[].why` | string \| null | yes | For an outcome other than pushed, what git said. Null for pushed. |
-| `worktrees[].stack.push.branches[].from` | object \| null | yes | Since 1.25.0: for wt sync push --stack, the run the pushed tip (new) is from: the newest unpushed run that moved the branch; old says whose lease the push went over. Null for a run's own push. |
+| `worktrees[].stack.push.branches[].from` | object \| null | yes | Since 1.25.0: for wt sync push --stack, the run the pushed tip (new) is from: the newest unpushed run that moved the branch; old says whose lease the push went over. Null for a run's own push, and, since 2.7.0, for wt sync push --stack --unrecorded and for a branch a wt sync push --stack takes up from an --unrecorded push that did not finish: no run moved it. |
 | `worktrees[].stack.push.branches[].from.epoch` | integer | yes | The run's epoch. |
 | `worktrees[].stack.push.branches[].from.time` | string (date-time) | yes | When the run wrote its record. |
+| `worktrees[].stack.push.branches[].leaseWhy` | string \| null | yes | Since 2.7.0: for wt sync push --stack --unrecorded, why old is the lease: the remote-tracking ref it was read from and how the branch stands against it (a commit the branch holds, a tip it once had), or, for old null, what says the remote branch may be created. Null for a push over a lease a run recorded. |
 | `worktrees[].stack.push.conflicted` | array of object | yes | Since 1.25.0: for wt sync push --stack refused because the runs the line's record holds disagree about a branch (see why), the branches that disagree, and branches is empty: nothing was pushed, and the record is kept. Empty for a run's own push and when no branch disagrees. |
 | `worktrees[].stack.push.conflicted[].branch` | string | yes | The local branch. |
 | `worktrees[].stack.push.conflicted[].why` | string | yes | Why: the runs push it to different remote branches or endpoints, or took different leases (the remote moved between the runs). |
+| `worktrees[].stack.push.unrecorded` | boolean | yes | Since 2.7.0: true for wt sync push --stack --unrecorded, the push of a line that was moved outside a wt run: no run recorded its leases, so each branch that differs from its remote branch goes over a lease on its remote-tracking ref as last fetched (branches[].old), taken only where that commit is one the branch holds or once had (branches[].leaseWhy). With --dry-run, branches is what the push would send, each outcome planned. False for every other push. |
+| `worktrees[].stack.push.refused` | array of object | yes | Since 2.7.0: for wt sync push --stack --unrecorded refused because a branch of the line has no safe push and differs from its remote branch, or the line's own branch has no safe push (whether or not it has a remote branch to differ from), those branches, and branches is empty: nothing was pushed. Empty for every other push, and when no branch stops it. |
+| `worktrees[].stack.push.refused[].branch` | string | yes | The local branch. |
+| `worktrees[].stack.push.refused[].why` | string | yes | Why: it has no safe push (its remote branch, as last fetched, has commits the branch never had or was moved back from, or is at a commit the branch was never at, or the line's own branch has nowhere to push) and it differs from its remote branch, so pushing the layers above it would leave the stack split on the remote; and how to go on. For the line's own branch, only why it has no safe push: it stops the push with a remote branch to differ from or without one. |
 | `worktrees[].stack.counts` | object | yes | Since 2.0.0: every row of the stack and of this participant's layerSteps, counted, whether or not the object holds it. |
 | `worktrees[].stack.counts.layers` | integer, at least 0 | yes | The layer branches. |
 | `worktrees[].stack.counts.layerResults` | object of integer, at least 1 | yes | The layers by result, as layers[].result names it; a layer with no result is in none. |
@@ -2502,8 +2507,9 @@ checked under its lock as the run settles its push:
 | `worktrees[].timings.slowest[].at` | string | yes | Where it ran: a commit's short id and subject for a check, a layer and its branch for a step. |
 | `worktrees[].timings.slowest[].ms` | integer, at least 0 | yes |  |
 | `worktrees[].droppedRecord` | object \| null | yes | Since 1.25.0: for wt sync push <work> --stack --forget, the push record it dropped, or, with --dry-run, would drop. Null for every other run, and for a --forget of a line with no record. The result is skipped: no ref moved and nothing was pushed. |
-| `worktrees[].droppedRecord.runs` | array of object | yes | The runs the record held, oldest first. Empty when the record could not be read (unreadable). |
+| `worktrees[].droppedRecord.runs` | array of object | yes | The runs the record held, oldest first. Empty when the record could not be read (unreadable), and when all it held is what an unfinished wt sync push --stack --unrecorded wrote (unrecorded). |
 | `worktrees[].droppedRecord.runs[]` | object | yes | Fields as at `worktrees[].stack.push.branches[].from`. |
+| `worktrees[].droppedRecord.unrecorded` | boolean | yes | Since 2.7.0: true when the record held what a wt sync push --stack --unrecorded wrote of itself before it pushed and did not finish: a push cut short, or one that ended with the remote unread. No run wrote that, so it is not in runs; its branches are in branches. False for a record of runs only, and when the record could not be read. |
 | `worktrees[].droppedRecord.branches` | array of string | yes | The branches the runs held entries for, each once: layers in the order the runs first recorded them (bottom first within one run), then the line's own branch. Empty when the record could not be read. |
 | `worktrees[].droppedRecord.layersToCreate` | array of string | yes | Since 2.2.0: the layers a run moved and left out with no remote branch, which the record held no push for and could still create once wt sync push-to recorded a destination; none of them is in branches. Empty when there are none, or the record could not be read. |
 | `worktrees[].droppedRecord.dropped` | boolean | yes | True when the record was dropped; false for --dry-run, which drops nothing. |
@@ -2619,10 +2625,36 @@ holds disagree about a branch (`stack.push.conflicted`, then with an empty
 `branches`); a failed lease moves nothing on that remote and the record is kept
 for what was not sent.
 
+`wt sync push <work> --stack --unrecorded --json` (`sync-run` 2.7.0) reports the
+push of a line no run recorded, one moved by git itself, in the same shape, with
+`stack.push.unrecorded` true. `stack` is the line as read now, `layers` empty.
+Each branch of `branches` goes over `old`, its remote-tracking ref as last
+fetched, and `leaseWhy` says why that commit may be pushed over: the branch
+holds it, or it is a tip the branch once had. A null `old` creates the remote
+branch, for a layer only where `wt sync push-to` recorded the destination.
+`stack.skipped` names every branch of the line the push does not send, with
+its `reason`: level with its remote branch, no remote branch and no
+destination recorded, no commits of its own, a backup name. With `--dry-run`
+nothing is pushed and `branches` is what the push would send: `outcome`
+`planned` where git's own dry run of the atomic push goes through,
+`leaseFailed` or `notSent` with `why` where it would not (the result is then
+`refused`). A real push reports the same rows with the outcomes above. It is
+refused before anything is pushed (`refusal`, result `refused`) when the line
+has a push record, a rebase or a stopped wt run holds one of its branches, a
+run of it owes steps, or a branch has no safe push and differs from its remote
+branch; the line's own branch stops it whenever it has no safe push, with a
+remote branch to differ from or without one. `stack.push.refused` then names
+each such branch, with an empty `branches`. After a failed lease nothing on that remote moved, the local
+branches are as they were, and no record is kept; a branch whose outcome is
+`unknown` stays recorded, for `wt sync push <work> --stack` to take up over the
+same lease.
+
 Runs that were not pushed add up (`sync-run` 1.25.0): the record holds a
 contribution per run, and the push sends each branch to the newest run's tip over
 the oldest run's lease. `stack.push.branches[].from` names the run the pushed tip
-is from (epoch and time); it is null for a run's own push. Where the runs took
+is from (epoch and time); it is null for a run's own push, and for a branch no
+run moved: one an `--unrecorded` push sends, or one the plain push takes up from
+an `--unrecorded` push that did not finish. Where the runs took
 different leases for a branch (a push made between them, say), its remote is read
 before anything is pushed (`sync-run` 2.1.0): at the newest run's lease, the
 branch goes over that one, which `old` then names; anywhere else, or unreadable,
@@ -2633,7 +2665,7 @@ or endpoints. The whole push is then refused and nothing moves.
 else. Its row is `skipped`, and `droppedRecord` gives the `runs` (epoch and time,
 oldest first), the `branches` it held a push for, the `layersToCreate` it could
 still create, and whether it was `dropped` (false with
-`--dry-run`); `unreadable` says why when the record's contents could not be read (it is removed all the same, with `runs` and `branches` empty). `droppedRecord` is null in every other result, and when the line had no record.
+`--dry-run`); `unreadable` says why when the record's contents could not be read (it is removed all the same, with `runs` and `branches` empty). `unrecorded` (`sync-run` 2.7.0) is true when the record held what an `--unrecorded` push wrote of itself and did not finish: no run wrote that, so it is not in `runs`, and its branches are in `branches`. `droppedRecord` is null in every other result, and when the line had no record.
 
 #### Side branches — what hangs off the line
 
@@ -3703,3 +3735,4 @@ change made it.
 | `sync` 1.22.0, `sync-run` 2.3.0 | `reorders` on the fold, in the look and the run: the `order!` commits that move whole commits; `reordered` among the `mapped` values of a layer a run moved; `token` names the reorder of a look of such a line |
 | `sync-run` 2.5.0 | `stack.stepsCommand`: `wt sync steps <work> --stack` where the line is recorded for a later push while steps are still owed; the push refuses until `steps` has run them, and `pushLaterCommand` is null |
 | `sync-run` 2.6.0 | `worktrees[].owedStepsCommand`: what runs the steps a fold of a line with no layer branch left owed |
+| `sync-run` 2.7.0 | `wt sync push --stack --unrecorded`, the push of a line no run recorded: `stack.push.unrecorded`, `stack.push.refused` (the branches that stop it), `leaseWhy` on each branch of [`push`](#push--a-stacks-push), the `outcome` `planned` for its `--dry-run`, and `worktrees[].droppedRecord.unrecorded` for a `--forget` of the record such a push left unfinished |

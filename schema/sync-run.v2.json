@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json",
-  "x-version": "2.6.0",
+  "x-version": "2.7.0",
   "title": "wt sync rebase|resume|undo|steps|push --json",
   "description": "What a wt sync rebase, resume, undo, steps or push did. Printed by `wt sync rebase [<work>...] --json`, `wt sync resume <work> --json`, `wt sync undo <work> --json`, `wt sync steps <work> --json` and `wt sync push <work> --stack --json` on one line, as the only thing on stdout, also when a handled SIGINT or SIGTERM ends it. By default a summary (detail): some arrays hold only the rows that need attention, and stack.counts counts every row; --full prints every row. Schema 2: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
@@ -262,7 +262,7 @@
         "autosquash": { "type": "boolean", "description": "A fold of the line's fixups (--autosquash): onto its own base, or, with --onto, as the line moves onto the target." },
         "layers": { "type": "array", "items": { "$ref": "#/$defs/stackLayer" }, "description": "The layer branches, bottom first: what a run moves once its rebase has finished. The line's own branch is never one of them. In a summary (detail) only those that need attention: result held, needsRecovery, moving or planned; or noPushReason, note or moveCommand set; and, with result null (a stop, a refusal or an early end), state other than none and clean; and, when the run could not save its push record, a layer with a pushCommand, which is then what pushes it. counts.layers is how many there are."  },
         "top": { "$ref": "#/$defs/stackTop", "description": "Since 1.17.0: the line's own branch, the top of the stack: the last row of the look's layer table. Not one of layers, which are the branches a run moves after its rebase; the rebase itself moves the top. Its fields: branch, oldTip, commits (from the line's base, its tip included; 0 for a branch with nothing ahead of trunk), subject (its tip's), worktree (where it is checked out)." },
-        "skipped": { "type": "array", "items": { "$ref": "#/$defs/stackSkipped" }, "description": "Branches on the line not taken, each with branch, tip and reason."  },
+        "skipped": { "type": "array", "items": { "$ref": "#/$defs/stackSkipped" }, "description": "Branches on the line not taken as a layer, each with branch, tip and reason. For wt sync push --stack, also the branches of the line the push does not send."  },
         "sideBranches": { "type": "array", "items": { "$ref": "#/$defs/stackSide" }, "description": "Since 1.16.0: the local branches that hang off the line, parents first: forked from a commit of it above its base, or above its top. Empty with --no-side-branches. In a summary (detail) only those that are no backup and need attention: result held, needsRecovery, moving or planned, or left or moveCommand set. counts.sideBranches is how many there are." },
         "refusal": { "type": ["string", "null"], "description": "The run's: why no layer moved: a new tip failed its check, or the fold changed the line's content. Null in the look, and when each layer was moved or held. The line itself is left rebased, and wt sync undo puts it back." },
         "edit": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/stackEdit" }], "description": "Since 1.9.0: what a run with --edit did to the commit it stopped at. Null in the look and for any other run." },
@@ -277,9 +277,10 @@
     "droppedRecord": {
       "type": "object",
       "description": "Since 1.25.0: the push record wt sync push --stack --forget dropped. The record holds one entry per unpushed run of the line, oldest first.",
-      "required": ["runs", "branches", "layersToCreate", "dropped", "unreadable"],
+      "required": ["runs", "branches", "layersToCreate", "dropped", "unreadable", "unrecorded"],
       "properties": {
-        "runs": { "type": "array", "items": { "$ref": "#/$defs/runRef" }, "description": "The runs the record held, oldest first. Empty when the record could not be read (unreadable)." },
+        "runs": { "type": "array", "items": { "$ref": "#/$defs/runRef" }, "description": "The runs the record held, oldest first. Empty when the record could not be read (unreadable), and when all it held is what an unfinished wt sync push --stack --unrecorded wrote (unrecorded)." },
+        "unrecorded": { "type": "boolean", "description": "Since 2.7.0: true when the record held what a wt sync push --stack --unrecorded wrote of itself before it pushed and did not finish: a push cut short, or one that ended with the remote unread. No run wrote that, so it is not in runs; its branches are in branches. False for a record of runs only, and when the record could not be read." },
         "branches": { "type": "array", "items": { "type": "string" }, "description": "The branches the runs held entries for, each once: layers in the order the runs first recorded them (bottom first within one run), then the line's own branch. Empty when the record could not be read." },
         "layersToCreate": { "type": "array", "items": { "type": "string" }, "description": "Since 2.2.0: the layers a run moved and left out with no remote branch, which the record held no push for and could still create once wt sync push-to recorded a destination; none of them is in branches. Empty when there are none, or the record could not be read." },
         "dropped": { "type": "boolean", "description": "True when the record was dropped; false for --dry-run, which drops nothing." },
@@ -304,20 +305,31 @@
         "why": { "type": "string", "description": "Why: the runs push it to different remote branches or endpoints, or took different leases (the remote moved between the runs)." }
       }
     },
+    "stackRefused": {
+      "type": "object",
+      "description": "Since 2.7.0: a branch that stops the push of a line no run recorded (wt sync push --stack --unrecorded).",
+      "required": ["branch", "why"],
+      "properties": {
+        "branch": { "type": "string", "description": "The local branch." },
+        "why": { "type": "string", "description": "Why: it has no safe push (its remote branch, as last fetched, has commits the branch never had or was moved back from, or is at a commit the branch was never at, or the line's own branch has nowhere to push) and it differs from its remote branch, so pushing the layers above it would leave the stack split on the remote; and how to go on. For the line's own branch, only why it has no safe push: it stops the push with a remote branch to differ from or without one." }
+      }
+    },
     "stackPush": {
       "type": "object",
       "description": "Since 1.21.0: the push of a --stack run. One atomic push (git push --atomic) per remote: if any lease on a remote fails, nothing on that remote moves, and every local branch stays where the rebase put it. Layers that push to different remotes get one push each; atomicity holds within a remote only. Since 1.27.0, when the line's record holds earlier runs nobody pushed, a run's or resume's own push sends the whole record, as wt sync push --stack does: a layer only an earlier run moved goes too.",
-      "required": ["branches", "lineLeftOut", "conflicted"],
+      "required": ["branches", "lineLeftOut", "conflicted", "unrecorded", "refused"],
       "properties": {
         "lineLeftOut": { "type": ["string", "null"], "description": "Since 1.23.0: why the line's own branch is not in branches, when a stack push left it out: pushing it would create its remote branch, and nothing recorded says it should, so it goes only with --push-line (wt sync rebase --stack --push, wt sync push --stack). Null when it was in the push, or has nowhere to push." },
         "branches": { "type": "array", "items": { "$ref": "#/$defs/stackPushed" }, "description": "Each branch that was in a push, in this order whatever the remotes: moved layers bottom first (for a push of several recorded runs, in the order the runs first recorded them), then the line's own branch. A held layer, and a branch with nowhere safe to push, are not in it: layers[] names them (held, noPushReason). In a summary (detail) only those whose outcome is not pushed; counts.pushed is how many were." },
-        "conflicted": { "type": "array", "items": { "$ref": "#/$defs/stackConflicted" }, "description": "Since 1.25.0: for wt sync push --stack refused because the runs the line's record holds disagree about a branch (see why), the branches that disagree, and branches is empty: nothing was pushed, and the record is kept. Empty for a run's own push and when no branch disagrees." }
+        "conflicted": { "type": "array", "items": { "$ref": "#/$defs/stackConflicted" }, "description": "Since 1.25.0: for wt sync push --stack refused because the runs the line's record holds disagree about a branch (see why), the branches that disagree, and branches is empty: nothing was pushed, and the record is kept. Empty for a run's own push and when no branch disagrees." },
+        "unrecorded": { "type": "boolean", "description": "Since 2.7.0: true for wt sync push --stack --unrecorded, the push of a line that was moved outside a wt run: no run recorded its leases, so each branch that differs from its remote branch goes over a lease on its remote-tracking ref as last fetched (branches[].old), taken only where that commit is one the branch holds or once had (branches[].leaseWhy). With --dry-run, branches is what the push would send, each outcome planned. False for every other push." },
+        "refused": { "type": "array", "items": { "$ref": "#/$defs/stackRefused" }, "description": "Since 2.7.0: for wt sync push --stack --unrecorded refused because a branch of the line has no safe push and differs from its remote branch, or the line's own branch has no safe push (whether or not it has a remote branch to differ from), those branches, and branches is empty: nothing was pushed. Empty for every other push, and when no branch stops it." }
       }
     },
     "stackPushed": {
       "type": "object",
       "description": "Since 1.21.0: one branch of a stack's push.",
-      "required": ["branch", "remote", "remoteBranch", "rule", "old", "new", "outcome", "why", "from"],
+      "required": ["branch", "remote", "remoteBranch", "rule", "old", "new", "outcome", "why", "from", "leaseWhy"],
       "properties": {
         "branch": { "type": "string", "description": "The local branch." },
         "rule": { "type": "string", "description": "Since 1.23.0: what decided the remote branch: recorded (wt sync push-to), or its own name. Empty for a push recorded before 1.23.0." },
@@ -325,9 +337,10 @@
         "remoteBranch": { "type": "string", "description": "Its name on the remote." },
         "old": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$", "description": "The lease the push went over: the commit the remote branch had to be at, as a run last fetched it before moving anything; for wt sync push --stack and a push of several recorded runs, the oldest run's lease, or the newest run's when the older ones were stale. Null for a branch that must not exist on the remote yet." },
         "new": { "type": "string", "pattern": "^[0-9a-f]{40,64}$", "description": "The commit pushed: the branch's new tip." },
-        "outcome": { "enum": ["pushed", "leaseFailed", "notSent", "unknown"], "description": "pushed: the remote branch is at new. leaseFailed: git rejected it as stale: the remote branch was not at old any more, somebody pushed to it since; this is the branch that moved under the push. Any other refusal (a hook, a policy) is notSent, with git's own reason in why. notSent: nothing on its remote moved: another branch of the same push failed its lease, or the remote refused the push as a whole (a remote that does not accept --atomic is refused, never pushed branch by branch). unknown: the push ended in a transport failure (a timeout, a dropped connection) and the remote's own refs, read back, show the branch at neither old nor new, or could not be read: whether it moved is not known. A transport failure whose read-back shows the branch at new is pushed, and at old notSent." },
+        "outcome": { "enum": ["pushed", "leaseFailed", "notSent", "unknown", "planned"], "description": "pushed: the remote branch is at new. leaseFailed: git rejected it as stale: the remote branch was not at old any more, somebody pushed to it since; this is the branch that moved under the push. Any other refusal (a hook, a policy) is notSent, with git's own reason in why. notSent: nothing on its remote moved: another branch of the same push failed its lease, or the remote refused the push as a whole (a remote that does not accept --atomic is refused, never pushed branch by branch). unknown: the push ended in a transport failure (a timeout, a dropped connection) and the remote's own refs, read back, show the branch at neither old nor new, or could not be read: whether it moved is not known. A transport failure whose read-back shows the branch at new is pushed, and at old notSent. planned, since 2.7.0: for wt sync push --stack --unrecorded --dry-run, the push would send it and git's own dry run of that push went through; nothing was sent. A branch that dry run would stop is leaseFailed or notSent, with why." },
         "why": { "type": ["string", "null"], "description": "For an outcome other than pushed, what git said. Null for pushed." },
-        "from": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/runRef" }], "description": "Since 1.25.0: for wt sync push --stack, the run the pushed tip (new) is from: the newest unpushed run that moved the branch; old says whose lease the push went over. Null for a run's own push." }
+        "from": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/runRef" }], "description": "Since 1.25.0: for wt sync push --stack, the run the pushed tip (new) is from: the newest unpushed run that moved the branch; old says whose lease the push went over. Null for a run's own push, and, since 2.7.0, for wt sync push --stack --unrecorded and for a branch a wt sync push --stack takes up from an --unrecorded push that did not finish: no run moved it." },
+        "leaseWhy": { "type": ["string", "null"], "description": "Since 2.7.0: for wt sync push --stack --unrecorded, why old is the lease: the remote-tracking ref it was read from and how the branch stands against it (a commit the branch holds, a tip it once had), or, for old null, what says the remote branch may be created. Null for a push over a lease a run recorded." }
       }
     },
     "stackContextGap": {
@@ -518,12 +531,12 @@
     },
     "stackSkipped": {
       "type": "object",
-      "description": "Since 1.6.0: a branch on the line not taken as a layer: a backup name (wt refs sweep's patterns and ref_keep_patterns), or, without --layer, a branch with no commits of its own that has uncommitted tracked changes in another worktree; --layer naming it takes either, and a pattern never takes a backup name. A branch a --layer pattern matched whose tip is not on the line is listed here too.",
+      "description": "Since 1.6.0: a branch on the line not taken as a layer: a backup name (wt refs sweep's patterns and ref_keep_patterns), or, without --layer, a branch with no commits of its own that has uncommitted tracked changes in another worktree; --layer naming it takes either, and a pattern never takes a backup name. A branch a --layer pattern matched whose tip is not on the line is listed here too. For wt sync push --stack, a branch of the line the push does not send is listed as well: a layer the run left out (held, or nowhere safe to push), or one whose recorded push is not made as the remote stands; and, with --unrecorded (since 2.7.0), a branch level with its remote branch, a layer with no remote branch and no destination recorded or with nowhere safe to push, and a layer with no commits of its own.",
       "required": ["branch", "tip", "reason"],
       "properties": {
         "branch": { "type": "string" },
         "tip": { "type": "string", "pattern": "^[0-9a-f]{40,64}$" },
-        "reason": { "type": "string", "description": "A backup name, unless --layer names it (a pattern never does); without --layer, a branch with no commits of its own that has uncommitted tracked changes in another worktree, which --layer by name or by pattern takes; or a branch a --layer pattern matched whose tip is not on the line."  }
+        "reason": { "type": "string", "description": "A backup name, unless --layer names it (a pattern never does); without --layer, a branch with no commits of its own that has uncommitted tracked changes in another worktree, which --layer by name or by pattern takes; or a branch a --layer pattern matched whose tip is not on the line. For wt sync push --stack, why the push does not send the branch; with --unrecorded (since 2.7.0): it is level with its remote branch, so there is nothing of it to push; it has no remote branch of its own yet and no destination recorded, or nowhere safe to push; or it has no commits of its own."  }
       }
     }
   }

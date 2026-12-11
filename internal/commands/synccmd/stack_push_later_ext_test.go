@@ -210,8 +210,9 @@ func TestPushLaterRefusesALineWithNoRecord(t *testing.T) {
 	p := newPushedLine(t)
 	before := bareRefs(t, p.bare)
 	human, err := p.pushLater(t, false)
-	if err == nil || !strings.Contains(err.Error(), "nothing recorded to push") || !strings.Contains(err.Error(), "wt sync rebase --stack") {
-		t.Errorf("err %v, want nothing recorded, pointing at wt sync rebase --stack\n%s", err, human)
+	if err == nil || !strings.Contains(err.Error(), "nothing recorded to push") || !strings.Contains(err.Error(), "wt sync rebase --stack") ||
+		!strings.Contains(err.Error(), "wt sync push tmp/stack --stack --unrecorded") {
+		t.Errorf("err %v, want nothing recorded, pointing at wt sync rebase --stack and at --unrecorded\n%s", err, human)
 	}
 	if bareRefs(t, p.bare) != before {
 		t.Error("the remote moved")
