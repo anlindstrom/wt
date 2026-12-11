@@ -43,7 +43,7 @@ func TestResumeAfterAFailedFinishAndCutMovesKeepsTheMovedLayers(t *testing.T) {
 		Agents: []agents.Agent{}, Now: func() time.Time { return time.Unix(5, 0) },
 	}, StepOptions: syncrun.StepOptions{Probes: synccmdtest.DockerUp()}}
 	ropts.Push = syncrun.PushNever
-	ropts.AfterMove = func(m wtsync.LayerMove) error {
+	ropts.Hooks.AfterMove = func(m wtsync.LayerMove) error {
 		if m.Branch == "s2" {
 			return errors.New("interrupted")
 		}
@@ -62,7 +62,7 @@ func TestResumeAfterAFailedFinishAndCutMovesKeepsTheMovedLayers(t *testing.T) {
 	}
 	testkit.GitIn(t, main, "update-ref", "-d", blocker)
 
-	ropts.AfterMove = nil
+	ropts.Hooks.AfterMove = nil
 	var again bytes.Buffer
 	if err := syncfix.SyncResume(p.ctx, gittest.StackTmp, ropts, &again); err == nil || !strings.Contains(err.Error(), "2 layers held") {
 		t.Fatalf("second resume: err %v, want only the two session-held layers\n%s", err, again.String())
@@ -125,7 +125,7 @@ func TestUndoAfterAFailedFinishAndCutMovesPutsBackEveryMovedLayer(t *testing.T) 
 		Agents: []agents.Agent{}, Now: func() time.Time { return time.Unix(5, 0) },
 	}, StepOptions: syncrun.StepOptions{Probes: synccmdtest.DockerUp()}}
 	ropts.Push = syncrun.PushNever
-	ropts.AfterMove = func(m wtsync.LayerMove) error {
+	ropts.Hooks.AfterMove = func(m wtsync.LayerMove) error {
 		if m.Branch == "s2" {
 			return errors.New("interrupted")
 		}
@@ -134,7 +134,7 @@ func TestUndoAfterAFailedFinishAndCutMovesPutsBackEveryMovedLayer(t *testing.T) 
 	var out bytes.Buffer
 	_ = syncfix.SyncResume(p.ctx, gittest.StackTmp, ropts, &out)
 	testkit.GitIn(t, main, "update-ref", "-d", blocker)
-	ropts.AfterMove = nil
+	ropts.Hooks.AfterMove = nil
 	_ = syncfix.SyncResume(p.ctx, gittest.StackTmp, ropts, &out)
 
 	uopts := syncfix.UndoOptions{}
@@ -176,7 +176,7 @@ func TestResumeRefusesToMoveAgainWhileAMoveIsIncomplete(t *testing.T) {
 		Agents: []agents.Agent{}, Now: func() time.Time { return time.Unix(5, 0) },
 	}, StepOptions: syncrun.StepOptions{Probes: synccmdtest.DockerUp()}}
 	ropts.Push = syncrun.PushNever
-	ropts.Between = func(stage string, m wtsync.LayerMove) error {
+	ropts.Hooks.Between = func(stage string, m wtsync.LayerMove) error {
 		if stage == wtsync.StageAfterRef && m.Branch == "s1" {
 			return errors.New("interrupted")
 		}
@@ -194,7 +194,7 @@ func TestResumeRefusesToMoveAgainWhileAMoveIsIncomplete(t *testing.T) {
 	testkit.GitIn(t, main, "update-ref", "-d", blocker)
 	refs := testkit.GitOut(t, main, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/")
 
-	ropts.Between = nil
+	ropts.Hooks.Between = nil
 	var again bytes.Buffer
 	err = syncfix.SyncResume(p.ctx, gittest.StackTmp, ropts, &again)
 	if err == nil || !strings.Contains(again.String()+err.Error(), "s1") || !strings.Contains(again.String(), "wt sync undo tmp/stack") {

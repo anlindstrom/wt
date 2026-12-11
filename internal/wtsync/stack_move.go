@@ -364,12 +364,18 @@ type MoveOptions struct {
 	ScanErr error
 	Force   bool
 	Now     time.Time
+	Hooks   Hooks
+}
+
+// Hooks is a test's way into the layer moves, handed down whole from the
+// command that started them. Every field is nil in a real run.
+type Hooks struct {
 	// AfterMove runs after each layer move is recorded, for a test to stop
 	// the moves there as an interrupt would; an error stops them.
 	AfterMove func(LayerMove) error
 	// Between runs at each stage of one move, for a test to stand another
 	// git operation there; an error stops the moves on the spot, as an
-	// interrupt would, with nothing recorded after it. Nil in a real run.
+	// interrupt would, with nothing recorded after it.
 	Between func(stage string, m LayerMove) error
 }
 
@@ -397,7 +403,7 @@ const (
 // mid-rebase, and held by no session or process (an idle session or a
 // process are passed with Force). Anything else holds it, with the command
 // that moves it by hand. An error is the record that could not be written,
-// or the moves stopped by AfterMove; rec says what moved.
+// or the moves stopped by Hooks.AfterMove; rec says what moved.
 func MoveLayers(mainRoot string, rec *StackRecord, tips []LayerTip, opts MoveOptions) error {
 	prior := rec.Moves
 	if err := IncompleteMove(rec); err != nil {
@@ -435,8 +441,8 @@ func MoveLayers(mainRoot string, rec *StackRecord, tips []LayerTip, opts MoveOpt
 		if merr != nil {
 			return merr
 		}
-		if opts.AfterMove != nil {
-			if err := opts.AfterMove(*m); err != nil {
+		if opts.Hooks.AfterMove != nil {
+			if err := opts.Hooks.AfterMove(*m); err != nil {
 				return err
 			}
 		}
@@ -656,8 +662,8 @@ func indexAt(path string, commits ...string) string {
 }
 
 func (o MoveOptions) between(stage string, m LayerMove) error {
-	if o.Between != nil {
-		return o.Between(stage, m)
+	if o.Hooks.Between != nil {
+		return o.Hooks.Between(stage, m)
 	}
 	return nil
 }

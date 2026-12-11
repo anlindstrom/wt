@@ -79,7 +79,8 @@ type RunOptions struct {
 	// Own is the remotes as a caller that already fetched read them: the
 	// keeper, and a run across repositories, which fetch before the run
 	// they then start with NoFetch.
-	Own *wtsync.Own
+	Own   *wtsync.Own
+	Hooks Hooks
 	syncrun.VerbOptions
 	syncrun.PushOptions
 	syncrun.StepOptions
@@ -94,9 +95,6 @@ type StepsOptions struct {
 	// EachCommit is --each-commit: where the each_commit checks run. Empty
 	// keeps the mode of the run that owed the steps.
 	EachCommit string
-	// AfterSelect is a test's hook between the choice of the branch and the
-	// read of what is owed. Nil in a real run.
-	AfterSelect func()
 }
 
 // StackOptions is a run of a stack held on one line (--stack).
@@ -114,24 +112,6 @@ type StackOptions struct {
 	// they were before wt carried them (--no-side-branches): none is read,
 	// listed, marked or moved.
 	NoSideBranches bool
-	// AfterMove is a test's hook into the layer moves: an error stops them
-	// there, as an interrupt would. Nil in a real run.
-	AfterMove func(wtsync.LayerMove) error
-	// BeforeCheck is a test's hook between the rebase and the check of the
-	// new tips. Nil in a real run.
-	BeforeCheck func(*wtsync.StackRecord)
-	// BeforeRebase is a test's hook between the read of the line and its
-	// rebase, with the worktree locked. Nil in a real run.
-	BeforeRebase func()
-	// AfterExpect is a test's hook between the classifying of --expect's
-	// token and the read of the line. Nil in a real run.
-	AfterExpect func()
-	// BeforePush is a test's hook after every worktree is done and its lock
-	// released, before the run pushes. Nil in a real run.
-	BeforePush func()
-	// Between is a test's hook into each stage of one layer move
-	// (wtsync.MoveOptions.Between). Nil in a real run.
-	Between func(stage string, m wtsync.LayerMove) error
 }
 
 // participant is one worktree of a run: the branch it is on, what triage
@@ -447,8 +427,8 @@ func (r *RunPlan) run(works []string) error {
 	defer func() {
 		syncrun.PrintUnverified(w, r.noted, cmp.Or(r.unverified, "nothing was rebased"))
 	}()
-	if st := opts.Stack; st != nil && st.AfterExpect != nil {
-		st.AfterExpect()
+	if opts.Stack != nil && opts.Hooks.AfterExpect != nil {
+		opts.Hooks.AfterExpect()
 	}
 	if err := r.readStack(); err != nil {
 		// A line with layers and no marker moves trunk before it fails; one
@@ -507,8 +487,8 @@ func (r *RunPlan) run(works []string) error {
 			fmt.Fprintln(w, line)
 		}
 	}
-	if st := opts.Stack; st != nil && st.BeforePush != nil {
-		st.BeforePush()
+	if opts.Stack != nil && opts.Hooks.BeforePush != nil {
+		opts.Hooks.BeforePush()
 	}
 	// A --stack run pushes the line's moved layers and the line's own branch
 	// in one atomic push per remote; OfferPush takes what is left.
@@ -1291,7 +1271,7 @@ func (r *RunPlan) rebaseOne(b string) {
 	}
 	var rec *wtsync.StackRecord
 	if r.opts.Stack != nil {
-		if hook := r.opts.Stack.BeforeRebase; hook != nil {
+		if hook := r.opts.Hooks.BeforeRebase; hook != nil {
 			hook()
 		}
 		// Under the lock, just before the rebase: the line and its layers
@@ -1382,7 +1362,7 @@ func (r *RunPlan) readOwed() error {
 	if r.opts.Steps == nil {
 		return nil
 	}
-	if hook := r.opts.Steps.AfterSelect; hook != nil {
+	if hook := r.opts.Hooks.AfterSelect; hook != nil {
 		hook()
 	}
 	if len(r.branches) != 1 {

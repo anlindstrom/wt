@@ -178,7 +178,7 @@ func TestTrunkSyncLosesTheRaceToAMovedTrunk(t *testing.T) {
 	remote := f.AdvanceOrigin(t, 1)
 	var moved string
 	o := ffOn()
-	o.BeforeUpdate = func() {
+	o.Hooks.BeforeUpdate = func() {
 		testkit.GitIn(t, f.Main, "update-ref", "refs/heads/main", testkit.GitOut(t, f.Main, "commit-tree", "-p", "main", "-m", "raced", "main^{tree}"))
 		moved = f.Local(t)
 	}
@@ -200,7 +200,7 @@ func TestTrunkSyncMergeRefusedIsNotFastForward(t *testing.T) {
 	f := synccmdtest.NewTrunkFixture(t)
 	remote := f.AdvanceOrigin(t, 1)
 	o := ffOn()
-	o.BeforeUpdate = func() { testkit.GitIn(t, f.Main, "commit", "-q", "--allow-empty", "-m", "raced") }
+	o.Hooks.BeforeUpdate = func() { testkit.GitIn(t, f.Main, "commit", "-q", "--allow-empty", "-m", "raced") }
 
 	ts := syncrun.SyncLocalTrunk(f.Ctx, remote, o)
 
@@ -278,7 +278,7 @@ func TestTrunkSyncNeverMergesIntoAnotherBranch(t *testing.T) {
 	remote := f.AdvanceOrigin(t, 1)
 	other := f.Local(t)
 	o := ffOn()
-	o.BeforeUpdate = func() { testkit.GitIn(t, f.Main, "switch", "-q", "-c", "switched") }
+	o.Hooks.BeforeUpdate = func() { testkit.GitIn(t, f.Main, "switch", "-q", "-c", "switched") }
 
 	ts := syncrun.SyncLocalTrunk(f.Ctx, remote, o)
 
@@ -299,7 +299,7 @@ func TestTrunkSyncLeavesTrunkCheckedOutSinceTheListing(t *testing.T) {
 	before := f.Local(t)
 	remote := f.AdvanceOrigin(t, 1)
 	o := ffOn()
-	o.BeforeUpdate = func() { testkit.GitIn(t, f.Main, "switch", "-q", "main") }
+	o.Hooks.BeforeUpdate = func() { testkit.GitIn(t, f.Main, "switch", "-q", "main") }
 
 	ts := syncrun.SyncLocalTrunk(f.Ctx, remote, o)
 

@@ -861,8 +861,8 @@ func CarrySides(mainRoot string, rec *StackRecord, opts CarryOptions) ([]SideCar
 				c.Move = rec.Moves[k]
 				return append(out, c), merr
 			}
-			if opts.AfterMove != nil {
-				if err := opts.AfterMove(rec.Moves[k]); err != nil {
+			if opts.Hooks.AfterMove != nil {
+				if err := opts.Hooks.AfterMove(rec.Moves[k]); err != nil {
 					c.Move = rec.Moves[k]
 					return append(out, c), err
 				}

@@ -320,12 +320,13 @@ func racedTwins(t *testing.T) (l *twinLine, command, pass2 string) {
 	l = newTwinLine(t)
 	main := l.ctx.Repo.MainRoot
 	opts := synccmdtest.NoAgents()
-	opts.Stack = &synccmd.StackOptions{AfterMove: func(m wtsync.LayerMove) error {
+	opts.Stack = &synccmd.StackOptions{}
+	opts.Hooks.AfterMove = func(m wtsync.LayerMove) error {
 		if m.Branch == "ui-pass2" {
 			gittest.WriteFile(t, filepath.Join(l.livePath, "y3.txt"), "work in progress\n")
 		}
 		return nil
-	}}
+	}
 	res, human, _ := synccmdtest.StackRun(t, l.ctx, gittest.StackTmp, opts)
 	sides := sidesOf(synccmdtest.Participant(t, res, gittest.StackTmp).Stack)
 	if x := sides["ui-pass2"]; deref(x.Result) != wtsync.MoveMoved {

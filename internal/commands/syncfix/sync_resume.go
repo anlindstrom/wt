@@ -35,22 +35,8 @@ type ResumeOptions struct {
 	AllowDropped bool
 	// Drop takes the drop a conflict stop at a commit the target carries
 	// reworked offers, by that commit: --drop.
-	Drop string
-	// AfterMove and Between are a test's hooks into the layer moves, as
-	// synccmd.StackOptions has them: an error stops the moves where they
-	// stand. Nil in a real resume.
-	AfterMove func(wtsync.LayerMove) error
-	Between   func(stage string, m wtsync.LayerMove) error
-	// AfterKeepStop is a test's hook once what was settled at the stop is
-	// kept with the handover, before the rebase goes on: an error ends the
-	// resume there, as an interrupt would. Nil in a real resume.
-	AfterKeepStop func() error
-	// BeforeLock is a test's hook once the checks ran, before the lock is
-	// taken: another resume of the run can go there. Nil in a real resume.
-	BeforeLock func()
-	// DuringDrop is a test's hook after --drop replaced each file: an error
-	// ends the resume there, as an interrupt would. Nil in a real resume.
-	DuringDrop func(path string) error
+	Drop  string
+	Hooks Hooks
 	// PushByYes says Push is PushAlways because --yes answered the push
 	// question, not because --push was given: it does not push a run
 	// started with --no-push.
@@ -125,8 +111,8 @@ func syncResume(ctx *kit.Context, work string, opts ResumeOptions, w io.Writer) 
 			_ = r.lock.Release()
 		}
 	}()
-	if r.opts.BeforeLock != nil {
-		r.opts.BeforeLock()
+	if r.opts.Hooks.BeforeLock != nil {
+		r.opts.Hooks.BeforeLock()
 	}
 	if err := r.takeLock(); err != nil {
 		return err
@@ -143,8 +129,8 @@ func syncResume(ctx *kit.Context, work string, opts ResumeOptions, w io.Writer) 
 	if err := r.keepStop(); err != nil {
 		return err
 	}
-	if r.opts.AfterKeepStop != nil {
-		if err := r.opts.AfterKeepStop(); err != nil {
+	if r.opts.Hooks.AfterKeepStop != nil {
+		if err := r.opts.Hooks.AfterKeepStop(); err != nil {
 			return err
 		}
 	}
@@ -1307,7 +1293,7 @@ func (r *resume) finishStack(res wtsync.Result, head string) string {
 		Resolved:  r.resolutions(),
 		Fixed:     r.fixes(),
 		Confirmed: confirmed, Gaps: r.gaps, Unchecked: r.unchecked, Planned: r.planned,
-		AfterMove: r.opts.AfterMove, Between: r.opts.Between}))
+		Hooks: r.opts.Hooks.Hooks}))
 	r.j.SetSync(r.st.Branch, func(p *syncrun.SyncParticipant) { p.Stack = s; syncrun.SetFold(p, s) })
 	r.restored = s != nil && s.Restored
 	r.stack, r.stackErr = s, ferr
@@ -1602,7 +1588,7 @@ func (r *resume) takeDrop() error {
 	if r.opts.Drop == "" {
 		return nil
 	}
-	d, st, err := wtsync.TakeDrop(r.target.Path, r.gitDir, r.st, r.opts.DuringDrop)
+	d, st, err := wtsync.TakeDrop(r.target.Path, r.gitDir, r.st, r.opts.Hooks.DuringDrop)
 	r.st = st
 	for i, line := range d.Lines(r.target.Path) {
 		mark := "    "

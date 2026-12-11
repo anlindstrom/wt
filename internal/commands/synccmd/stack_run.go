@@ -523,8 +523,8 @@ func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result, head 
 	if res.Edit != nil {
 		rec.Edit = res.Edit
 	}
-	if st.BeforeCheck != nil {
-		st.BeforeCheck(rec)
+	if r.opts.Hooks.BeforeCheck != nil {
+		r.opts.Hooks.BeforeCheck(rec)
 	}
 	// Listed again: a session may have started, or turned busy, in a
 	// layer's worktree while the line was rebased. One that cannot be
@@ -532,7 +532,7 @@ func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result, head 
 	listed, lerr := r.opts.SessionsAgain(r.ctx, syncrun.RebasedNothing)
 	s, failure, ferr := syncrun.FinishStack(r.ctx, r.w, syncrun.StackFinishFor(rec, res, r.cfg, r.opts.Clock(), listed, lerr, syncrun.StackFinishCaller{
 		Head: head, OldTip: res.OldTip, Own: r.own, Stopped: wtsync.StopPaths(res.Stops), Confirmed: res.Replay != nil && res.Replay.Confirmed,
-		Gaps: r.gaps, Unchecked: r.gapsUnchecked, AfterMove: st.AfterMove, Between: st.Between, Planned: r.reorder}))
+		Gaps: r.gaps, Unchecked: r.gapsUnchecked, Hooks: r.opts.Hooks.Hooks, Planned: r.reorder}))
 	r.opts.Journal.SetSync(b, func(jp *syncrun.SyncParticipant) { jp.Stack = s; syncrun.SetFold(jp, s) })
 	r.stack = s
 	restored = s != nil && s.Restored

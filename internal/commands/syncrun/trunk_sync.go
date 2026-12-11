@@ -54,6 +54,12 @@ type TrunkSync struct {
 	detail string // what the skip line adds to its reason
 }
 
+// TrunkSyncHooks is a test's way into SyncLocalTrunk, nil in a real run.
+type TrunkSyncHooks struct {
+	// BeforeUpdate runs between the checks and the update.
+	BeforeUpdate func()
+}
+
 // TrunkSyncOptions tunes SyncLocalTrunk.
 type TrunkSyncOptions struct {
 	OptedOut bool
@@ -62,9 +68,7 @@ type TrunkSyncOptions struct {
 	Apply bool
 	// Agents lists the sessions to look for in the checkout trunk is on.
 	Agents func() ([]agents.Agent, error)
-	// BeforeUpdate runs between the checks and the update, for the tests
-	// of what a trunk moving in between does.
-	BeforeUpdate func()
+	Hooks  TrunkSyncHooks
 }
 
 // SyncLocalTrunk brings local <trunk> to remote, the origin/<trunk> commit
@@ -124,8 +128,8 @@ func SyncLocalTrunk(ctx *kit.Context, remote string, o TrunkSyncOptions) *TrunkS
 	if !o.Apply {
 		return ts
 	}
-	if o.BeforeUpdate != nil {
-		o.BeforeUpdate()
+	if o.Hooks.BeforeUpdate != nil {
+		o.Hooks.BeforeUpdate()
 	}
 	if on == nil {
 		// The swap guards the commit, not the checkout: trunk checked out

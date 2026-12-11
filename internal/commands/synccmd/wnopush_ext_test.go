@@ -56,7 +56,7 @@ func TestResumeKeepsItsOwnNoPushThroughAnInterrupt(t *testing.T) {
 
 	var cut syncfix.ResumeOptions
 	cut.Push = syncrun.PushNever
-	cut.AfterKeepStop = func() error { return errors.New("interrupted") }
+	cut.Hooks.AfterKeepStop = func() error { return errors.New("interrupted") }
 	if _, human, err := resumeAs(t, p, cut); err == nil || !strings.Contains(err.Error(), "interrupted") {
 		t.Fatalf("cut resume: err %v, want the interrupt\n%s", err, human)
 	}

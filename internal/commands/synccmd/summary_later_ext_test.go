@@ -131,11 +131,12 @@ func TestARecordTakenOrReplacedLeavesNoPushToNameOnlyWhereToLook(t *testing.T) {
 			p := newPushedLine(t)
 			opts := synccmdtest.NoAgents()
 			opts.Push = syncrun.PushNever
-			opts.Stack = &synccmd.StackOptions{BeforePush: func() {
+			opts.Stack = &synccmd.StackOptions{}
+			opts.Hooks.BeforePush = func() {
 				if err := take(p.ctx.Repo.MainRoot); err != nil {
 					t.Error(err)
 				}
-			}}
+			}
 			row, human := summaryParticipant(t, func(opts synccmd.RunOptions, human *bytes.Buffer) error {
 				return synccmd.SyncRebase(p.ctx, []string{gittest.StackTmp}, opts, human)
 			}, gittest.StackTmp, opts)
@@ -181,11 +182,12 @@ func TestAForgottenRecordOfTheLineAloneSaysNothingIsLeftOut(t *testing.T) {
 	m.onlyTheLineMoves(t)
 	opts := synccmdtest.NoAgents()
 	opts.Push = syncrun.PushNever
-	opts.Stack = &synccmd.StackOptions{Layers: []string{"tmp/layer/*"}, Autosquash: true, BeforePush: func() {
+	opts.Stack = &synccmd.StackOptions{Layers: []string{"tmp/layer/*"}, Autosquash: true}
+	opts.Hooks.BeforePush = func() {
 		if err := wtsync.ForgetPushRecord(m.ctx.Repo.MainRoot, mappedTop); err != nil {
 			t.Error(err)
 		}
-	}}
+	}
 	row, human := summaryParticipant(t, func(opts synccmd.RunOptions, human *bytes.Buffer) error {
 		return synccmd.SyncRebase(m.ctx, []string{mappedTop}, opts, human)
 	}, mappedTop, opts)
@@ -248,12 +250,13 @@ func TestARunInterruptedBeforeItSettlesItsPushSaysWhereToLook(t *testing.T) {
 	opts.Push = syncrun.PushNever
 	opts.Journal = syncrun.NewSyncRunJournal(os.Stdout, "sync rebase")
 	opts.Journal.Summarize()
-	opts.Stack = &synccmd.StackOptions{BeforePush: func() {
+	opts.Stack = &synccmd.StackOptions{}
+	opts.Hooks.BeforePush = func() {
 		if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
 			t.Error(err)
 		}
 		time.Sleep(time.Minute)
-	}}
+	}
 	err := synccmd.SyncRebase(p.ctx, []string{gittest.StackTmp}, opts, os.Stdout)
 	t.Fatalf("the run returned (%v) instead of being interrupted", err)
 }

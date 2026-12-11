@@ -294,7 +294,7 @@ func TestOrderRefusesALayerAddedBeforeTheRebase(t *testing.T) {
 	before := o.refs(t)
 	opts := synccmdtest.NoAgents()
 	opts.Stack = &synccmd.StackOptions{Autosquash: true}
-	opts.Stack.BeforeRebase = func() {
+	opts.Hooks.BeforeRebase = func() {
 		testkit.GitIn(t, o.ctx.Repo.MainRoot, "branch", "layer-new", o.second)
 	}
 	_, out, err := o.run(t, opts)

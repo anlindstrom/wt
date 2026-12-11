@@ -424,7 +424,8 @@ func TestPushLaterRecordOfALaterRunIsNotOverwrittenByAnEarlierOne(t *testing.T) 
 	opts := synccmdtest.NoAgents()
 	opts.Push = syncrun.PushNever
 	var second error
-	opts.Stack = &synccmd.StackOptions{BeforePush: func() {
+	opts.Stack = &synccmd.StackOptions{}
+	opts.Hooks.BeforePush = func() {
 		// Held between the release of the line and the push: trunk moves and a
 		// second run of the line goes through, as another process would.
 		commitOnRemote(t, main, p.bare, "main", "trunk moved on", false)
@@ -435,7 +436,7 @@ func TestPushLaterRecordOfALaterRunIsNotOverwrittenByAnEarlierOne(t *testing.T) 
 		if !strings.Contains(human, "s1") {
 			second = fmt.Errorf("the second run did not run: %w\n%s", err, human)
 		}
-	}}
+	}
 	if _, human, err := synccmdtest.StackRun(t, p.ctx, gittest.StackTmp, opts); err == nil || !strings.Contains(err.Error(), "2 layers held") {
 		t.Fatalf("err %v, want the run to say two layers were held\n%s", err, human)
 	}

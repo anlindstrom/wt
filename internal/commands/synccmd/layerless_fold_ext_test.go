@@ -16,7 +16,8 @@ import (
 
 func layerlessRun(hook func()) synccmd.RunOptions {
 	opts := synccmdtest.NoAgents()
-	opts.Stack = &synccmd.StackOptions{Autosquash: true, BeforeRebase: hook}
+	opts.Stack = &synccmd.StackOptions{Autosquash: true}
+	opts.Hooks.BeforeRebase = hook
 	return opts
 }
 
@@ -193,7 +194,7 @@ func TestLayerlessFoldRefusedLeavesTrunk(t *testing.T) {
 		"the last layer leaving": {why: "nothing to fold", prepare: func(t *testing.T, l *synccmdtest.Layerless) {
 			testkit.GitIn(t, l.Main, "branch", "low", synccmdtest.LayerlessWork+"~8")
 		}, set: func(t *testing.T, l *synccmdtest.Layerless, o *synccmd.RunOptions) {
-			o.Stack.AfterExpect = func() { testkit.GitIn(t, l.Main, "branch", "-q", "-D", "low") }
+			o.Hooks.AfterExpect = func() { testkit.GitIn(t, l.Main, "branch", "-q", "-D", "low") }
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {

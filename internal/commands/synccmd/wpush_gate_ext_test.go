@@ -68,7 +68,8 @@ func TestRunWhoseMovesStopPushesNothing(t *testing.T) {
 	p := newPushedLine(t)
 	remote := bareRefs(t, p.bare)
 	opts := synccmdtest.PushAlways()
-	opts.Stack = &synccmd.StackOptions{AfterMove: stopAfter("s1")}
+	opts.Stack = &synccmd.StackOptions{}
+	opts.Hooks.AfterMove = stopAfter("s1")
 	_, human, err := synccmdtest.StackRun(t, p.ctx, gittest.StackTmp, opts)
 	if err == nil || !strings.Contains(err.Error(), "layer moves stopped") {
 		t.Fatalf("err %v, want the moves named as stopped\n%s", err, human)
@@ -99,7 +100,7 @@ func TestResumeWhoseMovesStopPushesNothing(t *testing.T) {
 		Agents: []agents.Agent{}, Now: func() time.Time { return time.Unix(5, 0) },
 	}, StepOptions: syncrun.StepOptions{Probes: synccmdtest.DockerUp()}}
 	ropts.Push = syncrun.PushAlways
-	ropts.AfterMove = stopAfter("s1")
+	ropts.Hooks.AfterMove = stopAfter("s1")
 	var out bytes.Buffer
 	err := syncfix.SyncResume(p.ctx, gittest.StackTmp, ropts, &out)
 	if err == nil || !strings.Contains(err.Error(), "layer moves stopped") {
@@ -137,7 +138,7 @@ func TestResumeRefusesAfterARefOnlyMoveWasCutShort(t *testing.T) {
 		Agents: []agents.Agent{}, Now: func() time.Time { return time.Unix(5, 0) },
 	}, StepOptions: syncrun.StepOptions{Probes: synccmdtest.DockerUp()}}
 	ropts.Push = syncrun.PushNever
-	ropts.Between = func(stage string, m wtsync.LayerMove) error {
+	ropts.Hooks.Between = func(stage string, m wtsync.LayerMove) error {
 		if stage == wtsync.StageAfterRef && m.Branch == "s2" {
 			return errors.New("interrupted")
 		}
@@ -159,7 +160,7 @@ func TestResumeRefusesAfterARefOnlyMoveWasCutShort(t *testing.T) {
 	refs := testkit.GitOut(t, main, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/")
 	remote := bareRefs(t, p.bare)
 
-	ropts.Between = nil
+	ropts.Hooks.Between = nil
 	ropts.Push = syncrun.PushAlways
 	var again bytes.Buffer
 	err = syncfix.SyncResume(p.ctx, gittest.StackTmp, ropts, &again)

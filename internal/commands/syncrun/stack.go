@@ -700,10 +700,7 @@ type StackFinishCaller struct {
 	// Unchecked is what of the fold's fixups could not be analysed: the
 	// report keeps it with the gaps.
 	Unchecked []string
-	// AfterMove and Between are a test's hooks into the moves; nil in a
-	// real run and a resume.
-	AfterMove func(wtsync.LayerMove) error
-	Between   func(stage string, m wtsync.LayerMove) error
+	Hooks     wtsync.Hooks
 	// Planned is the record's reorder as the caller already checked it; nil
 	// has the finish check it from the record.
 	Planned *wtsync.Reordered
@@ -1094,7 +1091,7 @@ func (f *stackFinisher) moveLayers(tips []wtsync.LayerTip) error {
 		scanErr = in.ListErr
 	}
 	return wtsync.MoveLayers(main, rec, tips, wtsync.MoveOptions{Listed: in.Listed, Scan: scan, ScanErr: scanErr,
-		Force: in.Force, Now: in.Now, AfterMove: in.AfterMove, Between: in.Between})
+		Force: in.Force, Now: in.Now, Hooks: in.Hooks})
 }
 
 // reportLayers says what came of each layer and records it in the report.
