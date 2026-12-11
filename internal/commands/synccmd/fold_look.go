@@ -18,7 +18,8 @@ import (
 // onto trunk; with --onto it is made only for a line with a move! commit,
 // replayed onto the target. Null in --json for any other look.
 type FoldLook struct {
-	// ofLine is a refusal made from a line with no layer itself.
+	// ofLine is a refusal made from the line itself, which a run makes
+	// before it assesses the worktree.
 	ofLine bool
 	// onto is the target of a fold that moves the line, nil in place.
 	onto *OntoTarget
@@ -44,11 +45,18 @@ type FoldLook struct {
 	// Repointed is the layers the fold gives new commits, bottom first.
 	Repointed []string `json:"repointed"`
 	// MayRepoint is the layers that get new commits only if a per-layer step
-	// commits on a layer below them.
+	// commits on them or on a layer below them.
 	MayRepoint []string `json:"mayRepoint"`
+	// owedCommits says a step the last run left owed may commit on the line,
+	// though nothing folds.
+	owedCommits bool
 	// Held is the layers the run leaves on their old commits although the
 	// fold changes them: a worktree holds them, or --alone.
 	Held []FoldLookHeld `json:"held"`
+	// endsHeld is how many of Held a worktree holds and the fold surely
+	// changes, and endsSides how many side branches the run holds: it ends
+	// not completed for them.
+	endsHeld, endsSides int
 	// Checks is what the replayed checks came to, in the order the rebase
 	// made them; null for a look that replayed none.
 	Checks []FoldLookCheck `json:"checks"`
@@ -211,15 +219,15 @@ type FoldLookMove struct {
 	Lines         []wtsync.LineRange `json:"lines"`
 }
 
-// noticeFixupRefusal says on progress that a fixup's target refuses the fold
-// of look's line, unless the run is known to stop before it checks them. It
-// runs ahead of the look's slow phases and decides nothing the look prints: a
-// line it cannot read is reported, and the targets are checked again, when
-// the look reads the stack.
-func noticeFixupRefusal(ctx *kit.Context, base, trunkSHA string, cfg *wtsync.Config, target *OntoTarget, look *StackLook, listed []agents.Agent, own wtsync.OwnRemote, progress lookProgress) {
+// noticeFixupRefusal says on progress, ahead of the look's slow phases, that
+// a fixup's target refuses the fold of look's line. It reads the fixups alone,
+// the first thing a line with no order! commit is refused for; the look reads
+// everything the line refuses again (wtsync.PlanFold) and prints that. It says
+// nothing where the run is refused before it reads the fixups.
+func noticeFixupRefusal(ctx *kit.Context, base, trunkSHA string, cfg *wtsync.Config, target *OntoTarget, look *StackLook, progress lookProgress) {
 	progress.phase("resolving fixup targets")
 	line, path, err := readLookLine(ctx, base, trunkSHA, target, look)
-	if err != nil || runStopsAhead(cfg, line, path, listed, own) {
+	if err != nil || runStopsAhead(cfg, line, path) {
 		return
 	}
 	main := ctx.Repo.MainRoot
@@ -242,29 +250,17 @@ func noticeFixupRefusal(ctx *kit.Context, base, trunkSHA string, cfg *wtsync.Con
 }
 
 // runStopsAhead is whether the run of the fold of line, checked out at path,
-// is refused before it checks the fixups' targets, as far as that is known
-// without the assessment: no declaration or one that refuses the fold, a
-// line with no layer it does not take, a handover, a rebase, tracked changes, a busy session, or its own
-// remote.
-func runStopsAhead(cfg *wtsync.Config, line wtsync.Line, path string, listed []agents.Agent, own wtsync.OwnRemote) bool {
-	if cfg == nil || own.State == wtsync.OwnBehind || own.FetchFailed != "" {
+// is refused before it reads the fixups' targets: no declaration or one that
+// refuses the fold, or a line with no layer it does not take.
+func runStopsAhead(cfg *wtsync.Config, line wtsync.Line, path string) bool {
+	if cfg == nil {
 		return true
 	}
 	if len(line.Layers) > 0 && cfg.StackFoldRefusal() != "" {
 		return true
 	}
-	if why, err := layerlessRefusal(path, cfg, "", line, nil, true); err != nil || why != "" {
-		return true
-	}
-	gitDir, err := wtsync.GitDir(path)
-	if err != nil {
-		return true
-	}
-	if paused, err := wtsync.HasPlan(gitDir); err != nil || paused {
-		return true
-	}
-	s := wtsync.Recheck(path, gitDir, listed)
-	return s.Err != nil || s.Rebasing || s.Dirty || len(s.Sessions.Busy()) > 0
+	why, err := layerlessRefusal(path, cfg, "", line, nil, true)
+	return err != nil || why != ""
 }
 
 // foldLookAt reads the stack of look and the fold a run of it makes; a nil
@@ -346,27 +342,17 @@ func foldLookOf(main string, cfg *wtsync.Config, looked lookedStack, target *Ont
 	} else if why, err = layerlessRefusal(dir, cfg, looked.work, looked.line, target, true); err != nil {
 		return nil, err
 	}
-	var reordered *wtsync.Reordered
+	var plan wtsync.FoldPlan
 	if why == "" {
-		if reordered, why, err = wtsync.PlanReorder(dir, looked.line, wtsync.ReorderContext{Onto: target != nil, Sides: looked.sides}); err != nil {
-			return nil, err
-		}
-	}
-	if why == "" {
-		if why, err = wtsync.FixupOfCarried(dir, onto, upstream, s.Branch, commits); err != nil {
-			return nil, err
-		}
-	}
-	var moves []wtsync.PartMove
-	if why == "" {
-		if moves, why, err = wtsync.PlanMovesOnto(dir, cfg, commits, onto, upstream); err != nil {
+		if plan, why, err = wtsync.PlanFold(dir, cfg, looked.line, onto, upstream, wtsync.ReorderContext{Onto: target != nil, Sides: looked.sides}); err != nil {
 			return nil, err
 		}
 	}
 	if why != "" {
-		fl.Refusal, fl.ofLine = &why, len(s.Layers) == 0
+		fl.Refusal, fl.ofLine = &why, true
 		return fl, nil
 	}
+	reordered, moves := plan.Reordered, plan.Moves
 	pairs, err := wtsync.FoldPairs(dir, commits)
 	if err != nil {
 		return nil, err
@@ -402,11 +388,14 @@ func foldLookOf(main string, cfg *wtsync.Config, looked lookedStack, target *Ont
 		fl.reordered, fl.Reorders = reordered, reordered.Moves
 	}
 	fl.FoldLookSummary = summariseFixups(fl.Folds, s.Fixups)
-	// A step that commits on a re-pointed layer moves every layer above it;
-	// whether it will is known only once it has run.
+	// A step that commits on a layer moves it and every layer above it: one a
+	// reorder re-points, or one the last run left a step owed at.
+	owed := wtsync.MayCommitOwed(main, cfg, s.Branch)
+	fl.owedCommits = owed(s.Branch) || slices.ContainsFunc(s.Layers, func(l syncrun.StackLayer) bool { return owed(l.Branch) })
 	committed := false
 	for _, l := range s.Layers {
 		changes := onto != s.Base || len(fl.Folds) > 0 && l.Commits > lowest || reordered != nil && reordered.Repoints(l.Branch)
+		committed = committed || !changes && owed(l.Branch)
 		may := !changes && committed
 		if changes && reordered != nil && !committed {
 			if committed, err = wtsync.MayCommitAt(dir, cfg, reordered, l.Branch); err != nil {
@@ -425,10 +414,29 @@ func foldLookOf(main string, cfg *wtsync.Config, looked lookedStack, target *Ont
 				why += ": " + *l.StateDetail
 			}
 			fl.Held = append(fl.Held, FoldLookHeld{Branch: l.Branch, Why: why})
+			if !may {
+				fl.endsHeld++
+			}
 		case may:
 			fl.MayRepoint = append(fl.MayRepoint, l.Branch)
 		default:
 			fl.Repointed = append(fl.Repointed, l.Branch)
+		}
+	}
+	if !alone {
+		held := map[string]string{}
+		for _, x := range s.SideBranches {
+			if (wtsync.LayerHolder{State: x.State}).Holds() {
+				held[x.Branch] = x.State
+			}
+		}
+		plan := wtsync.PlanSides(looked.sides, false, func(branch string) string { return held[branch] }, func(x wtsync.SideBranch) bool {
+			return onto != s.Base || len(fl.Folds) > 0 && x.Count > lowest || reordered != nil && x.Count > reordered.Prefix
+		})
+		for _, hold := range plan {
+			if hold.Rule != wtsync.SideFree && hold.Rule != wtsync.SideBackup {
+				fl.endsSides++
+			}
 		}
 	}
 	return fl, nil
@@ -442,19 +450,22 @@ func printFoldLook(w io.Writer, fl *FoldLook) {
 		printLines(w, 2, *fl.Refusal)
 		return
 	}
-	if len(fl.Folds) == 0 && len(fl.Reorders) == 0 {
+	nothing := len(fl.Folds) == 0 && len(fl.Reorders) == 0
+	switch {
+	case nothing && !fl.owedCommits:
 		fmt.Fprintf(w, "  no fixup!, squash! or amend! commit on the line: the fold changes nothing\n")
 		return
-	}
-	if len(fl.Reorders) > 0 {
+	case nothing:
+		fmt.Fprintf(w, "  no fixup!, squash! or amend! commit on the line: nothing folds, and a step the last run left owed runs and may commit\n")
+	case len(fl.Reorders) > 0:
 		fmt.Fprintf(w, "  %s in place on the line's own base %s, nothing is rebased onto trunk:\n",
 			kit.Count(len(fl.Reorders), "reorder"), git.ShortID(fl.Base, 7))
 		for _, r := range fl.Reorders {
 			fmt.Fprintf(w, "    %s\n", reorderLine(r))
 		}
-	} else if t := fl.onto; t != nil {
-		fmt.Fprintf(w, "  %s as the line is replayed onto %s:\n", foldVerb(fl.Folds), t.Short())
-	} else {
+	case fl.onto != nil:
+		fmt.Fprintf(w, "  %s as the line is replayed onto %s:\n", foldVerb(fl.Folds), fl.onto.Short())
+	default:
 		fmt.Fprintf(w, "  %s in place on the line's own base %s, nothing is rebased onto trunk:\n",
 			foldVerb(fl.Folds), git.ShortID(fl.Base, 7))
 	}
@@ -477,7 +488,7 @@ func printFoldLook(w io.Writer, fl *FoldLook) {
 	}
 	fmt.Fprintf(w, "  layers unchanged: %s; re-pointed: %s\n", listOrNone(fl.Unchanged), listOrNone(fl.Repointed))
 	if len(fl.MayRepoint) > 0 {
-		fmt.Fprintf(w, "  may be re-pointed, if a step commits below them: %s\n", strings.Join(fl.MayRepoint, ", "))
+		fmt.Fprintf(w, "  may be re-pointed, if a step commits on them or below: %s\n", strings.Join(fl.MayRepoint, ", "))
 	}
 	if len(fl.Held) > 0 {
 		held := make([]string, len(fl.Held))
@@ -636,7 +647,7 @@ func (fl *FoldLook) refuseAllowed(why string, allowed bool) {
 func (fl *FoldLook) refuse(why string) {
 	fl.Refusal, fl.analysis = &why, wtsync.Folds{}
 	fl.Folds, fl.Unchanged, fl.Repointed, fl.Held = []FoldLookPair{}, []string{}, []string{}, []FoldLookHeld{}
-	fl.MayRepoint = []string{}
+	fl.MayRepoint, fl.endsHeld, fl.endsSides = []string{}, 0, 0
 	fl.Reorders, fl.reordered, fl.token = []wtsync.Reorder{}, nil, ""
 	fl.FoldLookSummary = summariseFixups(nil, nil)
 }
@@ -647,7 +658,6 @@ func foldVerdict(work string, a wtsync.Assessment, fl *FoldLook) string {
 	_, v, why := verdictMode{stack: true, rewrites: true}.verdict(a)
 	switch {
 	case fl.ofLine && fl.Refusal != nil:
-		// The run refuses the line before it assesses the worktree.
 		return "refused: the fold: " + kit.OneLine(*fl.Refusal)
 	case v == wtsync.SkipRun:
 		return "skipped: " + why
@@ -663,6 +673,16 @@ func foldVerdict(work string, a wtsync.Assessment, fl *FoldLook) string {
 		verdict = rebaseCommand(work, foldFlags(fl.onto, fl.look), "--expect "+fl.token) + proseLine + "folds the line in place"
 	case len(fl.Folds) == 0 && len(fl.Reorders) == 0:
 		verdict = rebaseCommand(work, "--stack --autosquash") + proseLine + "has no fixup to fold"
+	}
+	var held []string
+	if fl.endsHeld > 0 {
+		held = append(held, kit.Count(fl.endsHeld, "layer")+" held")
+	}
+	if fl.endsSides > 0 {
+		held = append(held, kit.Count(fl.endsSides, "side branch", "side branches")+" held")
+	}
+	if len(held) > 0 {
+		verdict += "; ends not completed: " + strings.Join(held, ", ")
 	}
 	return verdict + asksFirst(a)
 }

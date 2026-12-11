@@ -354,7 +354,7 @@ func inProgress(ctx *kit.Context, work string, line wtsync.Line, worktrees repo.
 		branches = append(branches, l.Branch)
 	}
 	for _, b := range append(branches, line.Branch) {
-		h := wtsync.ReadHolder(b, worktrees, nil, nil, nil)
+		h := wtsync.ReadHolder(b, worktrees, nil, nil, nil, time.Now())
 		if h.Path == "" || seen[h.Path] {
 			continue
 		}

@@ -275,7 +275,7 @@ func TestMoveLayersHoldsALayerABisectHolds(t *testing.T) {
 	gitIn(t, b, "bisect", "start")
 	gitIn(t, b, "bisect", "bad")
 	gitIn(t, b, "bisect", "good", s.Base)
-	if h := ReadHolder("s2", worktreesOf(t, s.Dir), nil, nil, nil); h.State != HolderBisecting {
+	if h := ReadHolder("s2", worktreesOf(t, s.Dir), nil, nil, nil, time.Now()); h.State != HolderBisecting {
 		t.Errorf("look: s2 %+v, want %s", h, HolderBisecting)
 	}
 	if err := MoveLayers(s.Dir, rec, tips, moveOpts(t)); err != nil {
@@ -452,7 +452,7 @@ func TestHolderWhyNamesTheProcessShortly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := ReadHolder("s5", worktreesOf(t, s.Dir), nil, scan, nil)
+	h := ReadHolder("s5", worktreesOf(t, s.Dir), nil, scan, nil, time.Now())
 	want := fmt.Sprintf("a process in its worktree: sleep (pid %d)", s.Process)
 	if got := HolderWhy(h); got != want {
 		t.Errorf("why %q, want %q", got, want)
@@ -466,5 +466,37 @@ func TestHolderWhyNamesTheProcessShortly(t *testing.T) {
 	}
 	if got := HolderWhy(LayerHolder{State: HolderDirty}); got != "dirty: tracked changes in its worktree" {
 		t.Errorf("dirty why %q", got)
+	}
+}
+
+// Another run's live lock holds a worktree nothing else holds, and one only a
+// process works in, which --force would otherwise move. Tracked changes stay
+// the reason where both hold it: they are what a person can end.
+func TestReadHolderSeesAnotherRunsLock(t *testing.T) {
+	t.Parallel()
+	s := stackLine(t, "")
+	scan, err := agents.ScanHolders(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range []string{"s1", "s3", "s5"} {
+		gitDir, err := GitDir(s.Paths[b])
+		if err != nil {
+			t.Fatal(err)
+		}
+		lock, err := Acquire(gitDir, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = lock.Release() })
+	}
+	for b, want := range map[string]string{"s1": HolderLocked, "s3": HolderDirty, "s5": HolderLocked} {
+		h := ReadHolder(b, worktreesOf(t, s.Dir), nil, scan, nil, time.Now())
+		if h.State != want || !h.Holds() || h.Forcible() {
+			t.Errorf("%s: %s (%s), forcible %v, want %s held past --force", b, h.State, h.Detail, h.Forcible(), want)
+		}
+		if want == HolderLocked && !strings.HasPrefix(HolderWhy(h), "locked: locked by pid ") {
+			t.Errorf("%s: why %q, want the lock named as a run's refusal names it", b, HolderWhy(h))
+		}
 	}
 }

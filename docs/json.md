@@ -168,12 +168,12 @@ generating types from it:
 | `wt status --json` | [`schema/status.v1.json`](../schema/status.v1.json) | 1.12.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/status.v1.json` |
 | `wt sweep --yes --json` | [`schema/sweep.v1.json`](../schema/sweep.v1.json) | 1.5.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep.v1.json` |
 | `wt sweep --dry-run --json` | [`schema/sweep-plan.v1.json`](../schema/sweep-plan.v1.json) | 1.9.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep-plan.v1.json` |
-| `wt sync --json` | [`schema/sync.v1.json`](../schema/sync.v1.json) | 1.23.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync.v1.json` |
+| `wt sync --json` | [`schema/sync.v1.json`](../schema/sync.v1.json) | 1.25.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync.v1.json` |
 | `wt sync fixup --json` | [`schema/sync-fixup.v1.json`](../schema/sync-fixup.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-fixup.v1.json` |
 | `wt sync move --json` | [`schema/sync-move.v1.json`](../schema/sync-move.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-move.v1.json` |
 | `wt sync order --json` | [`schema/sync-order.v1.json`](../schema/sync-order.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-order.v1.json` |
 | `wt sync owner --json` | [`schema/sync-owner.v1.json`](../schema/sync-owner.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-owner.v1.json` |
-| `wt sync rebase\|resume\|undo\|steps\|push --json` | [`schema/sync-run.v2.json`](../schema/sync-run.v2.json) | 2.7.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json` |
+| `wt sync rebase\|resume\|undo\|steps\|push --json` | [`schema/sync-run.v2.json`](../schema/sync-run.v2.json) | 2.8.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-run.v2.json` |
 | `wt up --json` | [`schema/up.v1.json`](../schema/up.v1.json) | 1.7.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/up.v1.json` |
 <!-- json-docs:end -->
 
@@ -2005,7 +2005,7 @@ object with `error` set and no worktrees, and the exit code is non-zero.
 | `stack.layers[].subject` | string | yes | Its tip's subject. |
 | `stack.layers[].foundBy` | `"tipOnLine"` \| `"named"` | yes | tipOnLine: a local branch whose tip is a commit of the line. named: named with --layer, by name or by a pattern. |
 | `stack.layers[].worktree` | string \| null | yes | The worktree the branch is checked out in; null when it is in none. |
-| `stack.layers[].state` | `"none"` \| `"clean"` \| `"dirty"` \| `"rebasing"` \| `"bisecting"` \| `"busy"` \| `"idle"` \| `"process"` \| `"unknown"` | yes | What holds the layer's worktree: none (in no worktree), clean (nothing), dirty (tracked changes), rebasing (a rebase in progress, there or in another worktree that will move it), bisecting (a bisect in another worktree started from it), busy or idle (an agent session), process (a process whose working directory is inside the worktree), unknown (it could not be read, which holds the layer). In a run, as read when the layer was moved. |
+| `stack.layers[].state` | `"none"` \| `"clean"` \| `"dirty"` \| `"rebasing"` \| `"bisecting"` \| `"locked"` \| `"busy"` \| `"idle"` \| `"process"` \| `"unknown"` | yes | What holds the layer's worktree: none (in no worktree), clean (nothing), dirty (tracked changes), rebasing (a rebase in progress, there or in another worktree that will move it), bisecting (a bisect in another worktree started from it), locked (since 1.25.0: another run's live lock is on the worktree, named in stateDetail; a run holds the layer), busy or idle (an agent session), process (a process whose working directory is inside the worktree), unknown (it could not be read, which holds the layer). In a run, as read when the layer was moved. |
 | `stack.layers[].stateDetail` | string \| null | yes | Who or what holds it: the session, the process, or why it could not be read. |
 | `stack.layers[].newTip` | string \| null, matching `^[0-9a-f]{40,64}$` | yes | The run's: the layer's new tip, read from the rebase and checked. Null in the look, and when the run moved no layer. |
 | `stack.layers[].commitsAfter` | integer \| null, at least 0 | yes | The run's: commits of the new tip from the new base, as the check compared them with the plan. |
@@ -2040,7 +2040,7 @@ object with `error` set and no worktrees, and the exit code is non-zero.
 | `stack.sideBranches[].commits` | integer, at least 0 | yes | Its own commits, from base to its tip. A branch at the same tip as another is never on it: both count the same commits. |
 | `stack.sideBranches[].backup` | boolean | yes | Its name is a backup (wt refs sweep's patterns): listed, never moved. |
 | `stack.sideBranches[].worktree` | string \| null | yes | The worktree it is checked out in; null when it is in none. |
-| `stack.sideBranches[].state` | `"none"` \| `"clean"` \| `"dirty"` \| `"rebasing"` \| `"bisecting"` \| `"busy"` \| `"idle"` \| `"process"` \| `"unknown"` | yes | What holds its worktree, as for a layer. |
+| `stack.sideBranches[].state` | `"none"` \| `"clean"` \| `"dirty"` \| `"rebasing"` \| `"bisecting"` \| `"locked"` \| `"busy"` \| `"idle"` \| `"process"` \| `"unknown"` | yes | What holds its worktree, as for a layer. |
 | `stack.sideBranches[].stateDetail` | string \| null | yes |  |
 | `stack.sideBranches[].carry` | boolean | yes | The look's: the run would carry it. False for a backup, a branch with a merge commit or on more than one branch, one whose worktree something holds, one stacked on a branch that is not carried, and every one under --alone. |
 | `stack.sideBranches[].left` | string \| null | yes | Why it would not be carried; null when it would. |
@@ -2109,7 +2109,7 @@ object with `error` set and no worktrees, and the exit code is non-zero.
 | `fold.notAnalysed` | integer, at least 0 | yes | Since 1.20.0: the fixups wt cannot say this of, such as one reached only after a stop, or any on a line with a move! commit. The look's text names each with its reason. |
 | `fold.unchanged` | array of string | yes | The layers whose commits all lie below every fold target: the fold leaves them as they are. All layers when there is no fold, none with --alone. |
 | `fold.repointed` | array of string | yes | The layers that get new commits, bottom first: not those in held. |
-| `fold.mayRepoint` | array of string | yes | Since 1.22.0: the layers that get new commits only if a per-layer step commits on a layer below them, bottom first: none of repointed or held. |
+| `fold.mayRepoint` | array of string | yes | Since 1.22.0: the layers that get new commits only if a per-layer step commits on a layer below them, bottom first: none of repointed or held. Since 1.24.0 also a layer below every fold target where the last run left a step owed that can commit or fold, and the layers between it and the lowest target: the step runs there and may commit on the layer itself. Before, these were in unchanged. |
 | `fold.held` | array of object | yes | The layers the fold would change that the run leaves on their old commits: one a worktree holds (dirty, a process, a rebase), or every layer with --alone. |
 | `fold.held[].branch` | string | yes |  |
 | `fold.held[].why` | string | yes |  |
@@ -2353,7 +2353,7 @@ checked under its lock as the run settles its push:
 | `worktrees[].stack.layers[].subject` | string | yes | Its tip's subject. |
 | `worktrees[].stack.layers[].foundBy` | `"tipOnLine"` \| `"named"` | yes | tipOnLine: a local branch whose tip is a commit of the line. named: named with --layer, by name or by a pattern. |
 | `worktrees[].stack.layers[].worktree` | string \| null | yes | The worktree the branch is checked out in; null when it is in none. |
-| `worktrees[].stack.layers[].state` | `"none"` \| `"clean"` \| `"dirty"` \| `"rebasing"` \| `"bisecting"` \| `"busy"` \| `"idle"` \| `"process"` \| `"unknown"` | yes | What holds the layer's worktree: none (in no worktree), clean (nothing), dirty (tracked changes), rebasing (a rebase in progress, there or in another worktree that will move it), bisecting (a bisect in another worktree started from it), busy or idle (an agent session), process (a process whose working directory is inside the worktree), unknown (it could not be read, which holds the layer). In a run, as read when the layer was moved. A process is any process, a dev server in a terminal tab included. |
+| `worktrees[].stack.layers[].state` | `"none"` \| `"clean"` \| `"dirty"` \| `"rebasing"` \| `"bisecting"` \| `"locked"` \| `"busy"` \| `"idle"` \| `"process"` \| `"unknown"` | yes | What holds the layer's worktree: none (in no worktree), clean (nothing), dirty (tracked changes), rebasing (a rebase in progress, there or in another worktree that will move it), bisecting (a bisect in another worktree started from it), locked (since 2.8.0: another run's live lock is on the worktree, named in stateDetail; a run holds the layer), busy or idle (an agent session), process (a process whose working directory is inside the worktree), unknown (it could not be read, which holds the layer). In a run, as read when the layer was moved. A process is any process, a dev server in a terminal tab included. |
 | `worktrees[].stack.layers[].stateDetail` | string \| null | yes | Who or what holds it: the session, the process, or why it could not be read. The process is named as pid 123 npm run dev. |
 | `worktrees[].stack.layers[].newTip` | string \| null, matching `^[0-9a-f]{40,64}$` | yes | The run's: the layer's new tip, read from the rebase and checked. Null in the look, and when the run moved no layer. Git wrote it as the rebase passed it, and it is checked before any layer moved. |
 | `worktrees[].stack.layers[].commitsAfter` | integer \| null, at least 0 | yes | The run's: the new tip's commits from the new base: the layer's commits up to it, less those trunk already carries and the fixups folded into an earlier commit. |
@@ -2388,7 +2388,7 @@ checked under its lock as the run settles its push:
 | `worktrees[].stack.sideBranches[].commits` | integer, at least 0 | yes | Its own commits, from base to its tip. A branch at the same tip as another is never on it: both count the same commits. |
 | `worktrees[].stack.sideBranches[].backup` | boolean | yes | Its name is a backup (wt refs sweep's patterns): listed, never moved. |
 | `worktrees[].stack.sideBranches[].worktree` | string \| null | yes | The worktree it is checked out in; null when it is in none. |
-| `worktrees[].stack.sideBranches[].state` | `"none"` \| `"clean"` \| `"dirty"` \| `"rebasing"` \| `"bisecting"` \| `"busy"` \| `"idle"` \| `"process"` \| `"unknown"` | yes | What holds its worktree, as for a layer. |
+| `worktrees[].stack.sideBranches[].state` | `"none"` \| `"clean"` \| `"dirty"` \| `"rebasing"` \| `"bisecting"` \| `"locked"` \| `"busy"` \| `"idle"` \| `"process"` \| `"unknown"` | yes | What holds its worktree, as for a layer. |
 | `worktrees[].stack.sideBranches[].stateDetail` | string \| null | yes |  |
 | `worktrees[].stack.sideBranches[].carry` | boolean | yes | The look's: the run would carry it. In a run, it was moved or is unchanged. False for a backup, a branch with a merge commit or on more than one branch, one whose worktree something holds, one stacked on a branch that is not carried, and every branch with --alone. |
 | `worktrees[].stack.sideBranches[].left` | string \| null | yes | Why it is not carried: a backup, a merge commit of its own (a replay drops it), on more than one branch, what holds its worktree (said short: a process in its worktree: bash (pid 31227), +10 more), a branch at its tip that is held, stacked on a branch that is not carried, --alone; null when it is carried. |
@@ -2573,6 +2573,15 @@ what it sees; a run (`wt sync rebase <work> --stack --json`) fills the rest.
 A moved layer has a safety ref and a result ref under the run's epoch, so
 `wt sync undo <line>` puts it back with the line; a held one has none and is no
 part of that undo.
+
+A line a `--stack` run does not take is refused before its worktree is
+assessed: the run is `refused` with `error` saying why, the worktree is
+`notRun` and its `stack` and `fold` are null. That is a line with no layer, a
+declaration that refuses the fold, a reorder the run cannot make and, since
+`sync-run` 2.8.0, a fold's fixup whose target it cannot take or a `move!` commit
+it cannot take. Before 2.8.0 a line with layers was refused for those two by the
+rebase: the worktree was `restored` with the refusal as its `reason`, under a
+`stack` and a `fold`, and `error` was null.
 
 #### `push` — a stack's push
 
@@ -3760,3 +3769,5 @@ change made it.
 | `remove-plan` 1.7.0, `remove` 1.7.0, `sweep-plan` 1.8.0 | the problem and `kept` code `syncRun`: a worktree whose `wt-sync.lock` is live, or cannot be read, is not removed by `wt remove` without `--force=lock`, and is kept by `wt sweep` |
 | `remove-plan` 1.8.0, `remove` 1.8.0 | the problem code `staleRoutesUnknown`: for a branch that is kept, a push setting git could not read is no longer taken as one that is absent |
 | `sweep-plan` 1.9.0 | the `kept` code `notStarted`: a worktree on a branch nothing was committed on is no longer removed by `wt sweep` as merged; it is an `inUse` item |
+| `sync` 1.24.0 | `fold.mayRepoint` also names a layer below every fold target where the last run left a step owed that can commit or fold, and the layers above it up to the lowest target; they were in `fold.unchanged`, though the run can move them |
+| `sync` 1.25.0, `sync-run` 2.8.0 | `locked` among the `state` values of a layer and of a side branch: another run's live lock is on its worktree, and a run holds it. The look of a fold lists such a layer in `fold.held`, where it listed it in `fold.repointed`. With no new field in `sync-run`: a fold of a line with layers that is refused for a fixup's target or a `move!` commit is `refused` with `error` set, its worktree `notRun` and its [`stack`](#stack--a-stack-held-on-one-line) null, as a line with no layer already was; the worktree was `restored` with the refusal as its `reason` |

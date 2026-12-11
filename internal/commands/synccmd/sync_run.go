@@ -262,6 +262,10 @@ type RunPlan struct {
 	reorderSeen, trunkHeld bool
 	// edit is the commit of the line --edit names, resolved; nil without.
 	edit *wtsync.EditStop
+	// planned is the fixups and move! commits readStack read for a fold of
+	// the line onto plannedOnto above plannedUpstream; nil for none read.
+	planned                      *wtsync.Folds
+	plannedOnto, plannedUpstream string
 	// foldHeader is the header of a run that folds the line in place, held
 	// until the line is read and its base is known; nil once printed.
 	foldHeader *foldHeader
@@ -1061,6 +1065,12 @@ func (r *RunPlan) probeNeeds() {
 		if p.verdict != wtsync.Proceed || p.refused != "" || (p.a.OnlyFastForward() && r.opts.Steps == nil) {
 			continue
 		}
+		// A worktree another run has locked is refused for the lock, as the
+		// look refuses it, and nothing is probed for it.
+		if why, err := lockedOutAt(p.wt.Path, r.opts.Clock()); err == nil && why != "" {
+			r.refuseStack(b, p.work+": "+why)
+			continue
+		}
 		due, err := r.dueOf(b, p)
 		if err != nil {
 			p.refused = p.work + ": could not tell which steps a rebase runs: " + err.Error()
@@ -1112,7 +1122,12 @@ func (r *RunPlan) dueOf(b string, p *participant) (wtsync.Due, error) {
 			req.Onto = r.steps.sha
 		}
 	}
-	due, _, err := wtsync.RewriteDue(r.ctx.Repo.MainRoot, r.cfg, req, nil)
+	// What readStack read of the same fold is not read again.
+	var known *wtsync.Folds
+	if r.reorder == nil && r.plannedOnto == req.Onto && r.plannedUpstream == req.Upstream {
+		known = r.planned
+	}
+	due, _, err := wtsync.RewriteDue(r.ctx.Repo.MainRoot, r.cfg, req, known)
 	return due, err
 }
 

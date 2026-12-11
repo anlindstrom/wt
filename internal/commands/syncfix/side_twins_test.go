@@ -482,10 +482,12 @@ func TestStackHoldsTwinsWhenOneWorktreeIsLocked(t *testing.T) {
 	owner := gittest.StartIn(t, t.TempDir())
 	gitDir := testkit.GitOut(t, l.livePath, "rev-parse", "--absolute-git-dir")
 	gittest.WriteFile(t, filepath.Join(gitDir, wtsync.LockName), fmt.Sprintf("pid=%d\nstart=%d\nowner=someone\n", owner, time.Now().Unix()))
+	looked := lookedSides(t, l.ctx)
 	opts := synccmdtest.NoAgents()
 	opts.Now = time.Now
 	res, human, _ := synccmdtest.StackRun(t, l.ctx, gittest.StackTmp, opts)
 	sides := sidesOf(synccmdtest.Participant(t, res, gittest.StackTmp).Stack)
+	wantAsLooked(t, looked, sides, human)
 	for _, b := range []string{"ui-pass2", "chore/live", "pass3"} {
 		if x := sides[b]; deref(x.Result) != wtsync.MoveHeld {
 			t.Errorf("%s: %+v, want held\n%s", b, x, human)

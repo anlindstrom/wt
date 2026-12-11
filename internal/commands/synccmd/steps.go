@@ -23,8 +23,8 @@ func stepsDue(t wtsync.Target, cfg *wtsync.Config, parents map[string]string, wt
 // stepsDueIn is what of the declaration's steps a run of wt may run, known
 // before it starts; nothing for a worktree a run would not rebase. A stack
 // child's commits are counted from its parent's tip, as its rebase replays
-// them. An error reading it counts as nothing due: the overview is advice,
-// and a run reads it again and refuses on an error.
+// them. An error reading it shows as nothing due, where a run reads it again
+// and refuses on the error.
 func stepsDueIn(mode verdictMode, t wtsync.Target, cfg *wtsync.Config, parents map[string]string, wt repo.Worktree, a wtsync.Assessment) wtsync.Due {
 	if cfg == nil || wt.Branch == "" || a.OnlyFastForward() {
 		return wtsync.Due{}
@@ -59,14 +59,12 @@ func stackRefusal(cfg *wtsync.Config, s *syncrun.Stack, a wtsync.Assessment) str
 	return ""
 }
 
-// ontoFoldRefusal is why a run onto target refuses a fixup of s's line, as it
-// does with or without a move! commit; "" when it takes them.
-func ontoFoldRefusal(main string, s *syncrun.Stack, target *OntoTarget) (string, error) {
-	commits, err := lineCommits(main, s)
-	if err != nil {
-		return "", err
-	}
-	return wtsync.FixupOfCarried(lineDir(main, s), target.SHA, target.Upstream, s.Branch, commits)
+// ontoFoldRefusal is why a run onto target refuses the looked line for what
+// it holds, where it has no move! commit; "" when it takes it.
+func ontoFoldRefusal(main string, cfg *wtsync.Config, looked lookedStack, target *OntoTarget) (string, error) {
+	_, why, err := wtsync.PlanFold(lineDir(main, looked.stack), cfg, looked.line, target.SHA, target.Upstream,
+		wtsync.ReorderContext{Onto: true, Sides: looked.sides})
+	return why, err
 }
 
 // needRefusal is why a run refuses the worktree for a need of due that does not

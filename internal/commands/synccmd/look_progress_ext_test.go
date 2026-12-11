@@ -112,8 +112,10 @@ func (w *noticeWriter) Write(p []byte) (int, error) {
 
 // A fixup the run would refuse is named on the progress writer before the
 // look's slow phases and any replay, in the words the run refuses with; where
-// the run stops for something else first, it is not named. A fold in place
-// replays nothing onto trunk; a fold with --onto replays onto its target.
+// the run stops for something else first, a declaration it does not take, it
+// is not named. What the worktree holds does not come first: a run refuses a
+// line for its fixups before it assesses the worktree. A fold in place replays
+// nothing onto trunk; a fold with --onto replays onto its target.
 func TestFoldLookNamesAnAmbiguousFixupAhead(t *testing.T) {
 	// In its own process: GIT_TRACE is set for the whole process.
 	if gittest.OwnProcess(t) {
@@ -124,6 +126,8 @@ func TestFoldLookNamesAnAmbiguousFixupAhead(t *testing.T) {
 		name, second, onto string
 		prepare            func(t *testing.T, main, tmp string)
 		notice             bool
+		// ahead says the run stops for something else before the fixups.
+		ahead bool
 		// refusal is what the run says, "" where the case does not run it.
 		refusal string
 		// noLook is a look that ends with the run's refusal.
@@ -139,9 +143,15 @@ func TestFoldLookNamesAnAmbiguousFixupAhead(t *testing.T) {
 		{name: "no layer", second: "feat: a", notice: true, refusal: "names more than one commit", prepare: func(t *testing.T, main, _ string) {
 			testkit.GitIn(t, main, "branch", "-q", "-D", "low1")
 		}},
-		{name: "dirty", second: "feat: a", refusal: "tracked changes", prepare: func(t *testing.T, _, tmp string) {
+		{name: "dirty", second: "feat: a", notice: true, refusal: "names more than one commit", prepare: func(t *testing.T, _, tmp string) {
 			gittest.WriteFile(t, filepath.Join(tmp, "b.txt"), "in progress\n")
 		}},
+		{name: "a declaration the fold does not take", second: "feat: a", ahead: true, refusal: "has fold: owner without each: layer",
+			prepare: func(t *testing.T, main, _ string) {
+				gittest.WriteFile(t, filepath.Join(main, ".wt-sync.yaml"), "conflicts: []\ndefer:\n  - run: 'true'\n    fold: owner\n    paths: [gen.lock]\n")
+				testkit.GitIn(t, main, "commit", "-q", "--no-verify", "-am", "chore: declare an owner fold")
+				testkit.GitIn(t, main, "fetch", "-q", "origin")
+			}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx, tmp := divergedLine(t, "x.txt", c.second, 0)
@@ -168,8 +178,7 @@ func TestFoldLookNamesAnAmbiguousFixupAhead(t *testing.T) {
 			if fmt.Sprint(progress.early) != fmt.Sprint(want) {
 				t.Errorf("notices ahead of the replay: %v, want %v", progress.early, want)
 			}
-			// A dirty worktree is refused before its fixups are, by the run too.
-			refused := c.second == "feat: a" && !c.noLook && c.name != "dirty"
+			refused := c.second == "feat: a" && !c.noLook && !c.ahead
 			if strings.Contains(look.String(), "names more than one commit") != refused {
 				t.Errorf("the look's stdout refuses the fixup: %v, want %v\n%s", !refused, refused, look.String())
 			}

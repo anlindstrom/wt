@@ -244,7 +244,7 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	remote := syncrun.OwnStateOf(own, wt.Branch)
 	// Ahead of the slow phases, so a refusal is known at once.
 	if look != nil && look.Autosquash {
-		noticeFixupRefusal(ctx, base, onto, cfg, target, look, listed, remote, progress)
+		noticeFixupRefusal(ctx, base, onto, cfg, target, look, progress)
 	}
 	tgt.InPlace = look != nil && foldAssessedInPlace(look.Autosquash, opts.Onto)
 	if tgt.InPlace {
@@ -256,8 +256,8 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	var stack *syncrun.Stack
 	var fold *FoldLook
 	var alone string
+	var looked lookedStack
 	if look != nil && look.Autosquash {
-		var looked lookedStack
 		looked, fold, err = foldLookAt(ctx, base, onto, cfg, target, look, listed, progress)
 		stack = looked.stack
 		if err == nil && fold != nil && fold.reordered != nil {
@@ -290,31 +290,28 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	var answered []string
 	var checks checkView
 	if look != nil && look.Autosquash {
-		refusal = cmp.Or(alone, layerlessFoldRefusal(stack, fold), stackRefusal(cfg, stack, a))
+		refusal = alone
+		if refusal == "" && fold == nil {
+			if refusal, err = ontoFoldRefusal(ctx.Repo.MainRoot, cfg, looked, target); err != nil {
+				return err
+			}
+		}
 		if refusal == "" {
-			if refusal, err = lockedOut(wt.Path); err != nil {
+			if fold == nil || fold.Refusal == nil {
+				progress.phase("reading each_commit checks and needs")
+			}
+			gate, err := gateFold(ctx.Repo.MainRoot, wt.Path, cfg, stack, target, a, prober, fold)
+			if err != nil {
 				return err
 			}
-		}
-		if refusal == "" && (fold == nil || fold.Refusal == nil) {
-			progress.phase("reading each_commit checks and needs")
-			var stops []wtsync.FoldStop
-			var each string
-			if folded, stops, each, err = foldDue(ctx.Repo.MainRoot, wt.Path, cfg, stack, target, fold); err != nil {
-				return err
-			}
-			// The run probes the needs before it reads the fixups.
-			refusal = needRefusal(prober, folded)
-			var missing []string
-			answered, missing = probedNeeds(prober, folded)
-			checks = foldedChecks(stops, each, folded.AtMost, answered, missing)
-			if refusal == "" && fold == nil {
-				if refusal, err = ontoFoldRefusal(ctx.Repo.MainRoot, stack, target); err != nil {
-					return err
-				}
+			refusal, folded = gate.refusal, gate.due
+			if !gate.early {
+				var missing []string
+				answered, missing = probedNeeds(prober, folded)
+				checks = foldedChecks(gate.stops, gate.each, folded.AtMost, answered, missing)
 			}
 		}
-		if fold != nil && refusal != "" {
+		if fold != nil && fold.Refusal == nil && refusal != "" {
 			fold.refuseAllowed(refusal, divergedOnly(a))
 		}
 	}

@@ -278,7 +278,11 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
 2. **Plan.** `RunPlan.readStack` reads each layer's holder
    (`syncrun.ReadHolders` → `wtsync.ReadHolder`), builds the `syncrun.Stack`
    (`StackOf`, `SetSides`), the context gaps a fold would open, and prints it
-   (`PrintLayers`).
+   (`PrintLayers`). A fold is refused here for what its line holds
+   (`wtsync.PlanFold`: a reorder, then a fixup's target, then a `move!`
+   commit), before the worktree is assessed; the look reads the same
+   function, then the verdict, the lock and the needs in the run's order
+   (`gateFold`).
 3. **Rebase.** One `wtsync.Rebase` of the top branch. Its todo marks each
    layer's tip; the run writes the new tips under `refs/wt-stack-map/<epoch>/<n>`
    (and side branches under `refs/wt-stack-fork/`), keeps its record (`wtsync.ReadStackRecord`) in

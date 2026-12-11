@@ -50,20 +50,9 @@ func (r *RunPlan) readStack() error {
 	}
 	switch {
 	case r.alone:
-		why, found, err := layerlessMarked(r.parts[b].wt.Path, r.cfg, r.parts[b].work, line, r.target, true)
+		why, err := layerlessRefusal(r.parts[b].wt.Path, r.cfg, r.parts[b].work, line, r.target, true)
 		if err != nil {
 			return err
-		}
-		if why != "" {
-			return errors.New(why)
-		}
-		// A line with an order! commit takes no fixup: readReorder says so,
-		// as the look does.
-		if !found.Order {
-			// The rebase refuses these too, but only once trunk has moved.
-			if why, err = wtsync.FixupOfCarried(r.parts[b].wt.Path, line.Base, "", line.Branch, line.Commits); err != nil {
-				return err
-			}
 		}
 		if why != "" {
 			return errors.New(why)
@@ -84,7 +73,7 @@ func (r *RunPlan) readStack() error {
 	if err != nil {
 		return err
 	}
-	holders, err := syncrun.ReadHolders(r.ctx, line, listed)
+	holders, err := syncrun.ReadHolders(r.ctx, line, listed, r.opts.Clock())
 	if err != nil {
 		return err
 	}
@@ -93,11 +82,16 @@ func (r *RunPlan) readStack() error {
 		if r.sides, err = readSides(r.ctx, line, r.trunkSHA, r.target); err != nil {
 			return fmt.Errorf("the branches off the line of %s could not be read: %w; --no-side-branches leaves them out", r.parts[b].work, err)
 		}
-		sideHolders, err := syncrun.ReadSideHolders(r.ctx, r.sides, listed)
+		sideHolders, err := syncrun.ReadSideHolders(r.ctx, r.sides, listed, r.opts.Clock())
 		if err != nil {
 			return err
 		}
 		syncrun.SetSides(s, r.sides, sideHolders, aloneSides(r.opts.Alone))
+	}
+	if r.opts.Stack.Autosquash || r.opts.Stack.Edit != "" {
+		if err := r.readReorder(line); err != nil {
+			return err
+		}
 	}
 	if r.opts.Stack.Autosquash {
 		// Named before anything replays; a warning, so the run goes ahead.
@@ -109,15 +103,13 @@ func (r *RunPlan) readStack() error {
 			return err
 		}
 		r.folds = wtsync.TargetsOf(pairs)
+		if r.planned != nil {
+			r.planned.Pairs = pairs
+		}
 		r.gaps, r.gapsRead = syncrun.ContextGaps(dir, line, r.folds, s, r.cfg, r.target == nil)
 		wtsync.OfferByGit(dir, line.Commits, r.trunkSHA, r.gaps)
 		r.gapsUnchecked = s.ContextUnchecked
 		r.noted = wtsync.Noted(s.Fixups.Outcomes)
-	}
-	if r.opts.Stack.Autosquash || r.opts.Stack.Edit != "" {
-		if err := r.readReorder(line); err != nil {
-			return err
-		}
 	}
 	r.shape = lineShape(line, r.sides)
 	syncrun.PrintLayers(r.w, s)
@@ -224,15 +216,39 @@ func (r *RunPlan) again(work string) string {
 }
 
 // readReorder reads the line's order! commits as the run will fold them, and
-// the token of what it then starts on.
+// the token of what it then starts on. For a fold it reads everything the
+// line refuses a fold for, as the look does (wtsync.PlanFold), so the run
+// refuses for it before it assesses the worktree.
 func (r *RunPlan) readReorder(line wtsync.Line) error {
-	o, why, err := wtsync.PlanReorder(r.parts[r.branches[0]].wt.Path, line,
-		wtsync.ReorderContext{Onto: r.target != nil, Edit: r.opts.Stack.Edit != "", Sides: r.sides})
+	dir := r.parts[r.branches[0]].wt.Path
+	ctx := wtsync.ReorderContext{Onto: r.target != nil, Edit: r.opts.Stack.Edit != "", Sides: r.sides}
+	var o *wtsync.Reordered
+	var why string
+	var err error
+	if r.opts.Stack.Autosquash {
+		// In place unless --onto names where the line goes, as the rebase is
+		// asked for (request).
+		onto := r.tgt.Onto
+		if r.target == nil || r.edit != nil {
+			onto = line.Base
+		}
+		var plan wtsync.FoldPlan
+		plan, why, err = wtsync.PlanFold(dir, r.cfg, line, onto, r.tgt.Upstream, ctx)
+		o = plan.Reordered
+		if err == nil && why == "" {
+			r.planned, r.plannedOnto, r.plannedUpstream = &wtsync.Folds{Moves: plan.Moves}, onto, r.tgt.Upstream
+		}
+	} else {
+		o, why, err = wtsync.PlanReorder(dir, line, ctx)
+	}
 	if err != nil {
 		return err
 	}
 	if why != "" {
-		return errors.New(why + "; nothing is rebased")
+		if !strings.HasSuffix(why, "nothing is rebased") {
+			why += "; nothing is rebased"
+		}
+		return errors.New(why)
 	}
 	if o == nil {
 		return nil

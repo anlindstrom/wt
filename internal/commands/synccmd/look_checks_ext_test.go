@@ -19,9 +19,11 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
+	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/config"
 	"github.com/anlindstrom/wt/internal/gittest"
+	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
 func targetsLookOptions(work string) synccmd.SyncOptions {
@@ -287,7 +289,8 @@ func TestTargetsLookChecksWhatTheRunChecks(t *testing.T) {
 }
 
 // What is not a pass: each ends with its own status, and says why where the
-// object's error is the place.
+// object's error is the place. A step the look finds owed or failing at a
+// layer, the run owes there.
 func TestTargetsLookOutcomes(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
@@ -351,6 +354,10 @@ func TestTargetsLookOutcomes(t *testing.T) {
 		if steps := lookSteps(o); o.Error != nil || len(steps) == 0 || !strings.HasSuffix(steps[0], ": owed") {
 			t.Errorf("error %v, steps %q", o.Error, steps)
 		}
+		// The run owes the same step.
+		if _, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, targetsRun()); err == nil || !strings.Contains(err.Error(), "(owed: bin/not-there.sh)") {
+			t.Errorf("the run ended %v, want the step owed\n%s", err, human)
+		}
 	})
 	t.Run("a hook", func(t *testing.T) {
 		t.Parallel()
@@ -380,6 +387,11 @@ func TestTargetsLookOutcomes(t *testing.T) {
 		if c.Kind != "layerStep" || c.Layer != "s2" || c.Target != nil || c.Steps[0].Result != "fail" || c.Steps[0].Log == nil || !strings.Contains(read(t, *c.Steps[0].Log), "cannot generate") {
 			t.Errorf("visit %+v", c)
 		}
+		// The run's step fails at the same layer, and it owes it there.
+		_, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, targetsRun())
+		if err == nil || !strings.Contains(err.Error(), "owed: echo cannot generate; exit 3 at "+c.Layer+" ") || !strings.Contains(human, "✗ owed: exit 3") {
+			t.Errorf("the run ended %v, want the step owed at %s\n%s", err, c.Layer, human)
+		}
 	})
 	t.Run("a checkout that cannot be put back", func(t *testing.T) {
 		t.Parallel()
@@ -395,7 +407,8 @@ func TestTargetsLookOutcomes(t *testing.T) {
 }
 
 // A conflict that is yours ends the replay: alone it exits 1, after a failed
-// check 4, and the error says the later stops were not reached.
+// check 4, and the error says the later stops were not reached. The run
+// passes the same checks and stops at the same fixup.
 func TestTargetsLookAtAConflict(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
@@ -423,6 +436,20 @@ func TestTargetsLookAtAConflict(t *testing.T) {
 			want := []string{"stop feat(s2): b1.txt: " + tc.result, "stop feat(s2): b3.txt: " + tc.result, "stop chore(s3): bump to 1.0.1: " + tc.result}
 			if got := lookSteps(o); !slices.Equal(got, want) {
 				t.Errorf("visits %q, want %q", got, want)
+			}
+			if tc.result != "pass" {
+				// The run stops at the failed check, before the conflict.
+				return
+			}
+			res, human, _ := synccmdtest.StackRun(t, ctx, gittest.StackTmp, targetsRun())
+			at := testkit.GitOut(t, tmp, "log", "-1", "--format=%s", "REBASE_HEAD")
+			if result := synccmdtest.Participant(t, res, gittest.StackTmp).Result; result != syncrun.ResultHandedOver || at != "fixup! feat(s4): d1.txt" {
+				t.Errorf("the run ended %s at %q, want it stopped at the fixup that conflicts\n%s", result, at, human)
+			}
+			for _, w := range want {
+				if subject := strings.TrimSuffix(strings.TrimPrefix(w, "stop "), ": pass"); !strings.Contains(human, " "+subject+"\n  ✓ true") {
+					t.Errorf("the run did not pass the check at %q before the conflict\n%s", subject, human)
+				}
 			}
 		})
 	}
@@ -533,4 +560,11 @@ func interruptedLook(t *testing.T, sig syscall.Signal) {
 	}()
 	err := synccmd.SyncWorktree(ctx, gittest.StackTmp, targetsLookOptions(gittest.StackTmp), os.Stdout)
 	t.Fatalf("the look ended: %v", err)
+}
+
+// targetsRun is the run of the fold a replay look shows.
+func targetsRun() synccmd.RunOptions {
+	run := foldRun()
+	run.EachCommit = wtsync.EachTargets
+	return run
 }

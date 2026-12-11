@@ -1,7 +1,6 @@
 package synccmd
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -454,23 +453,14 @@ func refuseFoldLook(ctx *kit.Context, opts SyncOptions, trunkSHA string, cfg *wt
 	if target == nil || !ok {
 		a = wtsync.AssessTo(ctx.Repo.MainRoot, wtsync.Target{Onto: trunkSHA, InPlace: true}, cfg, wt, listed, syncrun.OwnStateOf(own, wt.Branch))
 	}
-	why := cmp.Or(layerlessFoldRefusal(s, fl), stackRefusal(cfg, s, a))
-	if why == "" && fl.Refusal == nil {
-		if why, err = lockedOut(wt.Path); err != nil {
-			return due, false, err
-		}
+	gate, err := gateFold(ctx.Repo.MainRoot, wt.Path, cfg, s, target, a, prober, fl)
+	if err != nil {
+		return due, false, err
 	}
-	early = why != "" || fl.Refusal != nil
-	if !early {
-		if due, _, _, err = foldDue(ctx.Repo.MainRoot, wt.Path, cfg, s, target, fl); err != nil {
-			return due, false, err
-		}
-		why = needRefusal(prober, due)
+	if fl.Refusal == nil && gate.refusal != "" {
+		fl.refuseAllowed(gate.refusal, divergedOnly(a))
 	}
-	if why != "" {
-		fl.refuseAllowed(why, divergedOnly(a))
-	}
-	return due, early, nil
+	return gate.due, gate.early, nil
 }
 
 // Survey is every worktree of a repository assessed against one trunk

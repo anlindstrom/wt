@@ -3,6 +3,7 @@ package synccmd_test
 import (
 	"bytes"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -241,6 +242,28 @@ func TestOntoFoldLookNamesNoDroppedCommitAndBoundsItsCount(t *testing.T) {
 	if !strings.Contains(got, "checks up to ") || !strings.Contains(list, "feat: low") || strings.Contains(list, "feat: carried") {
 		t.Errorf("the section:\n%s", got)
 	}
+	run := foldRun()
+	run.Onto, run.EachCommit = "main", wtsync.EachTargets
+	if err := checksAtMost(t, ctx, got, run); err != nil {
+		t.Error(err)
+	}
+}
+
+// checksAtMost runs the fold and holds what it checked to the bound the look
+// got gave, "checks up to N". It returns how the run ended.
+func checksAtMost(t *testing.T, ctx *kit.Context, got string, run synccmd.RunOptions) error {
+	t.Helper()
+	_, rest, _ := strings.Cut(got, "checks up to ")
+	n, _, _ := strings.Cut(rest, " ")
+	bound, err := strconv.Atoi(n)
+	if err != nil {
+		t.Fatalf("the look gives no bound:\n%s", got)
+	}
+	res, human, err := synccmdtest.StackRun(t, ctx, "tmp/low", run)
+	if checked := synccmdtest.Participant(t, res, "tmp/low").Checked; checked > bound {
+		t.Errorf("the run checked %d commits, the look said up to %d\n%s", checked, bound, human)
+	}
+	return err
 }
 
 // A commit made empty on purpose is still checked by a step with no paths.
@@ -262,11 +285,18 @@ func TestFoldLookListsAnEmptyCommitItChecks(t *testing.T) {
 	}
 }
 
-// A check whose script a commit does not hold yet may not run there.
+// A check whose script a commit does not hold yet may not run there: the
+// look gives a bound, and the run keeps to it.
 func TestFoldLookBoundsTheCountForAMissingScript(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
 	ctx := builtLine(t, "conflicts: []\neach_commit:\n  - run: bin/check.sh\n", twoLayers,
 		func(g gitLine) { g.commit("chore: add the script", "bin/check.sh") })
-	wantAll(t, lookOf(t, ctx, synccmd.SyncOptions{}), "checks up to 1 commit")
+	got := lookOf(t, ctx, synccmd.SyncOptions{})
+	wantAll(t, got, "checks up to 1 commit")
+	// The run owes the check it could not run at the commit that predates
+	// the script.
+	if err := checksAtMost(t, ctx, got, foldRun()); err == nil || !strings.Contains(err.Error(), "owed: bin/check.sh") {
+		t.Errorf("the run ended with %v, want the check owed", err)
+	}
 }

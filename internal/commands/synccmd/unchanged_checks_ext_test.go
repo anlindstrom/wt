@@ -157,7 +157,9 @@ func TestAFoldChecksARewrittenCommitWithTheSameTree(t *testing.T) {
 
 // #253: where an owed step runs, the layer's tip is checked, in the default
 // mode too, and no other commit that keeps its id. The step may rewrite what
-// is above, so the look gives those as an upper bound.
+// is above, so the look gives those as an upper bound, and says its layer may
+// be re-pointed where the step can commit: the run then moves it, and leaves
+// it where the step declares no commit.
 func TestAFoldChecksTheTipOfALayerWhoseOwedStepRuns(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
@@ -173,23 +175,53 @@ func TestAFoldChecksTheTipOfALayerWhoseOwedStepRuns(t *testing.T) {
 			t.Parallel()
 			defers := fmt.Sprintf("defer:\n  - run: %q\n    each: layer\n    paths: [gen.lock]\n%s", tc.step, tc.commit)
 			ctx, log := partwayLine(t, "", defers, fixupOfC)
-			owed := &wtsync.Owed{Branch: "tmp/low", Epoch: 1, Steps: []wtsync.OwedStep{{Step: tc.step, Layer: "low1", Why: "docker did not answer"}}}
-			if err := wtsync.WriteOwed(ctx.Repo.MainRoot, owed); err != nil {
-				t.Fatal(err)
-			}
+			oweAt(t, ctx, tc.step, "low1")
 			look := lookOf(t, ctx, synccmd.SyncOptions{})
 			checked, not := listed(look)
 			if want := []string{"feat: a2", "feat: b", "feat: c", "feat: d"}; !slices.Equal(checked, want) ||
 				!slices.Equal(not, []string{"feat: a1: not checked: unchanged by this run"}) {
 				t.Errorf("the look checks %q and not %q\n%s", checked, not, look)
 			}
-			wantAll(t, look, "checks up to 4 commits", "\n  at least 1 unchanged commit not checked\n")
+			layers := "\n  layers unchanged: low1; re-pointed: low2\n"
+			if tc.commit != "" {
+				layers = "\n  layers unchanged: none; re-pointed: low2\n  may be re-pointed, if a step commits on them or below: low1\n"
+			}
+			wantAll(t, look, "checks up to 4 commits", "\n  at least 1 unchanged commit not checked\n", layers)
+			old := testkit.GitOut(t, ctx.Repo.MainRoot, "rev-parse", "low1")
 			_, human := foldWith(t, ctx, "")
 			if got := subjects(t, log); !slices.Equal(got, tc.checked) {
 				t.Errorf("checked %q, want %q\n%s", got, tc.checked, human)
 			}
 			wantAll(t, human, "step "+tc.step+" layer 1/3 low1", "⏭ "+tc.count+"\n")
+			if moved := testkit.GitOut(t, ctx.Repo.MainRoot, "rev-parse", "low1") != old; moved != (tc.commit != "") {
+				t.Errorf("low1 moved: %v, with a step that commits: %v\n%s", moved, tc.commit != "", human)
+			}
 		})
+	}
+}
+
+// With no fixup on the line an owed step still runs, and one that commits
+// moves its layer and the ones above: the look says they may be re-pointed,
+// and does not say the fold changes nothing.
+func TestAFoldWithNoFixupSaysAnOwedStepMayMoveItsLayer(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	const step = "echo made > gen.lock; git add gen.lock"
+	defers := fmt.Sprintf("defer:\n  - run: %q\n    each: layer\n    paths: [gen.lock]\n    commit: \"chore: gen\"\n", step)
+	ctx, _ := partwayLine(t, "", defers, func(gitLine) {})
+	oweAt(t, ctx, step, "low1")
+	look := lookOf(t, ctx, synccmd.SyncOptions{})
+	wantAll(t, look, "\n  may be re-pointed, if a step commits on them or below: low1, low2\n")
+	if strings.Contains(look, "changes nothing") {
+		t.Errorf("the look says the fold changes nothing:\n%s", look)
+	}
+	main := ctx.Repo.MainRoot
+	old := tipsOf(t, main, "low1", "low2")
+	_, human := foldWith(t, ctx, "")
+	for b, tip := range tipsOf(t, main, "low1", "low2") {
+		if tip == old[b] {
+			t.Errorf("%s did not move, the look said it may\n%s", b, human)
+		}
 	}
 }
 
