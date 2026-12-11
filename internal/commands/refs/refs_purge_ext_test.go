@@ -145,3 +145,16 @@ func TestRefsPurgeDeletesTheMetaLast(t *testing.T) {
 		t.Errorf("only today's run is left, got %q", left)
 	}
 }
+
+// A purge without --json reads each pin back in the repository it purges,
+// wherever the process is standing.
+func TestRefsPurgeReadsThePinsBackInItsRepository(t *testing.T) {
+	// Not parallel: t.Chdir moves the process out of any repository.
+	ctx, _ := testkit.BackupsRepo(t)
+	run := *refstest.SweepAll(t, ctx, refs.Options{}).RunID
+	t.Chdir(t.TempDir())
+	var human bytes.Buffer
+	if err := refs.Purge(ctx, refs.PurgeOptions{RunIDs: []string{run}, Yes: true}, &human); err != nil {
+		t.Fatalf("Purge: %v\n%s", err, human.String())
+	}
+}

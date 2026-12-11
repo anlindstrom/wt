@@ -24,7 +24,8 @@ git itself would still do (the kept name on the remote, a refspec without `+`)
 is said: git refuses a push that is not a fast-forward unless forced. A refspec
 with `+` would force it, and the setting is shared, so the removal refuses and
 changes nothing; delete the branch with `git branch -D` after checking it is an
-old copy, or remove the refspec. Level with or ahead of its remote, or with no
+old copy, or remove the refspec. A push setting git cannot read is not one
+that is absent: the removal refuses then too. Level with or ahead of its remote, or with no
 remote-tracking ref, the branch is kept as it always was; the commits are kept
 either way.
 
@@ -73,7 +74,10 @@ told not to look at (assume-unchanged, skip-worktree). The session
 running wt remove — the one a WorktreeRemove hook fires in — does not
 count, and without claude on the PATH there are none. A git lock whose
 process has exited is released; one whose holder is still running
-refuses. A lock wt released is put back, with its reason, when git then
+refuses. So does a worktree a wt sync run holds: its wt-sync.lock is
+live (younger than 30 minutes, or its process still runs) or cannot be
+read; --force=lock goes past it, and wt sweep keeps such a worktree.
+A lock wt released is put back, with its reason, when git then
 refuses to remove the checkout. Bare --force goes past a session, a failed listing, a held lock,
 and hidden files still as committed; an edited one is uncommitted work.
 --force=<list> goes past only what it names: idle-sessions,
@@ -111,8 +115,12 @@ them, moves the checkout to <dir>/checkout and its admin dir,
 which unregisters it; then the branch goes as it would, held by those
 pins rather than one under refs/wt-swept/. A file written after the
 check moves with the checkout. Each step is journalled in
-recovery.json; wt restore <dir> puts it all back, wt purge <dir>
-deletes it for good, and wt sweep drops the pins once <dir> is deleted.
+recovery.json; wt restore <dir> puts it all back and wt purge <dir>
+deletes it for good, pins included. A <dir> deleted or moved by hand
+leaves its pins in the repository: nothing else drops them. A move
+that fails before the checkout moved takes its lock and pins off again
+and puts back the lock the worktree had; what it could not undo it
+names, and wt restore <dir> finishes.
 Without --move-to the checkout is deleted, and no command puts it back.
 
 With `wt config set superset true`, once the worktree has left its path

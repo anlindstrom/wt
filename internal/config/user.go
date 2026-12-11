@@ -213,6 +213,19 @@ type User struct {
 	// fromFile records which keys the file set, so `wt config` can say where
 	// a value came from.
 	fromFile map[string]bool
+	// undecoded records the keys the file set to a value wt could not take.
+	undecoded map[string]bool
+}
+
+// Unread says the file holds a value for one of names that wt does not know:
+// the file could not be read at all, or it sets that key to something that did
+// not decode. What the User then carries for it is a default the person did
+// not choose.
+func (u *User) Unread(names ...string) bool {
+	if u == nil {
+		return false
+	}
+	return u.Unusable || slices.ContainsFunc(names, func(n string) bool { return u.undecoded[n] })
 }
 
 // BackupPatterns is every name wt treats as a backup: the sweep patterns and
@@ -225,7 +238,7 @@ func (u *User) BackupPatterns() []string {
 func DefaultUser() *User { return defaultUser("") }
 
 func defaultUser(path string) *User {
-	u := &User{Path: path, fromFile: map[string]bool{}}
+	u := &User{Path: path, fromFile: map[string]bool{}, undecoded: map[string]bool{}}
 	for _, k := range userKeys {
 		k.put(u, k.defaultValue())
 	}
@@ -414,6 +427,7 @@ func loadUser(path string) (*User, error) {
 		}
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s in %s %s", k.Name, path, err))
+			u.undecoded[k.Name] = true
 			continue
 		}
 		k.put(u, value)
@@ -467,10 +481,7 @@ func SetUser(name, value string) (path string, set string, err error) {
 	if err != nil {
 		return path, "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return path, "", err
-	}
-	return path, literal, os.WriteFile(path, []byte(assign(content, name, literal)), 0o644)
+	return path, literal, replaceUserFile(path, assign(content, name, literal), name)
 }
 
 // UnsetUser removes one key from the user file, so it falls back to its
@@ -490,7 +501,55 @@ func UnsetUser(name string) (path string, removed bool, err error) {
 	if !removed {
 		return path, false, nil
 	}
-	return path, true, os.WriteFile(path, []byte(out), 0o644)
+	return path, true, replaceUserFile(path, out, name)
+}
+
+// replaceUserFile puts content in place of the user file, after an edit of
+// what (a key, or a [table]). An edit that no longer parses is refused: the
+// writers work line by line, and a value written over several lines, or an
+// inline or dotted table, is a shape they cannot edit. The file is written
+// beside itself and renamed into place, so a crash leaves the old file or
+// the new one; a symlinked file is replaced where it points and keeps its
+// mode.
+func replaceUserFile(path, content, what string) error {
+	if err := parses(content); err != nil {
+		return fmt.Errorf("%s writes %s in a shape wt cannot edit line by line (an inline or dotted table, "+
+			"or a value over several lines); nothing was written: edit it by hand", path, what)
+	}
+	target, mode := path, os.FileMode(0o644)
+	switch resolved, err := filepath.EvalSymlinks(path); {
+	case err == nil:
+		target = resolved
+		if info, err := os.Stat(target); err == nil {
+			mode = info.Mode().Perm()
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".config-*.toml.tmp")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.WriteString(content)
+	if err == nil {
+		err = tmp.Chmod(mode)
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), target)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
 }
 
 // userValue validates the value a key is being set to and returns it as the

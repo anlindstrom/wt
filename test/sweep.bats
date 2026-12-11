@@ -3,9 +3,9 @@
 load helpers
 
 # A repo that is its own origin, with a plain branch trunk contains, a clean
-# worktree on a branch cut from trunk and never committed to, and a dirty one
-# on the same footing: sweep deletes the branch, removes the clean worktree
-# with its branch, and keeps the dirty one saying why.
+# worktree whose one commit has landed on trunk, and a dirty one on the same
+# footing: sweep deletes the branch, removes the clean worktree with its
+# branch, and keeps the dirty one saying why.
 setup() {
     export PATH="$BATS_TEST_DIRNAME/../bin:$PATH"
     mkdir -p "$BATS_TEST_TMPDIR/roots"
@@ -27,6 +27,12 @@ setup() {
     wt new fix/dirty >/dev/null
     CLEAN="$WT_ROOTS/demo_wt/fix_wt/clean"
     DIRTY="$WT_ROOTS/demo_wt/fix_wt/dirty"
+    # Work that landed: a worktree nothing was committed on is not merged.
+    for wt in "$CLEAN" "$DIRTY"; do
+        git -C "$wt" commit -q --allow-empty -m "work"
+        git -C "$REPO" merge -q --no-ff -m "merge" "$(git -C "$wt" symbolic-ref --short HEAD)"
+    done
+    git -C "$REPO" fetch -q origin
     echo scratch > "$DIRTY/scratch.txt"
     cd "$REPO"
 }

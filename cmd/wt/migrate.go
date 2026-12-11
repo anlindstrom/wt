@@ -30,7 +30,8 @@ func newMigrateCmd() *cobra.Command {
 			"matters.\n\n" +
 			"A worktree an agent session is working in, idle or busy, is not moved,\n" +
 			"nor one whose sessions cannot be listed; the session running wt migrate\n" +
-			"does not count. --force moves it anyway.\n\n" +
+			"does not count. --force moves it anyway. A worktree a wt sync run holds\n" +
+			"(its wt-sync.lock is live) is never moved: let the run finish.\n\n" +
 			"On macOS the folder it lands in is excluded from Time Machine, as wt\n" +
 			"new does.",
 		Example: "  wt migrate login-crash                # fit it to the layout\n" +

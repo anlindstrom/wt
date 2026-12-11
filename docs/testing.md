@@ -168,8 +168,8 @@ and its first line says which, as `// Not parallel: <why>`:
   `supersetws.Probe` and `HostCommand`, provision's
   `cloneDir` and `cloneOneFile`, `synccmd`'s `assessWorkers`,
   superset's `readDeadline`, agents' process listers and `Deadline`;
-- signals: `git.Interrupt` and `git.KillRunning` signal the process groups
-  `RunBounded` is waiting on, `syncrun.OnInterrupt` removes every temporary
+- signals: `git.Interrupt` signals the process groups `RunBounded` is
+  waiting on, `syncrun.OnInterrupt` removes every temporary
   directory wtsync has open, and a few tests send a signal to the test
   process itself; a test that only re-runs itself through
   `testkit.InterruptedChild` shares nothing with that child and is parallel;

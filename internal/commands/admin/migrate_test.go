@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/provision"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
+	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
 // noSessions is the option set every test here starts from: no agent session
@@ -601,5 +603,64 @@ func TestMigrateLeavesADirectoryThatStillHoldsSomething(t *testing.T) {
 	}
 	if _, err := os.Stat(keep); err != nil {
 		t.Errorf("a directory holding something must be left alone: %v", err)
+	}
+}
+
+// A worktree a wt sync run holds is not moved or renamed under the run.
+func TestMigrateRefusesAWorktreeASyncRunHolds(t *testing.T) {
+	t.Parallel()
+	main := testkit.CommittedRepo(t, testkit.MinimalConf)
+	ctx, _ := kit.Open(main, io.Discard)
+	from := testkit.WorktreeAt(t, main, "fix/flaky-test", filepath.Join(ctx.Repo.Parent, "elsewhere", "local-cache"))
+	gitDir, err := wtsync.GitDir(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := wtsync.Acquire(gitDir, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lock.Release() })
+
+	var buf bytes.Buffer
+	_, err = Migrate(ctx, from, "fix/local-cache", noSessions(), &buf)
+	if err == nil || !strings.Contains(err.Error(), "wt sync run") {
+		t.Errorf("Migrate = %v, want a refusal naming the run\n%s", err, buf.String())
+	}
+	if !testkit.Exists(from) || ctx.Repo.BranchAt(from) != "fix/flaky-test" {
+		t.Errorf("the worktree was moved or renamed under the run:\n%s", buf.String())
+	}
+}
+
+// A status git cannot read is said to be unknown, never shown as clean.
+func TestMigrateSaysWhenTheStatusCannotBeRead(t *testing.T) {
+	t.Parallel()
+	main := testkit.CommittedRepo(t, testkit.MinimalConf)
+	ctx, _ := kit.Open(main, io.Discard)
+	from := testkit.WorktreeAt(t, main, "fix/flaky-test", filepath.Join(ctx.Repo.Parent, "elsewhere", "local-cache"))
+	gitDir, err := wtsync.GitDir(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testkit.MustWrite(t, filepath.Join(gitDir, "index"), "not an index")
+
+	var buf bytes.Buffer
+	opts := noSessions()
+	opts.DryRun = true
+	if _, err := Migrate(ctx, from, "fix/local-cache", opts, &buf); err != nil {
+		t.Fatal(err)
+	}
+	if out := buf.String(); strings.Contains(out, "clean") || !strings.Contains(out, "could not be read") {
+		t.Errorf("the plan must say the status is unknown:\n%s", out)
+	}
+}
+
+// A worktree whose git dir cannot be found is refused for that, not for a
+// run that does not exist.
+func TestMigrateDoesNotBlameASyncRunForAGitDirItCannotFind(t *testing.T) {
+	t.Parallel()
+	err := heldBySyncRun(filepath.Join(t.TempDir(), "gone"))
+	if err == nil || strings.Contains(err.Error(), "run holds") || !strings.Contains(err.Error(), "git dir") {
+		t.Errorf("heldBySyncRun = %v, want a refusal about the git dir", err)
 	}
 }

@@ -231,10 +231,10 @@ func Purge(ctx *kit.Context, opts PurgeOptions, w io.Writer) (err error) {
 			var res string
 			var derr error
 			if _, there, rerr := refpins.RefValue(root, s.Pin); rerr == nil && !there {
-				res = j.settle(s.Pin, RefPurgeAbsent, nil)
+				res = j.settle(root, s.Pin, RefPurgeAbsent, nil)
 			} else {
 				derr = refpins.DeleteRefAt(root, s.Pin, s.Object)
-				res = j.settle(s.Pin, "", derr)
+				res = j.settle(root, s.Pin, "", derr)
 			}
 			if res != RefPurgeDeleted && res != RefPurgeAbsent {
 				left++
@@ -253,7 +253,7 @@ func Purge(ctx *kit.Context, opts PurgeOptions, w io.Writer) (err error) {
 				left++
 				fmt.Fprintf(w, "- kept %s: %s\n", refpins.MetaRef(r.RunID), git.Reason(derr))
 			}
-			j.metaDone(r.RunID)
+			j.metaDone(root, r.RunID)
 		}
 		kept += left
 		if left == 0 {
@@ -477,22 +477,13 @@ func (j *PurgeJournal) begin() {
 	j.Begin(nil)
 }
 
-// rootDir is the repository the plan read, "" for none.
-func (j *PurgeJournal) rootDir() string {
-	if j == nil {
-		return ""
-	}
-	j.Lock()
-	defer j.Unlock()
-	return j.root
-}
-
-// metaDone reads back whether a run's meta is gone.
-func (j *PurgeJournal) metaDone(runID string) {
+// metaDone reads back, in the repository at root, whether a run's meta is
+// gone.
+func (j *PurgeJournal) metaDone(root, runID string) {
 	if j == nil {
 		return
 	}
-	_, there, err := refpins.RefValue(j.rootDir(), refpins.MetaRef(runID))
+	_, there, err := refpins.RefValue(root, refpins.MetaRef(runID))
 	j.Edit(func(res *PurgeResult) {
 		for i := range res.Runs {
 			if res.Runs[i].RunID == runID {
@@ -510,12 +501,12 @@ func (j *PurgeJournal) start(pin string) {
 }
 
 // settle records what became of a pin: absent when it was gone before the
-// purge reached it, else read back. The read happens before the lock is
-// taken.
-func (j *PurgeJournal) settle(pin, result string, err error) string {
+// purge reached it, else read back in the repository at root. The read
+// happens before the lock is taken.
+func (j *PurgeJournal) settle(root, pin, result string, err error) string {
 	var reason *string
 	if result == "" {
-		result, reason = readPurgePin(j.rootDir(), pin, err)
+		result, reason = readPurgePin(root, pin, err)
 	}
 	if j == nil {
 		return result

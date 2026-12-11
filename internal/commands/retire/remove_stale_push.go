@@ -29,6 +29,11 @@ const (
 // renamed or removed, and no --force goes past it.
 const ProblemStaleForcedPush = "staleForcedPush"
 
+// ProblemStaleRoutesUnknown is a push setting git could not read: where the
+// kept copy would push, and whether a refspec forces it, is not known. No
+// --force goes past it.
+const ProblemStaleRoutesUnknown = "staleRoutesUnknown"
+
 // StaleRoute is one way the kept copy of a branch could push to a remote
 // branch that holds commits it lacks, as last fetched.
 type StaleRoute struct {
@@ -47,25 +52,59 @@ type StaleRoute struct {
 	Dropped bool
 }
 
+// readStale reads where the kept copy would push, and which of the branch's
+// own settings the removal takes from it.
+func (p *Plan) readStale(ctx *kit.Context) {
+	var err error
+	if p.Stale, p.staleDrop, err = staleRoutes(ctx, p.Branch, p.KeepAs); err != nil {
+		p.StaleError = kit.OneLine(git.Reason(err))
+	}
+}
+
 // staleRoutes reads where the kept copy of branch, named keep, would push, as
 // git applies its configuration, and which of those remote branches hold
 // commits the branch lacks. dropKeys is the branch's own settings the removal
 // then takes from the copy. Nothing is fetched or written; a destination with
-// no remote-tracking ref is not compared.
-func staleRoutes(ctx *kit.Context, branch, keep string) (routes []StaleRoute, dropKeys []string) {
+// no remote-tracking ref is not compared. unread is the first setting or ref
+// git could not read: the routes are then not all of them.
+func staleRoutes(ctx *kit.Context, branch, keep string) (routes []StaleRoute, dropKeys []string, unread error) {
 	main := ctx.Repo.MainRoot
-	remotes, _ := ctx.Repo.Remotes()
+	failed := func(err error) {
+		if unread == nil {
+			unread = err
+		}
+	}
+	values := func(key string) []string {
+		vals, err := configValues(main, key)
+		if err != nil {
+			failed(err)
+		}
+		return vals
+	}
+	value := func(key string) string {
+		if vals := values(key); len(vals) > 0 {
+			return vals[len(vals)-1]
+		}
+		return ""
+	}
+	remotes, err := ctx.Repo.Remotes()
+	if err != nil {
+		failed(err)
+	}
 	own := wtsync.ReadOwnOrUnknown(main, ctx.Config.MainBranch)
-	pushDefault := cmp(configValue(main, "push.default"), "simple")
-	pushRemote := configValue(main, "branch."+branch+".pushRemote")
-	upRemote := configValue(main, "branch."+branch+".remote")
-	upBranch := strings.TrimPrefix(configValue(main, "branch."+branch+".merge"), "refs/heads/")
-	defaultRemote := configValue(main, "remote.pushDefault")
+	pushDefault := cmp(value("push.default"), "simple")
+	pushRemote := value("branch." + branch + ".pushRemote")
+	upRemote := value("branch." + branch + ".remote")
+	upBranch := strings.TrimPrefix(value("branch."+branch+".merge"), "refs/heads/")
+	defaultRemote := value("remote.pushDefault")
 
 	// stale compares a remote branch with the local one, as last fetched.
 	stale := func(remote, name string) (ref, tip string, ok bool) {
 		full := "refs/remotes/" + remote + "/" + name
 		tip, there, err := ctx.Repo.ResolveRef(full)
+		if err != nil {
+			failed(err)
+		}
 		if err != nil || !there {
 			return "", "", false
 		}
@@ -98,7 +137,7 @@ func staleRoutes(ctx *kit.Context, branch, keep string) (routes []StaleRoute, dr
 	// upstream is no route of its own.
 	plainRemote := cmp(pushRemote, defaultRemote, ifThen(upRemote != ".", upRemote), "origin")
 	upstreamPushes := upRemote != "" && upRemote != "." && upBranch != "" &&
-		len(configValues(main, "remote."+plainRemote+".push")) == 0 &&
+		len(values("remote."+plainRemote+".push")) == 0 &&
 		(pushDefault == "upstream" || pushDefault == "tracking" || (pushDefault == "simple" && upBranch == keep))
 	if upstreamPushes {
 		if ref, tip, ok := stale(upRemote, upBranch); ok {
@@ -119,7 +158,7 @@ func staleRoutes(ctx *kit.Context, branch, keep string) (routes []StaleRoute, dr
 		push = ""
 	}
 	push = cmp(push, defaultRemote, ifThen(upstreamLeft, upRemote), "origin")
-	specs := configValues(main, "remote."+push+".push")
+	specs := values("remote." + push + ".push")
 	for _, spec := range specs {
 		if dest, forces, ok := refspecDest(spec, keep); ok {
 			if ref, tip, stl := stale(push, dest); stl {
@@ -135,7 +174,7 @@ func staleRoutes(ctx *kit.Context, branch, keep string) (routes []StaleRoute, dr
 			add(StaleRoute{Ref: ref, Tip: tip, Via: ViaSameName})
 		}
 	}
-	return routes, dropKeys
+	return routes, dropKeys, unread
 }
 
 func cmp(vals ...string) string {
@@ -172,11 +211,11 @@ func splitKnown(remotes []string, ref string, prefer ...string) (remote, branch 
 }
 
 // configValues is every value git reads for a key, from every scope it reads;
-// none when it has none or cannot be read.
-func configValues(dir, key string) []string {
+// none when it has none, and an error when git could not read it.
+func configValues(dir, key string) ([]string, error) {
 	out, err := git.Exec(git.Opts{Dir: dir}, "config", "--get-all", key)
 	if _, err := git.Answer(err, 1); err != nil {
-		return nil
+		return nil, err
 	}
 	var vals []string
 	for _, l := range strings.Split(string(out), "\n") {
@@ -184,14 +223,7 @@ func configValues(dir, key string) []string {
 			vals = append(vals, l)
 		}
 	}
-	return vals
-}
-
-func configValue(dir, key string) string {
-	if vals := configValues(dir, key); len(vals) > 0 {
-		return vals[len(vals)-1]
-	}
-	return ""
+	return vals, nil
 }
 
 // refspecDest is the remote branch a push refspec sends the branch keep,
@@ -259,8 +291,8 @@ func headRevision(src string) bool {
 	return false
 }
 
-// refused is the routes that would force a push over a remote branch that has
-// moved on, in words: nothing is changed, and the way out is named.
+// staleRefusal is the routes that would force a push over a remote branch
+// that has moved on, in words: nothing is changed, and the way out is named.
 func staleRefusal(routes []StaleRoute, keep string) string {
 	var out []string
 	for _, r := range routes {

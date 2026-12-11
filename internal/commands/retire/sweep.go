@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode"
@@ -124,6 +125,97 @@ type SweepPlan struct {
 	Reap bool
 }
 
+// notStarted reports a branch nothing was ever committed on, by its reflog:
+// every commit it has been at was one of trunk's own, on a base's
+// first-parent line. One that never moved, a rename aside, is at such a
+// commit now. One that moved, as a rebase onto a newer trunk moves it, must
+// have got to each commit after trunk had it: trunk fast-forwarded to the
+// branch's commits is the opposite order, and merged work. A branch whose
+// reflog is gone is not known to be one.
+func notStarted(ctx *kit.Context, b repo.Branch, bases []repo.TrunkBase) (bool, error) {
+	root := ctx.Repo.MainRoot
+	moves, err := refMoves(root, "refs/heads/"+b.Name)
+	if err != nil || len(moves) == 0 {
+		return false, err
+	}
+	if !slices.ContainsFunc(moves, func(m refMove) bool { return m.to != b.Tip }) {
+		for _, base := range bases {
+			if own, err := trunksOwn(root, b.Tip, base.Tip); err != nil || own {
+				return own, err
+			}
+		}
+		return false, nil
+	}
+	trunk := make([][]refMove, len(bases))
+	for i, base := range bases {
+		if trunk[i], err = refMoves(root, base.Ref); err != nil {
+			return false, err
+		}
+	}
+	for _, m := range moves {
+		had := false
+		for i := 0; i < len(bases) && !had; i++ {
+			then := tipAt(trunk[i], m.at)
+			if then == "" {
+				continue
+			}
+			if had, err = trunksOwn(root, m.to, then); err != nil {
+				return false, err
+			}
+		}
+		if !had {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// trunksOwn reports whether commit is on the first-parent line of tip.
+func trunksOwn(root, commit, tip string) (bool, error) {
+	line, err := git.Lines(root, "rev-list", "--first-parent", tip, "--not", commit+"^@")
+	return len(line) > 0 && line[len(line)-1] == commit, err
+}
+
+// refMove is one entry of a ref's reflog: the commit the ref was put on, and
+// when, in seconds.
+type refMove struct {
+	to string
+	at int64
+}
+
+// refMoves reads ref's reflog, newest first; a ref with no reflog has none.
+func refMoves(root, ref string) ([]refMove, error) {
+	lines, err := git.Lines(root, "reflog", "show", "--date=unix", "--format=%H %gd", ref, "--")
+	if err != nil {
+		return nil, err
+	}
+	moves := make([]refMove, 0, len(lines))
+	for _, line := range lines {
+		to, selector, _ := strings.Cut(line, " ")
+		open := strings.LastIndex(selector, "@{")
+		if open < 0 {
+			return nil, fmt.Errorf("the reflog of %s has an entry with no date: %q", ref, line)
+		}
+		at, err := strconv.ParseInt(strings.TrimSuffix(selector[open+2:], "}"), 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("the reflog of %s has an entry with no date: %q", ref, line)
+		}
+		moves = append(moves, refMove{to: to, at: at})
+	}
+	return moves, nil
+}
+
+// tipAt is where the ref of moves, newest first, was at a time: "" before
+// the oldest entry its reflog still has.
+func tipAt(moves []refMove, at int64) string {
+	for _, m := range moves {
+		if m.at <= at {
+			return m.to
+		}
+	}
+	return ""
+}
+
 // PlanSweep reads every fact a sweep depends on and sorts the branches. list
 // is the agent sessions to check the worktrees against; it is asked only
 // when a merged branch has a worktree that could go. prs is what GitHub says
@@ -205,7 +297,17 @@ func PlanSweep(ctx *kit.Context, bases []repo.TrunkBase, list func() ([]agents.A
 			p.CheckedOut = append(p.CheckedOut, sb)
 		case sb.done() && sb.Worktree != "":
 			sb.Work = kit.WorktreeName(ctx, b.Name, sb.Worktree)
-			if sb.HeldBy != "" || repo.SamePath(sb.Worktree, p.MainRoot) {
+			fresh := false
+			if sb.MergedInto != "" && sb.HeldBy == "" && !repo.SamePath(sb.Worktree, p.MainRoot) {
+				var err error
+				if fresh, err = notStarted(ctx, b, bases); err != nil {
+					return SweepPlan{}, fmt.Errorf("could not tell whether %s has commits of its own: %w", b.Name, err)
+				}
+			}
+			if fresh {
+				sb.KeptCodes = []string{KeptNotStarted}
+				p.CheckedOut = append(p.CheckedOut, sb)
+			} else if sb.HeldBy != "" || repo.SamePath(sb.Worktree, p.MainRoot) {
 				sb.KeptCodes = []string{KeptMainCheckout}
 				if sb.HeldBy != "" {
 					sb.KeptCodes = []string{HeldByCode(sb.HeldBy)}
@@ -457,6 +559,8 @@ func (p SweepPlan) keptBecause(b SweepBranch) string {
 			return "a deliberate backup (ref_keep_patterns); wt remove " + target + " to take it by hand"
 		}
 		return "a deliberate backup (ref_keep_patterns); git branch -d " + b.Name + " to take it by hand"
+	case slices.Contains(b.KeptCodes, KeptNotStarted):
+		return "nothing was committed on it yet, so it is not merged work; wt remove " + target + " to take it by hand"
 	case b.HeldBy != "":
 		return "held by the " + b.HeldBy + " in " + b.Worktree + "; finish or abort it there, then sweep again"
 	case repo.SamePath(b.Worktree, p.MainRoot):
@@ -473,6 +577,8 @@ func (p SweepPlan) keptBecause(b SweepBranch) string {
 		return b.Kept + "; remove that one first, then sweep again"
 	case slices.Contains(b.KeptCodes, KeptSubmoduleUnreachable), slices.Contains(b.KeptCodes, KeptHeadUnreachable):
 		return b.Kept + "; push or branch those commits, then sweep again"
+	case slices.Contains(b.KeptCodes, KeptSyncRun):
+		return b.Kept + "; let the run finish, then sweep again"
 	case slices.ContainsFunc(b.KeptCodes, needsForce):
 		return b.Kept + "; wt remove " + target + " --force"
 	case b.Detached, slices.Contains(b.KeptCodes, KeptBranchNotDeletable):
@@ -735,10 +841,16 @@ func Sweep(ctx *kit.Context, opts SweepOptions, w io.Writer) (err error) {
 		fmt.Fprintf(w, "The worktrees go to %s, a folder each, instead of being deleted.\n", opts.Quarantine)
 	}
 
+	unread := keepListUnread(ctx)
 	switch {
 	case opts.DryRun:
+		if unread != nil {
+			fmt.Fprintf(w, "A sweep would refuse: %v\n", unread)
+		}
 		fmt.Fprintln(w, "Nothing was swept: --dry-run.")
 		return nil
+	case unread != nil:
+		return fmt.Errorf("nothing was swept: %w", unread)
 	case opts.Yes:
 	case opts.Confirm != nil:
 		if !opts.Confirm(plan) {
@@ -751,6 +863,12 @@ func Sweep(ctx *kit.Context, opts SweepOptions, w io.Writer) (err error) {
 		return nil
 	}
 	return plan.apply(ctx, opts, w)
+}
+
+// keepListUnread is why a sweep must not delete: the user file holds a keep
+// list wt could not read, so a branch it names would go as merged.
+func keepListUnread(ctx *kit.Context) error {
+	return ctx.SettingsUnread(config.UserKeyRefKeepPatterns)
 }
 
 // sweepGuard refuses before anything is fetched or deleted: sweep acts on the
@@ -820,6 +938,9 @@ func SweepFetch(ctx *kit.Context, noFetch bool, w io.Writer) error {
 // asks once more whether a worktree has the branch, and deletes only at the
 // tip the plan showed, so the plan that was shown is the plan that runs.
 func (p SweepPlan) apply(ctx *kit.Context, opts SweepOptions, w io.Writer) error {
+	if err := keepListUnread(ctx); err != nil {
+		return fmt.Errorf("nothing was swept: %w", err)
+	}
 	bases, err := ctx.Repo.TrunkBases(ctx.Config.MainBranch)
 	if err != nil {
 		return fmt.Errorf("could not re-read trunk before deleting, so nothing was deleted: %w", err)
@@ -907,13 +1028,6 @@ func (p SweepPlan) apply(ctx *kit.Context, opts SweepOptions, w io.Writer) error
 	if runID != "" {
 		fmt.Fprintf(w, "wt refs restore %s puts the deleted branches back; wt refs purge %s deletes them for good\n",
 			runID, runID)
-	}
-	if dropped, err := quarantine.DropDiscarded(ctx.Repo); err != nil {
-		fmt.Fprintf(w, "! could not read the pins of worktrees moved aside: %v\n", err)
-	} else {
-		for _, dir := range dropped {
-			fmt.Fprintf(w, "- dropped the pins of %s: that folder has been deleted\n", dir)
-		}
 	}
 	if kept > 0 {
 		return fmt.Errorf("%d of %s kept or not finished; run wt sweep again to see why", kept, p.counts())

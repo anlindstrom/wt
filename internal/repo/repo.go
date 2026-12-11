@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/anlindstrom/wt/internal/config"
 	"github.com/anlindstrom/wt/internal/git"
@@ -319,13 +321,18 @@ func (r *Repo) conventionalTrunk() (string, bool) {
 // detached or unreadable. remove reads the branch from the worktree rather than
 // rebuilding it from the work name: once the type varies, the name no longer
 // determines the branch, and a reconstructed name may belong to an unrelated
-// branch that would then be deleted.
+// branch that would then be deleted. The full ref is read and trimmed:
+// --short prints heads/<name> when a tag shares the name.
 func (r *Repo) BranchAt(path string) string {
-	out, err := git.Run(path, "symbolic-ref", "--short", "HEAD")
-	if err != nil || out == "HEAD" {
+	out, err := git.Run(path, "symbolic-ref", "HEAD")
+	if err != nil {
 		return ""
 	}
-	return out
+	name, ok := strings.CutPrefix(out, "refs/heads/")
+	if !ok {
+		return ""
+	}
+	return name
 }
 
 // BranchExists reports whether a local branch of that name exists.
@@ -622,17 +629,20 @@ func (r *Repo) Prune() error {
 // MoveWorktree relocates a worktree checkout.
 //
 // `git worktree move` behaves like mv: given a destination that already exists
-// it moves the worktree *inside* it, so the checkout silently lands one level
-// deeper than asked and the caller reports a path that is not where it went.
-// Refuse that outright — a non-empty destination means something is already
-// there, and quietly nesting a worktree carrying real work is worse than
-// failing.
+// it moves the worktree *inside* it, so the checkout lands one level deeper
+// than asked. A non-empty destination is refused, since something is already
+// there, and an empty directory is removed first, so the worktree lands at
+// the path asked for.
 func (r *Repo) MoveWorktree(from, to string) error {
 	if entries, err := os.ReadDir(to); err == nil && len(entries) > 0 {
 		return fmt.Errorf("%s already exists and is not empty; refusing to move %s into it", to, from)
 	}
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return err
+	}
+	// rmdir takes an empty directory and nothing else.
+	if err := syscall.Rmdir(to); err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
+		return fmt.Errorf("%s already exists and could not be cleared for the move: %w", to, err)
 	}
 	if _, err := git.Run(r.MainRoot, "worktree", "move", from, to); err != nil {
 		return err

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -44,6 +45,8 @@ type MigratePlan struct {
 	NewBranch string
 	Work      string
 	Dirty     bool
+	// StatusError is why the worktree's status could not be read.
+	StatusError string
 	// Superset records that the old path is inside the tree Superset owns,
 	// where a stored workspace path will be left pointing at nothing.
 	Superset bool
@@ -127,6 +130,9 @@ func planMigrate(ctx *kit.Context, wt repo.Worktree, dest string) (MigratePlan, 
 	if err != nil {
 		return MigratePlan{}, err
 	}
+	if err := heldBySyncRun(wt.Path); err != nil {
+		return MigratePlan{}, err
+	}
 
 	p := MigratePlan{
 		From:      wt.Path,
@@ -137,8 +143,10 @@ func planMigrate(ctx *kit.Context, wt repo.Worktree, dest string) (MigratePlan, 
 		Superset:  naming.UnderSuperset(wt.Path, sch.Parent, sch.Repo, ctx.Config.TypeSuffix),
 		T3:        sch.UnderT3(wt.Path),
 	}
-	if dirty, err := repo.Dirty(p.From, false); err == nil && dirty {
-		p.Dirty = true
+	if dirty, err := repo.Dirty(p.From, false); err != nil {
+		p.StatusError = kit.OneLine(err.Error())
+	} else {
+		p.Dirty = dirty
 	}
 	if err := p.checkBranchIsFree(ctx); err != nil {
 		return MigratePlan{}, err
@@ -147,6 +155,20 @@ func planMigrate(ctx *kit.Context, wt repo.Worktree, dest string) (MigratePlan, 
 		return MigratePlan{}, err
 	}
 	return p, nil
+}
+
+// heldBySyncRun refuses a worktree whose wt sync lock is live or cannot be
+// read: a run names it by the path and the branch a migration changes. A
+// git dir that cannot be found is refused as that: no run is known.
+func heldBySyncRun(path string) error {
+	gitDir, err := wtsync.GitDir(path)
+	if err != nil {
+		return fmt.Errorf("cannot tell whether a wt sync run is working in %s: its git dir cannot be found: %w", path, err)
+	}
+	if err := wtsync.Held(gitDir, time.Now()); err != nil {
+		return fmt.Errorf("a wt sync run holds %s: %w\n  let the run finish, then run this again", path, err)
+	}
+	return nil
 }
 
 // migrateTarget works out the type and name the worktree ends up under: what
@@ -292,7 +314,10 @@ func (p MigratePlan) Render(w io.Writer) {
 		branch += " -> " + p.NewBranch
 	}
 	state := "clean"
-	if p.Dirty {
+	switch {
+	case p.StatusError != "":
+		state = "unknown: its status could not be read (" + p.StatusError + ") — the move carries what is there"
+	case p.Dirty:
 		state = "uncommitted changes — the move carries them"
 	}
 	rows := [][]string{{"  from", p.From}, {"  to", to}, {"  branch", branch}, {"  state", state}}
@@ -350,9 +375,8 @@ func (p MigratePlan) apply(ctx *kit.Context, w io.Writer) (string, error) {
 		return "", err
 	}
 
-	// Verify against git rather than trusting the argument: `git worktree move`
-	// has surprising destination semantics, and reporting a path the worktree
-	// is not actually at is how one goes missing.
+	// Read back from git rather than trusted from the argument: reporting a
+	// path the worktree is not at is how one goes missing.
 	actual, err := worktreePathFor(ctx, p.NewBranch)
 	if err != nil || actual == "" {
 		return p.To, fmt.Errorf("moved %s, but git no longer reports a worktree there — check `wt list`", p.From)

@@ -126,6 +126,8 @@ func renderRestorePlan(p quarantine.RestorePlan, w io.Writer) {
 		if r.Branch != nil && p.Action != "" {
 			rows = append(rows, []string{"  branch", r.Branch.Name + " — " + actionWords(r, p.Action, p.OccupiedBy)})
 		}
+	case p.Orphan != "" && len(p.Problems) > 0:
+		rows = append(rows, []string{"  checkout", p.Orphan + " — locked for this folder; its lock stays"})
 	case p.Orphan != "":
 		rows = append(rows, []string{"  checkout", p.Orphan + " — never moved; its lock comes off"})
 	}

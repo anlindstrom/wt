@@ -140,13 +140,17 @@ func (p *RestorePlan) problem(code, text string) {
 
 // planOrphan handles a folder with no recovery.json. A removal writes that
 // before it locks anything, so a worktree locked for this folder without
-// one was stopped before anything moved: restoring it is unlocking it.
+// one, whose checkout and git dir are where git has them, was stopped before
+// anything moved: restoring it is unlocking it. With either gone the record
+// was lost after a move, and the lock is what keeps git's prune off the
+// worktree: it stays.
 func (p *RestorePlan) planOrphan(rp *repo.Repo) {
 	if rp != nil {
 		if list, err := rp.Worktrees(); err == nil {
 			for _, wt := range list {
 				if q, ok := DirOf(wt.LockReason); ok && wt.Locked && repo.SamePath(q, p.Dir) {
 					p.Orphan, p.Locked, p.Action = wt.Path, true, ActionNone
+					p.checkOrphan(wt.Path)
 					return
 				}
 			}
@@ -154,6 +158,26 @@ func (p *RestorePlan) planOrphan(rp *repo.Repo) {
 	}
 	p.problem(ProblemNoRecord, fmt.Sprintf("%s has no %s, and no worktree here is locked for it: nothing to restore",
 		p.Dir, FileName))
+}
+
+// checkOrphan refuses the unlock of a worktree whose checkout or git dir is
+// not in place.
+func (p *RestorePlan) checkOrphan(path string) {
+	const then = "nothing records where it went, and unlocking the worktree would let git prune it; " +
+		"put it back by hand, then run this again"
+	if _, err := os.Stat(path); err != nil {
+		p.problem(ProblemCheckoutMissing, fmt.Sprintf("%s is locked for %s, which has no %s, and its checkout is not at its path (%v): %s",
+			path, p.Dir, FileName, err, then))
+		return
+	}
+	admin, err := repo.AdminDir(path)
+	if err == nil {
+		_, err = os.Stat(admin)
+	}
+	if err != nil {
+		p.problem(ProblemAdminMissing, fmt.Sprintf("%s is locked for %s, which has no %s, and its git dir cannot be found (%v): %s",
+			path, p.Dir, FileName, err, then))
+	}
 }
 
 // Locate finds where a directory the quarantine moved is now. Only the

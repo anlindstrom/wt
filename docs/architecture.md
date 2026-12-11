@@ -185,7 +185,7 @@ reports through a `CreateJournal`.
 `removeWorktreeResult` in `internal/commands/retire/remove.go`: `planFor`
 reads everything that could be lost (uncommitted and untracked files, commits
 on no other ref, sessions and processes in the worktree, a git worktree lock,
-whether the branch has landed), `Plan.Render` prints it, a `--expect` token is
+a live `wt-sync.lock`, whether the branch has landed), `Plan.Render` prints it, a `--expect` token is
 checked, `refusal` refuses what `--force` does not cover, a confirmation
 re-reads the plan and refuses if it changed, and only then `plan.run`. A merged
 branch it deletes is pinned first (`refpins.BranchPins`), so `wt refs restore`
@@ -461,8 +461,7 @@ wt's job is to move branches without losing anything. Every change keeps these:
   its old tip (`holdUnpinned`, which names in the layer's reason a pin it
   could not drop). That includes a branch someone else moved meanwhile:
   it then has no pin from this run and is held. Otherwise the pins go when
-  you run `wt refs purge`, `wt purge` or `wt sync doctor --prune`, or
-  `wt sweep` once a quarantine folder is gone.
+  you run `wt refs purge`, `wt purge` or `wt sync doctor --prune`.
 - **No lost files.** A worktree with tracked changes, or a rebase in progress,
   is not rebased or moved, and `wt remove` refuses it unless `--force` names
   what may go; remove also counts untracked files and commits on no other ref.
@@ -474,7 +473,8 @@ wt's job is to move branches without losing anything. Every change keeps these:
   younger than `LockExpiry` (30 minutes), or for as long as its process still
   runs (`ProcessRunning`, which also tells a reused pid by its start time;
   what cannot be told counts as running). A handover keeps its lock; resume and
-  undo take it over. The lock covers the worktrees a run rebases and the
+  undo take it over. `wt remove`, `wt sweep` and `wt migrate` read it too and
+  leave a worktree whose lock is live (`wtsync.Held`); they do not take it. The lock covers the worktrees a run rebases and the
   layers it moves; local trunk's fast-forward runs before any lock, under its
   own checks (`syncrun` `trunk_sync.go`: trunk checked out nowhere, or in a
   clean checkout with nothing in progress and no busy session).

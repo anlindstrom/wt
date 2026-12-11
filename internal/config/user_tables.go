@@ -3,8 +3,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -172,14 +170,7 @@ func setTable(key, value string) (path, set string, err error) {
 	if err != nil {
 		return path, "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return path, "", err
-	}
-	out := assignInTable(content, table, name, literal)
-	if err := parses(out); err != nil {
-		return path, "", unsafeEdit(path, table)
-	}
-	return path, literal, os.WriteFile(path, []byte(out), 0o644)
+	return path, literal, replaceUserFile(path, assignInTable(content, table, name, literal), "["+table+"]")
 }
 
 // unsetTable takes one entry out of its table. An entry that was never there
@@ -194,18 +185,7 @@ func unsetTable(key string) (path string, removed bool, err error) {
 	if !removed {
 		return path, false, nil
 	}
-	if err := parses(out); err != nil {
-		return path, false, unsafeEdit(path, table)
-	}
-	return path, true, os.WriteFile(path, []byte(out), 0o644)
-}
-
-// unsafeEdit is the refusal for a file whose [table] is written in a shape the
-// line-by-line writer cannot edit — an inline or dotted table, a value over
-// several lines — which it can tell because its edit would not parse.
-func unsafeEdit(path, table string) error {
-	return fmt.Errorf("%s writes [%s] in a shape wt cannot edit line by line (an inline or dotted table, "+
-		"or a value over several lines); nothing was written: edit it by hand", path, table)
+	return path, true, replaceUserFile(path, out, "["+table+"]")
 }
 
 // assignInTable rewrites content with name set inside [table], editing the

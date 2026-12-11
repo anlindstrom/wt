@@ -200,3 +200,67 @@ func TestQuarantineRefusesAFolderInsideTheRepository(t *testing.T) {
 		}
 	}
 }
+
+// A quarantine that fails before anything moved takes its own lock off and
+// puts back the one the checkout had, whichever step failed; what it cannot
+// undo it says, with the restore that finishes it.
+func TestQuarantineThatMovedNothingUndoesItsLock(t *testing.T) {
+	t.Parallel()
+	const (
+		moveFails    = "the move fails"
+		journalFails = "a journal write fails after the lock"
+		unlockFails  = "the unlock fails"
+		unlockedElse = "something else took the lock off"
+	)
+	for _, how := range []string{moveFails, journalFails, unlockFails, unlockedElse} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			if (how == journalFails || how == unlockFails) && os.Geteuid() == 0 {
+				t.Skip("root ignores file modes") //skip-ok: running as root: a read-only directory does not stop root's writes, so neither failure can be made
+			}
+			ctx, path := provisiontest.SafetyWorktree(t, "fix/stays-locked")
+			testkit.GitIn(t, ctx.Repo.MainRoot, "worktree", "lock", "--reason", "pid 999999 gone", path)
+			admin := testkit.GitDirFor(t, path)
+			dir := testkit.TrashFor(t, ctx)
+			h := &quarantine.Hooks{AfterSave: func(_ *quarantine.Record, at string) error {
+				switch {
+				case how == journalFails && at == "lock:running":
+					// The next write of recovery.json fails: lock:done.
+					if err := os.Chmod(dir, 0o555); err != nil {
+						return err
+					}
+					t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+					return nil
+				case at != "moveCheckout:running":
+					return nil
+				case how == unlockFails:
+					// git cannot take the lock's file out of a directory
+					// it may not write to.
+					if err := os.Chmod(admin, 0o555); err != nil {
+						return err
+					}
+					t.Cleanup(func() { _ = os.Chmod(admin, 0o755) })
+				case how == unlockedElse:
+					testkit.GitIn(t, ctx.Repo.MainRoot, "worktree", "unlock", path)
+				}
+				// Something at the destination: the move refuses.
+				return os.Mkdir(filepath.Join(dir, "checkout"), 0o755)
+			}}
+			var buf bytes.Buffer
+			err := RemoveAt(ctx, path, RemoveOptions{Quarantine: dir, QuarantineHooks: h}, &buf)
+			if err == nil {
+				t.Fatalf("the removal went through:\n%s", buf.String())
+			}
+			if how == unlockFails {
+				if !strings.Contains(err.Error(), "still locked for the quarantine") || !strings.Contains(err.Error(), "wt restore "+dir) {
+					t.Errorf("the error must say what was not undone and name the restore: %v", err)
+				}
+				return
+			}
+			if wt := worktreeRecord(ctx, path); !wt.Locked || wt.LockReason != "pid 999999 gone" {
+				t.Errorf("the checkout is left locked=%v with reason %q, want its lock back\n%v\n%s",
+					wt.Locked, wt.LockReason, err, buf.String())
+			}
+		})
+	}
+}

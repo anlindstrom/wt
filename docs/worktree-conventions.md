@@ -381,7 +381,9 @@ turns every integration off for that run and says so in one line: a file the
 person wrote and wt cannot read is no licence to fall back to a default that
 switches one on. A file that parses with one bad key keeps its good keys and the
 line names the part being ignored. Either way the command runs and `wt doctor`
-reports it as a problem.
+reports it as a problem. `wt sweep` and `wt refs sweep` are the exception: they
+delete nothing while the file, or the `ref_*` key they read from it, cannot be
+read, because the default lists would stand in for the ones you wrote.
 
 ```
 $ wt list

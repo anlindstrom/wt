@@ -2,10 +2,12 @@ package kit_test
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
@@ -66,3 +68,38 @@ func TestWatchSignalsOuterActsAgainOnceTheInnerEnds(t *testing.T) {
 	}
 	select {}
 }
+
+// A second signal ends the process while the first one's cleanup is stuck,
+// and a --json run still gets its one object.
+func TestWatchSignalsSecondSignalExitsAStuckCleanup(t *testing.T) {
+	t.Parallel()
+	const stuck = 3
+	if os.Getenv(testkit.InterruptChild) == "" {
+		out, status := testkit.InterruptedChild(t)
+		if status != 128+int(syscall.SIGTERM) || !strings.Contains(out, "cleaning up") {
+			t.Fatalf("status %d, want the second signal's %d; a %d is the cleanup still stuck:\n%s",
+				status, 128+int(syscall.SIGTERM), stuck, out)
+		}
+		if strings.Count(out, "the object") != 1 {
+			t.Errorf("the journal must write its object once:\n%s", out)
+		}
+		return
+	}
+	defer kit.SetInterruptJournal(objectOnce{})()
+	defer kit.WatchSignals(os.Stderr, func(w io.Writer) string {
+		fmt.Fprintln(w, "cleaning up")
+		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		time.Sleep(20 * time.Second)
+		os.Exit(stuck)
+		return ""
+	})()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	select {}
+}
+
+// objectOnce is a --json run's journal, which says when it is finished.
+type objectOnce struct{}
+
+func (objectOnce) Interrupted(string, string) { fmt.Println("the object") }

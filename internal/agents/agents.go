@@ -48,9 +48,9 @@ type Agent struct {
 	// Tool is ToolCodex for a Codex session; empty is Claude.
 	Tool string `json:"-"`
 	// SessionID, StartedAt and Own are set by ParseClaudeSessions and
-	// ListClaudeSessions only, the listing a person reads. They are not
-	// decoded with the rest, so nothing about them can fail the listing the
-	// verbs act on. SessionID is the conversation's full id, the one claude
+	// ListClaudeSessions only, the listing a person reads. They are read
+	// loosely, so nothing about them can fail the listing the verbs act
+	// on. SessionID is the conversation's full id, the one claude
 	// --resume takes, where ID is the short one claude attach takes;
 	// StartedAt is in Unix milliseconds; Own marks the session wt runs
 	// under, which ListOtherAgents leaves out instead.
@@ -103,43 +103,79 @@ func (a Agent) Idle() bool {
 // session id: the terminal's row, which has the process, and the background
 // row, "blocked" with none. That is one session, and counting the second row
 // has a session refuse itself: WithoutCaller drops the row whose pid is above
-// wt and the other stays, never idle. The background row is dropped here and
-// the terminal's row takes its id, as in ParseClaudeSessions. One with a
-// process of its own is kept: something is running there. The session id is
-// read loosely and apart from the rest, so that it can fold a row and fail
-// nothing.
+// wt and the other stays, never idle. foldResumed drops the background row.
+// One with a process of its own is kept: something is running there.
+//
+// What only a person reads is left out of each row, so two listings of one
+// session compare equal whatever it is waiting for.
 func ParseAgents(data []byte) ([]Agent, error) {
-	var raw []Agent
-	if err := json.Unmarshal(data, &raw); err != nil {
+	rows, err := decodeListing(data)
+	if err != nil {
 		return nil, err
 	}
-	conversation := make([]string, len(raw))
-	inTerminal := map[string]int{}
-	var extra []claudeExtra
-	if json.Unmarshal(data, &extra) == nil && len(extra) == len(raw) {
-		for i := range raw {
-			_ = json.Unmarshal(extra[i].SessionID, &conversation[i])
-			if raw[i].Kind == "interactive" && conversation[i] != "" {
-				inTerminal[conversation[i]] = i
-			}
-		}
-	}
-	folded := map[int]bool{}
-	for i, a := range raw {
-		if at, ok := inTerminal[conversation[i]]; ok && a.Kind == "background" && a.PID <= 1 {
-			if raw[at].ID == "" {
-				raw[at].ID = a.ID
-			}
-			folded[i] = true
-		}
-	}
 	var live []Agent
-	for i, a := range raw {
-		if a.State != "done" && !folded[i] {
+	for _, a := range foldResumed(rows, func(a Agent) bool { return a.PID > 1 }) {
+		if a.State != "done" {
+			a.SessionID, a.StartedAt, a.WaitingFor = "", 0, ""
 			live = append(live, a)
 		}
 	}
 	return live, nil
+}
+
+// decodeListing decodes claude agents --json once, for both of its readers:
+// every row, finished ones included. The session id, the start and what a
+// row waits for are read loosely and apart from the rest, so a value of a
+// type wt does not expect is left empty and fails nothing.
+func decodeListing(data []byte) ([]Agent, error) {
+	var rows []Agent
+	if err := json.Unmarshal(data, &rows); err != nil {
+		return nil, err
+	}
+	var extra []claudeExtra
+	if err := json.Unmarshal(data, &extra); err != nil {
+		return nil, err
+	}
+	if len(extra) != len(rows) {
+		return nil, ErrUnreadableListing
+	}
+	for i := range rows {
+		_ = json.Unmarshal(extra[i].SessionID, &rows[i].SessionID)
+		_ = json.Unmarshal(extra[i].WaitingFor, &rows[i].WaitingFor)
+		var started float64
+		if json.Unmarshal(extra[i].StartedAt, &started) == nil {
+			rows[i].StartedAt = int64(started)
+		}
+	}
+	return rows, nil
+}
+
+// foldResumed drops the background row of a conversation that a terminal
+// row has too, by session id; the terminal's row takes its attach id, so
+// the id still names the session. A background row keep says yes to stays.
+func foldResumed(rows []Agent, keep func(Agent) bool) []Agent {
+	inTerminal := map[string]int{}
+	for i, a := range rows {
+		if a.Kind == "interactive" && a.SessionID != "" {
+			inTerminal[a.SessionID] = i
+		}
+	}
+	folded := map[int]bool{}
+	for i, a := range rows {
+		if at, ok := inTerminal[a.SessionID]; ok && a.Kind == "background" && !keep(a) {
+			if rows[at].ID == "" {
+				rows[at].ID = a.ID
+			}
+			folded[i] = true
+		}
+	}
+	var out []Agent
+	for i, a := range rows {
+		if !folded[i] {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // ListAgents asks claude for its sessions. No claude on the PATH means no
@@ -233,42 +269,15 @@ var ErrUnreadableListing = errors.New("claude agents --json printed something wt
 // A background session whose conversation was resumed in a terminal is
 // listed twice under one session id. Claude Code's documentation says that
 // opening such a row answers "Can't open — this session is running in
-// another terminal", so the terminal's row is the one kept, and it takes
-// the background row's attach id so that the id still names it.
+// another terminal", so the terminal's row is the one kept, whether or not
+// the background row has a process, and it takes the background row's
+// attach id so that the id still names it.
 func ParseClaudeSessions(data []byte) ([]Agent, error) {
-	var raw []Agent
-	var extra []claudeExtra
-	if json.Unmarshal(data, &raw) != nil || json.Unmarshal(data, &extra) != nil || len(extra) != len(raw) {
+	rows, err := decodeListing(data)
+	if err != nil {
 		return nil, ErrUnreadableListing
 	}
-	inTerminal := map[string]int{}
-	for i := range raw {
-		_ = json.Unmarshal(extra[i].SessionID, &raw[i].SessionID)
-		_ = json.Unmarshal(extra[i].WaitingFor, &raw[i].WaitingFor)
-		var started float64
-		if json.Unmarshal(extra[i].StartedAt, &started) == nil {
-			raw[i].StartedAt = int64(started)
-		}
-		if raw[i].Kind == "interactive" && raw[i].SessionID != "" {
-			inTerminal[raw[i].SessionID] = i
-		}
-	}
-	folded := map[int]bool{}
-	for i, a := range raw {
-		if at, ok := inTerminal[a.SessionID]; ok && a.Kind == "background" {
-			if raw[at].ID == "" {
-				raw[at].ID = a.ID
-			}
-			folded[i] = true
-		}
-	}
-	var sessions []Agent
-	for i, a := range raw {
-		if !folded[i] {
-			sessions = append(sessions, a)
-		}
-	}
-	return sessions, nil
+	return foldResumed(rows, func(Agent) bool { return false }), nil
 }
 
 // Attachable reports whether claude attach can open the session: a

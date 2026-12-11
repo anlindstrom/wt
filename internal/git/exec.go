@@ -52,27 +52,50 @@ type startingCommand struct {
 // registration: how a test interrupts a command that is still starting.
 var beforeTrack func()
 
-// TermGrace is how long KillRunning gives a process group after SIGTERM
-// before SIGKILL: long enough for a git to remove its lock files on the way
-// out, short enough that Ctrl-C still feels immediate.
+// TermGrace is how long a process group is given after SIGTERM before
+// SIGKILL, whether a signal to wt, its deadline or the reaper stops it: long
+// enough for a git to remove its lock files on the way out, short enough
+// that Ctrl-C still feels immediate.
 const TermGrace = 200 * time.Millisecond
 
-// KillRunning sends SIGTERM to the process group of every command RunBounded
-// is waiting on, waits up to TermGrace for them to go, then sends SIGKILL to
-// whichever are still running, and reports how many it signalled. A command
-// being started during the call gets the same once it is registered, and the
-// call does not return before then. Best effort: a group that has already
-// exited is not an error.
-func KillRunning() int { return killRunning(false) }
+// CleanupTimeout is the deadline of a command started after BoundCleanup.
+// A variable for the test that proves such a command is cut off.
+var CleanupTimeout = 30 * time.Second
 
-// Interrupt is KillRunning for a signal handler about to exit the process:
-// the RunBounded waiting on each group it signals parks instead of
+var cleanupBound atomic.Bool
+
+// BoundCleanup gives every command started from here on at most
+// CleanupTimeout, whatever its caller asked for. A signal handler calls it
+// before it cleans up: the process is exiting, and a git waiting on a stale
+// lock must not hold that exit for GitTimeout. Never undone.
+func BoundCleanup() { cleanupBound.Store(true) }
+
+// bounded is the deadline a command starting now runs under, given the one
+// its caller asked for; zero or less is none.
+func bounded(timeout time.Duration) time.Duration {
+	if cleanupBound.Load() && (timeout <= 0 || timeout > CleanupTimeout) {
+		return CleanupTimeout
+	}
+	return timeout
+}
+
+// Interrupt is for a signal handler about to exit the process. It sends
+// SIGTERM to the process group of every command RunBounded is waiting on,
+// waits up to TermGrace for them to go, then sends SIGKILL to whichever are
+// still running, and reports how many it signalled. A command being started
+// during the call gets the same once it is registered, and the call does
+// not return before then. Best effort: a group that has already exited is
+// not an error.
+//
+// The RunBounded waiting on each group it signals parks instead of
 // returning, so the goroutine that ran the command does not go on to report
 // a failure, drop a lock or start another git while the handler cleans up
 // during the grace. A command whose start begins after this call has listed
 // what to signal is not affected, so the handler can run git.
 func Interrupt() int { return killRunning(true) }
 
+// killRunning is Interrupt; without park the callers get their commands'
+// failures back, which is how this package's tests watch a command go.
 func killRunning(park bool) int {
 	pids, starting := listed(park)
 	late := make(chan int, len(starting))
@@ -83,39 +106,65 @@ func killRunning(park bool) int {
 				late <- 0
 				return
 			}
-			finish([]int{c.signalled})
+			killAfter([]int{c.signalled}, TermGrace, signalRegistered)
 			late <- 1
 		}()
 	}
-	n := terminate(pids)
+	n := stopGroups(pids, TermGrace, signalRegistered)
 	for range starting {
 		n += <-late
 	}
 	return n
 }
 
-// terminate signals the registered groups pids as KillRunning describes.
-func terminate(pids []int) int {
-	n := 0
-	for _, pid := range pids {
-		if err := syscall.Kill(-pid, syscall.SIGTERM); err == nil {
-			n++
+// stopGroups ends the process groups pgids: SIGTERM to each, up to grace
+// for them to go, then SIGKILL to those still there. signal sends sig to a
+// group that is still the caller's to signal and reports whether it did;
+// with sig 0 it only reports. It returns how many took the SIGTERM.
+func stopGroups(pgids []int, grace time.Duration, signal func(pgid int, sig syscall.Signal) bool) int {
+	var left []int
+	for _, pgid := range pgids {
+		if signal(pgid, syscall.SIGTERM) {
+			left = append(left, pgid)
 		}
 	}
-	finish(pids)
-	return n
+	killAfter(left, grace, signal)
+	return len(left)
 }
 
-// finish gives the groups pids, sent SIGTERM, TermGrace to go, then sends
-// SIGKILL to those still registered.
-func finish(pids []int) {
-	deadline := time.Now().Add(TermGrace)
-	for len(stillRunning(pids)) > 0 && time.Now().Before(deadline) {
+// killAfter is the second half of stopGroups, for groups already sent
+// SIGTERM.
+func killAfter(pgids []int, grace time.Duration, signal func(pgid int, sig syscall.Signal) bool) {
+	there := func(pgid int) bool { return signal(pgid, 0) }
+	left := filter(pgids, there)
+	for deadline := time.Now().Add(grace); len(left) > 0 && time.Now().Before(deadline); left = filter(left, there) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	for _, pid := range stillRunning(pids) {
-		_ = syscall.Kill(-pid, syscall.SIGKILL)
+	for _, pgid := range left {
+		signal(pgid, syscall.SIGKILL)
 	}
+}
+
+func filter(pgids []int, keep func(int) bool) []int {
+	var out []int
+	for _, pgid := range pgids {
+		if keep(pgid) {
+			out = append(out, pgid)
+		}
+	}
+	return out
+}
+
+// signalRegistered signals a group RunBounded has not finished waiting on:
+// one whose command has exited and been reaped is gone from the registry,
+// and its id may be another process's by now.
+func signalRegistered(pgid int, sig syscall.Signal) bool {
+	groups.Lock()
+	defer groups.Unlock()
+	if !groups.pids[pgid] {
+		return false
+	}
+	return sig == 0 || syscall.Kill(-pgid, sig) == nil
 }
 
 // listed is the process groups registered right now and the commands being
@@ -137,20 +186,6 @@ func listed(park bool) (pids []int, starting []*startingCommand) {
 	return pids, starting
 }
 
-// stillRunning is the subset of pids RunBounded has not finished waiting on:
-// a group whose command has exited and been reaped is gone from the registry.
-func stillRunning(pids []int) []int {
-	groups.Lock()
-	defer groups.Unlock()
-	var left []int
-	for _, pid := range pids {
-		if groups.pids[pid] {
-			left = append(left, pid)
-		}
-	}
-	return left
-}
-
 // untrack removes the group once its command is reaped, and reports whether
 // Interrupt marked it to park.
 func untrack(pid int) (park bool) {
@@ -162,9 +197,10 @@ func untrack(pid int) (park bool) {
 	return park
 }
 
-// RunBounded runs cmd in its own process group, registered for KillRunning
-// while it runs, and kills the whole group once timeout has passed; zero or
-// less means no deadline. A command that Writes is on the reaper's list too,
+// RunBounded runs cmd in its own process group, registered for Interrupt
+// while it runs, and stops the whole group once timeout has passed, SIGTERM
+// and then SIGKILL after TermGrace; zero or less means no deadline, and after BoundCleanup CleanupTimeout is the most
+// any command gets. A command that Writes is on the reaper's list too,
 // so SIGKILL to wt does not leave it running. cmd must not have been started.
 //
 // timedOut reports that the deadline fired before Wait returned. It wins over
@@ -176,6 +212,7 @@ func untrack(pid int) (park bool) {
 func RunBounded(timeout time.Duration, cmd *exec.Cmd) (timedOut bool, code int, err error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = WaitDelay
+	timeout = bounded(timeout)
 	deadline := time.Now().Add(timeout)
 	pid, park, err := start(cmd)
 	if err != nil {
@@ -190,22 +227,46 @@ func RunBounded(timeout time.Duration, cmd *exec.Cmd) (timedOut bool, code int, 
 
 	var mu sync.Mutex
 	waited, fired := false, false
+	stopped := make(chan struct{})
 	if timeout > 0 {
-		timer := time.AfterFunc(time.Until(deadline), func() {
+		// Signalled only while Wait has not returned: the id is the
+		// command's until then.
+		signal := func(pgid int, sig syscall.Signal) bool {
 			mu.Lock()
 			defer mu.Unlock()
-			if !waited {
-				fired = true
-				_ = syscall.Kill(-pid, syscall.SIGKILL)
+			if waited {
+				return false
 			}
+			if sig != 0 {
+				fired = true
+				_ = syscall.Kill(-pgid, sig)
+			}
+			return true
+		}
+		timer := time.AfterFunc(time.Until(deadline), func() {
+			defer close(stopped)
+			stopGroups([]int{pid}, TermGrace, signal)
 		})
 		defer timer.Stop()
 	}
-	if told {
-		// Off the reaper's list while the exited process still holds its
-		// pid, so the reaper never signals an id reused since.
+	if told || timeout > 0 {
+		// Exited and not yet reaped, the command still holds its pid, and
+		// with it its group's id.
 		waitExited(pid)
+	}
+	if told {
+		// Off the reaper's list now, so the reaper never signals an id
+		// reused since.
 		tellReaper('-', pid)
+	}
+	mu.Lock()
+	stopping := fired
+	mu.Unlock()
+	if stopping {
+		// The deadline's SIGTERM went out. Reaping waits for the SIGKILL
+		// after the grace, so that reaches what the command forked and
+		// left running, under an id that is still the group's.
+		<-stopped
 	}
 	err = cmd.Wait()
 	mu.Lock()
@@ -366,7 +427,7 @@ func (e *Error) Error() string {
 func (e *Error) Unwrap() error { return e.Err }
 
 // Exec runs git under a deadline, in its own process group so the deadline
-// and KillRunning take down whatever git forked, and returns its stdout
+// and Interrupt take down whatever git forked, and returns its stdout
 // untrimmed. A failure is an *Error, returned with the stdout git wrote before
 // failing; a timeout returns no stdout.
 //
@@ -377,6 +438,7 @@ func Exec(o Opts, args ...string) ([]byte, error) {
 	if timeout <= 0 {
 		timeout = GitTimeout
 	}
+	timeout = bounded(timeout)
 	cmd := exec.Command("git", parsed(args)...)
 	cmd.Dir = o.Dir
 	cmd.Env = EnvironIn(o.Dir, append([]string{"GIT_TERMINAL_PROMPT=0", "NO_COLOR=1"}, o.Env...)...)

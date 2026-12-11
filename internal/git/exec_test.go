@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -132,6 +133,47 @@ func TestRunBoundedKillsTheGroupAtTheDeadline(t *testing.T) {
 	}
 }
 
+// A command cut off at its deadline gets the SIGTERM and the grace a
+// signalled one gets, before anything harder: a git removes its lock files
+// on the way out.
+func TestRunBoundedLetsACommandCleanUpAtTheDeadline(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "cleaned-up")
+	cmd := exec.Command("sh", "-c", "trap 'touch \"$0\"; exit 0' TERM; sleep 30 & wait $!", marker)
+	if timedOut, _, _ := RunBounded(2*time.Second, cmd); !timedOut {
+		t.Fatal("the deadline did not fire")
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("the command was not given the chance to clean up: %v", err)
+	}
+}
+
+// What a command forked and left ignoring SIGTERM is killed once the grace
+// has passed, though the command itself went at once: the deadline leaves
+// nothing of the group running.
+func TestRunBoundedKillsWhatOutlivesTheDeadlinesSIGTERM(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	cmd := exec.Command("sh", "-c",
+		`sh -c 'trap "" TERM; echo $$ > "$0"; while :; do sleep 1; done' "$0" >/dev/null 2>&1 & `+
+			`while [ ! -s "$0" ]; do sleep 0.05; done; sleep 30`, pidFile)
+	if timedOut, _, _ := RunBounded(2*time.Second, cmd); !timedOut {
+		t.Fatal("the deadline did not fire")
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatalf("child pid %q: %v", raw, err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+	for deadline := time.Now().Add(2 * time.Second); syscall.Kill(child, 0) == nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("pid %d, which ignores SIGTERM, outlived the deadline", child)
+		}
+	}
+}
+
 func TestKillRunningTakesDownABoundedCommand(t *testing.T) {
 	killRunningTakesDown(t, 1)
 }
@@ -152,8 +194,8 @@ func killRunningTakesDown(t *testing.T, n int) {
 		}()
 	}
 	waitRegistered(t, n)
-	if killed := KillRunning(); killed < n {
-		t.Fatalf("KillRunning signalled %d groups, want %d", killed, n)
+	if killed := killRunning(false); killed < n {
+		t.Fatalf("killRunning signalled %d groups, want %d", killed, n)
 	}
 	for range n {
 		select {
@@ -231,7 +273,7 @@ func interruptDuringStart(t *testing.T, held *exec.Cmd) int {
 				t.Error("Interrupt is still running")
 			}
 		}
-		KillRunning()
+		killRunning(false)
 		if hooked {
 			beforeTrack = nil
 		}
@@ -264,8 +306,8 @@ func interruptDuringStart(t *testing.T, held *exec.Cmd) int {
 		close(done)
 	}(interrupt)
 	gittest.WaitParked(t, before, 1)
-	if left := stillRunning([]int{running.Process.Pid}); len(left) != 0 {
-		t.Fatalf("the running command is still registered: %v", left)
+	if signalRegistered(running.Process.Pid, 0) {
+		t.Fatal("the running command is still registered")
 	}
 	releaseStart()
 	select {
@@ -298,7 +340,7 @@ func TestKillRunningLetsACommandCleanUpOnSIGTERM(t *testing.T) {
 			t.Fatal("the shell never installed its trap")
 		}
 	}
-	KillRunning()
+	killRunning(false)
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
@@ -320,7 +362,7 @@ func TestKillRunningKillsWhatIgnoresSIGTERMAfterTheGrace(t *testing.T) {
 	}()
 	waitRegistered(t, 1)
 	start := time.Now()
-	KillRunning()
+	killRunning(false)
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
@@ -347,8 +389,8 @@ func TestInterruptParksTheCallerOfAKilledCommand(t *testing.T) {
 	if n := Interrupt(); n != 1 {
 		t.Fatalf("Interrupt signalled %d groups, want 1", n)
 	}
-	if left := stillRunning([]int{cmd.Process.Pid}); len(left) != 0 {
-		t.Fatalf("the group is still registered after the grace: %v", left)
+	if signalRegistered(cmd.Process.Pid, 0) {
+		t.Fatal("the group is still registered after the grace")
 	}
 	gittest.WaitParked(t, before, 1)
 	select {
@@ -369,5 +411,25 @@ func TestUnsignedConfigAppendsToTheConfigStack(t *testing.T) {
 	}
 	if got := unsignedConfig(func(string) string { return "" }); !slices.Equal(got, []string{"GIT_CONFIG_KEY_0=commit.gpgsign", "GIT_CONFIG_VALUE_0=false", "GIT_CONFIG_COUNT=1"}) {
 		t.Fatalf("empty stack %q", got)
+	}
+}
+
+// A command started once a signal handler has bounded its cleanup runs under
+// CleanupTimeout, whatever deadline its caller named.
+func TestBoundCleanupCutsOffACommandStartedAfterIt(t *testing.T) {
+	was := CleanupTimeout
+	CleanupTimeout = 100 * time.Millisecond
+	BoundCleanup()
+	t.Cleanup(func() {
+		CleanupTimeout = was
+		cleanupBound.Store(false)
+	})
+	if timedOut, _, _ := RunBounded(0, exec.Command("sleep", "30")); !timedOut {
+		t.Error("a command with no deadline of its own ran to its end")
+	}
+	_, err := Exec(Opts{Dir: t.TempDir()}, "-c", "alias.wait=!sleep 30", "wait")
+	var gerr *Error
+	if !errors.As(err, &gerr) || !gerr.TimedOut || gerr.Timeout != CleanupTimeout {
+		t.Errorf("a git under GitTimeout: %v, want it cut off after %s", err, CleanupTimeout)
 	}
 }

@@ -267,7 +267,10 @@ the state and whether this repository's `<repo>_wt/` is excluded.
 
 A file wt cannot parse turns every integration off for that run, and a file
 with one bad key keeps its good keys; either way the command runs and says so in
-one line. [Not applicable, and broken](worktree-conventions.md#not-applicable-and-broken)
+one line. The sweeps are the exception: `wt sweep` and `wt refs sweep` delete
+nothing while the file, or a `ref_*` key they read from it, cannot be read,
+since the defaults would stand in for a keep list you wrote; `--dry-run` still
+plans and says so. [Not applicable, and broken](worktree-conventions.md#not-applicable-and-broken)
 has the detail.
 
 ### Roots and profiles

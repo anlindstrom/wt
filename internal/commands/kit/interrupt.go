@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/runlog"
@@ -100,6 +101,7 @@ func handleSignals(ch <-chan os.Signal, done <-chan struct{}, finished chan<- st
 		}
 		f := watchStack[len(watchStack)-1]
 		watchMu.Unlock()
+		go exitOnNext(ch)
 		var said bytes.Buffer
 		inFlight := interrupt(io.MultiWriter(f.w, &said), f.on)
 		// A --json run owes its one object even now: the participants
@@ -123,6 +125,39 @@ func handleSignals(ch <-chan os.Signal, done <-chan struct{}, finished chan<- st
 	}
 }
 
+// endGrace is how long a second signal waits for the --json object and the
+// run log's end file.
+const endGrace = time.Second
+
+// exitOnNext ends the process at the next signal, 128+signal, while the
+// first one's cleanup is still going: a cleanup stuck on a git, or behind a
+// writer nobody reads, must not need SIGKILL. A --json run is still owed its
+// one object, and the log its end file: each is tried for endGrace and no
+// longer, since what it needs may be what the cleanup is stuck behind. The
+// object goes out without the work in flight or the way back, which the
+// stuck cleanup never got to say; a journal writes once, so the first
+// signal's handler adds no second one.
+func exitOnNext(ch <-chan os.Signal) {
+	code := 128 + int((<-ch).(syscall.Signal))
+	var last sync.WaitGroup
+	last.Go(func() {
+		if j := CurrentInterruptJournal(); j != nil {
+			j.Interrupted("", "")
+		}
+	})
+	last.Go(func() { runlog.EndActiveForExit(code) })
+	ended := make(chan struct{})
+	go func() {
+		last.Wait()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(endGrace):
+	}
+	os.Exit(code)
+}
+
 // interrupt cleans up what a signal caught mid-flight: it kills every process
 // group still running (a git, a script, a deferred step, claude agents), then
 // leaves the rest to on. Everything is best effort; the process exits
@@ -133,6 +168,7 @@ func interrupt(w io.Writer, on Interrupt) (inFlight string) {
 	// to remove. The goroutines that ran them park rather than act on the
 	// failure while this handler is still cleaning up.
 	git.Interrupt()
+	git.BoundCleanup()
 	if on == nil {
 		fmt.Fprintln(w, "\ninterrupted")
 		return ""

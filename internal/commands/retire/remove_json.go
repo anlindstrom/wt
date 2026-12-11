@@ -221,7 +221,7 @@ func hashRemove(t *jsonout.Token, ctx *kit.Context, p Plan) *jsonout.Token {
 	}
 	t.Str("Path", p.Path).Str("AdminDir", p.AdminDir).Str("Head", p.Head).Str("Branch", p.Branch).Str("Tip", p.Tip).
 		Str("Outcome", outcomeNames[p.Outcome]).Str("KeepAs", p.KeepAs)
-	t.Int("Stale", int64(len(p.Stale)))
+	t.Int("Stale", int64(len(p.Stale))).Str("StaleError", p.StaleError)
 	for _, r := range p.Stale {
 		t.Str("Stale.Ref", r.Ref).Str("Stale.Tip", r.Tip).Str("Stale.Via", r.Via).Str("Stale.Refspec", r.Refspec).
 			Bool("Stale.Forces", r.Forces).Bool("Stale.Dropped", r.Dropped)
@@ -240,7 +240,8 @@ func hashRemove(t *jsonout.Token, ctx *kit.Context, p Plan) *jsonout.Token {
 	}
 	slices.Sort(ids)
 	t.List("Sessions", ids...).Str("SessionsError", p.SessionsError).
-		Bool("Locked", p.Locked).Bool("LockHeld", p.LockHeld).Int("LockPid", int64(p.LockPid)).Str("LockReason", p.LockReason)
+		Bool("Locked", p.Locked).Bool("LockHeld", p.LockHeld).Int("LockPid", int64(p.LockPid)).Str("LockReason", p.LockReason).
+		Str("SyncRun", p.SyncRun)
 	for _, l := range p.Unreachable {
 		t.Str("Unreachable.Kind", l.Kind).Str("Unreachable.OID", l.OID).Int("Unreachable.Count", int64(l.Count)).
 			Str("Unreachable.Path", l.Path)
@@ -312,7 +313,7 @@ func removePlanOutput(ctx *kit.Context, p Plan, token string) RemovePlanOutput {
 	}
 	if bases, err := ctx.Repo.TrunkBases(ctx.Config.MainBranch); err == nil {
 		for _, b := range bases {
-			o.Bases = append(o.Bases, SweepBase(b))
+			o.Bases = append(o.Bases, SweepBase{Name: b.Name, Tip: b.Tip})
 		}
 	}
 	o.Dirty, o.StatusError = p.Dirty, jsonout.Strp(p.StatusError)

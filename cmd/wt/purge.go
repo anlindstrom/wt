@@ -33,7 +33,7 @@ func newPurgeCmd() *cobra.Command {
 			"wt restore already put back left only recovery.json and perhaps a\n" +
 			"pin: the plan says so, and those go. When the repository's git dir is\n" +
 			"gone, the purge goes ahead on the record alone and says so: deleted,\n" +
-			"the pins went with it; moved, wt sweep there drops them later.\n\n" +
+			"the pins went with it; moved, they stay there.\n\n" +
 			"Inside the checkout it deletes the way rm -rf does: into a volume\n" +
 			"mounted there, and not past a file flagged immutable. The record is\n" +
 			"trusted as wt wrote it; whoever can forge it can delete the folder.\n\n" +
