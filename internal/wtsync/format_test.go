@@ -67,25 +67,18 @@ func readRecord(dir, gitDir, kind string) (Format, error) {
 	}
 }
 
-func TestEveryRecordIsWrittenWithItsFormat(t *testing.T) {
+func TestTheOwedAndPushRecordsAreWrittenWithTheirFormat(t *testing.T) {
 	t.Parallel()
 	dir := gittest.NewRepo(t, t.TempDir(), "r")
-	gitDir := t.TempDir()
-	if err := WriteState(gitDir, State{Branch: "tmp/line"}); err != nil {
-		t.Fatal(err)
-	}
 	if err := WriteOwed(dir, &Owed{Branch: "tmp/line", Steps: []OwedStep{{Step: "./gen.sh"}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := WriteStackRecord(dir, &StackRecord{Epoch: 1700000000, Branch: "tmp/line"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := AddPushRun(dir, &PushRecord{Branch: "tmp/line", Epoch: 1700000000}); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]Format{"state": stateFormat, "owed": owedFormat, "stack": stackFormat, "push": pushFormat}
-	for kind, path := range recordFiles(t, dir, gitDir) {
-		b, err := os.ReadFile(path)
+	files := recordFiles(t, dir, "")
+	for kind, want := range map[string]Format{"owed": owedFormat, "push": pushFormat} {
+		b, err := os.ReadFile(files[kind])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -95,8 +88,8 @@ func TestEveryRecordIsWrittenWithItsFormat(t *testing.T) {
 		if err := json.Unmarshal(b, &on); err != nil {
 			t.Fatal(err)
 		}
-		if on.Format == nil || *on.Format != want[kind] {
-			t.Errorf("%s was written with no format %d:\n%s", kind, want[kind], b)
+		if on.Format == nil || *on.Format != want {
+			t.Errorf("%s was written with no format %d:\n%s", kind, want, b)
 		}
 	}
 }

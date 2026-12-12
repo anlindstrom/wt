@@ -342,7 +342,7 @@ func TestStateRoundTripsAndIsTheMarker(t *testing.T) {
 		t.Fatalf("HasPlan on an empty dir = %v, %v", has, err)
 	}
 	want := State{
-		Format: stateFormat, Branch: "feat_wt/w", Work: "w", Trunk: "abc", TrunkRef: "origin/main", Onto: "abc",
+		Format: StateFormat, Branch: "feat_wt/w", Work: "w", Trunk: "abc", TrunkRef: "origin/main", Onto: "abc",
 		Upstream: "origin/feat_wt/parent",
 		Epoch:    42, Safety: "refs/wt-sync/feat_wt/w/42", OldTip: "def", Stop: 2, Total: 12,
 		Resolved: map[string]string{"v.txt": "cafe"}, Strategy: map[string]string{"v.txt": "owned-line"},

@@ -1579,7 +1579,8 @@ func (r *RunPlan) rebaseFailed(b string, p *participant, res wtsync.Result, rerr
 // them, leaving its lock behind, and settles it.
 func (r *RunPlan) handOver(b string, p *participant, req wtsync.Request, res wtsync.Result) {
 	out := syncrun.HandOver(r.ctx, r.w, r.opts.Journal, syncrun.HandoverInput{
-		Work: p.work, Branch: b, Path: p.wt.Path, TrunkRef: r.onto, TrunkSHA: r.trunkSHA, OntoRef: r.ontoRef(),
+		Format: wtsync.StateFormat,
+		Work:   p.work, Branch: b, Path: p.wt.Path, TrunkRef: r.onto, TrunkSHA: r.trunkSHA, OntoRef: r.ontoRef(),
 		Onto: req.Onto, Upstream: req.Upstream, Epoch: r.epoch, Cfg: r.cfg, Res: res, Lock: p.lock,
 		Found: p.found, Tracker: r.tracker, FollowUps: r.followUpLines(b, p, res), NoPush: r.opts.Push == syncrun.PushNever,
 		Stack: r.opts.Stack != nil, Again: r.again(p.work),

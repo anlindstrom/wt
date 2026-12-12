@@ -794,7 +794,8 @@ func (r *resume) fixupContext(rec *wtsync.StackRecord) ([]wtsync.ContextGap, []s
 func (r *resume) handOverAgain(res wtsync.Result) error {
 	st, name := r.st, r.name
 	out := syncrun.HandOver(r.ctx, r.w, r.j, syncrun.HandoverInput{
-		Work: name, Branch: st.Branch, Path: r.target.Path, TrunkRef: st.TrunkRef, TrunkSHA: st.Trunk, OntoRef: st.OntoRef,
+		Format: st.Format,
+		Work:   name, Branch: st.Branch, Path: r.target.Path, TrunkRef: st.TrunkRef, TrunkSHA: st.Trunk, OntoRef: st.OntoRef,
 		Onto: st.Onto, Upstream: st.Upstream, Epoch: st.Epoch, Cfg: r.cfg, Res: res, Lock: r.lock,
 		Found: st.Found, Earlier: st.Stopped, EarlierResolved: r.resolutions(), EarlierFixed: r.fixes(), Tracker: r.tracker, FollowUps: st.FollowUps, ByHand: st.ByHand || !r.confirmed,
 		NoPush: st.NoPush, Stack: r.stacked, Again: st.Again, Resumed: true,

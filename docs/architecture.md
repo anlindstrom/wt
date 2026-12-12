@@ -560,8 +560,10 @@ In the repository's common git dir (the main checkout's `.git`):
 | `wt-pr-cache.json` | `kit` | `wt list`, `wt sweep` |
 
 The handover's `wt-sync-state.json`, the stack record, the push record, the
-owed record and a rebase's `wt-sync-layer-end` each carry `format`, set by their
-writer (`internal/wtsync/format.go`).
+owed record and a rebase's `wt-sync-layer-end` each carry `format`
+(`internal/wtsync/format.go`). The handover and the stack record keep the one
+they were created with, whichever build rewrites them; the writers of the others
+set it.
 A read refuses a format above the one its build writes (`NewerError`), so an
 older build never reads a newer record in part or writes it back in its own
 shape; a record with no `format` is one written before formats were kept.

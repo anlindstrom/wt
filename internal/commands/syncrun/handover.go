@@ -23,13 +23,16 @@ type HandoverInput struct {
 	// FollowUps is the commands that move the worktrees stacked on this one
 	// once its rebase onto OntoRef finishes, for resume to print.
 	FollowUps []string
-	TrunkSHA  string
-	Onto      string
-	Upstream  string
-	Epoch     int64
-	Cfg       *wtsync.Config
-	Res       wtsync.Result
-	Lock      *wtsync.Lock
+	// Format is the handover's: the current one from a run, the one it read
+	// from a resume.
+	Format   wtsync.Format
+	TrunkSHA string
+	Onto     string
+	Upstream string
+	Epoch    int64
+	Cfg      *wtsync.Config
+	Res      wtsync.Result
+	Lock     *wtsync.Lock
 	// Found is the tip the run found the branch at, when it fast-forwarded
 	// the branch before the rebase: what the safety ref pins. Empty
 	// otherwise.
@@ -159,6 +162,7 @@ func writeHandover(ctx *kit.Context, w io.Writer, in HandoverInput) error {
 		return err
 	}
 	st := wtsync.State{
+		Format: in.Format,
 		Branch: in.Branch, Work: in.Work, Trunk: in.TrunkSHA, TrunkRef: in.TrunkRef,
 		Onto: in.Onto, OntoRef: in.OntoRef, FollowUps: in.FollowUps, Upstream: in.Upstream, Epoch: in.Epoch,
 		Safety: in.Res.Safety.Ref, OldTip: in.Res.OldTip, Head: head,
