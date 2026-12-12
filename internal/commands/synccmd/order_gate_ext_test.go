@@ -367,6 +367,54 @@ func TestOrderRefusalsOfAMarkedLineLeaveLocalTrunk(t *testing.T) {
 	}
 }
 
+// A fold or edit moves local trunk once its line is read, refused or not, and
+// one that reorders only under the lock.
+func TestLocalTrunkMovesOnceTheLineIsReadOrUnderTheLock(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	for name, c := range map[string]struct {
+		stack             synccmd.StackOptions
+		reorder, refused  bool
+		movedBeforeRebase bool
+	}{
+		"overview token, fold":                            {stack: synccmd.StackOptions{Autosquash: true}, movedBeforeRebase: true},
+		"overview token, edit of a commit below the line": {stack: synccmd.StackOptions{Edit: "main"}, refused: true},
+		"no token, reorder":                               {stack: synccmd.StackOptions{Autosquash: true}, reorder: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			o := newOrdered(t)
+			o.bareOrigin(t)
+			behind := o.trunkBehind(t)
+			moved := func() bool { return testkit.GitOut(t, o.ctx.Repo.MainRoot, "rev-parse", "main") != behind }
+			opts := synccmdtest.NoAgents()
+			opts.NoFetch, opts.Stack = false, &c.stack
+			if c.reorder {
+				o.mark(t, o.bump, "Before", o.first)
+			} else {
+				opts.Expect = *synccmdtest.OverviewJSON(t, o.ctx).Token
+			}
+			opts.Hooks.AfterExpect = func() {
+				if moved() {
+					t.Error("local trunk moved before the line was read")
+				}
+			}
+			opts.Hooks.BeforeRebase = func() {
+				if got := moved(); got != c.movedBeforeRebase {
+					t.Errorf("local trunk moved before the locked checks: %v, want %v", got, c.movedBeforeRebase)
+				}
+			}
+			_, out, err := o.run(t, opts)
+			if (err != nil) != c.refused {
+				t.Fatalf("err %v, want refused %v\n%s", err, c.refused, out)
+			}
+			if !moved() {
+				t.Errorf("local trunk was left behind\n%s", out)
+			}
+		})
+	}
+}
+
 // A line the run cannot read as a stack, so cannot tell has a layer, leaves
 // local trunk where it was.
 func TestStackRunOfAnUnmarkedMergeLeavesLocalTrunk(t *testing.T) {
