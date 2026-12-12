@@ -13,6 +13,7 @@ import (
 	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/refpins"
+	"github.com/anlindstrom/wt/internal/repo"
 	"github.com/anlindstrom/wt/schema"
 )
 
@@ -20,8 +21,8 @@ import (
 const (
 	// RestoreCreate: the name is free; the ref is made at the pinned object.
 	RestoreCreate = "create"
-	// RestoreNone: the ref is there at the pinned object already; only the
-	// pin goes.
+	// RestoreNone: the ref is there at the pinned object already; it is not
+	// made, and the pin goes.
 	RestoreNone = "none"
 	// RestoreOccupied: the name holds another object here.
 	RestoreOccupied = "occupied"
@@ -37,6 +38,20 @@ const (
 	RestoreEndpointUnknown = "endpointUnknown"
 )
 
+// What a restore does with the config section pinned with a branch.
+const (
+	// ConfigNone: none was pinned.
+	ConfigNone = "none"
+	// ConfigRestored: all of it is back.
+	ConfigRestored = "restored"
+	// ConfigKept: config set for the branch since the sweep is kept, so not
+	// all of the pinned section goes back.
+	ConfigKept = "kept"
+)
+
+// configStays ends the line of a ConfigKept row, in the plan and in the run.
+const configStays = "; config set since the sweep stays"
+
 // RefRestored is a row of a restore that ran whose ref is back and whose pin
 // is gone.
 const RefRestored = "restored"
@@ -46,6 +61,9 @@ type restoreRow struct {
 	refpins.SweptRef
 	Action   string
 	Selected bool
+	// Config is what becomes of the config pinned with it, "" for a row
+	// that cannot go back.
+	Config string
 }
 
 // RestoreRefsPlan is what wt refs restore <runId> would put back.
@@ -138,10 +156,35 @@ func PlanRefsRestore(ctx *kit.Context, runID string) (RestoreRefsPlan, error) {
 				row.Action = RestoreOccupied
 			}
 		}
-		row.Selected = row.restorable()
+		if row.Selected = row.restorable(); row.Selected {
+			if row.Config, err = planConfig(ctx.Repo, s, row.Action == RestoreCreate || s.Restoring); err != nil {
+				return p, err
+			}
+		}
 		p.Rows = append(p.Rows, row)
 	}
 	return p, nil
+}
+
+// planConfig is what restoreBranch will do with the config pinned with s;
+// made says the restore makes the branch, or an earlier one did.
+func planConfig(rp *repo.Repo, s refpins.SweptRef, made bool) (string, error) {
+	if s.ConfigOID == "" {
+		return ConfigNone, nil
+	}
+	recorded, err := s.PinnedConfig(rp.MainRoot)
+	if err != nil {
+		return "", err
+	}
+	_, setSince, err := rp.PlanBranchConfig(s.Name, recorded, made)
+	return configOutcome(setSince), err
+}
+
+func configOutcome(setSince bool) string {
+	if setSince {
+		return ConfigKept
+	}
+	return ConfigRestored
 }
 
 func (r restoreRow) restorable() bool { return r.Action == RestoreCreate || r.Action == RestoreNone }
@@ -185,7 +228,8 @@ func (p *RestoreRefsPlan) applyOnly(only []string) error {
 
 // restoreToken names a restore plan: the repository, the run, origin as
 // resolved now when a remote ref can go back to it, and every pin with its
-// object and what would be done with it. Nil when nothing can go back.
+// object, its config and what would be done with both. Nil when nothing can
+// go back.
 func restoreToken(p RestoreRefsPlan) *string { return restoreTokenOf(p).Strp() }
 
 func restoreTokenOf(p RestoreRefsPlan) *jsonout.Token {
@@ -198,16 +242,18 @@ func restoreTokenOf(p RestoreRefsPlan) *jsonout.Token {
 	}
 	for _, r := range p.Rows {
 		t.Str("Rows.Kind", r.Kind).Str("Rows.Name", r.Name).Str("Rows.Pin", r.Pin).Str("Rows.Object", r.Object).
-			Str("Rows.Action", r.Action)
+			Str("Rows.Action", r.Action).Str("Rows.ConfigOID", r.ConfigOID).
+			Bool("Rows.Restoring", r.Restoring).Str("Rows.Config", r.Config)
 	}
 	return t
 }
 
-var errRestorePlanChanged = errors.New("the restore plan changed since it was read (a pin went, or a name " +
-	"was taken or freed); nothing was restored: read the plan again")
+var errRestorePlanChanged = errors.New("the restore plan changed since it was read (a pin went, a name was " +
+	"taken or freed, or a branch's config was set); nothing was restored: read the plan again")
 
 // RestoreRefs puts back what a ref sweep moved: each ref is made again at
-// its pinned object, only where its name is free, and the pin goes with it.
+// its pinned object, only where its name is free, with a branch's config, and
+// then the pin goes.
 func RestoreRefs(ctx *kit.Context, runID string, opts RestoreRefsOptions, w io.Writer) (err error) {
 	j := opts.Journal
 	if j != nil {
@@ -278,7 +324,7 @@ func RestoreRefs(ctx *kit.Context, runID string, opts RestoreRefsOptions, w io.W
 			continue
 		}
 		j.start(r.ID())
-		st := RestoreRef(root, plan.url(), r)
+		st := RestoreRef(ctx.Repo, plan.url(), r)
 		j.settle(r.ID(), st)
 		switch {
 		case st.Kept != "":
@@ -292,7 +338,11 @@ func RestoreRefs(ctx *kit.Context, runID string, opts RestoreRefsOptions, w io.W
 			fmt.Fprintf(w, "! %s: %s\n", r.ID(), why)
 			failed++
 		default:
-			fmt.Fprintf(w, "✓ restored %s\n", r.ID())
+			stays := ""
+			if st.config == ConfigKept {
+				stays = configStays
+			}
+			fmt.Fprintf(w, "✓ restored %s%s\n", r.ID(), stays)
 		}
 	}
 	refpins.DropEmptyRun(root, runID, w)
@@ -307,12 +357,12 @@ type RestoreState struct {
 	Kept                 string
 	err                  error
 	restored, PinDeleted bool
+	config               string
 }
 
-// RestoreRef puts one ref back. Here that is one transaction: the ref made
-// only where it is not, and the pin deleted only at its object. On origin
-// it is a push leased on the ref being absent, then the pin.
-func RestoreRef(root, url string, r restoreRow) RestoreState {
+// RestoreRef puts one ref back, and then its pin goes.
+func RestoreRef(rp *repo.Repo, url string, r restoreRow) RestoreState {
+	root := rp.MainRoot
 	now, ok, err := refpins.RefValue(root, r.Pin)
 	switch {
 	case err != nil:
@@ -320,53 +370,114 @@ func RestoreRef(root, url string, r restoreRow) RestoreState {
 	case !ok || now != r.Object:
 		return RestoreState{Kept: RestorePinGone + ": the pin moved or went after the plan was made"}
 	}
-	var opErr error
-	switch {
-	case r.Action == RestoreNone && refpins.RemoteKind(r.Kind):
-		// Only while origin is read back holding it does the pin go.
-		switch v, there, verr := refpins.RemoteValue(root, url, r.Ref(), kit.NetworkTimeout); {
-		case verr != nil:
-			return RestoreState{err: fmt.Errorf("origin could not be read, so the pin stays: %w", verr)}
-		case !there || v != r.Object:
+	if refpins.RemoteKind(r.Kind) {
+		return restoreOnOrigin(root, url, r)
+	}
+	st := restoreHere(rp, r)
+	if st.Kept != "" {
+		return st
+	}
+	after := readRestoreState(root, url, r, kit.NetworkTimeout)
+	st.restored, st.PinDeleted = after.restored, after.PinDeleted
+	return st
+}
+
+// restoreOnOrigin pushes a ref back, leased on it being absent there. The pin
+// goes only once origin is read back holding the object: a push that was
+// rejected, timed out or cannot be confirmed keeps it. A RestoreNone row, as
+// the next restore then plans, is only read back.
+func restoreOnOrigin(root, url string, r restoreRow) RestoreState {
+	if r.Action == RestoreNone {
+		holds, err := originHolds(root, url, r)
+		switch {
+		case err != nil:
+			return RestoreState{err: fmt.Errorf("origin could not be read, so the pin stays: %w", err)}
+		case !holds:
 			return RestoreState{Kept: "origin no longer holds it at the pinned object, so the pin stays"}
 		}
-		opErr = refpins.DeleteRefAt(root, r.Pin, now)
-	case r.Action == RestoreNone:
-		// The pin goes only in the same transaction that sees the ref at it.
-		opErr = refpins.UpdateRefs(root, "wt refs restore", "verify "+r.Ref()+" "+r.Object, "delete "+r.Pin+" "+r.Object)
-		if opErr != nil {
-			if v, there, _ := refpins.RefValue(root, r.Ref()); !there || v != r.Object {
-				return RestoreState{Kept: "it moved or went after the plan was made, so the pin stays"}
-			}
-		}
-	case refpins.RemoteKind(r.Kind):
-		// The pin goes only once origin is read back holding the object: a
-		// push that was rejected, timed out or cannot be confirmed keeps it,
-		// and a later restore finds the ref there and only drops the pin.
-		_, pushErr := git.RunTimeout(root, kit.NetworkTimeout, "push", "--quiet", "--no-verify",
-			"--force-with-lease="+r.Ref()+":", url, r.Pin+":"+r.Ref())
-		v, there, verr := refpins.RemoteValue(root, url, r.Ref(), kit.NetworkTimeout)
-		switch {
-		case pushErr != nil:
-			return RestoreState{restored: verr == nil && there && v == r.Object,
-				err: fmt.Errorf("the push failed, so the pin stays: %s", git.Reason(pushErr))}
-		case verr != nil:
-			return RestoreState{err: fmt.Errorf("pushed, but origin could not be read back, so the pin stays: %w", verr)}
-		case !there || v != r.Object:
-			return RestoreState{err: errors.New("pushed, but origin does not hold it, so the pin stays")}
-		}
-		opErr = refpins.DeleteRefAt(root, r.Pin, now)
-	default:
-		opErr = refpins.UpdateRefs(root, "wt refs restore", "create "+r.Ref()+" "+r.Object, "delete "+r.Pin+" "+r.Object)
-		if opErr != nil {
-			if v, there, _ := refpins.RefValue(root, r.Ref()); there && v != r.Object {
-				return RestoreState{Kept: "its name was taken after the plan was made"}
-			}
-		}
+		return dropOriginPin(root, url, r)
 	}
+	_, pushErr := git.RunTimeout(root, kit.NetworkTimeout, "push", "--quiet", "--no-verify",
+		"--force-with-lease="+r.Ref()+":", url, r.Pin+":"+r.Ref())
+	holds, err := originHolds(root, url, r)
+	switch {
+	case pushErr != nil:
+		return RestoreState{restored: holds, err: fmt.Errorf("the push failed, so the pin stays: %s", git.Reason(pushErr))}
+	case err != nil:
+		return RestoreState{err: fmt.Errorf("pushed, but origin could not be read back, so the pin stays: %w", err)}
+	case !holds:
+		return RestoreState{err: errors.New("pushed, but origin does not hold it, so the pin stays")}
+	}
+	return dropOriginPin(root, url, r)
+}
+
+// originHolds is whether origin has r's ref at the pinned object now.
+func originHolds(root, url string, r restoreRow) (bool, error) {
+	v, there, err := refpins.RemoteValue(root, url, r.Ref(), kit.NetworkTimeout)
+	return err == nil && there && v == r.Object, err
+}
+
+// dropOriginPin deletes the pin of a ref origin holds again.
+func dropOriginPin(root, url string, r restoreRow) RestoreState {
+	err := refpins.DeleteRefAt(root, r.Pin, r.Object)
 	st := readRestoreState(root, url, r, kit.NetworkTimeout)
-	st.err = opErr
+	st.err, st.config = err, ConfigNone
 	return st
+}
+
+// restoreHere makes a ref of this repository again and deletes its pin, in
+// one transaction unless the pin has config beside it.
+func restoreHere(rp *repo.Repo, r restoreRow) RestoreState {
+	if r.ConfigOID != "" {
+		return restoreBranch(rp, r)
+	}
+	claim := "create "
+	if r.Action == RestoreNone {
+		claim = "verify "
+	}
+	if err := refpins.DeletePin(rp.MainRoot, r.SweptRef, claim+r.Ref()+" "+r.Object); err != nil {
+		return unclaimed(rp.MainRoot, r, err)
+	}
+	return RestoreState{config: ConfigNone}
+}
+
+// restoreBranch makes a branch again, puts its config back, and only then
+// deletes its pin, so a restore that stopped or failed on the way is finished
+// by the next one.
+func restoreBranch(rp *repo.Repo, r restoreRow) RestoreState {
+	root, atObject := rp.MainRoot, "verify "+r.Ref()+" "+r.Object
+	recorded, err := r.PinnedConfig(root)
+	if err != nil {
+		return RestoreState{err: err}
+	}
+	if r.Action == RestoreCreate {
+		if err := r.RemakeBranch(root); err != nil {
+			return unclaimed(root, r, err)
+		}
+		r.Restoring = true
+	} else if err := refpins.UpdateRefs(root, "wt refs restore", atObject); err != nil {
+		return unclaimed(root, r, err)
+	}
+	setSince, err := rp.RestoreBranchConfig(r.Name, recorded, r.Restoring, nil)
+	if err != nil {
+		return RestoreState{err: err}
+	}
+	if err := refpins.DeletePin(root, r.SweptRef, atObject); err != nil {
+		return unclaimed(root, r, err)
+	}
+	return RestoreState{config: configOutcome(setSince)}
+}
+
+// unclaimed is a ref a transaction did not find as the plan had it: kept
+// when somebody changed it since, else failed with err.
+func unclaimed(root string, r restoreRow, err error) RestoreState {
+	switch v, there, _ := refpins.RefValue(root, r.Ref()); {
+	case r.Action == RestoreCreate && there && v != r.Object:
+		return RestoreState{Kept: "its name was taken after the plan was made"}
+	case r.Action == RestoreNone && (!there || v != r.Object):
+		return RestoreState{Kept: "it moved or went after the plan was made, so the pin stays"}
+	}
+	return RestoreState{err: err}
 }
 
 // url is origin's URL for the remote rows; "" when the run has none.
@@ -404,6 +515,8 @@ func (p RestoreRefsPlan) Render(w io.Writer) {
 			RestoreEndpointUnknown: "kept: the run does not say which origin it came from"}[r.Action]
 		if !r.Selected && r.restorable() {
 			what = "not selected"
+		} else {
+			what += map[string]string{ConfigRestored: "; its config goes back", ConfigKept: configStays}[r.Config]
 		}
 		rows = append(rows, []string{"  " + r.ID(), git.ShortID(r.Object, 12), what})
 	}
@@ -619,7 +732,7 @@ func closeRestoreRefs(r *RestoreRefsResult, signalled bool, recovery string) any
 	}
 	finished, changed := true, false
 	for _, it := range r.Items {
-		if it.PinDeleted || it.Result == RefRestored {
+		if it.Restored || it.PinDeleted {
 			changed = true
 		}
 		if it.Selected && it.Result != RefRestored {

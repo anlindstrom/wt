@@ -51,7 +51,7 @@
         },
         "restoreCommand": {
           "oneOf": [{ "type": "null" }, { "type": "array", "items": { "type": "string" }, "minItems": 1 }],
-          "description": "When the branch was deleted: the argv that puts it back, not its upstream setting: [\"wt\", \"refs\", \"restore\", runId, \"--only\", \"refs/heads/<branch>\", \"--yes\"] for a pinned branch, [\"wt\", \"restore\", dir] for the branch of a worktree moved to a folder. Run it in repo. Null when the branch is there, or gone with no pin. Before 1.4.0 it was [\"git\", \"-C\", repo, \"branch\", branch, tip]; that form is gone."
+          "description": "When the branch was deleted: the argv that puts it back: [\"wt\", \"refs\", \"restore\", runId, \"--only\", \"refs/heads/<branch>\", \"--yes\"] for a pinned branch, [\"wt\", \"restore\", dir] for the branch of a worktree moved to a folder. Run it in repo. Null when the branch is there, or gone with no pin. Before 1.4.0 it was [\"git\", \"-C\", repo, \"branch\", branch, tip]; that form is gone."
         },
         "quarantine": {
           "oneOf": [

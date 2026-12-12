@@ -56,7 +56,7 @@
         "string",
         "null"
       ],
-      "description": "Why the run stopped before deleting anything."
+      "description": "Why the run stopped before deleting anything, or why pinned config whose pin is gone, which has no row, could not be deleted."
     },
     "recovery": {
       "type": [

@@ -70,9 +70,9 @@ func newRefsSweepCmd() *cobra.Command {
 			"id wt would mint; one that has refs already refuses.\n\n" +
 			"It fetches origin first; --no-fetch uses origin as last fetched. Each\n" +
 			"ref is read again right before it moves, and one that moved is kept.\n" +
-			"A branch's config goes with it, as with git branch -D. In a terminal\n" +
-			"it asks once; --yes skips the question; without a terminal it prints\n" +
-			"the plan and changes nothing.\n\n" +
+			"A branch's config is pinned with it. In a terminal it asks once; --yes\n" +
+			"skips the question; without a terminal it prints the plan and changes\n" +
+			"nothing.\n\n" +
 			"--only <id> replaces the selection with the rows named, one id per\n" +
 			"flag, as the plan names them: refs/heads/<name>, refs/tags/<name>, or\n" +
 			"origin:refs/heads/<name> for origin's. A kept or unknown id refuses\n" +
@@ -172,14 +172,15 @@ func newRefsRestoreCmd() *cobra.Command {
 		Use:   "restore <runId>",
 		Short: "Put back what one run of wt refs sweep moved",
 		Long: "Put back the refs one run of wt refs sweep moved: each is made again at\n" +
-			"the object its pin holds, and the pin goes in the same step. A name\n" +
-			"that holds something else now is left alone and the plan says so; one\n" +
-			"already back at that object only loses its pin. origin's refs are\n" +
-			"pushed back, leased on the name being free there, and the pin goes only\n" +
-			"once origin is read back holding it; a remote ref goes back only while\n" +
-			"origin resolves to the URL the run recorded. A branch comes back\n" +
-			"without its upstream setting. Once every pin of a run is restored,\n" +
-			"nothing of it is left under refs/wt-swept/.\n\n" +
+			"the object its pin holds, a branch with the config it had (upstream,\n" +
+			"push destination), and then the pin goes. Config set for the branch\n" +
+			"since the sweep stays. A name that holds something else now is left\n" +
+			"alone and the plan says so; one already back at that object loses its\n" +
+			"pin. origin's refs are pushed back, leased on the name being free\n" +
+			"there, and the pin goes only once origin is read back holding it; a\n" +
+			"remote ref goes back only while origin resolves to the URL the run\n" +
+			"recorded. Once every pin of a run is restored, nothing of it is left\n" +
+			"under refs/wt-swept/.\n\n" +
 			"--only <id> restores just the rows named, one id per flag; an id the\n" +
 			"run does not have, or one whose name is taken, refuses the lot. In a\n" +
 			"terminal it asks once; --yes skips the question.\n\n" +

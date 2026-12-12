@@ -494,7 +494,8 @@ wt's job is to move branches without losing anything. Every change keeps these:
   tip under `refs/wt-sync/<branch>/<epoch>` (`WriteSafety`, which refuses to
   overwrite). Where it ended is `refs/wt-sync-result/`, a fast-forward from the
   branch's own remote `refs/wt-sync-ff/`. `wt remove` and `wt sweep` pin a
-  branch they delete under `refs/wt-swept/<run>/`; quarantine pins under
+  branch they delete under `refs/wt-swept/<run>/`, its config section beside
+  the pin (`refpins.ConfigRef`); quarantine pins under
   `refs/wt-quarantine/`. A branch wt deletes or rewrites is pinned first. A run
   drops a safety ref by itself only for a move that did not stand: a rebase
   put back, or a layer move that was refused or failed and was rolled back to

@@ -146,7 +146,8 @@ func TestRefsRestorePutsBack(t *testing.T) {
 		t.Error("the annotated tag must come back as the tag object")
 	}
 	pins := testkit.GitOut(t, main, "for-each-ref", "--format=%(refname)", refpins.SweptPrefix+run+"/")
-	if pins != refpins.SweptPrefix+run+"/heads/safe/contained\n"+refpins.SweptPrefix+run+"/meta" {
+	if pins != refpins.ConfigRef(run, "safe/contained")+"\n"+refpins.PinOf(run, refpins.RefBranch, "safe/contained")+"\n"+
+		refpins.MetaRef(run) {
 		t.Errorf("pins left: %q", pins)
 	}
 	if _, err := refstest.RestorePlanJSON(t, ctx, run, []string{"refs/heads/safe/contained"}); err == nil {
@@ -330,7 +331,7 @@ func TestRefsRestoreNoneKeepsThePinOfARefThatWent(t *testing.T) {
 		t.Fatalf("%v %+v", err, plan.Rows)
 	}
 	testkit.GitIn(t, main, "branch", "-D", "safe/old")
-	st := refs.RestoreRef(main, "", plan.Rows[0])
+	st := refs.RestoreRef(ctx.Repo, "", plan.Rows[0])
 	if st.Kept == "" || st.PinDeleted {
 		t.Errorf("state = %+v", st)
 	}

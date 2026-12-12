@@ -15,7 +15,6 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/retire"
 	"github.com/anlindstrom/wt/internal/commands/retire/retiretest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
-	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/github"
 	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/refpins"
@@ -66,13 +65,10 @@ func recordedVersion(t *testing.T, ctx *kit.Context, run string) {
 
 // Every branch a sweep deletes, with its worktree or without, is moved into
 // one run: wt refs swept lists it, and wt refs restore puts each branch back
-// at its tip.
+// at its tip, with its upstream and its recorded push destination.
 func TestSweepPinsWhatItDeletesAndRefsRestoresIt(t *testing.T) {
 	t.Parallel()
-	ctx, main, _ := testkit.SweepRepo(t)
-	testkit.BranchWithWork(t, main, "done-work", 1)
-	testkit.LandOnMain(t, main, "done-work")
-	testkit.GitIn(t, main, "config", "branch.done-work.description", "gone with the branch")
+	ctx, main := configuredBranch(t)
 	doneTip := testkit.GitOut(t, main, "rev-parse", "done-work")
 	path := provisiontest.MergedWorktree(t, ctx, "fix/login")
 	wtTip := testkit.GitOut(t, main, "rev-parse", "fix_wt/login")
@@ -93,7 +89,7 @@ func TestSweepPinsWhatItDeletesAndRefsRestoresIt(t *testing.T) {
 	if testkit.Exists(path) || ctx.Repo.BranchExists("done-work") || ctx.Repo.BranchExists("fix_wt/login") {
 		t.Fatal("the worktree and both branches must be gone")
 	}
-	if got, _ := git.Run(main, "config", "branch.done-work.description"); got != "" {
+	if got := section(t, main); got != "" {
 		t.Errorf("the branch's config goes with it, as git branch -D does: %q", got)
 	}
 
@@ -111,6 +107,9 @@ func TestSweepPinsWhatItDeletesAndRefsRestoresIt(t *testing.T) {
 	if testkit.GitOut(t, main, "rev-parse", "refs/heads/done-work") != doneTip ||
 		testkit.GitOut(t, main, "rev-parse", "refs/heads/fix_wt/login") != wtTip {
 		t.Error("restore must put each branch back at its tip")
+	}
+	if got := section(t, main); got != doneWorkSection {
+		t.Errorf("config:\n%s\nwant:\n%s", got, doneWorkSection)
 	}
 	if left := testkit.GitOut(t, main, "for-each-ref", refpins.SweptPrefix); left != "" {
 		t.Errorf("a run restored whole leaves nothing: %s", left)

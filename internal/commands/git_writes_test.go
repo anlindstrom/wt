@@ -46,7 +46,7 @@ var gitWriteAllowlist = []struct {
 	{"synccmd/onto.go", "fetchOnto", "fetch", 1, "forced fetch into one ref remoteSource found under refs/remotes/, by the remote's own refspec: a remote-tracking ref, which a fetch overwrites anyway"},
 	{"refs/refs_sweep.go", "sweepRemoteRef", "fetch", 1, "fetch of one of origin's refs into its pin under the run's own refs/wt-swept/<run>/, a name minted for this run; no local branch and no checkout"},
 	{"refs/refs_sweep.go", "sweepRemoteRef", "push", 1, "delete of origin's ref with --force-with-lease on the planned object, only after the pin was read back holding that object: origin's ref only"},
-	{"refs/refs_restore.go", "RestoreRef", "push", 1, "push of a pin to origin's ref with --force-with-lease expecting no ref there: it creates origin's ref or is refused; no local ref moves"},
+	{"refs/refs_restore.go", "restoreOnOrigin", "push", 1, "push of a pin to origin's ref with --force-with-lease expecting no ref there: it creates origin's ref or is refused; no local ref moves"},
 	{"retire/remove_stale_push.go", "dropPush", "config", 1, "config --local --unset-all of the push settings of the kept copy wt remove renamed a moment before: no ref and no checkout, and the plan showed the settings it drops"},
 	{"provision/setup.go", "initSubmodules", "submodule", 1, "submodule update --init in the worktree wt new created a moment before, so it holds nothing to lose"},
 }

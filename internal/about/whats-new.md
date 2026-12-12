@@ -19,6 +19,13 @@ reports is what is on disk. Only a purge's file deletion and a cache clone alrea
 wt exits. A clean-up that is stuck ends by itself after a minute, and a second Ctrl-C ends
 `wt sync fixup --by-owner` as it ends the rest.
 
+## 2026-12-12 10:05 — wt refs restore brings a branch's upstream and push destination back
+
+A branch `wt sweep`, `wt remove` or `wt refs sweep` deletes now has its config pinned with it, and
+`wt refs restore` puts it back: the upstream, the destination `wt sync push-to` recorded and the rest.
+Config set for that branch since the sweep stays as it is, and the plan says so. Branches pinned before this
+come back as they did, without their config.
+
 ## 2026-12-12 10:01 — wt sync --onto stops when git cannot check the target
 
 `--onto` refuses a branch that is a layer of the stack being rebased. When git failed on that question, wt

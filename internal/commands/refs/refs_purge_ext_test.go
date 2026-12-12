@@ -3,6 +3,7 @@ package refs_test
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/refs"
 	"github.com/anlindstrom/wt/internal/commands/refs/refstest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
+	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/refpins"
 )
 
@@ -156,5 +158,43 @@ func TestRefsPurgeReadsThePinsBackInItsRepository(t *testing.T) {
 	var human bytes.Buffer
 	if err := refs.Purge(ctx, refs.PurgeOptions{RunIDs: []string{run}, Yes: true}, &human); err != nil {
 		t.Fatalf("Purge: %v\n%s", err, human.String())
+	}
+}
+
+// Config whose pin went without it, as an older wt's restore leaves it, goes
+// with the run.
+func TestRefsPurgeDeletesConfigWithNoPin(t *testing.T) {
+	t.Parallel()
+	ctx, main := testkit.BackupsRepo(t)
+	run := *refstest.SweepAll(t, ctx, refs.Options{Only: []string{"refs/heads/safe/contained"}}).RunID
+	testkit.GitIn(t, main, "update-ref", "-d", refpins.PinOf(run, refpins.RefBranch, "safe/contained"))
+	var human bytes.Buffer
+	if err := refs.Purge(ctx, refs.PurgeOptions{RunIDs: []string{run}, Yes: true}, &human); err != nil {
+		t.Errorf("Purge: %v\n%s", err, human.String())
+	}
+	if left := testkit.GitOut(t, main, "for-each-ref", refpins.SweptPrefix); left != "" {
+		t.Errorf("a purged run leaves nothing: %s", left)
+	}
+}
+
+// Config with no pin has no row, so when git cannot delete it the object's
+// error names it, and the outcome is not purged.
+func TestRefsPurgeSaysWhenConfigWithNoPinStayed(t *testing.T) {
+	t.Parallel()
+	ctx, main := testkit.BackupsRepo(t)
+	run := *refstest.SweepAll(t, ctx, refs.Options{Only: []string{"refs/heads/safe/contained"}}).RunID
+	testkit.GitIn(t, main, "update-ref", "-d", refpins.PinOf(run, refpins.RefBranch, "safe/contained"))
+	testkit.GitIn(t, main, "update-ref", "-d", refpins.MetaRef(run))
+	stray := refpins.ConfigRef(run, "safe/contained")
+	if err := os.WriteFile(filepath.Join(main, ".git", stray+".lock"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	err := refs.Purge(ctx, refs.PurgeOptions{RunIDs: []string{run}, Yes: true, Journal: refs.NewRefsPurgeJournal(&out)}, &bytes.Buffer{})
+	testkit.ValidateJSON(t, "refs-purge", out.Bytes())
+	var res refs.PurgeResult
+	_ = json.Unmarshal(out.Bytes(), &res)
+	if err == nil || res.Outcome != jsonout.OutcomeRefused || !strings.Contains(jsonout.Deref(res.Error), stray) {
+		t.Errorf("%v %s", err, out.String())
 	}
 }
