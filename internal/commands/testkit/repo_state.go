@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/anlindstrom/wt/internal/git"
 )
 
 // RepoState is everything a command that changes nothing must leave as it
@@ -23,7 +25,7 @@ func RepoState(t *testing.T, main string) string {
 	for _, ref := range nonEmptyLines(GitOut(t, main, "for-each-ref", "--format=%(refname) %(objectname) %(symref)")) {
 		lines = append(lines, "ref "+strings.TrimSpace(ref))
 	}
-	common := GitOut(t, main, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common := commonDir(t, main)
 	for _, line := range nonEmptyLines(GitOut(t, main, "worktree", "list", "--porcelain")) {
 		dir, ok := strings.CutPrefix(line, "worktree ")
 		if !ok || dir == common {
@@ -54,11 +56,20 @@ func RepoState(t *testing.T, main string) string {
 // store, and FETCH_HEAD, git's note of what it fetched.
 func SyncState(t *testing.T, main string) string {
 	t.Helper()
-	common := GitOut(t, main, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common := commonDir(t, main)
 	return strings.Join(slices.DeleteFunc(strings.Split(RepoState(t, main), "\n"), func(line string) bool {
 		return strings.HasPrefix(line, "git "+filepath.Join(common, "objects")+string(filepath.Separator)) ||
 			strings.HasPrefix(line, "git "+filepath.Join(common, "FETCH_HEAD")+" ")
 	}), "\n")
+}
+
+func commonDir(t *testing.T, dir string) string {
+	t.Helper()
+	common, err := git.CommonDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return common
 }
 
 // StateDiff is the lines of two RepoStates that differ, those only in before
