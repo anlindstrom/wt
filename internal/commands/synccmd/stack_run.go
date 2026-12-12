@@ -28,16 +28,14 @@ func (r *RunPlan) readStack() error {
 	}
 	line, err := syncrun.ReadLine(r.ctx, b, base, r.opts.Stack.Layers)
 	r.layered = err == nil && len(line.Layers) > 0
-	if r.layered && r.trunkAfterRead {
-		// Read again: local trunk may have been one of the layers, and the
-		// run works on the line as it is once trunk has moved.
-		r.syncTrunk()
+	r.lineReorders = r.layered && r.reorders(line.Commits)
+	if r.syncTrunkAt(trunkAfterLine) {
+		// Local trunk may have been one of the layers.
 		line, err = syncrun.ReadLine(r.ctx, b, base, r.opts.Stack.Layers)
 	}
-	r.layerless = err == nil && len(line.Layers) == 0
-	r.alone = r.layerless && r.opts.Stack.Autosquash
+	layerlessFold := err == nil && len(line.Layers) == 0 && r.opts.Stack.Autosquash
 	// A fold of a line with no layer has its own rule for the declaration.
-	if declared != "" && !r.alone {
+	if declared != "" && !layerlessFold {
 		return errors.New(declared)
 	}
 	if err != nil {
@@ -49,7 +47,7 @@ func (r *RunPlan) readStack() error {
 		}
 	}
 	switch {
-	case r.alone:
+	case layerlessFold:
 		why, err := layerlessRefusal(r.parts[b].wt.Path, r.cfg, r.parts[b].work, line, r.target, true)
 		if err != nil {
 			return err
@@ -88,7 +86,7 @@ func (r *RunPlan) readStack() error {
 		}
 		syncrun.SetSides(s, r.sides, sideHolders, aloneSides(r.opts.Alone))
 	}
-	if r.opts.Stack.Autosquash || r.opts.Stack.Edit != "" {
+	if r.opts.Stack.foldsOrEdits() {
 		if err := r.readReorder(line); err != nil {
 			return err
 		}
@@ -281,12 +279,10 @@ func (r *RunPlan) reorderMoved(b string, now lockedLine) string {
 }
 
 // namesReorder is whether the run is a fold or edit of the one line named
-// that has an order! commit. It reads only the subjects above trunk, so a line
-// with none fails, and moves local trunk, where it did without this look: what
-// cannot be read here is left for readStack to refuse.
+// that has an order! commit, read before the line is. What cannot be read is
+// left for readStack to refuse.
 func (r *RunPlan) namesReorder(works []string) bool {
-	st := r.opts.Stack
-	if st == nil || !st.Autosquash && st.Edit == "" || r.target != nil || len(works) != 1 {
+	if !r.opts.Stack.foldsOrEdits() || len(works) != 1 {
 		return false
 	}
 	wt, err := kit.LocateBranch(r.ctx, works[0])
@@ -294,7 +290,13 @@ func (r *RunPlan) namesReorder(works []string) bool {
 		return false
 	}
 	commits, err := git.Lines(r.ctx.Repo.MainRoot, "rev-list", r.trunkSHA+"..refs/heads/"+wt.Branch)
-	if err != nil {
+	return err == nil && r.reorders(commits)
+}
+
+// reorders is whether a fold or edit has an order! commit among commits, the
+// line's, to reorder it by: with --onto it is refused whatever it says.
+func (r *RunPlan) reorders(commits []string) bool {
+	if !r.opts.Stack.foldsOrEdits() || r.target != nil {
 		return false
 	}
 	marked, err := wtsync.HasReorders(r.ctx.Repo.MainRoot, commits)

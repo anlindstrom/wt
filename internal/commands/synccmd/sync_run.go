@@ -114,6 +114,10 @@ type StackOptions struct {
 	NoSideBranches bool
 }
 
+// foldsOrEdits is whether the run changes the line's own commits: a fold, or
+// an edit.
+func (o *StackOptions) foldsOrEdits() bool { return o != nil && (o.Autosquash || o.Edit != "") }
+
 // participant is one worktree of a run: the branch it is on, what triage
 // made of it, the lock the run holds on it, and what its rebase came to.
 type participant struct {
@@ -229,17 +233,16 @@ type RunPlan struct {
 	reorder       *wtsync.Reordered
 	reorderToken  string
 	reorderExpect bool
-	// alone is a fold of a line with no layer branch; shape the layers and
-	// side branches as the line was read.
-	alone bool
-	// layered and layerless are a line read with layers and with none, both
-	// false for one that could not be read; trunkAfterRead is a local trunk
-	// that moves once the line is read, and trunkSynced one already seen to.
-	layered, layerless, trunkAfterRead, trunkSynced bool
-	shape                                           string
-	// reorderSeen is a line that had an order! commit when it was first
-	// looked at; trunkHeld, that local trunk waits for the line to be read.
-	reorderSeen, trunkHeld bool
+	// shape is the layers and side branches as the line was read.
+	shape string
+	// undeclared is a trunk that declares nothing, which ends the run.
+	undeclared bool
+	// layered is whether the line was read and has layers.
+	layered bool
+	// lineReorders is whether a layered line has order! commits to reorder by.
+	lineReorders bool
+	// trunkSynced is whether local trunk was seen to, moved or not.
+	trunkSynced bool
 	// edit is the commit of the line --edit names, resolved; nil without.
 	edit *wtsync.EditStop
 	// planned is the fixups and move! commits readStack read for a fold of
@@ -331,7 +334,6 @@ func (r *RunPlan) run(works []string) error {
 	}
 	if opts.Expect != "" && !opts.planExpect {
 		r.reorderExpect = r.namesReorder(works)
-		r.reorderSeen = r.reorderExpect
 		// declare set the assessment before this was known.
 		if r.reorderExpect {
 			r.tgt.InPlace = r.assessesInPlace()
@@ -371,21 +373,7 @@ func (r *RunPlan) run(works []string) error {
 			return err
 		}
 	}
-	if opts.Expect == "" {
-		r.reorderSeen = r.namesReorder(works)
-	}
-	// A marker can arrive after a token for a stack's fold or edit was read,
-	// and that run is refused: its trunk waits for the line to be read too.
-	st := opts.Stack
-	r.trunkHeld = r.reorderSeen || opts.Expect != "" && !opts.planExpect && st != nil && (st.Autosquash || st.Edit != "")
-	// A fold or edit moves trunk only once its line is read: one with no
-	// layer is refused, or checked under the lock, first.
-	r.trunkAfterRead = !r.trunkHeld && st != nil && (st.Autosquash || st.Edit != "")
-	r.trunkHeld = r.trunkHeld || r.trunkAfterRead
-	// wt up's token names the stack, which is only known further down.
-	if (opts.Expect == "" || !opts.planExpect) && !r.trunkHeld {
-		r.syncTrunk()
-	}
+	r.syncTrunkAt(trunkAtStart)
 	if len(works) == 0 {
 		ready, err := r.selectReady()
 		if err != nil {
@@ -414,8 +402,8 @@ func (r *RunPlan) run(works []string) error {
 				"or a remote the stack has diverged from is not what wt status --json saw); nothing is "+
 				"rebased: read the plan again", r.trunk, strings.Join(r.branches, ", "))
 		}
-		r.syncTrunk()
 	}
+	r.syncTrunkAt(trunkAfterPlanToken)
 	for _, b := range r.branches {
 		p := r.parts[b]
 		// The journal's record: a tip git cannot read is recorded as none.
@@ -431,11 +419,7 @@ func (r *RunPlan) run(works []string) error {
 		opts.Hooks.AfterExpect()
 	}
 	if err := r.readStack(); err != nil {
-		// A line with layers and no marker moves trunk before it fails; one
-		// that could not be read leaves it.
-		if r.trunkHeld && r.layered && !r.reorderSeen && !r.namesReorder(works) {
-			r.syncTrunk()
-		}
+		r.syncTrunkAt(trunkAfterReadStack)
 		return err
 	}
 	if r.reorder != nil && opts.Expect != "" && !r.reorderExpect {
@@ -447,10 +431,7 @@ func (r *RunPlan) run(works []string) error {
 				"wt sync " + r.parts[r.branches[0]].work + " --stack --autosquash saw); nothing is rebased: look again")
 		}
 	}
-	// No order! commit on the line: nothing waits for the locked check.
-	if r.trunkHeld && !r.trunkAfterRead && r.reorder == nil && !r.layerless {
-		r.syncTrunk()
-	}
+	r.syncTrunkAt(trunkAfterReadStack)
 	if err := r.readOwed(); err != nil {
 		return err
 	}
@@ -605,17 +586,14 @@ func (r *RunPlan) declare(works []string) error {
 		return nil
 	}
 	if errors.Is(err, wtsync.ErrUndeclared) {
-		// Nothing to rebase, but trunk was fetched: local trunk follows,
-		// unless an --expect is waiting to refuse the run anyway, or --onto
-		// is: its refusals come before anything moves.
+		// --onto's refusals come before local trunk moves.
 		if r.target != nil {
 			if err := r.ontoPrecheck(named); err != nil {
 				return err
 			}
 		}
-		if r.opts.Expect == "" {
-			r.syncTrunk()
-		}
+		r.undeclared = true
+		r.syncTrunkAt(trunkAtStart)
 		return undeclaredError{fmt.Sprintf("%s declares no %s on %s: nothing is rebased", ctx.Repo.Name, wtsync.ConfigFile, onto)}
 	}
 	if err != nil {
@@ -640,23 +618,6 @@ func (r *RunPlan) assessesInPlace() bool {
 		return true
 	}
 	return st != nil && foldAssessedInPlace(st.Autosquash, r.opts.Onto) && !r.opts.IfReady && (r.opts.Expect == "" || r.reorderExpect)
-}
-
-// syncTrunk brings local trunk to the trunk the run fetched, when it did,
-// and says what came of it. It runs once an --expect has held: a refused
-// run touches nothing, local trunk included.
-func (r *RunPlan) syncTrunk() {
-	if r.opts.NoFetch || r.trunkSynced {
-		return
-	}
-	r.trunkSynced = true
-	ts := syncrun.SyncLocalTrunk(r.ctx, r.trunkSHA, syncrun.TrunkSyncOptions{Apply: true,
-		OptedOut: r.opts.NoFFTrunk || !r.ctx.UserConfig().FFTrunk,
-		Agents:   r.listAgents})
-	r.opts.Journal.TrunkSync(ts)
-	if line := ts.Line(); line != "" {
-		fmt.Fprintln(r.w, line)
-	}
 }
 
 // fetchMissed fetches the own remote of a branch the run chose and its first
@@ -1294,9 +1255,7 @@ func (r *RunPlan) rebaseOne(b string) {
 			r.passOver(b, p)
 			return
 		}
-		if (r.reorder != nil || r.alone) && r.trunkHeld {
-			r.syncTrunk()
-		}
+		r.syncTrunkAt(trunkUnderLock)
 	}
 	req.Closes = len(r.noted) > 0
 	timed := wtsync.NewTimings()
@@ -1468,9 +1427,8 @@ type verdictMode struct {
 
 // verdictMode is the run's own.
 func (r *RunPlan) verdictMode() verdictMode {
-	st := r.opts.Stack
 	steps := r.opts.Steps != nil
-	return verdictMode{stack: st != nil, rewrites: steps || (st != nil && (st.Autosquash || st.Edit != "")), steps: steps}
+	return verdictMode{stack: r.opts.Stack != nil, rewrites: steps || r.opts.Stack.foldsOrEdits(), steps: steps}
 }
 
 // verdict is the run's verdict for a worktree assessed as a, and a as that

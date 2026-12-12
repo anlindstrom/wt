@@ -218,8 +218,10 @@ leaves out.
 1. usage checks (`--each-commit`, `--onto`, `--alone`, `--stack`, `--layer`
    patterns via `wtsync.CheckLayerPatterns`), and `declare` reads the
    declaration;
-2. `--expect` against the overview's token; `syncTrunk` fetches and
-   fast-forwards local trunk when safe;
+2. `--expect` against the overview's token; local trunk is fast-forwarded
+   when safe, here or at the later step `trunkMoment`
+   (`synccmd/trunk_moment.go`) names for a run that can still be refused for
+   its token or its line;
 3. with nothing named, `selectReady` takes the ready worktrees;
    `selectBranches`, `readStack`, `readOwed`;
 4. `triage` asks the one question (idle sessions, more than one worktree);
@@ -294,8 +296,8 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    (`each: layer`, `fold: owner`) run at each layer's tip inside the rebase.
    `--autosquash` folds fixups; `--each-commit=targets` checks at each layer
    tip and each fold target. A fold also takes a line with no layer branch
-   (`layerlessRefusal` says what it does not); local trunk then waits for the
-   checks under the lock, which read the layers, side branches and own remote
+   (`layerlessRefusal` says what it does not); local trunk then waits
+   (`trunkUnderLock`) for the checks under the lock, which read the layers, side branches and own remote
    again (`changedSinceRead`).
 4. **Finish.** `syncrun.FinishLayers` reads the stack's record, which the
    run or resume amends, and calls `syncrun.checkAndMoveLayers`
@@ -494,7 +496,7 @@ wt's job is to move branches without losing anything. Every change keeps these:
   whose lock is live (`wtsync.HeldFor`), and take it themselves while they change
   one (`wtsync.AcquireAs`): the lock records which took it (`LockBy`), and theirs
   is live only while its process runs. The lock covers the worktrees a run rebases and the
-  layers it moves; local trunk's fast-forward runs before any lock, under its
+  layers it moves; local trunk's fast-forward is not under it, and has its
   own checks (`repo.FastForwardBranch`: trunk checked out nowhere, or in a
   clean checkout with nothing in progress and no busy session).
 - **Held layers stay put.** A layer is held (`LayerHolder.Holds`) when its
