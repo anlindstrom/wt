@@ -52,18 +52,11 @@ type slowWriter struct{ delay time.Duration }
 
 func (s slowWriter) Write(p []byte) (int, error) { time.Sleep(s.delay); return len(p), nil }
 
-// follows runs follow and returns what it returned within d, or fails.
+// follows is waits in the worktree w whose own git dir is gitDir.
 func follows(t *testing.T, d time.Duration, gitDir string, opts Options, w io.Writer) error {
 	t.Helper()
-	res := make(chan error, 1)
-	go func() { res <- follow(gitDir, "w", "w", opts, time.Now(), w) }()
-	select {
-	case err := <-res:
-		return err
-	case <-time.After(d):
-		t.Fatalf("wait did not end within %s", d)
-		return nil
-	}
+	opts.Resolve = func(string) (string, string, error) { return gitDir, "w", nil }
+	return waits(t, d, "w", opts, w)
 }
 
 func is124(err error) bool {

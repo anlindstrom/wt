@@ -6,9 +6,11 @@
 package syncwait
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -52,68 +54,39 @@ type Options struct {
 }
 
 // Wait follows the log of the latest run to take the lock of the worktree
-// work names ("." for the one the caller is in), printing it to w. A run that
+// work names ("." for the one the caller is in), printing it to out. A run that
 // ended before the wait began is followed only with Options.Last. It returns
 // nil when the run ended 0, kit.ExitError with the run's code when it did not
 // and TimeoutStatus when the timeout came first, and an error for the cases
 // where there is no run it can follow.
-func Wait(ctx *kit.Context, work string, opts Options, w io.Writer) error {
-	if opts.Now == nil {
-		opts.Now = time.Now
+func Wait(ctx *kit.Context, work string, opts Options, out io.Writer) error {
+	w := newWaiter(ctx, work, opts, out)
+	err := w.resolve()
+	if err == nil {
+		err = w.wait()
 	}
-	// The timeout bounds the whole wait, resolving the worktree included.
-	started := opts.Now()
-	target := work
-	if target == "" {
-		target = "."
+	if errors.Is(err, errTimeout) {
+		return w.stillRunning()
 	}
-	resolve := opts.Resolve
-	if resolve == nil {
-		resolve = func(target string) (string, string, error) {
-			wt, err := kit.Locate(ctx, target)
-			if err != nil {
-				return "", "", err
-			}
-			gitDir, err := wtsync.GitDir(wt.Path)
-			if err != nil {
-				return "", "", err
-			}
-			return gitDir, kit.WorktreeName(ctx, wt.Branch, wt.Path), nil
-		}
-	}
-	// Resolving runs git, so it is inside the timeout too: a lookup still
-	// going when the deadline comes is given up on.
-	type resolved struct {
-		gitDir, name string
-		err          error
-	}
-	res := make(chan resolved, 1)
-	go func() {
-		g, n, err := resolve(target)
-		res <- resolved{g, n, err}
-	}()
-	var r resolved
-	if opts.Timeout > 0 {
-		select {
-		case r = <-res:
-		case <-time.After(max(opts.Timeout-opts.Now().Sub(started), 0)):
-			fmt.Fprintf(w, "… still running after %s; %s again to keep waiting\n", opts.TimeoutLabel, againLine(work))
-			return kit.ExitError{Code: TimeoutStatus}
-		}
-	} else {
-		r = <-res
-	}
-	if r.err != nil {
-		return r.err
-	}
-	gitDir, name := r.gitDir, r.name
-	return follow(gitDir, name, work, opts, started, w)
+	return err
 }
 
-// follow is Wait once the worktree is resolved: gitDir is its own git dir,
-// name what the person called it and started when the wait began. The timeout
-// bounds all of it: reading and printing the log, every probe and every sleep.
-func follow(gitDir, name, work string, opts Options, started time.Time, w io.Writer) error {
+// errTimeout is a step the deadline cut off.
+var errTimeout = errors.New("timeout")
+
+// waiter is one wait under way. The timeout bounds all of it: resolving the
+// worktree, reading and printing the log, every probe and every sleep.
+type waiter struct {
+	opts     Options
+	out      io.Writer
+	started  time.Time
+	deadline time.Time // zero for a wait with no timeout
+	work     string    // the worktree as the caller typed it
+	name     string    // and as messages name it
+	gitDir   string    // its own git dir
+}
+
+func newWaiter(ctx *kit.Context, work string, opts Options, out io.Writer) *waiter {
 	if opts.Poll <= 0 {
 		opts.Poll = 500 * time.Millisecond
 	}
@@ -129,200 +102,220 @@ func follow(gitDir, name, work string, opts Options, started time.Time, w io.Wri
 	if opts.Running == nil {
 		opts.Running = wtsync.ProcessRunning
 	}
-	now := opts.Now
-	var deadline time.Time
+	if opts.Resolve == nil {
+		opts.Resolve = func(target string) (string, string, error) { return locate(ctx, target) }
+	}
+	w := &waiter{opts: opts, out: out, work: work, started: opts.Now()}
 	if opts.Timeout > 0 {
-		deadline = started.Add(opts.Timeout)
+		w.deadline = w.started.Add(opts.Timeout)
 	}
-	// left is the time until the deadline; ok is false once it has passed.
-	left := func() (time.Duration, bool) {
-		if deadline.IsZero() {
-			return time.Hour, true
-		}
-		d := deadline.Sub(now())
-		return d, d > 0
-	}
-	// probe is opts.Running within the time left: a probe still going when
-	// the deadline comes is given up on, and the wait ends at 124.
-	var probeTimedOut bool
-	probe := func(pid int, notAfter time.Time) bool {
-		d, ok := left()
-		if !ok {
-			probeTimedOut = true
-			return true
-		}
-		res := make(chan bool, 1)
-		go func() { res <- opts.Running(pid, notAfter) }()
-		if deadline.IsZero() {
-			return <-res
-		}
-		select {
-		case r := <-res:
-			return r
-		case <-time.After(d):
-			probeTimedOut = true
-			return true
-		}
-	}
+	return w
+}
 
-	ptr, seen, err := runlog.ReadPointer(gitDir)
+// locate is the own git dir of the worktree target names, and its name.
+func locate(ctx *kit.Context, target string) (gitDir, name string, err error) {
+	wt, err := kit.Locate(ctx, target)
 	if err != nil {
-		return fmt.Errorf("cannot read the run pointer of %s: %w", name, err)
+		return "", "", err
 	}
-	if opts.Last && !seen {
-		return fmt.Errorf("no run has been seen in %s", name)
+	gitDir, err = wtsync.GitDir(wt.Path)
+	return gitDir, kit.WorktreeName(ctx, wt.Branch, wt.Path), err
+}
+
+// left is the time until the deadline, errTimeout once it has passed.
+func (w *waiter) left() (time.Duration, error) {
+	if w.deadline.IsZero() {
+		return math.MaxInt64, nil
 	}
-	// The run this wait was started for fetches and asks before its first
-	// lock: until then the worktree points at the run before it, or at none.
-	// The wait holds on for that lock until the timeout, or for Hold.
-	holdUntil, held := deadline, opts.TimeoutLabel
-	if deadline.IsZero() {
-		holdUntil, held = started.Add(opts.Hold), short(opts.Hold)
+	left := w.deadline.Sub(w.opts.Now())
+	if left <= 0 {
+		return 0, errTimeout
 	}
-	for said := false; !opts.Last; {
-		end, stale := "", !seen
-		if seen {
-			end, stale, err = endedBefore(gitDir, ptr, name, started, probe)
-			if probeTimedOut {
-				fmt.Fprintf(w, "… still running after %s; %s again to keep waiting\n", opts.TimeoutLabel, againLine(work))
-				return kit.ExitError{Code: TimeoutStatus}
-			}
-			if err != nil {
-				return err
-			}
-		}
-		if !stale {
+	return left, nil
+}
+
+// beforeDeadline is ask's answer, or errTimeout when the deadline comes
+// first: an ask that hangs is given up on.
+func beforeDeadline[T any](w *waiter, ask func() T) (answer T, err error) {
+	left, err := w.left()
+	if err != nil {
+		return answer, err
+	}
+	answered := make(chan T, 1)
+	go func() { answered <- ask() }()
+	select {
+	case answer = <-answered:
+		return answer, nil
+	case <-time.After(left):
+		return answer, errTimeout
+	}
+}
+
+// running is Options.Running within the deadline.
+func (w *waiter) running(pid int, notAfter time.Time) (bool, error) {
+	return beforeDeadline(w, func() bool { return w.opts.Running(pid, notAfter) })
+}
+
+// resolve finds the worktree the wait is for.
+func (w *waiter) resolve() error {
+	failed, err := beforeDeadline(w, func() (err error) {
+		w.gitDir, w.name, err = w.opts.Resolve(cmp.Or(w.work, "."))
+		return err
+	})
+	return cmp.Or(err, failed)
+}
+
+// wait holds on for a run to follow, and follows it.
+func (w *waiter) wait() error {
+	until, label := w.deadline, w.opts.TimeoutLabel
+	if until.IsZero() {
+		until, label = w.started.Add(w.opts.Hold), short(w.opts.Hold)
+	}
+	lastEnd := ""
+	for said := false; ; said = true {
+		run, ended, err := w.choose()
+		if said && errors.Is(err, errTimeout) {
+			// This look was cut off; the one before it found no run.
 			break
 		}
-		d := holdUntil.Sub(now())
-		if d <= 0 {
-			return noRun(name, work, end, held)
-		}
-		if !said {
-			fmt.Fprintln(w, holdLine(name, work, end, held))
-			said = true
-		}
-		time.Sleep(min(opts.Poll, d))
-		if ptr, seen, err = runlog.ReadPointer(gitDir); err != nil {
-			return fmt.Errorf("cannot read the run pointer of %s: %w", name, err)
-		}
-	}
-	f, err := os.Open(ptr.Log) //nolint:gosec // G304: the log a run of wt wrote, named by its pointer
-	if err != nil {
-		return fmt.Errorf("cannot read the run log %s: %w", ptr.Log, err)
-	}
-	defer f.Close() //nolint:errcheck // read only
-
-	// timedOut ends a wait whose deadline passed: with 124, unless the run
-	// has ended, whose code wins however late the replay of its log was. An
-	// end file that cannot be read is said, as a poll says it, and a newer
-	// run holding the worktree is said before any end of this one is taken.
-	timedOut := func() error {
-		code, ended, err := runlog.ReadEnd(ptr.Log)
 		if err != nil {
 			return err
 		}
-		if ended {
-			if err := newerRun(gitDir, ptr, name, func() bool { return probe(ptr.PID, ptr.Started()) }, probe); err != nil {
+		if run != nil {
+			return w.follow(*run)
+		}
+		lastEnd = ended
+		if !said {
+			fmt.Fprintln(w.out, w.holdLine(lastEnd, label))
+		}
+		time.Sleep(min(w.opts.Poll, until.Sub(w.opts.Now())))
+		if !w.opts.Now().Before(until) {
+			break
+		}
+	}
+	return w.noRun(lastEnd, label)
+}
+
+// follow prints run's log until the run ends, and ends as it did.
+func (w *waiter) follow(run runlog.Pointer) error {
+	log, err := os.Open(run.Log) //nolint:gosec // G304: the log a run of wt wrote, named by its pointer
+	if err != nil {
+		return fmt.Errorf("cannot read the run log %s: %w", run.Log, err)
+	}
+	defer log.Close() //nolint:errcheck // read only
+	err = w.tail(run, log)
+	if errors.Is(err, errTimeout) {
+		return w.timedOut(run)
+	}
+	return err
+}
+
+func (w *waiter) tail(run runlog.Pointer, log *os.File) error {
+	lastGrew := w.opts.Now()
+	for {
+		grew, err := w.print(log)
+		if err != nil {
+			return err
+		}
+		if grew {
+			lastGrew = w.opts.Now()
+		}
+		// Asked before the end file is read: a writer that is gone by then
+		// has written the end it will ever write.
+		alive, err := w.running(run.PID, run.Started())
+		if err != nil {
+			return err
+		}
+		if err := w.newerRun(run, alive); err != nil {
+			return err
+		}
+		code, ended, err := runlog.ReadEnd(run.Log)
+		if err != nil {
+			return err
+		}
+		if ended || !alive {
+			// Everything the run printed was written before its end file.
+			if _, err := w.print(log); err != nil {
 				return err
 			}
-			return finish(w, gitDir, work, code)
+			if !ended {
+				return fmt.Errorf("the run in %s ended without saying how (killed, a crash or a racing signal); wt sync doctor shows what it left", w.name)
+			}
+			return w.finish(code)
 		}
-		fmt.Fprintf(w, "… still running after %s; %s again to keep waiting\n", opts.TimeoutLabel, againLine(work))
-		return kit.ExitError{Code: TimeoutStatus}
+		left, err := w.left()
+		if err != nil {
+			return err
+		}
+		if now := w.opts.Now(); now.Sub(lastGrew) >= w.opts.Quiet {
+			fmt.Fprintf(w.out, "… still running (%dm)\n", int(now.Sub(run.Started())/time.Minute))
+			lastGrew = now
+		}
+		time.Sleep(min(w.opts.Poll, left))
 	}
+}
 
-	lastGrew := started
+// print prints what the log has gained since the last call; grew is whether
+// it had gained any.
+func (w *waiter) print(log *os.File) (grew bool, err error) {
 	buf := make([]byte, 32*1024)
-	errTimeout := errors.New("timeout")
-	// drain prints what the log has gained since the last call, until the
-	// deadline.
-	drain := func() error {
-		for {
-			if _, ok := left(); !ok {
-				return errTimeout
+	for {
+		if _, err := w.left(); err != nil {
+			return grew, err
+		}
+		n, err := log.Read(buf)
+		if n > 0 {
+			grew = true
+			if _, err := w.out.Write(buf[:n]); err != nil {
+				return grew, err
 			}
-			n, rerr := f.Read(buf)
-			if n > 0 {
-				if _, werr := w.Write(buf[:n]); werr != nil {
-					return werr
-				}
-				lastGrew = now()
-			}
-			if rerr == io.EOF || n == 0 && rerr == nil {
-				return nil
-			}
-			if rerr != nil {
-				return fmt.Errorf("cannot read the run log %s: %w", ptr.Log, rerr)
-			}
+		}
+		if errors.Is(err, io.EOF) || n == 0 && err == nil {
+			return grew, nil
+		}
+		if err != nil {
+			return grew, fmt.Errorf("cannot read the run log %s: %w", log.Name(), err)
 		}
 	}
-	// stop turns what ended a step into the wait's result.
-	stop := func(err error) error {
-		if errors.Is(err, errTimeout) || probeTimedOut {
-			return timedOut()
-		}
+}
+
+// timedOut ends a wait whose deadline passed while it followed run: with the
+// run's own code when it has ended, however late the replay of its log was.
+func (w *waiter) timedOut(run runlog.Pointer) error {
+	code, ended, err := runlog.ReadEnd(run.Log)
+	if err != nil {
 		return err
 	}
-
-	for {
-		// The writer's liveness is asked once per poll.
-		var alive, asked bool
-		writerRunning := func() bool {
-			if !asked {
-				alive, asked = probe(ptr.PID, ptr.Started()), true
-			}
-			return alive
-		}
-		if err := drain(); err != nil {
-			return stop(err)
-		}
-		err := newerRun(gitDir, ptr, name, writerRunning, probe)
-		if probeTimedOut {
-			return timedOut()
-		}
-		if err != nil {
-			return err
-		}
-		code, ended, err := runlog.ReadEnd(ptr.Log)
-		if err != nil {
-			return err
-		}
-		if ended {
-			// Everything the run printed was written before its end file.
-			if err := drain(); err != nil {
-				return stop(err)
-			}
-			return finish(w, gitDir, work, code)
-		}
-		if !writerRunning() {
-			if probeTimedOut {
-				return timedOut()
-			}
-			// It may have ended between the two looks above.
-			if err := drain(); err != nil {
-				return stop(err)
-			}
-			if code, ended, err := runlog.ReadEnd(ptr.Log); err != nil {
-				return err
-			} else if ended {
-				return finish(w, gitDir, work, code)
-			}
-			return fmt.Errorf("the run in %s ended without saying how (killed, a crash or a racing signal); wt sync doctor shows what it left", name)
-		}
-		if probeTimedOut {
-			return timedOut()
-		}
-		d, ok := left()
-		if !ok {
-			return timedOut()
-		}
-		if now().Sub(lastGrew) >= opts.Quiet {
-			fmt.Fprintf(w, "… still running (%dm)\n", int(now().Sub(ptr.Started())/time.Minute))
-			lastGrew = now()
-		}
-		time.Sleep(min(opts.Poll, d))
+	if !ended {
+		return w.stillRunning()
 	}
+	// No time is left to ask whether a process runs: each counts as running.
+	if lock := w.newerLock(run, true); lock != nil {
+		return w.cannotFollow(lock)
+	}
+	return w.finish(code)
+}
+
+func (w *waiter) stillRunning() error {
+	fmt.Fprintf(w.out, "… still running after %s; %s again to keep waiting\n", w.opts.TimeoutLabel, w.again())
+	return kit.ExitError{Code: TimeoutStatus}
+}
+
+// finish ends the wait with the run's code, pointing a failed run's reader at
+// resume when the worktree has a plan.
+func (w *waiter) finish(code int) error {
+	if code == 0 {
+		return nil
+	}
+	if _, err := os.Stat(wtsync.PlanPath(w.gitDir)); err == nil {
+		fmt.Fprintf(w.out, "wt sync resume %s continues what the run handed over\n", cmp.Or(w.work, "."))
+	}
+	return kit.ExitError{Code: code}
+}
+
+// again is the command that waits again.
+func (w *waiter) again() string {
+	return strings.TrimSuffix("wt sync wait "+w.work, " ")
 }
 
 // short is d as a person writes it: 1m, not 1m0s.
@@ -331,96 +324,4 @@ func short(d time.Duration) string {
 		return m + "m"
 	}
 	return d.String()
-}
-
-// againLine is the command that waits again.
-func againLine(work string) string {
-	if work == "" {
-		return "wt sync wait"
-	}
-	return "wt sync wait " + work
-}
-
-// holdLine says what a wait holds on for, and for how long at most: end is
-// when and how the worktree's last run ended, "" when it has seen none.
-func holdLine(name, work, end, held string) string {
-	if end == "" {
-		return fmt.Sprintf("… no run has been seen in %s: waiting up to %s for one to take a lock there", name, held)
-	}
-	return fmt.Sprintf("… the last run in %s %s, before this wait began: waiting up to %s for a run to take a lock there (%s --last prints the ended one)",
-		name, end, held, againLine(work))
-}
-
-// noRun is the refusal of a wait that held on for waited and saw no run take
-// a lock; end is as holdLine's.
-func noRun(name, work, end, waited string) error {
-	const since = "A run started since ended before any lock, or keeps no log (" + unlogged + ")"
-	if end == "" {
-		return fmt.Errorf("no run has been seen in %s, and none took a lock there in the %s this wait waited. %s", name, waited, since)
-	}
-	return fmt.Errorf("no run took a lock in %s in the %s this wait waited: the last one %s, before this wait began. "+
-		"%s --last prints it and exits with its code. %s", name, waited, end, againLine(work), since)
-}
-
-// endedBefore says whether the pointer's run ended before the wait began:
-// stale, with end saying when and how. It is the last run the worktree saw,
-// not one the caller can be waiting for. A newer run holding the worktree is
-// the error, said before the wait holds on for a lock.
-func endedBefore(gitDir string, ptr runlog.Pointer, name string, started time.Time, probe func(int, time.Time) bool) (end string, stale bool, err error) {
-	code, ended, err := runlog.ReadEnd(ptr.Log)
-	if err != nil || !ended {
-		return "", false, err
-	}
-	at, err := os.Stat(runlog.EndPath(ptr.Log))
-	if err != nil || !at.ModTime().Before(started) {
-		return "", false, nil //nolint:nilerr // an end that cannot be dated is followed as before
-	}
-	if err := newerRun(gitDir, ptr, name, func() bool { return probe(ptr.PID, ptr.Started()) }, probe); err != nil {
-		return "", false, err
-	}
-	return fmt.Sprintf("ended at %s with exit %d", at.ModTime().Format("2006-01-02 15:04:05"), code), true, nil
-}
-
-// unlogged names the runs that hold a worktree's lock and keep no log.
-const unlogged = "wt up, wt sync undo, push and fixup, the keeper, a rebase across repositories"
-
-// newerRun is the error for a worktree that a run this wait cannot follow, or
-// a command that is no run, holds now: a lock taken after the log's run began
-// by a process other than the log's writer, that still runs. A lock with the writer's pid is the
-// writer's own only while that pid still names the writer's process (started
-// when the pointer says); otherwise the pid was reused.
-func newerRun(gitDir string, ptr runlog.Pointer, name string, writerRunning func() bool, probe func(int, time.Time) bool) error {
-	lock, ok, err := wtsync.ReadLock(gitDir)
-	if err != nil || !ok {
-		return nil //nolint:nilerr // a lock that cannot be read is not a reason to stop following the log
-	}
-	if lock.Started.Before(ptr.Started()) {
-		return nil
-	}
-	if lock.PID == ptr.PID && writerRunning() {
-		return nil
-	}
-	if !probe(lock.PID, lock.Started) {
-		return nil
-	}
-	if command := lock.By.Command(); command != "" {
-		return fmt.Errorf("%s (pid %d) holds %s now, and keeps no log wt sync wait could follow", command, lock.PID, name)
-	}
-	return fmt.Errorf("a newer run (pid %d) holds %s that wt sync wait cannot follow: it keeps no log (%s), or its log could not be written", lock.PID, name, unlogged)
-}
-
-// finish ends the wait with the run's code, pointing a failed run's reader at
-// resume when the worktree has a plan.
-func finish(w io.Writer, gitDir, work string, code int) error {
-	if code == 0 {
-		return nil
-	}
-	if _, err := os.Stat(wtsync.PlanPath(gitDir)); err == nil {
-		target := work
-		if target == "" {
-			target = "."
-		}
-		fmt.Fprintf(w, "wt sync resume %s continues what the run handed over\n", target)
-	}
-	return kit.ExitError{Code: code}
 }
