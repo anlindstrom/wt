@@ -21,33 +21,17 @@ func (d *driver) conflictedAt(p Progress) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the commit it stopped at, %s, is not one here", p.Commit)
 	}
-	if _, code, err := gitEnvAllow(d.req.Path, nil, nil, 1, "merge-base", "--is-ancestor", pick, d.old); err != nil || code != 0 {
+	if ofLine, err := isAncestor(d.req.Path, pick, d.old); err != nil {
+		return nil, err
+	} else if !ofLine {
 		return nil, fmt.Errorf("%s is not a commit of the line", git.ShortID(pick, 7))
 	}
 	head, err := d.git("rev-parse", "HEAD")
 	if err != nil {
 		return nil, err
 	}
-	// HEAD is on top of where the handover left the rebase, or, past an
-	// amend there, of the amend the sequencer's note or the handover names.
-	var anchors []string
-	for _, c := range []string{d.req.HandedHead, d.req.Edit.Amended} {
-		if c != "" {
-			anchors = append(anchors, c)
-		}
-	}
-	if len(anchors) == 0 {
-		return nil, errors.New("the handover recorded no HEAD to hold this stop to")
-	}
-	onTop := false
-	for _, c := range anchors {
-		if _, code, err := gitEnvAllow(d.req.Path, nil, nil, 1, "merge-base", "--is-ancestor", c, head); err == nil && code == 0 {
-			onTop = true
-			break
-		}
-	}
-	if !onTop {
-		return nil, fmt.Errorf("HEAD %s is on top of neither where the handover left the rebase nor the amend", git.ShortID(head, 7))
+	if err := d.onHandover(head); err != nil {
+		return nil, err
 	}
 	_, clean, conflicts, _, err := mergeTree(d.mainRoot, pick+"^", head, pick)
 	if err != nil {
@@ -63,4 +47,26 @@ func (d *driver) conflictedAt(p Progress) ([]string, error) {
 		}
 	}
 	return paths, nil
+}
+
+// onHandover refuses a head that is neither on top of where the handover left
+// the rebase nor, past an amend there, of the amend. An anchor git cannot
+// answer about does not refuse a head the other one holds.
+func (d *driver) onHandover(head string) error {
+	anchors := slices.DeleteFunc([]string{d.req.HandedHead, d.req.Edit.Amended}, func(c string) bool { return c == "" })
+	if len(anchors) == 0 {
+		return errors.New("the handover recorded no HEAD to hold this stop to")
+	}
+	var failed error
+	for _, anchor := range anchors {
+		onTop, err := isAncestor(d.req.Path, anchor, head)
+		if onTop {
+			return nil
+		}
+		failed = errors.Join(failed, err)
+	}
+	if failed != nil {
+		return failed
+	}
+	return fmt.Errorf("HEAD %s is on top of neither where the handover left the rebase nor the amend", git.ShortID(head, 7))
 }
