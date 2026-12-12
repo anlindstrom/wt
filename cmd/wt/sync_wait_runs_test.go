@@ -124,6 +124,21 @@ func TestSyncWaitAfterAHandoverAndItsResume(t *testing.T) {
 	_ = paths
 }
 
+// A resume with no handover to go on from is refused before its lock, and a
+// wait finds that refusal.
+func TestSyncWaitFollowsAResumeRefusedBeforeItsLock(t *testing.T) {
+	t.Parallel()
+	dir, _ := twoBranches(t, failCheck)
+	gate := t.TempDir()
+	const refusal = "nothing to resume"
+	if out, code := wtOut(t, dir, gate, "sync", "resume", "feat/a"); code != 1 || !strings.Contains(out, refusal) {
+		t.Fatalf("resume exited %d:\n%s", code, out)
+	}
+	if out, code := wtOut(t, dir, gate, "sync", "wait", "feat/a", "--last"); code != 1 || !strings.Contains(out, refusal) {
+		t.Errorf("wait exited %d without the refusal:\n%s", code, out)
+	}
+}
+
 // A run of two worktrees is one log; each worktree's pointer names it, and a
 // wait on either ends with the command's code.
 func TestSyncWaitOnEachWorktreeOfOneRun(t *testing.T) {
@@ -148,6 +163,53 @@ func TestSyncWaitOnEachWorktreeOfOneRun(t *testing.T) {
 		}
 		if out, code := wtOut(t, dir, gate, "sync", "wait", b, "--last"); code != 0 {
 			t.Errorf("wait %s exited %d:\n%s", b, code, out)
+		}
+	}
+}
+
+// wt up keeps a log as a rebase does, and a wait follows it.
+func TestSyncWaitFollowsWtUp(t *testing.T) {
+	t.Parallel()
+	dir, _ := twoBranches(t, failCheck)
+	gate := t.TempDir()
+	if out, code := wtOut(t, dir, gate, "up", "feat/a", "--yes", "--no-push", "--no-fetch"); code != 0 {
+		t.Fatalf("wt up exited %d:\n%s", code, out)
+	}
+	if out, code := wtOut(t, dir, gate, "sync", "wait", "feat/a", "--last"); code != 0 || !strings.Contains(out, "wt up  onto ") {
+		t.Errorf("wait exited %d without what wt up printed:\n%s", code, out)
+	}
+}
+
+// A run that fails at its fetch never takes a lock: a wait begun before it
+// still prints why, and exits with its code.
+func TestSyncWaitFollowsARunRefusedAtItsFetch(t *testing.T) {
+	t.Parallel()
+	dir, _ := twoBranches(t, failCheck)
+	gate := t.TempDir()
+	gittest.Git(t, dir, "remote", "set-url", "origin", filepath.Join(gate, "gone"))
+	wait := startWt(t, dir, gate, "sync", "wait", "feat/a", "--timeout", "2m")
+	wait.sees(t, "no run has been seen in feat/a")
+	if out, code := wtOut(t, dir, gate, "sync", "rebase", "feat/a", "--yes", "--no-push"); code != 1 {
+		t.Fatalf("the run exited %d:\n%s", code, out)
+	}
+	if code := wait.exit(t); code != 1 || !strings.Contains(wait.out.String(), "wt: fetch: ") {
+		t.Errorf("wait exited %d without the run's refusal:\n%s", code, wait.out.String())
+	}
+}
+
+// A run with nothing named is found in each worktree it picked, though it
+// ended at its question.
+func TestSyncWaitFindsARunThatEndedAtItsQuestion(t *testing.T) {
+	t.Parallel()
+	dir, paths := twoBranches(t, failCheck)
+	gate := t.TempDir()
+	const unasked = "There is no terminal to ask"
+	if out, _ := wtOut(t, dir, gate, "sync", "rebase", "--no-push", "--no-fetch"); !strings.Contains(out, unasked) {
+		t.Fatalf("the run did not ask:\n%s", out)
+	}
+	for b := range paths {
+		if out, _ := wtOut(t, dir, gate, "sync", "wait", b, "--last"); !strings.Contains(out, unasked) {
+			t.Errorf("wait %s --last does not print the run:\n%s", b, out)
 		}
 	}
 }

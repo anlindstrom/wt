@@ -329,6 +329,7 @@ func (r *RunPlan) run(works []string) error {
 	if err := aloneUsage(opts, works); err != nil {
 		return err
 	}
+	r.notePending(worktreesNamed(r.ctx, works))
 	if err := r.declare(works); err != nil {
 		return err
 	}
@@ -395,6 +396,7 @@ func (r *RunPlan) run(works []string) error {
 	if err := r.selectBranches(works); err != nil {
 		return err
 	}
+	r.notePending(r.worktrees())
 	r.fetchMissed()
 	if opts.Expect != "" && opts.planExpect {
 		if now := syncrun.PlanToken(r.ctx, r.trunk, r.branches, r.diverged(), r.layerNames()); now != opts.Expect {
@@ -499,6 +501,39 @@ func (r *RunPlan) run(works []string) error {
 		return fmt.Errorf("not completed: %s", strings.Join(r.failures, ", "))
 	}
 	return nil
+}
+
+// notePending records the run in worktrees it has not locked yet, for wt sync
+// wait.
+func (r *RunPlan) notePending(worktrees []repo.Worktree) {
+	var gitDirs []string
+	for _, wt := range worktrees {
+		if gitDir, err := wtsync.GitDir(wt.Path); err == nil {
+			gitDirs = append(gitDirs, gitDir)
+		}
+	}
+	r.ctx.NotePending(gitDirs...)
+}
+
+// worktreesNamed is the worktrees works name, before the run has read which
+// it takes. A name that finds none is left out: the run refuses it.
+func worktreesNamed(ctx *kit.Context, works []string) []repo.Worktree {
+	var found []repo.Worktree
+	for _, work := range works {
+		if wt, err := kit.Locate(ctx, work); err == nil {
+			found = append(found, wt)
+		}
+	}
+	return found
+}
+
+// worktrees is the worktree of every branch the run rebases.
+func (r *RunPlan) worktrees() []repo.Worktree {
+	var out []repo.Worktree
+	for _, b := range r.branches {
+		out = append(out, r.parts[b].wt)
+	}
+	return out
 }
 
 // declare fetches trunk unless told not to, and with it the own remote of

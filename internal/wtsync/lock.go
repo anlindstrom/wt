@@ -391,7 +391,7 @@ func TakeOver(gitDir string, now time.Time, prev LeftLock) (*Lock, error) {
 // lock that is there. The kernel drops the flock with its process, so a
 // contender that dies here leaves nothing behind.
 func breakLock(gitDir string, may func(*Lock) bool) (broke bool, err error) {
-	unlock, err := lockGitDir(gitDir)
+	unlock, err := LockGitDir(gitDir)
 	if errors.Is(err, os.ErrNotExist) {
 		// The worktree went, and its git dir and lock with it.
 		return false, nil
@@ -412,10 +412,10 @@ func breakLock(gitDir string, may func(*Lock) bool) (broke bool, err error) {
 	return true, nil
 }
 
-// lockGitDir waits for the flock breakLock and Release hold on the git dir,
-// and returns the func that lets it go. Each holds it only for a read and a
-// rename or removal.
-func lockGitDir(gitDir string) (func(), error) {
+// LockGitDir waits for the flock on the git dir, and returns the func that
+// lets it go. breakLock, Release and the run log's pending file hold it, each
+// only to read a file and replace or remove it.
+func LockGitDir(gitDir string) (func(), error) {
 	f, err := os.Open(gitDir)
 	if err != nil {
 		return nil, err
@@ -448,7 +448,7 @@ func (l *Lock) Release() error {
 	if kept || !mine {
 		return nil
 	}
-	unlock, err := lockGitDir(filepath.Dir(path))
+	unlock, err := LockGitDir(filepath.Dir(path))
 	if errors.Is(err, os.ErrNotExist) {
 		// The worktree went, and its git dir and lock with it.
 		return nil

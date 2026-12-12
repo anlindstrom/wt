@@ -68,6 +68,10 @@ func syncResume(ctx *kit.Context, work string, opts ResumeOptions, w io.Writer) 
 	r := &resume{ctx: ctx, opts: opts, w: w, j: opts.Journal, tracker: &syncrun.RebaseTracker{}}
 	defer syncrun.WatchSignals(w, r.tracker)()
 
+	if err := r.locate(work); err != nil {
+		return err
+	}
+	ctx.NotePending(r.gitDir)
 	if err := r.readHandover(work); err != nil {
 		return err
 	}
@@ -283,16 +287,17 @@ func (r *resume) recordEnd(err error) {
 	})
 }
 
-// readHandover finds work's worktree and the handover the run left in it.
+// locate finds work's worktree.
+func (r *resume) locate(work string) (err error) {
+	if r.target, err = kit.LocateBranch(r.ctx, work); err != nil {
+		return err
+	}
+	r.gitDir, err = wtsync.GitDir(r.target.Path)
+	return err
+}
+
+// readHandover reads the handover the run left in work's worktree.
 func (r *resume) readHandover(work string) error {
-	target, err := kit.LocateBranch(r.ctx, work)
-	if err != nil {
-		return err
-	}
-	r.target = target
-	if r.gitDir, err = wtsync.GitDir(target.Path); err != nil {
-		return err
-	}
 	st, ok, err := wtsync.ReadState(r.gitDir)
 	if err != nil {
 		return err
@@ -300,8 +305,8 @@ func (r *resume) readHandover(work string) error {
 	if !ok {
 		return fmt.Errorf("%s was not left mid-rebase by wt sync rebase: nothing to resume", work)
 	}
-	if st.Branch != target.Branch {
-		return fmt.Errorf("the handover in %s is for %s, not %s; nothing is resumed", r.gitDir, st.Branch, target.Branch)
+	if st.Branch != r.target.Branch {
+		return fmt.Errorf("the handover in %s is for %s, not %s; nothing is resumed", r.gitDir, st.Branch, r.target.Branch)
 	}
 	// One name from here on: the one the run recorded, so every message and
 	// a fresh handover say what the run said, whichever form was typed. An

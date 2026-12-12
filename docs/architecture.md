@@ -77,7 +77,7 @@ pull request number is resolved by `kit.Find` through `findPR`
 
 | Package | Owns |
 |---|---|
-| `kit` | what every command shares: `Context` (repo, config, user config, warnings), finding worktrees from `<work>` and `<pattern>`, the GitHub client and its cache, tables, signal handling, `NoteLock` for the run log |
+| `kit` | what every command shares: `Context` (repo, config, user config, warnings), finding worktrees from `<work>` and `<pattern>`, the GitHub client and its cache, tables, signal handling, `NotePending` and `NoteLock` for the run log |
 | `provision` | `wt new`, `checkout`, `setup`, `init`, `config`, `port`, and the provisioning a new worktree gets |
 | `retire` | `wt remove` and `wt sweep`: take a worktree away, or quarantine it, once nothing in it would be lost |
 | `quarantinecmd` | `wt restore` and `wt purge`, which end a quarantine |
@@ -128,7 +128,7 @@ None: `kit`.
 | `agents` | the Claude and Codex sessions and other processes in a worktree, and stopping them |
 | `quarantine` | moving a worktree out of the way by renames only, with `recovery.json` as its journal |
 | `refpins` | the store under `refs/wt-swept/` |
-| `runlog` | the copy of what one `wt sync` invocation prints, and each locked worktree's pointer to it |
+| `runlog` | the copy of what one `wt up` or `wt sync` run prints, and each locked worktree's pointer to it |
 | `jsonout` | the shared `--json` vocabulary: steps, outcomes, problems, the list that is never null (`List`), the journal, the plan token |
 | `reposel` | roots, profiles and the repositories a `--all`, `--roots` or `--profile` command runs across |
 | `github` | pull requests through `gh`; writes nothing to GitHub, but `CheckoutInto` runs `gh pr checkout`, which changes the local checkout and sets up its branch, remote and push config |
@@ -137,7 +137,7 @@ None: `kit`.
 | `find`, `textwrap`, `colour`, `about` | fuzzy matching, wrapping, colour, `wt about` and the embedded what's-new |
 
 What each imports, from `go list` (`make arch-docs` writes this table);
-`runlog` imports `wtsync` for `ProcessRunning`, and `quarantine` imports it
+`runlog` imports `wtsync` for `ProcessRunning` and the locks, and `quarantine` imports it
 for `RenameKeepingPush`:
 
 <!-- imports:begin domain -->
@@ -459,19 +459,28 @@ passed.
 
 ### `wt sync wait`
 
-A verb that logs (`verb.logged` in `cmd/wt/sync.go`: rebase, steps, resume)
+A verb that logs (`verb.logged` in `cmd/wt/sync.go`: up, rebase, steps, resume)
 starts `runlog.Begin` in `withVerbContext`; what it prints for a person (stderr,
-and stdout unless `--json`) is copied into `.git/wt-sync-logs/`. Each lock the run takes calls `kit.Context.NoteLock`,
-which writes `wt-sync-run.json` in that worktree's git dir, pointing at the log.
-`Execute` writes the exit code with `runlog.EndActive` into the `.end` file
-beside the log. `syncwait.Wait` reads the pointer, prints the log as it grows,
-and exits with the code from the end file; a log with no end whose process is
-gone (`wtsync.ProcessRunning`) is a run that died. A run whose end file is
-older than the wait's own start is not followed unless `--last`
-(`endedBefore`): the pointer stays after its run ends, and a later run writes
-one only at its first lock, so the wait polls the pointer for that run, also
-in a worktree with none, until its timeout (a minute without one) and refuses
-when none came. It takes no lock and writes nothing.
+and stdout unless `--json`) is copied into `.git/wt-sync-logs/`. The log is
+named in the own git dir of each worktree the run works in: first in
+`wt-sync-run-pending.json`, by `kit.Context.NotePending` (the worktrees named
+before the fetch, every one of the run once `selectBranches` has them, a
+resume's before `readHandover`), then in `wt-sync-run.json`, by `NoteLock` at each
+lock the run takes. A pointer is written only under the worktree's lock, so the
+pending file stands beside it; it is written and removed under the git dir's
+flock (`internal/runlog/pending.go`). `Execute` writes the exit code with
+`runlog.EndActive` into the `.end` file beside the log.
+
+`syncwait.Wait` prints the log as it grows and exits with the code from the end
+file. Which run it follows is decided in `syncwait/choose.go`. `waiter.choose`
+takes the one that holds the lock, the pointer's or the pending one by the pid in
+`wt-sync.lock`; else the pending one while it is going; else the pointer's, which
+may still run after it let the lock go; else the last one to end, unless that was
+before the wait began and `--last` is not given. With none the wait looks again
+until its timeout (a minute without one), and then refuses. While it follows one,
+`waiter.overtakenBy` moves it to a run that has taken the lock since. A log with no
+end whose process is gone (`wtsync.ProcessRunning`) is a run that died. The wait
+takes no lock and writes nothing.
 
 ## The safety model
 
@@ -582,6 +591,7 @@ In each worktree's own git dir (`.git/worktrees/<name>/`):
 |---|---|---|
 | `wt-sync.lock` | a run, a removal, `wt migrate` (`wtsync.AcquireAs`) | every other run, removal and migrate, `wt sync wait`, doctor |
 | `wt-sync-run.json` | `runlog`, on each lock taken | `wt sync wait` |
+| `wt-sync-run-pending.json` | `runlog`, for a run about to work there that holds no lock yet; removed when it takes the lock, left by one that never does, replaced once that run is over | `wt sync wait` |
 | `wt-sync-plan.md`, `wt-sync-state.json` | a handover | the person; resume and undo |
 | `wt-sync-stack-todo`, `wt-sync-fold-index` | a stack run, while it runs | the run itself |
 

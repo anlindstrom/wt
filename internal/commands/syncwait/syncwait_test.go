@@ -3,6 +3,7 @@ package syncwait
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,8 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/runlog"
+	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
 // run is a worktree's git dir holding a pointer to a log.
@@ -23,18 +26,47 @@ func run(t *testing.T, pid int, start time.Time, log string) (gitDir string) {
 	return gitDir
 }
 
-// point makes log the run gitDir points at, in one rename as a run does.
+// point makes log the run gitDir points at.
 func point(t *testing.T, gitDir string, pid int, start time.Time, log string) {
+	t.Helper()
+	nameRun(t, filepath.Join(gitDir, runlog.PointerName), pid, start, log)
+}
+
+// pend makes log the run about to work in gitDir's worktree.
+func pend(t *testing.T, gitDir string, pid int, start time.Time, log string) {
+	t.Helper()
+	nameRun(t, filepath.Join(gitDir, runlog.PendingName), pid, start, log)
+}
+
+// nameRun writes a pointer at path, in one rename as a run does.
+func nameRun(t *testing.T, path string, pid int, start time.Time, log string) {
 	t.Helper()
 	b, err := json.Marshal(runlog.Pointer{Log: log, PID: pid, Start: start.Unix()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmp := filepath.Join(t.TempDir(), runlog.PointerName)
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	if err := atomicfile.WriteUnsynced(path, b); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(tmp, filepath.Join(gitDir, runlog.PointerName)); err != nil {
+}
+
+// endsAt ends the run of log with code, at a time.
+func endsAt(t *testing.T, log string, code int, at time.Time) {
+	t.Helper()
+	if err := os.WriteFile(runlog.EndPath(log), []byte(strconv.Itoa(code)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(runlog.EndPath(log), at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// lock makes pid hold gitDir's worktree since start; by is the line of the
+// lock file that says what took it, "" for a run.
+func lock(t *testing.T, gitDir string, pid int, start time.Time, by string) {
+	t.Helper()
+	body := fmt.Sprintf("pid=%d\nstart=%d\nowner=t\n%s", pid, start.Unix(), by)
+	if err := atomicfile.WriteUnsynced(filepath.Join(gitDir, wtsync.LockName), []byte(body)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -52,18 +84,11 @@ type slowWriter struct{ delay time.Duration }
 
 func (s slowWriter) Write(p []byte) (int, error) { time.Sleep(s.delay); return len(p), nil }
 
-// follows runs follow and returns what it returned within d, or fails.
+// follows is waits in the worktree w whose own git dir is gitDir.
 func follows(t *testing.T, d time.Duration, gitDir string, opts Options, w io.Writer) error {
 	t.Helper()
-	res := make(chan error, 1)
-	go func() { res <- follow(gitDir, "w", "w", opts, time.Now(), w) }()
-	select {
-	case err := <-res:
-		return err
-	case <-time.After(d):
-		t.Fatalf("wait did not end within %s", d)
-		return nil
-	}
+	opts.Resolve = func(string) (string, string, error) { return gitDir, "w", nil }
+	return waits(t, d, "w", opts, w)
 }
 
 func is124(err error) bool {
@@ -124,10 +149,7 @@ func TestAReusedPidIsANewerHolder(t *testing.T) {
 		pointerStart := time.Now().Add(-time.Hour).Truncate(time.Second)
 		gitDir := run(t, pid, pointerStart, log)
 		lockStart := time.Now().Truncate(time.Second)
-		body := "pid=" + strconv.Itoa(pid) + "\nstart=" + strconv.FormatInt(lockStart.Unix(), 10) + "\nowner=t\n" + record
-		if err := os.WriteFile(filepath.Join(gitDir, "wt-sync.lock"), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		lock(t, gitDir, pid, lockStart, record)
 		opts := Options{Poll: 10 * time.Millisecond, Running: func(p int, notAfter time.Time) bool {
 			// The process now named pid started after the pointer's run did.
 			return p == pid && !notAfter.Before(lockStart)
@@ -148,10 +170,7 @@ func TestTheWritersOwnLockIsNotANewerRun(t *testing.T) {
 	pid := 4242
 	start := time.Now().Add(-time.Hour).Truncate(time.Second)
 	gitDir := run(t, pid, start, log)
-	body := "pid=" + strconv.Itoa(pid) + "\nstart=" + strconv.FormatInt(start.Unix()+5, 10) + "\nowner=t\n"
-	if err := os.WriteFile(filepath.Join(gitDir, "wt-sync.lock"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	lock(t, gitDir, pid, start.Add(5*time.Second), "")
 	opts := Options{Last: true, Poll: 10 * time.Millisecond, Running: func(p int, _ time.Time) bool { return p == pid }}
 	if err := follows(t, 3*time.Second, gitDir, opts, io.Discard); err != nil {
 		t.Errorf("got %v, want the run's 0", err)
@@ -201,9 +220,8 @@ func TestAFinishedRunIsNeverReportedAs124(t *testing.T) {
 	}
 	gitDir := run(t, 4242, time.Now().Add(-time.Hour), log)
 	opts := Options{Last: true, Timeout: 200 * time.Millisecond, TimeoutLabel: "200ms", Poll: 10 * time.Millisecond,
-		Resolve: func(string) (string, string, error) { return gitDir, "w", nil },
 		Running: func(int, time.Time) bool { return false }}
-	err := waits(t, 5*time.Second, "w", opts, slowWriter{20 * time.Millisecond})
+	err := follows(t, 5*time.Second, gitDir, opts, slowWriter{20 * time.Millisecond})
 	if got := exitCode(err); got != 7 {
 		t.Errorf("exit %d (%v), want the run's 7", got, err)
 	}
@@ -211,24 +229,18 @@ func TestAFinishedRunIsNeverReportedAs124(t *testing.T) {
 
 // A run that ended before the wait began is not the run the caller started
 // and is waiting for: the wait prints none of it, says at once when it ended
-// and with what, and refuses when the timeout passes with no run taking a
-// lock. --last follows it all the same.
+// and with what, and refuses when the timeout passes with no run starting. --last follows it all the same.
 func TestAWaitDoesNotFollowARunThatEndedBeforeItBegan(t *testing.T) {
 	log := logFile(t, "yesterday's run\n")
-	if err := os.WriteFile(runlog.EndPath(log), []byte("0\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	ended := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(runlog.EndPath(log), ended, ended); err != nil {
-		t.Fatal(err)
-	}
+	endsAt(t, log, 0, ended)
 	gitDir := run(t, 4242, ended.Add(-time.Minute), log)
 	opts := Options{Timeout: 200 * time.Millisecond, TimeoutLabel: "200ms", Poll: 10 * time.Millisecond,
 		Running: func(int, time.Time) bool { return false }}
 	var out strings.Builder
 	err := follows(t, 3*time.Second, gitDir, opts, &out)
 	end := "ended at " + ended.Format("2006-01-02 15:04:05") + " with exit 0"
-	if err == nil || is124(err) || !strings.Contains(err.Error(), "no run took a lock in w in the 200ms") ||
+	if err == nil || is124(err) || !strings.Contains(err.Error(), "no run started in w in the 200ms") ||
 		!strings.Contains(err.Error(), end) || !strings.Contains(err.Error(), "wt sync wait w --last") {
 		t.Errorf("got %v, want a refusal naming the run's end and --last", err)
 	}
@@ -242,18 +254,13 @@ func TestAWaitDoesNotFollowARunThatEndedBeforeItBegan(t *testing.T) {
 	}
 }
 
-// The run a wait is started for fetches and asks before its first lock, so
-// the worktree still points at the run before it: the wait holds on for the
-// new run's lock and follows that one.
-func TestAWaitStartedBeforeTheRunsFirstLockFollowsThatRun(t *testing.T) {
+// A wait can begin before the run it is for has come as far as naming the
+// worktree, which still points at the run before it: the wait holds on for
+// the new run and follows that one.
+func TestAWaitBegunBeforeItsRunFollowsThatRun(t *testing.T) {
 	old := logFile(t, "yesterday's run\n")
-	if err := os.WriteFile(runlog.EndPath(old), []byte("0\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	ended := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(runlog.EndPath(old), ended, ended); err != nil {
-		t.Fatal(err)
-	}
+	endsAt(t, old, 0, ended)
 	gitDir := run(t, 4242, ended.Add(-time.Minute), old)
 	locked := make(chan struct{})
 	go func() {
@@ -275,9 +282,8 @@ func TestAWaitStartedBeforeTheRunsFirstLockFollowsThatRun(t *testing.T) {
 	}
 }
 
-// A worktree's first logged run fetches before its first lock too: with no
-// run seen there yet, the wait holds on for one and follows it.
-func TestAWaitStartedBeforeAWorktreesFirstRunLocksFollowsThatRun(t *testing.T) {
+// In a worktree that has seen no run the wait holds on for one all the same.
+func TestAWaitBegunBeforeAWorktreesFirstRunFollowsThatRun(t *testing.T) {
 	gitDir := t.TempDir()
 	locked := make(chan struct{})
 	go func() {
