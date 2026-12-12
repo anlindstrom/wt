@@ -1,13 +1,14 @@
-package refpins
+// Package giturl reads git remote URLs as text: which carry a secret and how
+// to print one, which repository one names, and which are paths on this
+// machine. Beside a local path, git takes
+// <scheme>://[user[:password]@]host[:port]/path and the scp-like
+// [user@]host:path.
+package giturl
 
 import (
 	"strings"
 	"unicode"
 )
-
-// These rules decide which remote URLs carry credentials and what a URL
-// looks like with its userinfo removed. Programs that read a run's endpoint
-// apply the same rules: docs/json.md states them.
 
 // tokenSchemes are the schemes whose user name alone is a secret: a token is
 // often passed as the user (https://ghp_…@github.com/…).
@@ -17,29 +18,28 @@ var tokenSchemes = map[string]bool{"http": true, "https": true, "ftp": true, "ft
 // and a password (user:secret@) in any URL, scp-like user:secret@host:path
 // included. An ssh user name (git@host:path, ssh://git@host/…) is not a
 // secret. A remote-helper address (<transport>::<address>) is judged on its
-// address too.
+// address too. docs/json.md states the rule, and other programs apply it.
 func HasCredentials(url string) bool {
 	if address, ok := helperAddress(url); ok && HasCredentials(address) {
 		return true
 	}
-	info, ok := userinfoOf(url)
+	start, end, ok := userinfoRange(url)
 	if !ok {
 		return false
 	}
 	if scheme, ok := schemeOf(url); ok && tokenSchemes[strings.ToLower(scheme)] {
 		return true
 	}
-	return strings.Contains(info, ":")
+	return strings.Contains(url[start:end], ":")
 }
 
 // Redacted is the URL without its userinfo: https://tok@github.com/o/r is
 // https://github.com/o/r, git@github.com:o/r is github.com:o/r. A URL
-// without userinfo comes back unchanged.
+// without userinfo comes back unchanged. docs/json.md states the rule, and
+// other programs apply it.
 func Redacted(url string) string {
-	if i := strings.Index(url, "::"); i >= 0 {
-		if _, ok := helperAddress(url); ok {
-			return url[:i+2] + Redacted(url[i+2:])
-		}
+	if address, ok := helperAddress(url); ok {
+		return strings.TrimSuffix(url, address) + Redacted(address)
 	}
 	start, end, ok := userinfoRange(url)
 	if !ok {
@@ -66,15 +66,8 @@ func schemeOf(url string) (string, bool) {
 // helperAddress is the address of <transport>::<address>, git's
 // remote-helper syntax, when the URL has that form.
 func helperAddress(url string) (string, bool) {
-	sep := strings.Index(url, "::")
-	if sep < 0 {
-		return "", false
-	}
-	if s := strings.Index(url, "://"); s >= 0 && s < sep {
-		return "", false
-	}
-	transport := url[:sep]
-	if transport == "" || !isASCIIAlnum(rune(transport[0])) {
+	transport, address, ok := strings.Cut(url, "::")
+	if !ok || transport == "" || !isASCIIAlnum(rune(transport[0])) {
 		return "", false
 	}
 	for _, r := range transport {
@@ -82,20 +75,11 @@ func helperAddress(url string) (string, bool) {
 			return "", false
 		}
 	}
-	return url[sep+2:], true
+	return address, true
 }
 
 func isASCIIAlnum(r rune) bool {
 	return r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r))
-}
-
-// userinfoOf is the userinfo without its @.
-func userinfoOf(url string) (string, bool) {
-	start, end, ok := userinfoRange(url)
-	if !ok {
-		return "", false
-	}
-	return url[start : end-1], true
 }
 
 // userinfoRange is where the userinfo and its @ are, url[start:end]. In a
@@ -104,19 +88,14 @@ func userinfoOf(url string) (string, bool) {
 // In any other form the userinfo is what precedes the first @ when no /
 // comes before it (a local path such as /repos/a@b has none).
 func userinfoRange(url string) (start, end int, ok bool) {
-	if sep := strings.Index(url, "://"); sep >= 0 {
-		if _, isScheme := schemeOf(url); isScheme {
-			start = sep + 3
-			stop := len(url)
-			if j := strings.IndexAny(url[start:], "/?#"); j >= 0 {
-				stop = start + j
-			}
-			at := strings.LastIndex(url[start:stop], "@")
-			if at < 0 {
-				return 0, 0, false
-			}
-			return start, start + at + 1, true
+	if scheme, isURL := schemeOf(url); isURL {
+		start = len(scheme) + len("://")
+		authority := url[start:]
+		if stop := strings.IndexAny(authority, "/?#"); stop >= 0 {
+			authority = authority[:stop]
 		}
+		at := strings.LastIndex(authority, "@")
+		return start, start + at + 1, at >= 0
 	}
 	at := strings.Index(url, "@")
 	if at < 0 || strings.Contains(url[:at], "/") {

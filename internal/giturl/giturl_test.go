@@ -1,10 +1,8 @@
-package refpins
+package giturl
 
 import "testing"
 
-// What counts as a credential in a remote URL, and what the URL looks like
-// redacted: the rules docs/json.md states.
-func TestRemoteURLCredentials(t *testing.T) {
+func TestHasCredentials(t *testing.T) {
 	for _, url := range []string{
 		"https://ghp_abc123@github.com/o/r.git",
 		"https://user:pass@github.com/o/r.git",
@@ -44,7 +42,7 @@ func TestRemoteURLCredentials(t *testing.T) {
 	}
 }
 
-func TestRemoteURLRedacted(t *testing.T) {
+func TestRedacted(t *testing.T) {
 	for in, want := range map[string]string{ //nolint:gosec // G101: made-up credentials, to test their removal
 		"https://ghp_abc@github.com/o/r.git": "https://github.com/o/r.git",
 		"https://u:p@host:8443/r?x=1":        "https://host:8443/r?x=1",

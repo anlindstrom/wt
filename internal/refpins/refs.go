@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/giturl"
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
@@ -238,11 +239,11 @@ func ResolveEndpoint(mainRoot string) (*Endpoint, error) {
 		return nil, fmt.Errorf("%w (%d fetch and %d push URLs)", ErrRemoteAmbiguous, len(fetch), len(push))
 	}
 	u := fetch[0]
-	if HasCredentials(u) {
+	if giturl.HasCredentials(u) {
 		return nil, ErrRemoteCredentials
 	}
 	sum := sha256.Sum256([]byte(u))
-	return &Endpoint{URL: Redacted(u), Digest: "sha256:" + hex.EncodeToString(sum[:]), Raw: u}, nil
+	return &Endpoint{URL: giturl.Redacted(u), Digest: "sha256:" + hex.EncodeToString(sum[:]), Raw: u}, nil
 }
 
 // RunMeta is what a run writes before it moves anything, as a blob at
