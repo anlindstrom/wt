@@ -282,17 +282,9 @@ func AcquireAs(gitDir string, now time.Time, by LockBy) (*Lock, error) {
 		}
 		body += fmt.Sprintf("by=%s\nhost=%s\n", by, host)
 	}
-	tmp := fmt.Sprintf("%s.%d", path, l.PID)
-	if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
-		return nil, err
-	}
-	defer os.Remove(tmp) //nolint:errcheck // best effort: the temp file is ours alone
 	for attempt := 0; attempt < 2; attempt++ {
-		err := os.Link(tmp, path)
+		err := git.UnlessInterrupted(func() error { return l.link(body) })
 		if err == nil {
-			held.Lock()
-			held.locks[path] = l
-			held.Unlock()
 			return l, nil
 		}
 		if !errors.Is(err, os.ErrExist) {
@@ -320,6 +312,23 @@ func AcquireAs(gitDir string, now time.Time, by LockBy) (*Lock, error) {
 		}
 	}
 	return nil, fmt.Errorf("could not acquire %s", path)
+}
+
+// link puts the lock in place, holding body, and registers it as held, in one
+// bracket: a signal's handler finds every lock that is on disk.
+func (l *Lock) link(body string) error {
+	tmp := fmt.Sprintf("%s.%d", l.Path, l.PID)
+	if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
+		return err
+	}
+	defer os.Remove(tmp) //nolint:errcheck // best effort: the temp file is ours alone
+	if err := os.Link(tmp, l.Path); err != nil {
+		return err
+	}
+	held.Lock()
+	held.locks[l.Path] = l
+	held.Unlock()
+	return nil
 }
 
 // BreakRemovalLock removes the lock a killed removal left in gitDir: an admin
@@ -405,6 +414,8 @@ func breakLock(gitDir string, may func(*Lock) bool) (broke bool, err error) {
 		return false, err
 	}
 	stale := fmt.Sprintf("%s.stale.%d", cur.Path, os.Getpid())
+	// Not in git.UnlessInterrupted: parked there, it would keep the flock the
+	// signal handler's Release waits for.
 	if err := os.Rename(cur.Path, stale); err != nil {
 		return false, err
 	}
@@ -436,39 +447,56 @@ func LockGitDir(gitDir string) (func(), error) {
 // released twice, or displaced by a later Acquire here, removes nothing.
 // Against another process it is the pid and start the file records. A lock
 // Keep was called on is never removed.
+//
+// The lock stays registered until its file is gone: a signal's handler that
+// comes in between releases it too.
 func (l *Lock) Release() error {
-	held.Lock()
-	path := l.Path
-	mine := held.locks[path] == l
-	if mine {
-		delete(held.locks, path)
-	}
-	kept := l.kept
-	held.Unlock()
-	if kept || !mine {
+	path, mine := l.releasable()
+	if !mine {
 		return nil
 	}
 	unlock, err := LockGitDir(filepath.Dir(path))
 	if errors.Is(err, os.ErrNotExist) {
 		// The worktree went, and its git dir and lock with it.
+		l.unregister(path)
 		return nil
 	}
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	// Again, under the flock: another release of this handle may have been
+	// first, and the file may be a later acquisition's.
+	if _, mine := l.releasable(); !mine {
+		return nil
+	}
 	cur, ok, err := ReadLock(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
-	if !ok || cur.PID != l.PID || !cur.Started.Equal(l.Started) {
-		return nil
+	if ok && cur.PID == l.PID && cur.Started.Equal(l.Started) {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
-	err = os.Remove(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+	l.unregister(path)
+	return nil
+}
+
+// releasable is the lock's path, and whether it is this process's to remove.
+func (l *Lock) releasable() (path string, mine bool) {
+	held.Lock()
+	defer held.Unlock()
+	return l.Path, held.locks[l.Path] == l && !l.kept
+}
+
+// unregister takes the lock, whose file at path is gone, off the held ones.
+func (l *Lock) unregister(path string) {
+	held.Lock()
+	defer held.Unlock()
+	if held.locks[path] == l {
+		delete(held.locks, path)
 	}
-	return err
 }
 
 // ReadLock parses an existing lock file; ok is false when there is none. A

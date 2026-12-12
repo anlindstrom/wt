@@ -234,7 +234,7 @@ func TakeDrop(wtPath, gitDir string, st State, during func(path string) error) (
 			if _, err := gitEnv(wtPath, nil, nil, "--literal-pathspecs", "rm", "-q", "--cached", "--ignore-unmatch", "--", r.Path); err != nil {
 				return d, st, err
 			}
-			if err := os.Remove(filepath.Join(wtPath, r.Path)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := git.RemoveUnlessInterrupted(filepath.Join(wtPath, r.Path)); err != nil {
 				return d, st, err
 			}
 		} else if _, err := gitEnv(wtPath, nil, nil, "--literal-pathspecs", "checkout", "HEAD", "--", r.Path); err != nil {

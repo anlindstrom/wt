@@ -133,7 +133,7 @@ None: `kit`.
 | `reposel` | roots, profiles and the repositories a `--all`, `--roots` or `--profile` command runs across |
 | `github` | pull requests through `gh`; writes nothing to GitHub, but `CheckoutInto` runs `gh pr checkout`, which changes the local checkout and sets up its branch, remote and push config |
 | `superset`, `devports`, `timemachine` | the optional outside tools, each bounded and silent when absent |
-| `atomicfile` | replacing a file through a temporary one and a rename: `WriteDurable` (fsynced first) for what a later command decides from, the handover, the stack record, the push record and what is owed; `WriteUnsynced` for what is made again when lost, the PR cache, the keeper's state and the run log's pointer |
+| `atomicfile` | replacing a file through a temporary one and a rename: `WriteDurable` (fsynced first) for what a later command decides from, the handover, the stack record, the push record and what is owed, and `Remove` to delete one; `WriteUnsynced` for what is made again when lost, the PR cache, the keeper's state and the run log's pointer |
 | `find`, `textwrap`, `colour`, `about` | fuzzy matching, wrapping, colour, `wt about` and the embedded what's-new |
 
 What each imports, from `go list` (`make arch-docs` writes this table);
@@ -145,6 +145,7 @@ for `RenameKeepingPush`:
 |---|---|
 | `about` | `textwrap` |
 | `agents` | `git`, `repo` |
+| `atomicfile` | `git` |
 | `config` | `naming` |
 | `github` | `git`, `giturl` |
 | `quarantine` | `git`, `repo`, `wtsync`, `schema` |
@@ -156,7 +157,7 @@ for `RenameKeepingPush`:
 | `timemachine` | `git` |
 | `wtsync` | `agents`, `atomicfile`, `config`, `git`, `giturl`, `repo` |
 
-None: `atomicfile`, `colour`, `devports`, `find`, `git`, `giturl`, `jsonout`, `naming`, `textwrap`.
+None: `colour`, `devports`, `find`, `git`, `giturl`, `jsonout`, `naming`, `textwrap`.
 <!-- imports:end -->
 
 Outside `internal/`: `schema/` embeds the JSON Schemas (`schema.All`), `shell/`

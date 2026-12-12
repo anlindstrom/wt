@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/anlindstrom/wt/internal/agents"
+	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/repo"
 )
@@ -751,7 +752,7 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 		// The editor has run by now, whatever the rebase came to after it:
 		// what it wrote is the plan every layer is checked against.
 		todo, rerr := os.ReadFile(plan.stack.copy)
-		_ = os.Remove(plan.stack.copy)
+		_ = git.RemoveUnlessInterrupted(plan.stack.copy)
 		if rerr != nil {
 			// The editor leaves the list only when it ran: a list wt does
 			// not edit has no layer to plan, and a rebase git refused to
@@ -847,7 +848,7 @@ func stackMarksFor(req Request) (stackMarks, error) {
 		return stackMarks{}, err
 	}
 	copyPath := filepath.Join(gitDir, "wt-sync-stack-todo")
-	if err := os.Remove(copyPath); err != nil && !os.IsNotExist(err) {
+	if err := git.RemoveUnlessInterrupted(copyPath); err != nil {
 		return stackMarks{}, err
 	}
 	line := req.Stack.Line
@@ -1177,7 +1178,7 @@ func noteBefore(wtPath, head string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(head+"\n"), 0o644)
+	return atomicfile.WriteDurable(path, []byte(head+"\n"))
 }
 
 func readBefore(wtPath string) (string, bool, error) {
@@ -1200,10 +1201,7 @@ func forgetBefore(wtPath string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
+	return atomicfile.Remove(path)
 }
 
 // markTodo rewrites the rest of the sequencer's list through git's own

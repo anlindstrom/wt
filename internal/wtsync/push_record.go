@@ -635,10 +635,7 @@ func forgetPushRecord(mainRoot, branch string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
+	return atomicfile.Remove(path)
 }
 
 // MarkOwedCleared notes, before the run of epoch by writes over what branch
@@ -702,7 +699,7 @@ func ForgetPushRecordOfRun(mainRoot string, epoch int64) error {
 		}
 		next := withRuns(rec.Branch, rec.Work, rest)
 		if next == nil {
-			if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+			if err := atomicfile.Remove(f); err != nil {
 				return err
 			}
 			continue
