@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -249,8 +248,7 @@ func TestPushLaterPushesARecordOfTheOldShape(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
 	p, _ := newUnpushedLine(t)
-	common := testkit.GitOut(t, p.ctx.Repo.MainRoot, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	raw, err := os.ReadFile(filepath.Join(common, "wt-sync-push", "tmp%2Fstack.json"))
+	raw, err := os.ReadFile(testkit.PushRecordPath(p.ctx.Repo.MainRoot, gittest.StackTmp))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,8 +295,7 @@ func TestPushLaterForgetRemovesAnUnreadableRecord(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
 	p, _ := newUnpushedLine(t)
-	common := testkit.GitOut(t, p.ctx.Repo.MainRoot, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	file := filepath.Join(common, "wt-sync-push", "tmp%2Fstack.json")
+	file := testkit.PushRecordPath(p.ctx.Repo.MainRoot, gittest.StackTmp)
 	if err := os.WriteFile(file, []byte("{not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}

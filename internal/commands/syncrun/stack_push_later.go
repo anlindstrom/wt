@@ -298,7 +298,7 @@ func (run *StackRun) nameLater(rec *wtsync.PushRecord, left []string) {
 			continue
 		}
 		if run.Report.Push == nil {
-			run.Report.Push = &StackPush{Branches: []StackPushed{}, Conflicted: []StackConflicted{}, Refused: []StackRefused{}}
+			run.Report.Push = &StackPush{}
 		}
 		run.Report.Push.LineLeftOut = jsonout.Strp(LineLeftOutWhy(it.BranchPush, run.work))
 	}
@@ -402,12 +402,12 @@ func PushRecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Later
 			work, stackPushCommand(work, "--unrecorded"))
 	}
 	s := recordedStack(rec)
-	conflicted := []StackConflicted{}
+	var conflicted []StackConflicted
 	refuse := func(why string) (*Stack, error) {
 		s.Refusal = jsonout.Strp(why)
 		if len(conflicted) > 0 {
 			// A refusal for conflicted branches says which, for --json.
-			s.Push = &StackPush{Branches: []StackPushed{}, Conflicted: conflicted, Refused: []StackRefused{}}
+			s.Push = &StackPush{Conflicted: conflicted}
 		}
 		fmt.Fprintf(w, "  ✗ not pushed: %s; nothing was pushed, and the record is kept\n", why)
 		if len(conflicted) > 0 {
@@ -552,7 +552,7 @@ func PushRecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Later
 		fmt.Fprintf(w, "  %s\n", notice)
 	}
 	results, allIn := pushRemotes(ctx, w, remotes, afterRebase(work))
-	s.Push = &StackPush{Branches: []StackPushed{}, LineLeftOut: lineWhy, Conflicted: []StackConflicted{}, Refused: []StackRefused{}}
+	s.Push = &StackPush{LineLeftOut: lineWhy}
 	pushedOK, owed := read.keepDone(ctx, w), map[string]bool{}
 	for _, it := range pushing {
 		r := results[it.Branch]
@@ -1129,12 +1129,7 @@ func printWouldPush(w io.Writer, pushing []stackItem, from func(stackItem) strin
 // recordedStack is the stack a later push reports: the line as the run read
 // it, no layers moved by this push, the ones left out named as skipped.
 func recordedStack(rec *wtsync.PushRecord) *Stack {
-	s := &Stack{Branch: rec.Branch, Base: rec.Base, Head: rec.Head,
-		Layers: []StackLayer{}, Skipped: []StackSkipped{}, SideBranches: []StackSide{}, ContextGaps: []StackContextGap{}, ContextUnchecked: []string{},
-		Top: &StackTop{Branch: rec.Branch, OldTip: rec.Head, Commits: rec.Commits, Subject: rec.Subject}}
-	if rec.Path != "" {
-		s.Top.Worktree = jsonout.Strp(rec.Path)
-	}
+	s := newStack(rec.Base, StackTop{Branch: rec.Branch, OldTip: rec.Head, Commits: rec.Commits, Subject: rec.Subject, Worktree: jsonout.Strp(rec.Path)})
 	for _, l := range rec.LeftOut() {
 		s.Skipped = append(s.Skipped, StackSkipped{Branch: l.Branch, Tip: l.Tip, Reason: l.Why})
 	}

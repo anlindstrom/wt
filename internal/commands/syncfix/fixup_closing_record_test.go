@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/gittest"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
@@ -22,10 +23,7 @@ func TestAResumeOfARecordThatNamesNoFixupClosesNothing(t *testing.T) {
 	if rec.Noted == nil || len(rec.Noted.Fixups) != 2 {
 		t.Fatalf("record %+v, want both fixups named", rec.Noted)
 	}
-	rec.Format, rec.Noted = 0, nil
-	if err := wtsync.WriteStackRecord(l.ctx.Repo.MainRoot, rec); err != nil {
-		t.Fatal(err)
-	}
+	testkit.OlderRecord(t, testkit.StackRecordPath(l.ctx.Repo.MainRoot, rec.Epoch), "noted")
 	gittest.WriteFile(t, l.passWhen, "")
 	out, err := l.resume()
 	if err != nil {

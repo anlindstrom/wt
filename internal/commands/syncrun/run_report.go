@@ -76,9 +76,9 @@ func reported(p *SyncParticipant, summary bool) *SyncParticipant {
 	return &out
 }
 
-// only is the rows that keep, never nil.
+// only is the rows keep accepts, in a new slice.
 func only[T any](rows []T, keep func(T) bool) []T {
-	return slices.DeleteFunc(append([]T{}, rows...), func(r T) bool { return !keep(r) })
+	return slices.DeleteFunc(slices.Clone(rows), func(r T) bool { return !keep(r) })
 }
 
 func countRows(s *Stack, steps []LayerStepJSON) StackCounts {

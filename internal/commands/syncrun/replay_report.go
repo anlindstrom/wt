@@ -9,9 +9,8 @@ import (
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
-// droppedJSON is a list for --json: never nil, so a reader sees [] and not null.
 func droppedJSON(ds []wtsync.Dropped) []DroppedJSON {
-	out := []DroppedJSON{}
+	var out []DroppedJSON
 	for _, d := range ds {
 		j := DroppedJSON{Commit: d.Commit, Subject: d.Subject, Unmatched: d.Unmatched}
 		if d.Layer != "" {

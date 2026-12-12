@@ -1,10 +1,10 @@
 package syncrun
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 
+	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
@@ -15,9 +15,9 @@ type TimingsJSON struct {
 	// WallMs is the wall time of the run, or of the resume, in milliseconds.
 	WallMs int64 `json:"wallMs"`
 	// Runs is one row per check and per step that ran, in the order each first ran.
-	Runs []TimingRunJSON `json:"runs"`
+	Runs jsonout.List[TimingRunJSON] `json:"runs"`
 	// Slowest is the slowest runs of any check or step, slowest first.
-	Slowest []TimingSlowJSON `json:"slowest"`
+	Slowest jsonout.List[TimingSlowJSON] `json:"slowest"`
 }
 
 // TimingRunJSON is every run of one check or step.
@@ -41,21 +41,9 @@ type TimingSlowJSON struct {
 	Ms int64  `json:"ms"`
 }
 
-// MarshalJSON writes the lists as arrays, never null.
-func (t TimingsJSON) MarshalJSON() ([]byte, error) {
-	type plain TimingsJSON
-	if t.Runs == nil {
-		t.Runs = []TimingRunJSON{}
-	}
-	if t.Slowest == nil {
-		t.Slowest = []TimingSlowJSON{}
-	}
-	return json.Marshal(plain(t))
-}
-
 // TimingsOf is the summary as --json reports it.
 func TimingsOf(s wtsync.TimingSummary) TimingsJSON {
-	j := TimingsJSON{WallMs: s.Wall.Milliseconds(), Runs: []TimingRunJSON{}, Slowest: []TimingSlowJSON{}}
+	j := TimingsJSON{WallMs: s.Wall.Milliseconds()}
 	for _, r := range s.Rows {
 		j.Runs = append(j.Runs, TimingRunJSON{Kind: r.Kind, Run: r.Run, Count: r.Count, TotalMs: r.Total.Milliseconds()})
 	}

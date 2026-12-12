@@ -30,9 +30,9 @@ type LayerStepJSON struct {
 	ElapsedMs int64 `json:"elapsedMs"`
 }
 
-// LayerStepsOf is steps for --json; never nil.
+// LayerStepsOf is steps for --json, each reason on one line.
 func LayerStepsOf(steps []wtsync.LayerStep) []LayerStepJSON {
-	out := []LayerStepJSON{}
+	var out []LayerStepJSON
 	for _, s := range steps {
 		j := LayerStepJSON{Layer: s.Layer, Layers: s.Layers, Branch: s.Branch, Step: s.Step.Run, Ran: s.Ran, Result: s.Result,
 			Reason: jsonout.Strp(kit.OneLine(s.Why)), ElapsedMs: s.Elapsed.Milliseconds()}

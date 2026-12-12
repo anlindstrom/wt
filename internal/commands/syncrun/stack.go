@@ -94,7 +94,7 @@ type StackSide struct {
 	MoveCommand *string `json:"moveCommand"`
 	// SameTip is the other side branches at its very tip, by name: siblings,
 	// carried or held together.
-	SameTip []string `json:"sameTip"`
+	SameTip jsonout.List[string] `json:"sameTip"`
 	// frees is, when what holds its worktree is why it is left, what frees
 	// it, and ownBy says that holder is why; the look's line says it once.
 	frees string
@@ -126,17 +126,17 @@ type StackSkipped struct {
 
 // Stack is a stack held on one line, as --json reports it.
 type Stack struct {
-	Branch     string         `json:"branch"`
-	Base       string         `json:"base"`
-	Head       string         `json:"head"`
-	Autosquash bool           `json:"autosquash"`
-	Layers     []StackLayer   `json:"layers"`
-	Skipped    []StackSkipped `json:"skipped"`
-	Top        *StackTop      `json:"top"`
+	Branch     string                     `json:"branch"`
+	Base       string                     `json:"base"`
+	Head       string                     `json:"head"`
+	Autosquash bool                       `json:"autosquash"`
+	Layers     jsonout.List[StackLayer]   `json:"layers"`
+	Skipped    jsonout.List[StackSkipped] `json:"skipped"`
+	Top        *StackTop                  `json:"top"`
 	// SideBranches is the branches that hang off the line, parents first:
 	// forked from a commit of it, or above its top. Empty with
 	// --no-side-branches.
-	SideBranches []StackSide `json:"sideBranches"`
+	SideBranches jsonout.List[StackSide] `json:"sideBranches"`
 	// Refusal is why the run moved no layer: a check of the new tips, or a
 	// fold that changed the line's content. Null in the look, and when the
 	// layers were moved or held one by one.
@@ -147,13 +147,13 @@ type Stack struct {
 	// ContextGaps is, for a fold (--autosquash), every hunk of a fixup
 	// that does not apply behind its target, with the later commit that
 	// carries its context; empty for any other.
-	ContextGaps []StackContextGap `json:"contextGaps"`
+	ContextGaps jsonout.List[StackContextGap] `json:"contextGaps"`
 	// ContextUnchecked is, for a fold, what of its fixups could not be
 	// analysed, each with the files and hunks at risk and the later commits
 	// that add their context: a fixup over an earlier one that conflicts or
 	// over a fixup that does not fold clean, or the whole analysis failing.
 	// Empty when every fixup was analysed.
-	ContextUnchecked []string `json:"contextUnchecked"`
+	ContextUnchecked jsonout.List[string] `json:"contextUnchecked"`
 	// Push is what a run that pushed the line's moved layers did: one atomic
 	// push per remote, each branch with its lease and the commit pushed. Null
 	// in the look, and for a run that pushed nothing.
@@ -176,24 +176,24 @@ type StackFold struct {
 	Guard *FoldGuard `json:"guard"`
 	// Moves is the move! commits the fold folds, oldest first, each with
 	// the ref its part is kept under; empty for none.
-	Moves []FoldMove `json:"moves"`
+	Moves jsonout.List[FoldMove] `json:"moves"`
 	// Reorders is the order! commits the fold folds, oldest first; empty
 	// for none.
-	Reorders []wtsync.Reorder `json:"reorders"`
+	Reorders jsonout.List[wtsync.Reorder] `json:"reorders"`
 }
 
 // FoldMove is one move! commit of a fold: the whole paths and line ranges of
 // Source it folds into Target, and the ref the part is kept under.
 type FoldMove struct {
-	Commit        string   `json:"commit"`
-	Target        string   `json:"target"`
-	TargetSubject string   `json:"targetSubject"`
-	Source        string   `json:"source"`
-	SourceSubject string   `json:"sourceSubject"`
-	Paths         []string `json:"paths"`
+	Commit        string               `json:"commit"`
+	Target        string               `json:"target"`
+	TargetSubject string               `json:"targetSubject"`
+	Source        string               `json:"source"`
+	SourceSubject string               `json:"sourceSubject"`
+	Paths         jsonout.List[string] `json:"paths"`
 	// Lines is the ranges of other paths moved, in Source's own line numbers.
-	Lines []wtsync.LineRange `json:"lines"`
-	Kept  string             `json:"kept"`
+	Lines jsonout.List[wtsync.LineRange] `json:"lines"`
+	Kept  string                         `json:"kept"`
 }
 
 // FoldGuard is what the guard compared and how it came out.
@@ -206,11 +206,11 @@ type FoldGuard struct {
 	Onto *string `json:"onto"`
 	// ExcludedGlobs is the declared per-layer step paths a changed file
 	// matched, which the guard left out of the comparison.
-	ExcludedGlobs []string `json:"excludedGlobs"`
+	ExcludedGlobs jsonout.List[string] `json:"excludedGlobs"`
 	// ConflictAllowed is, for a moving fold, the files that conflicted when
 	// merged and were resolved at a stop: only the lines of the merge outside
 	// the conflicting regions must still be in them, in order.
-	ConflictAllowed []string `json:"conflictAllowed"`
+	ConflictAllowed jsonout.List[string] `json:"conflictAllowed"`
 	// ResolvedAtStop is the paths taken as a person left them at a stop wt
 	// handed over (resolved at a conflict stop, changed at a check stop),
 	// where the merge would have given other content; left out when there
@@ -246,11 +246,11 @@ type StackContextGap struct {
 // StackEdit is the commit a --edit run stopped at, what it was amended to,
 // the paths the amend changed, and the commits above it the amend emptied.
 type StackEdit struct {
-	Commit  string        `json:"commit"`
-	Subject string        `json:"subject"`
-	Amended string        `json:"amended"`
-	Paths   []string      `json:"paths"`
-	Emptied []StackCommit `json:"emptied"`
+	Commit  string                    `json:"commit"`
+	Subject string                    `json:"subject"`
+	Amended string                    `json:"amended"`
+	Paths   jsonout.List[string]      `json:"paths"`
+	Emptied jsonout.List[StackCommit] `json:"emptied"`
 	// added is the commits made on top of the stopped one, or of what
 	// replaced it, and addedTo the layer they joined.
 	added   []addedCommit
@@ -263,15 +263,17 @@ type StackCommit struct {
 	Subject string `json:"subject"`
 }
 
+// newStack is the report of a line on base whose own branch is top, with no
+// other branch on it yet.
+func newStack(base string, top StackTop) *Stack {
+	return &Stack{Branch: top.Branch, Base: base, Head: top.OldTip, Top: &top}
+}
+
 // StackOf is the look's report of a line: its layers and what holds each,
 // and its top, the line's own branch, checked out at path.
 func StackOf(line wtsync.Line, autosquash bool, holders []wtsync.LayerHolder, path string) *Stack {
-	s := &Stack{Branch: line.Branch, Base: line.Base, Head: line.Head, Autosquash: autosquash,
-		Layers: []StackLayer{}, Skipped: []StackSkipped{}, SideBranches: []StackSide{}, ContextGaps: []StackContextGap{}, ContextUnchecked: []string{},
-		Top: &StackTop{Branch: line.Branch, OldTip: line.Head, Commits: len(line.Commits), Subject: line.Subject}}
-	if path != "" {
-		s.Top.Worktree = jsonout.Strp(path)
-	}
+	s := newStack(line.Base, StackTop{Branch: line.Branch, OldTip: line.Head, Commits: len(line.Commits), Subject: line.Subject, Worktree: jsonout.Strp(path)})
+	s.Autosquash = autosquash
 	for i, l := range line.Layers {
 		found := LayerFoundTip
 		if l.Named {
@@ -310,7 +312,7 @@ func SetSides(s *Stack, sides []wtsync.SideBranch, holders []wtsync.LayerHolder,
 	held, own, backup := map[string]string{}, map[string]string{}, map[string]bool{}
 	for i, x := range sides {
 		side := StackSide{Branch: x.Branch, Kind: x.Kind, OldTip: x.Tip, Fork: x.Fork, ForkSubject: x.ForkSubject,
-			Base: x.Base, Commits: x.Commits, Backup: x.Backup, State: wtsync.HolderNone, SameTip: append([]string{}, x.SameTip...),
+			Base: x.Base, Commits: x.Commits, Backup: x.Backup, State: wtsync.HolderNone, SameTip: x.SameTip,
 			byHand: x.Merges, with: x.With}
 		if x.On != "" {
 			side.On = jsonout.Strp(x.On)
@@ -411,7 +413,7 @@ var AnalyseFixupsOf = wtsync.AnalyseFolds
 
 // GapsJSON is gaps as --json reports them.
 func GapsJSON(gaps []wtsync.ContextGap) []StackContextGap {
-	out := []StackContextGap{}
+	var out []StackContextGap
 	for _, g := range gaps {
 		out = append(out, StackContextGap{Fixup: g.Fixup, FixupSubject: g.FixupSubject, Target: g.Target,
 			TargetSubject: g.TargetSubject, Path: g.Path, Lines: g.Lines, Needs: g.Needs, NeedsSubject: g.NeedsSubject, Message: g.Line(), Change: string(g.Kind())})
@@ -831,8 +833,8 @@ func (f *stackFinisher) guardFold() (why string, err error) {
 	}
 	res := wtsync.TreeGuard(main, wtsync.GuardInput{Base: rec.Line.Base, Onto: in.Onto, Upstream: rec.Upstream, OldTip: in.OldTip, NewTip: in.NewTip,
 		Folds: in.Folds, Stopped: in.Stopped, Resolved: in.Resolved, Fixes: in.Fixed})
-	g := &FoldGuard{OldTip: in.OldTip, NewTip: in.NewTip, ExcludedGlobs: nonNil(res.Excluded),
-		ConflictAllowed: nonNil(res.ConflictAllowed), ResolvedAtStop: res.AtStop, Outcome: "passed"}
+	g := &FoldGuard{OldTip: in.OldTip, NewTip: in.NewTip, ExcludedGlobs: res.Excluded,
+		ConflictAllowed: res.ConflictAllowed, ResolvedAtStop: res.AtStop, Outcome: "passed"}
 	if !run.fold.InPlace {
 		g.Onto = jsonout.Strp(in.Onto)
 	}
@@ -1069,7 +1071,7 @@ func FoldOf(rec *wtsync.StackRecord) *StackFold {
 		return nil
 	}
 	return &StackFold{InPlace: rec.Onto == rec.Line.Base, Base: rec.Line.Base, Moves: FoldMoves(rec.PartMoves),
-		Reorders: append([]wtsync.Reorder{}, rec.Reorders...)}
+		Reorders: rec.Reorders}
 }
 
 // StepCommits is the commits the per-layer steps made.
@@ -1083,21 +1085,12 @@ func StepCommits(steps []wtsync.LayerStep) []string {
 	return out
 }
 
-// FoldMoves is the move! commits of a fold as --json names them; empty for
-// none.
+// FoldMoves is the move! commits of a fold as --json names them.
 func FoldMoves(moves []wtsync.PartMove) []FoldMove {
 	out := make([]FoldMove, 0, len(moves))
 	for _, m := range moves {
 		out = append(out, FoldMove{Commit: m.Commit, Target: m.Target, TargetSubject: m.TargetSubject, Source: m.Source,
-			SourceSubject: m.SourceSubject, Paths: nonNil(m.Paths), Lines: append([]wtsync.LineRange{}, m.Lines...), Kept: m.Kept})
+			SourceSubject: m.SourceSubject, Paths: m.Paths, Lines: m.Lines, Kept: m.Kept})
 	}
 	return out
-}
-
-// nonNil is l, or an empty list for none, so --json says [] and not null.
-func nonNil(l []string) []string {
-	if l == nil {
-		return []string{}
-	}
-	return l
 }

@@ -109,15 +109,7 @@ func TestSyncStepsFallsBackToAllForAnOldOwedRecord(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
 	ctx, checks := stepsAfterTips(t)
-	main := ctx.Repo.MainRoot
-	o, err := wtsync.ReadOwed(main, gittest.FoldTmp)
-	if err != nil || o == nil {
-		t.Fatalf("owed %+v %v", o, err)
-	}
-	o.EachCommit = ""
-	if err := wtsync.WriteOwed(main, o); err != nil {
-		t.Fatal(err)
-	}
+	testkit.OlderRecord(t, testkit.OwedRecordPath(ctx.Repo.MainRoot, gittest.FoldTmp), "eachCommit")
 	human := stepsRun(t, ctx, "", 500)
 	if want := "each_commit: all, the default: the record of what was owed names no mode (an older wt wrote it)\n"; !strings.Contains(human, want) {
 		t.Errorf("missing %q in\n%s", want, human)

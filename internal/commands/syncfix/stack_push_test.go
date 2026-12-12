@@ -157,7 +157,7 @@ func TestSyncResumePushDeclinesARecordWithNoLeases(t *testing.T) {
 	if err != nil || len(files) != 1 {
 		t.Fatalf("records %v %v", files, err)
 	}
-	asAnOlderWtWroteIt(t, files[0], "pushes")
+	testkit.OlderRecord(t, files[0], "pushes")
 	before := testkit.GitOut(t, bare, "for-each-ref", "--format=%(refname) %(objectname)")
 	opts := noResumeAgents()
 	opts.Push = syncrun.PushAlways

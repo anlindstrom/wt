@@ -13,7 +13,7 @@ func TestEveryJSONListPrintsAnArrayUnlessItsSchemaAllowsNull(t *testing.T) {
 		"retire.RemoveOutput.RestoreCommand":    "remove.v1.json#/properties/restoreCommand",
 		"retire.SweepResultItem.RestoreCommand": "sweep.v1.json#/$defs/item/properties/restoreCommand",
 	}
-	for _, gap := range jsonouttest.ListGaps(roots, nullable, nil) {
+	for _, gap := range jsonouttest.ListGaps(roots, nullable) {
 		t.Error(gap)
 	}
 }

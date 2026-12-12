@@ -155,7 +155,7 @@ func TestARecordThatCannotBeCheckedLeavesNoPushToName(t *testing.T) {
 	main := p.ctx.Repo.MainRoot
 	backup := p.addRemote(t, "backup")
 	testkit.GitIn(t, main, "config", "branch.s1.pushRemote", "backup")
-	record := filepath.Join(main, ".git", "wt-sync-push", "tmp%2Fstack.json")
+	record := testkit.PushRecordPath(main, gittest.StackTmp)
 	gittest.WriteExecutable(t, filepath.Join(p.bare, "hooks", "pre-receive"), "#!/bin/sh\necho junk > '"+record+"'\n")
 	gittest.WriteExecutable(t, filepath.Join(backup, "hooks", "pre-receive"), "#!/bin/sh\nexit 1\n")
 	opts := synccmdtest.NoAgents()
@@ -290,7 +290,7 @@ func TestASummaryKeepsTheLayersPushCommandsWhenTheRecordCannotBeSaved(t *testing
 	skipShort(t)
 	p := newPushedLine(t)
 	// A directory where the record's file goes.
-	record := filepath.Join(p.ctx.Repo.MainRoot, ".git", "wt-sync-push", "tmp%2Fstack.json")
+	record := testkit.PushRecordPath(p.ctx.Repo.MainRoot, gittest.StackTmp)
 	if err := os.MkdirAll(record, 0o755); err != nil {
 		t.Fatal(err)
 	}

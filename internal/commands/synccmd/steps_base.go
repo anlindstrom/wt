@@ -20,8 +20,8 @@ type stepsBase struct {
 	sha               string
 	// label says which base it is, for the run's "replaying after" line.
 	label string
-	// fellBack says why the recorded base was not trusted; empty when it was
-	// trusted or none was recorded.
+	// fellBack says why the record gave no base to use; empty when it gave one
+	// or an older wt recorded none.
 	fellBack string
 }
 
@@ -35,9 +35,13 @@ func (r *RunPlan) readStepsBase(b, path string, owed *wtsync.Owed) (stepsBase, e
 	if head, on := repo.OnBranch(path, b); !on {
 		return sb, fmt.Errorf("%s is checked out on %q, not on %s; nothing is rebased: run wt sync steps again", path, head, b)
 	}
-	if owed != nil && !r.opts.Steps.All && (owed.Unfinished || (owed.Base != "" && owed.Tip == "")) {
-		return sb, errors.New("the run that owed these steps did not finish reading the branch, so the commits it replayed are not known: " +
-			"check the branch and run wt sync steps --all, or rebase it again")
+	if owed != nil && owed.Unfinished {
+		const unfinished = "the run that owed these steps did not finish reading the branch"
+		if !r.opts.Steps.All {
+			return sb, errors.New(unfinished + ", so the commits it replayed are not known: " +
+				"check the branch and run wt sync steps --all, or rebase it again")
+		}
+		sb.fellBack = unfinished
 	}
 	if owed != nil {
 		rec, err := json.Marshal(owed)
@@ -117,9 +121,6 @@ func (r *RunPlan) noMergeAbove(sb stepsBase) error {
 // when the branch has only grown since the run that recorded owed: the tip
 // that run left and its base are both under tip.
 func recordedBaseDoubt(rp *repo.Repo, owed *wtsync.Owed, tip string) (string, error) {
-	if owed.Tip == "" {
-		return "the record names no tip the last run left (an older wt wrote it)", nil
-	}
 	for _, c := range []struct{ sha, gone, apart string }{
 		{owed.Tip, "the branch no longer extends what the last run left (%s, which this repository no longer has)",
 			"the branch no longer extends what the last run left (%s)"},

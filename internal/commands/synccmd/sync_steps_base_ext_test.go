@@ -1,6 +1,7 @@
 package synccmd_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
+	"github.com/anlindstrom/wt/internal/commands/syncrun"
+	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/gittest"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
@@ -192,11 +195,8 @@ func TestSyncStepsTakesTheParentMergeBaseWhenNoBaseWasRecorded(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
 	s := newStepsBase(t, true, "")
-	owed := s.rebaseOwed(t)
-	owed.Base, owed.Tip = "", ""
-	if err := wtsync.WriteOwed(s.main, owed); err != nil {
-		t.Fatal(err)
-	}
+	s.rebaseOwed(t)
+	testkit.OlderRecord(t, testkit.OwedRecordPath(s.main, "layer-b"), "base", "tip")
 	human, err := s.steps(t, synccmdtest.NoAgents())
 	if err != nil {
 		t.Fatalf("steps: %v\n%s", err, human)
@@ -320,26 +320,30 @@ func TestSyncStepsRefusesAWorktreeThatSwitchedBeforeTheFirstRead(t *testing.T) {
 	}
 }
 
-// A record with a base and no tip is a finish that never read the branch, not
-// an older wt's: no range is known, so wt sync steps refuses to guess one,
-// and --all, which asks for every step, goes on from the fallback.
-func TestSyncStepsRefusesARecordWithABaseAndNoTip(t *testing.T) {
+// A run that could not read the branch it left records no range: wt sync steps
+// refuses to guess one, and --all, which asks for every step, goes on from the
+// fallback and says why.
+func TestSyncStepsRefusesAnUnfinishedRecord(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
 	s := newStepsBase(t, true, "")
-	owed := s.rebaseOwed(t)
-	owed.Tip = ""
-	if err := wtsync.WriteOwed(s.main, owed); err != nil {
+	s.rebaseOwed(t)
+	failed := []wtsync.DeferredResult{{Step: wtsync.Deferred{Run: s.step}, Err: errors.New("exit 1")}}
+	if err := syncrun.RecordOwed(s.main, "layer-b", 1, s.newA, "", wtsync.Result{}, failed); err != nil {
 		t.Fatal(err)
 	}
-	out := s.refused(t, nil)
-	if !strings.Contains(out, "--all") {
-		t.Errorf("no way out in:\n%s", out)
+	const unfinished = "the run that owed these steps did not finish reading the branch"
+	if out := s.refused(t, nil); !strings.Contains(out, unfinished) || !strings.Contains(out, "--all") {
+		t.Errorf("no reason or no way out in:\n%s", out)
 	}
 	opts := synccmdtest.NoAgents()
 	opts.Steps = &synccmd.StepsOptions{All: true}
-	if human, err := s.steps(t, opts); err != nil {
+	human, err := s.steps(t, opts)
+	if err != nil {
 		t.Fatalf("steps --all: %v\n%s", err, human)
+	}
+	if want := unfinished + ": replaying from its merge-base with layer-a "; !strings.Contains(human, want) {
+		t.Errorf("steps --all lacks %q:\n%s", want, human)
 	}
 }
 
@@ -366,11 +370,8 @@ func TestSyncStepsRefusesWhenTheFallbackParentChangedBeforeTheLock(t *testing.T)
 	t.Parallel()
 	skipShort(t)
 	s := newStepsBase(t, true, "")
-	owed := s.rebaseOwed(t)
-	owed.Base, owed.Tip = "", ""
-	if err := wtsync.WriteOwed(s.main, owed); err != nil {
-		t.Fatal(err)
-	}
+	s.rebaseOwed(t)
+	testkit.OlderRecord(t, testkit.OwedRecordPath(s.main, "layer-b"), "base", "tip")
 	out := s.refused(t, func() {
 		gittest.Git(t, s.main, "branch", "mid", "layer-b~2")
 		gittest.Git(t, s.main, "worktree", "add", "-q", filepath.Join(filepath.Dir(s.bPath), "mid"), "mid")

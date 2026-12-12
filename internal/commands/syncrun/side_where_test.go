@@ -12,7 +12,7 @@ import (
 // not promised one: the look says to move it by hand and nothing more.
 func TestSideWherePromisesNoCommandForABranchMovedByHand(t *testing.T) {
 	t.Parallel()
-	s := &Stack{Branch: "top", Layers: []StackLayer{}}
+	s := &Stack{Branch: "top"}
 	SetSides(s, []wtsync.SideBranch{{Branch: "m1", Kind: SideForked, Tip: "a", Fork: "b", Base: "b", Commits: 2, Merges: true,
 		Left: "it has a merge commit (abc1234 merge), which a replay would drop: move it by hand"}}, nil, "")
 	var out bytes.Buffer

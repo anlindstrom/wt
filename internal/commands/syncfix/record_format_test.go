@@ -2,9 +2,7 @@ package syncfix
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,26 +14,6 @@ import (
 	"github.com/anlindstrom/wt/internal/gittest"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
-
-// asAnOlderWtWroteIt takes the format and fields out of the record at path.
-func asAnOlderWtWroteIt(t *testing.T, path string, fields ...string) {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rec map[string]any
-	if err := json.Unmarshal(b, &rec); err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range append(fields, "format") {
-		delete(rec, f)
-	}
-	if b, err = json.Marshal(rec); err != nil {
-		t.Fatal(err)
-	}
-	gittest.WriteFile(t, path, string(b))
-}
 
 func TestARewrittenRecordKeepsTheFormatItWasCreatedWith(t *testing.T) {
 	t.Parallel()
@@ -63,8 +41,8 @@ func TestARewrittenRecordKeepsTheFormatItWasCreatedWith(t *testing.T) {
 		t.Errorf("the run created its handover with format %d and its stack record with %d", st.Format, rec.Format)
 	}
 
-	asAnOlderWtWroteIt(t, wtsync.StatePath(gitDir))
-	asAnOlderWtWroteIt(t, filepath.Join(main, ".git", "wt-sync-stack", "99.json"))
+	testkit.OlderRecord(t, wtsync.StatePath(gitDir))
+	testkit.OlderRecord(t, testkit.StackRecordPath(main, 99))
 	gittest.WriteFile(t, filepath.Join(tmp, "v.txt"), "1.0.6\n")
 	testkit.GitIn(t, tmp, "add", "v.txt")
 	interrupted := errors.New("interrupted")
@@ -98,7 +76,7 @@ func TestAResumeThatStopsAgainKeepsTheHandoversFormat(t *testing.T) {
 	if st.Format != wtsync.StateFormat {
 		t.Errorf("the run created its handover with format %d, want %d", st.Format, wtsync.StateFormat)
 	}
-	asAnOlderWtWroteIt(t, wtsync.StatePath(gitDir))
+	testkit.OlderRecord(t, wtsync.StatePath(gitDir))
 	var out bytes.Buffer
 	if err := SyncResume(ctx, "bump", noResumeAgents(), &out); err == nil || !strings.Contains(out.String(), "stopped again") {
 		t.Fatalf("resume: err %v, want it to stop again\n%s", err, out.String())

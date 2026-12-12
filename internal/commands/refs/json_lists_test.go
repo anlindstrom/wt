@@ -11,7 +11,7 @@ func TestEveryJSONListPrintsAnArrayUnlessItsSchemaAllowsNull(t *testing.T) {
 	nullable := map[string]string{
 		"refs.RefResultItem.RestoreCommand": "refs-sweep.v1.json#/properties/items/items/properties/restoreCommand",
 	}
-	for _, gap := range jsonouttest.ListGaps(roots, nullable, nil) {
+	for _, gap := range jsonouttest.ListGaps(roots, nullable) {
 		t.Error(gap)
 	}
 }

@@ -3,7 +3,6 @@ package syncfix
 import (
 	"bytes"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -293,8 +292,8 @@ func TestResumeOffersTheGitCommandForSavedGapsWithout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dropByGit(t, wtsync.StatePath(gitDir))
-	dropByGit(t, filepath.Join(ctx.Repo.MainRoot, ".git", "wt-sync-stack", "612.json"))
+	testkit.OlderRecord(t, wtsync.StatePath(gitDir), "byGit")
+	testkit.OlderRecord(t, testkit.StackRecordPath(ctx.Repo.MainRoot, 612), "byGit")
 	opts := noResumeAgents()
 	opts.Push = syncrun.PushNever
 	resolve("u.txt", "u\n")
@@ -313,22 +312,6 @@ func TestResumeOffersTheGitCommandForSavedGapsWithout(t *testing.T) {
 	if st := state(); len(st.Context) != 1 || st.Context[0].ByGit == "" {
 		t.Errorf("the second stop keeps %+v", st.Context)
 	}
-}
-
-// dropByGit rewrites the JSON file at path without the git command of any gap,
-// as a wt before it wrote the file.
-func dropByGit(t *testing.T, path string) {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	without := regexp.MustCompile(`,\s*"byGit":\s*"(\\.|[^"\\])*"`).ReplaceAll(b, nil)
-	if bytes.Equal(without, b) {
-		t.Fatalf("%s holds no git command to take out", path)
-	}
-	gittest.WriteFile(t, path, string(without))
-	asAnOlderWtWroteIt(t, path)
 }
 
 func openLineAt(t *testing.T, dir string) *kit.Context {
