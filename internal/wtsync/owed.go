@@ -109,6 +109,35 @@ func ReadOwed(mainRoot, branch string) (*Owed, error) {
 	return &o, nil
 }
 
+// owedRecord is what the last run of a branch left owed, as the next run and
+// its look take it: a record that cannot be read may hold any step.
+type owedRecord struct {
+	steps  []OwedStep
+	unread bool
+}
+
+func readOwedRecord(mainRoot, branch string) owedRecord {
+	o, err := ReadOwed(mainRoot, branch)
+	if err != nil || o == nil {
+		return owedRecord{unread: err != nil}
+	}
+	return owedRecord{steps: o.Steps}
+}
+
+func (o owedRecord) empty() bool { return !o.unread && len(o.steps) == 0 }
+
+func (o owedRecord) holds(step, branch string) bool {
+	return o.unread || slices.ContainsFunc(o.steps, func(s OwedStep) bool { return s.Step == step && s.Layer == branch })
+}
+
+func (o owedRecord) holdsStep(step string) bool {
+	return o.unread || slices.ContainsFunc(o.steps, func(s OwedStep) bool { return s.Step == step })
+}
+
+func (o owedRecord) holdsAny(steps []Deferred, branch string) bool {
+	return slices.ContainsFunc(steps, func(s Deferred) bool { return o.holds(s.Run, branch) })
+}
+
 // MayCommitOwed says, for the layers of the line of branch, whether a step the
 // last run left owed there may leave the layer on another commit: the next run
 // runs its per-layer steps at such a layer though nothing changed it, and one
@@ -119,17 +148,6 @@ func MayCommitOwed(mainRoot string, cfg *Config, branch string) func(layer strin
 	if !slices.ContainsFunc(steps, func(d Deferred) bool { return d.Commit != "" || d.Fold != "" }) {
 		return func(string) bool { return false }
 	}
-	o, err := ReadOwed(mainRoot, branch)
-	if err != nil {
-		return func(string) bool { return true }
-	}
-	owed := map[string]bool{}
-	if o != nil {
-		for _, s := range o.Steps {
-			if slices.ContainsFunc(steps, func(d Deferred) bool { return d.Run == s.Step }) {
-				owed[s.Layer] = true
-			}
-		}
-	}
-	return func(layer string) bool { return owed[layer] }
+	owed := readOwedRecord(mainRoot, branch)
+	return func(layer string) bool { return owed.holdsAny(steps, layer) }
 }

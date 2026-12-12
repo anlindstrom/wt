@@ -212,7 +212,7 @@ func (d *driver) atLayerEnd(n int) error {
 			skippedHere = true
 		case failed:
 			r.Result, r.Why = LayerOwed, fmt.Sprintf("not run: it failed at layer %d (%s)", below, d.layerName(below))
-		case !d.req.ForceSteps && len(step.Paths) > 0 && !anyMatches(step.Paths, changed) && !d.owedBefore(step.Run, branch):
+		case !d.req.ForceSteps && len(step.Paths) > 0 && !anyMatches(step.Paths, changed) && !d.lastOwed().holds(step.Run, branch):
 			r.Result, r.Why = LayerSkipped, "no listed path changed in this layer"
 		case d.unavailable(step.Needs) != "":
 			r.Result, r.Why = LayerOwed, "not run: "+d.unavailable(step.Needs)

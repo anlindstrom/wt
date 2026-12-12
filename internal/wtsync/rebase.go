@@ -451,10 +451,8 @@ type driver struct {
 	layerHead string
 	// layerSeq is LayerState.Seq: how many layer ends the run has had.
 	layerSeq int
-	// owedSet is what the last run of the branch left owed, by step and
-	// layer branch, once read; owedUnknown when it could not be read.
-	owedSet               map[string]bool
-	owedRead, owedUnknown bool
+	// owed is what lastOwed read; nil before that.
+	owed *owedRecord
 	// unsavedNoted is that noteUnsaved has said its line.
 	unsavedNoted bool
 }

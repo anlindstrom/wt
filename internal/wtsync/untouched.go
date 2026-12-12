@@ -212,17 +212,11 @@ func (d *driver) owedRunsAt(n int) bool {
 		if !s.runsAtLayer(n == d.segments()) {
 			continue
 		}
-		if _, failed := d.stepFailed[s.Run]; !failed && d.owedBefore(s.Run, branch) && d.unavailable(s.Needs) == "" {
+		if _, failed := d.stepFailed[s.Run]; !failed && d.lastOwed().holds(s.Run, branch) && d.unavailable(s.Needs) == "" {
 			return true
 		}
 	}
 	return false
-}
-
-// anyOwed says the last run left a step owed, or what it left cannot be read.
-func (d *driver) anyOwed() bool {
-	d.owedBefore("", "")
-	return d.owedUnknown || len(d.owedSet) > 0
 }
 
 // startedPath names the last stop a check started at, in the sequencer's own
@@ -474,24 +468,15 @@ func (d *driver) sayUntouched() {
 	fmt.Fprintf(d.log, "  ⏭ %s %s unchanged: %s checks and steps skipped\n", what, strings.Join(runs, ", "), its)
 }
 
-// owedBefore says the step was left owed at the layer's branch by the last
-// run of this branch: it runs there whether or not the layer changed, so the
-// record is settled by this run and not dropped by it.
-func (d *driver) owedBefore(step, branch string) bool {
-	if !d.owedRead {
-		d.owedRead = true
-		d.owedSet = map[string]bool{}
-		if o, err := ReadOwed(d.mainRoot, d.req.Branch); err == nil && o != nil {
-			for _, s := range o.Steps {
-				d.owedSet[s.Step+"\x00"+s.Layer] = true
-			}
-		} else if err != nil {
-			// A record that cannot be read is not known to be empty: every
-			// step runs.
-			d.owedUnknown = true
-		}
+// lastOwed is what the last run of this branch left owed: a step runs where it
+// is owed whether or not the layer changed, so the record is settled by this
+// run and not dropped by it.
+func (d *driver) lastOwed() owedRecord {
+	if d.owed == nil {
+		owed := readOwedRecord(d.mainRoot, d.req.Branch)
+		d.owed = &owed
 	}
-	return d.owedUnknown || d.owedSet[step+"\x00"+branch]
+	return *d.owed
 }
 
 // layerDebt says layer n has work owed: a step the last run left owed at its
@@ -503,10 +488,5 @@ func (d *driver) layerDebt(n int) bool {
 		return true
 	}
 	branch, _ := d.segment(n)
-	for _, s := range d.layerSteps() {
-		if d.owedBefore(s.Run, branch) {
-			return true
-		}
-	}
-	return false
+	return d.lastOwed().holdsAny(d.layerSteps(), branch)
 }

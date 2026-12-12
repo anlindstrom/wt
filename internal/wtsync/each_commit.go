@@ -464,7 +464,7 @@ func (d *driver) tipAt() (sha string, edited bool, err error) {
 // only at its end where a step owed there is about to run over it, whether the
 // run rewrote the tip or left it.
 func (d *driver) owedTipAt() (sha string, edited bool, err error) {
-	if d.req.Stack == nil || !d.anyOwed() {
+	if d.req.Stack == nil || d.lastOwed().empty() {
 		return "", false, nil
 	}
 	sha, edited, err = d.tipAt()

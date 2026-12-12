@@ -40,9 +40,8 @@ type rewrite struct {
 	called  map[string][]int
 	sources []string
 	// kept is how many commits from the bottom the rebase leaves as they are.
-	kept     int
-	owed     map[string]bool
-	owedLost bool
+	kept int
+	owed owedRecord
 	// onBase says the rebase goes onto the line's own base.
 	onBase bool
 	// unsure says a listed stop may turn out to run no check.
@@ -99,7 +98,7 @@ func RewriteDue(mainRoot string, cfg *Config, req Request, known *Folds) (Due, [
 			due.CheckCommits = append(due.CheckCommits, s.Commit)
 		}
 	}
-	due.AtMost = len(due.CheckCommits) > 0 && (w.unsure || perLayer || req.Edit != nil || !w.inPlace() || len(w.owed) > 0 || w.owedLost)
+	due.AtMost = len(due.CheckCommits) > 0 && (w.unsure || perLayer || req.Edit != nil || !w.inPlace() || !w.owed.empty())
 	return due, stops, nil
 }
 
@@ -109,7 +108,7 @@ func readRewrite(mainRoot string, cfg *Config, req Request, known *Folds) (*rewr
 		return nil, "", err
 	}
 	slices.Reverse(listed)
-	w := &rewrite{cfg: cfg, req: req, subjects: map[string]string{}, paths: map[string][]string{}, called: map[string][]int{}, owed: map[string]bool{}}
+	w := &rewrite{cfg: cfg, req: req, subjects: map[string]string{}, paths: map[string][]string{}, called: map[string][]int{}, owed: readOwedRecord(mainRoot, req.Branch)}
 	lift := cfg.liftPatterns()
 	replayed := map[string]bool{}
 	for _, c := range listed {
@@ -197,15 +196,6 @@ func readRewrite(mainRoot string, cfg *Config, req Request, known *Folds) (*rewr
 	}
 	if o := req.reorder(); o != nil {
 		w.sources = append(w.sources, o.Span...)
-	}
-	o, err := ReadOwed(mainRoot, req.Branch)
-	switch {
-	case err != nil:
-		w.owedLost = true
-	case o != nil:
-		for _, s := range o.Steps {
-			w.owed[s.Step+"\x00"+s.Layer] = true
-		}
 	}
 	if err := w.predictKept(); err != nil {
 		return nil, "", err
@@ -299,11 +289,7 @@ func MayCommitAt(dir string, cfg *Config, o *Reordered, branch string) (bool, er
 
 // owes is whether a per-layer step is owed at the layer of branch.
 func (w *rewrite) owes(branch string) bool {
-	return slices.ContainsFunc(w.req.layerSteps(w.cfg), func(d Deferred) bool { return w.owedAt(d.Run, branch) })
-}
-
-func (w *rewrite) owedAt(step, branch string) bool {
-	return w.owedLost || w.owed[step+"\x00"+branch]
+	return w.owed.holdsAny(w.req.layerSteps(w.cfg), branch)
 }
 
 // layer is the branch of the layer the commit at place at is in, and how many
@@ -573,7 +559,7 @@ func (w *rewrite) deferredDue() ([]Deferred, error) {
 			if !w.inPlace() {
 				paths = changed
 			}
-			if matches(paths) || w.owedAt(d.Run, s.branch) {
+			if matches(paths) || w.owed.holds(d.Run, s.branch) {
 				out = append(out, d)
 				break
 			}
@@ -583,19 +569,11 @@ func (w *rewrite) deferredDue() ([]Deferred, error) {
 }
 
 // WithOwed is d with every per-layer step the last run of branch left owed,
-// which runs whatever its paths. A record that cannot be read is not known
-// to be empty: every per-layer step then counts, as the run runs every one.
+// which runs whatever its paths.
 func (d Due) WithOwed(mainRoot string, cfg *Config, branch string) Due {
-	o, err := ReadOwed(mainRoot, branch)
-	if err == nil && o == nil {
-		return d
-	}
-	var set map[string]bool
-	if err == nil {
-		set = o.StepSet()
-	}
+	owed := readOwedRecord(mainRoot, branch)
 	for _, s := range cfg.LayerSteps() {
-		if (err != nil || set[s.Run]) && !slices.ContainsFunc(d.Deferred, func(have Deferred) bool { return have.Run == s.Run }) {
+		if owed.holdsStep(s.Run) && !slices.ContainsFunc(d.Deferred, func(have Deferred) bool { return have.Run == s.Run }) {
 			d.Deferred = append(d.Deferred, s)
 		}
 	}
