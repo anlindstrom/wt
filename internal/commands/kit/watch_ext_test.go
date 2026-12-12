@@ -13,6 +13,7 @@ import (
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
+	"github.com/anlindstrom/wt/internal/git"
 )
 
 func TestWatchSignalsSIGINTStatus(t *testing.T) {
@@ -91,6 +92,29 @@ func TestWatchSignalsSecondSignalExitsAStuckCleanup(t *testing.T) {
 	defer kit.WatchSignals(os.Stderr, func(w io.Writer) string {
 		fmt.Fprintln(w, "cleaning up")
 		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		time.Sleep(20 * time.Second)
+		os.Exit(stuck)
+		return ""
+	})()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	select {}
+}
+
+// A cleanup that never ends does not hold the process until somebody sends a
+// second signal.
+func TestWatchSignalsEndsAStuckCleanupAfterOneSignal(t *testing.T) {
+	t.Parallel()
+	const stuck = 3
+	if os.Getenv(testkit.InterruptChild) == "" {
+		if out, status := testkit.InterruptedChild(t); status != kit.InterruptStatus {
+			t.Fatalf("status %d, want %d; a %d is the cleanup still stuck:\n%s", status, kit.InterruptStatus, stuck, out)
+		}
+		return
+	}
+	git.CleanupTimeout = 100 * time.Millisecond
+	defer kit.WatchSignals(os.Stderr, func(io.Writer) string {
 		time.Sleep(20 * time.Second)
 		os.Exit(stuck)
 		return ""
