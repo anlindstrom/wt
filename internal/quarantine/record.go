@@ -80,12 +80,6 @@ type Place struct {
 	Inode       uint64 `json:"inode"`
 }
 
-// ConfigEntry is one line of a branch's local config section, in order.
-type ConfigEntry struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
-}
-
 // What the removal plans for the branch.
 const (
 	BranchPlanDelete = "delete"
@@ -113,8 +107,8 @@ type Branch struct {
 	KeepAs *string `json:"keepAs"`
 	// Config is the branch's local config section, captured right before
 	// the branch step; null until then.
-	Config []ConfigEntry `json:"config"`
-	Result *string       `json:"result"`
+	Config []repo.ConfigEntry `json:"config"`
+	Result *string            `json:"result"`
 }
 
 // Step is one journalled step and its state.
@@ -491,10 +485,7 @@ func (r *Record) BeginBranch(rp *repo.Repo) error {
 			_ = r.Set(StepBranch, Failed, err)
 			return fmt.Errorf("could not read the config of branch %s: %w", r.Branch.Name, err)
 		}
-		r.Branch.Config = []ConfigEntry{}
-		for _, e := range entries {
-			r.Branch.Config = append(r.Branch.Config, ConfigEntry{Key: e.Key, Value: e.Value})
-		}
+		r.Branch.Config = append([]repo.ConfigEntry{}, entries...)
 	}
 	return r.Set(StepBranch, Running, nil)
 }

@@ -1,7 +1,6 @@
 package quarantine
 
 import (
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/anlindstrom/wt/internal/gittest"
-	"github.com/anlindstrom/wt/internal/repo"
 )
 
 // Locate decides where a restore takes each directory from, and it goes by
@@ -175,50 +173,6 @@ func TestPlanRestoreTakesOffOnlyItsOwnLock(t *testing.T) {
 			}
 			if got := PlanRestore(dir, nil, nil).Locked; got != c.want {
 				t.Errorf("Locked = %v, want %v", got, c.want)
-			}
-		})
-	}
-}
-
-// configAgainst decides which of a deleted branch's recorded config entries
-// a restore adds back: each one counted as often as it was recorded, and a
-// key holding a value the record does not have was set since, so it is left
-// alone.
-func TestConfigAgainst(t *testing.T) {
-	t.Parallel()
-	type entry = ConfigEntry
-	remote, merge := entry{"remote", "origin"}, entry{"merge", "refs/heads/a"}
-	mergeB := entry{"merge", "refs/heads/b"}
-	for _, c := range []struct {
-		name     string
-		recorded []ConfigEntry
-		now      []ConfigEntry
-		have     map[ConfigEntry]int
-		newer    map[string]bool
-	}{
-		{"nothing there", []ConfigEntry{remote, merge}, nil, map[ConfigEntry]int{}, map[string]bool{}},
-		{"some there", []ConfigEntry{remote, merge}, []ConfigEntry{remote},
-			map[ConfigEntry]int{remote: 1}, map[string]bool{}},
-		{"all there", []ConfigEntry{remote, merge}, []ConfigEntry{merge, remote},
-			map[ConfigEntry]int{remote: 1, merge: 1}, map[string]bool{}},
-		{"a value set since", []ConfigEntry{remote, merge}, []ConfigEntry{mergeB},
-			map[ConfigEntry]int{}, map[string]bool{"merge": true}},
-		{"a multi-valued key in part", []ConfigEntry{merge, mergeB}, []ConfigEntry{mergeB},
-			map[ConfigEntry]int{mergeB: 1}, map[string]bool{}},
-		{"a value recorded twice, there once", []ConfigEntry{merge, merge}, []ConfigEntry{merge},
-			map[ConfigEntry]int{merge: 1}, map[string]bool{}},
-		{"a key the record never had", []ConfigEntry{remote}, []ConfigEntry{remote, {"rebase", "true"}},
-			map[ConfigEntry]int{remote: 1}, map[string]bool{"rebase": true}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			var now []repo.ConfigEntry
-			for _, e := range c.now {
-				now = append(now, repo.ConfigEntry{Key: e.Key, Value: e.Value})
-			}
-			have, newer := configAgainst(c.recorded, now)
-			if !maps.Equal(have, c.have) || !maps.Equal(newer, c.newer) {
-				t.Errorf("have %v newer %v, want %v %v", have, newer, c.have, c.newer)
 			}
 		})
 	}

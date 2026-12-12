@@ -3,8 +3,6 @@ package repo
 import (
 	"fmt"
 	"path/filepath"
-	"regexp"
-	"strings"
 
 	"github.com/anlindstrom/wt/internal/git"
 )
@@ -27,34 +25,5 @@ func AdminDir(wtPath string) (string, error) {
 // LockWorktree takes git's worktree lock on path, leaving reason.
 func (r *Repo) LockWorktree(path, reason string) error {
 	_, err := git.Run(r.MainRoot, "worktree", "lock", "--reason", reason, path)
-	return err
-}
-
-// ConfigEntry is one key and value of the local config, as git lists it.
-type ConfigEntry struct{ Key, Value string }
-
-// BranchConfig is the branch's section of the local config file: every
-// value in order, multi-valued keys kept, includes not followed — what git
-// itself removes with the branch. Empty when there is none.
-func (r *Repo) BranchConfig(name string) ([]ConfigEntry, error) {
-	out, err := git.Exec(git.Opts{Dir: r.MainRoot}, "config", "--local", "-z", "--get-regexp",
-		`^branch\.`+regexp.QuoteMeta(name)+`\.[^.]+$`)
-	if _, aerr := git.Answer(err, 1); aerr != nil {
-		return nil, aerr
-	}
-	var list []ConfigEntry
-	for _, entry := range strings.Split(string(out), "\x00") {
-		if entry == "" {
-			continue
-		}
-		key, value, _ := strings.Cut(entry, "\n")
-		list = append(list, ConfigEntry{Key: key, Value: value})
-	}
-	return list, nil
-}
-
-// AddConfig appends one value to the local config, as git config --add.
-func (r *Repo) AddConfig(key, value string) error {
-	_, err := git.Run(r.MainRoot, "config", "--local", "--add", key, value)
 	return err
 }

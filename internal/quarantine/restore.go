@@ -566,77 +566,22 @@ func restoreBranch(rp *repo.Repo, r *Record, action, adminAt string, resumed boo
 	return restoreConfig(rp, r, r.Restore.CreatedBranch || resumed, h)
 }
 
-// restoreConfig puts a deleted branch's config section back, entry by
-// entry, when the removal's branch step started and it was a delete, and
-// either this restore made the branch again or its section is empty: a
-// branch somebody else made keeps the config they gave it, and old values
-// stacked on new would make a multi-valued merge an octopus. Each recorded
-// entry the section does not have is added, in order, and one it has
-// counts once, so a restore stopped or failed between two entries adds the
-// rest and none twice. A key holding a value the record does not have was
-// set since, and is left as it is. It fails unless every other recorded
-// entry is there when it is done.
+// restoreConfig puts a deleted branch's config section back when the
+// removal's branch step started and it was a delete. A branch this restore
+// did not make keeps the section it has: old values stacked on new would
+// make a multi-valued merge an octopus.
 func restoreConfig(rp *repo.Repo, r *Record, recreated bool, h *Hooks) error {
 	b := r.Branch
 	if b == nil || b.Plan != BranchPlanDelete || r.Step(StepBranch).State == Pending || len(b.Config) == 0 {
 		return nil
 	}
-	now, err := rp.BranchConfig(b.Name)
-	if err != nil || (!recreated && len(now) > 0) {
-		return err
-	}
-	have, newer := configAgainst(b.Config, now)
-	for _, e := range b.Config {
-		if newer[e.Key] {
-			continue
-		}
-		if have[e] > 0 {
-			have[e]--
-			continue
-		}
-		err := h.beforeConfigAdd(e.Key, e.Value)
-		if err == nil {
-			err = rp.AddConfig(e.Key, e.Value)
-		}
-		if err != nil {
-			return fmt.Errorf("could not restore %s of branch %s: %s", e.Key, b.Name, git.Reason(err))
+	if !recreated {
+		if now, err := rp.BranchConfig(b.Name); err != nil || len(now) > 0 {
+			return err
 		}
 	}
-	if now, err = rp.BranchConfig(b.Name); err != nil {
-		return err
-	}
-	have, newer = configAgainst(b.Config, now)
-	for _, e := range b.Config {
-		if newer[e.Key] {
-			continue
-		}
-		if have[e] == 0 {
-			return fmt.Errorf("%s of branch %s is not back", e.Key, b.Name)
-		}
-		have[e]--
-	}
-	return nil
-}
-
-// configAgainst reads the section as it is now against the recorded one:
-// how many of each recorded entry it has, and the keys holding a value the
-// record does not, which somebody set since.
-func configAgainst(recorded []ConfigEntry, now []repo.ConfigEntry) (map[ConfigEntry]int, map[string]bool) {
-	left := map[ConfigEntry]int{}
-	for _, e := range recorded {
-		left[e]++
-	}
-	have, newer := map[ConfigEntry]int{}, map[string]bool{}
-	for _, e := range now {
-		k := ConfigEntry{Key: e.Key, Value: e.Value}
-		if left[k] > 0 {
-			left[k]--
-			have[k]++
-			continue
-		}
-		newer[e.Key] = true
-	}
-	return have, newer
+	_, err := rp.RestoreBranchConfig(b.Name, b.Config, recreated, h.beforeConfigAdd)
+	return err
 }
 
 // recheckBranch reads the branch HEAD will name once more, right before
