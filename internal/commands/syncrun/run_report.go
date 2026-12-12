@@ -15,9 +15,6 @@ const (
 	DetailFull = "full"
 )
 
-// patchChanged is a layer whose patch is not what it was, as --json says it.
-const patchChanged = "changed"
-
 // StackReport is what a run's result says of a stack beyond what the look
 // does; nil in the look, whose object then has none of these fields.
 type StackReport struct {

@@ -1113,71 +1113,25 @@ func (f *stackFinisher) reportLayers(tips []wtsync.LayerTip) (held, moved int) {
 		if m.Path != "" {
 			l.Worktree = jsonout.Strp(m.Path)
 		}
-		same, perr := wtsync.SamePatch(main, oldBase, t.Old, newBase, t.New)
-		patch, why := "same", ""
-		switch {
-		case perr != nil:
-			patch, why = "unknown", perr.Error()
-		case same:
-		case rec.Edit != nil && t.Mapped == wtsync.MappedEmptied:
-			patch, why = "changed", "the edit emptied every commit of it"
-		case rec.Edit != nil && t.LeftOut > 0:
-			patch, why = "changed", fmt.Sprintf("the edit emptied %s of it", kit.Count(t.LeftOut, "commit"))
-		case rec.Edit != nil:
-			patch, why = "changed", "the edit of "+git.ShortID(rec.Edit.Commit, 7)+" changed it, or a stop after it was resolved"
-		case foldedOnly(t, rec):
-			patch, why = "changed", "every commit of it was folded into an earlier commit"
-		case len(t.Emptied) > 0 && rec.Upstream == "" && t.Mapped == wtsync.MappedEmptied:
-			patch, why = "changed", "every commit of it was dropped as empty"
-		case len(t.Emptied) > 0 && rec.Upstream == "" && t.LeftOut == len(t.Emptied):
-			patch, why = "changed", kit.Count(len(t.Emptied), "commit")+" of it dropped as empty"
-		case t.Mapped == wtsync.MappedEmptied:
-			patch, why = "changed", carrier+" already carries all of its commits"
-		case t.LeftOut > 0:
-			patch, why = "changed", fmt.Sprintf("%s already carries %s of it", carrier, kit.Count(t.LeftOut, "commit"))
-		case len(rec.Reorders) > 0:
-			patch, why = "changed", reorderWhy(rec, t.Branch)
-		case rec.Autosquash:
-			patch, why = "changed", "a fixup was folded into it"
-		default:
-			patch, why = "changed", "the rebase changed it: a stop resolved, a version lifted, or "+carrier+"'s changes around it"
-		}
+		facts := layerFacts{tip: t, edit: rec.Edit, reorder: reorderWhy(rec, t.Branch), autosquash: rec.Autosquash, upstream: rec.Upstream, carrier: carrier}
+		facts.samePatch, facts.patchErr = wtsync.SamePatch(main, oldBase, t.Old, newBase, t.New)
+		patch, why := facts.patch()
 		l.Patch = jsonout.Strp(patch)
 		if why != "" {
 			l.PatchWhy = jsonout.Strp(why)
 		}
-		mapped := map[string]string{wtsync.MappedTip: "", wtsync.MappedTipDropped: ", tip dropped: " + carrier + " carries it",
-			wtsync.MappedEmptied: ", emptied: " + carrier + " carries every commit of it"}[t.Mapped]
-		if t.Mapped == wtsync.MappedReordered {
-			mapped = ", reordered: another commit ends it"
+		below := "the new base"
+		if i > 0 {
+			below = tips[i-1].Branch
 		}
-		if len(t.Emptied) > 0 && rec.Edit == nil && rec.Upstream == "" {
-			mapped = emptiedClause(main, t, tips, i)
-		}
-		if t.Mapped == wtsync.MappedTipDropped && t.TipFolded && rec.Edit == nil && t.LeftOut == 0 && len(t.Emptied) == 0 {
-			mapped = ", tip folded: the fixup went into an earlier commit"
-			if out, err := git.Run(main, "log", "-1", "--format=%h %s", t.New); err == nil {
-				mapped += "; ends at " + strings.TrimSpace(out)
-			}
-		}
-		if foldedOnly(t, rec) {
-			below := "the new base"
-			if i > 0 {
-				below = tips[i-1].Branch
-			}
-			mapped = ", folded: every commit of it went into an earlier commit; ends where " + below + " ends"
-		}
-		if rec.Edit != nil {
-			mapped = map[string]string{wtsync.MappedTip: "", wtsync.MappedTipDropped: ", tip dropped: the edit emptied it",
-				wtsync.MappedEmptied: ", emptied: the edit emptied every commit of it"}[t.Mapped]
-		}
+		end := f.endClause(facts, below)
 		switch m.Result {
 		case wtsync.MoveMoved:
 			how := "branch moved"
 			if m.How == wtsync.MoveByWorktree {
 				how = "worktree reset"
 			}
-			fmt.Fprintf(w, "  ✓ %s  %s → %s  %s%s; %s\n", m.Branch, git.ShortID(m.Old, 7), git.ShortID(m.New, 7), kit.Count(t.Expect, "commit"), mapped, how)
+			fmt.Fprintf(w, "  ✓ %s  %s → %s  %s%s; %s\n", m.Branch, git.ShortID(m.Old, 7), git.ShortID(m.New, 7), kit.Count(t.Expect, "commit"), end, how)
 			moved++
 			bp := pushOf(rec, m.Branch)
 			if s.stood == nil {
@@ -1223,7 +1177,7 @@ func (f *stackFinisher) reportLayers(tips []wtsync.LayerTip) (held, moved int) {
 				fmt.Fprintf(w, "      push: %s\n", strings.Join(push, " "))
 			}
 		case wtsync.MoveUnchanged:
-			fmt.Fprintf(w, "  = %s  %s unchanged%s\n", m.Branch, git.ShortID(m.Old, 7), mapped)
+			fmt.Fprintf(w, "  = %s  %s unchanged%s\n", m.Branch, git.ShortID(m.Old, 7), end)
 		case wtsync.MoveHeld:
 			held++
 			fmt.Fprintf(w, "  ⏸ %s held: %s; to move it later: %s\n", m.Branch, m.Held, m.Command)
@@ -1387,39 +1341,57 @@ func StackAfterRebase(ctx *kit.Context, rec *wtsync.StackRecord, res wtsync.Resu
 	return wtsync.WriteStackRecord(ctx.Repo.MainRoot, rec)
 }
 
-// emptiedClause says, on a layer's line, which of its commits the rebase
-// dropped as empty and where the layer now ends: at its last commit left, or,
-// when none is left, where the layer below (tips[i-1]) ends.
-func emptiedClause(main string, t wtsync.LayerTip, tips []wtsync.LayerTip, i int) string {
-	var dropped []string
-	for _, sha := range t.Emptied {
-		if out, err := git.Run(main, "log", "-1", "--format=%h %s", sha); err == nil {
-			dropped = append(dropped, strings.TrimSpace(out))
-		} else {
-			dropped = append(dropped, git.ShortID(sha, 7))
+// endClause says, on a layer's line, how it came to end where it does, ""
+// when it ends at its own tip. below is the layer under it.
+func (f *stackFinisher) endClause(facts layerFacts, below string) string {
+	t := facts.tip
+	switch facts.end() {
+	case endReordered:
+		return ", reordered: another commit ends it"
+	case endTipCarried:
+		return ", tip dropped: " + facts.carrier + " carries it"
+	case endAllCarried:
+		return ", emptied: " + facts.carrier + " carries every commit of it"
+	case endDroppedEmpty:
+		dropped := make([]string, len(t.Emptied))
+		for i, sha := range t.Emptied {
+			dropped[i] = cmp.Or(f.nameCommit(sha), git.ShortID(sha, 7))
 		}
+		clause := ", dropped as empty: " + strings.Join(dropped, ", ")
+		switch t.Mapped {
+		case wtsync.MappedEmptied:
+			return clause + "; ends where " + below + " ends"
+		case wtsync.MappedTipDropped:
+			return clause + f.endsAt(t.New)
+		}
+		return clause
+	case endTipFolded:
+		return ", tip folded: the fixup went into an earlier commit" + f.endsAt(t.New)
+	case endAllFolded:
+		return ", folded: every commit of it went into an earlier commit; ends where " + below + " ends"
+	case endTipEmptiedByEdit:
+		return ", tip dropped: the edit emptied it"
+	case endAllEmptiedByEdit:
+		return ", emptied: the edit emptied every commit of it"
 	}
-	clause := ", dropped as empty: " + strings.Join(dropped, ", ")
-	switch t.Mapped {
-	case wtsync.MappedEmptied:
-		below := "the new base"
-		if i > 0 {
-			below = tips[i-1].Branch
-		}
-		return clause + "; ends where " + below + " ends"
-	case wtsync.MappedTipDropped:
-		if out, err := git.Run(main, "log", "-1", "--format=%h %s", t.New); err == nil {
-			return clause + "; ends at " + strings.TrimSpace(out)
-		}
-	}
-	return clause
+	return ""
 }
 
-// foldedOnly is whether a layer's every commit was folded by --autosquash
-// into an earlier commit, so that it ends where the layer below ends: no
-// commit of it was left out or dropped.
-func foldedOnly(t wtsync.LayerTip, rec *wtsync.StackRecord) bool {
-	return rec.Edit == nil && rec.Autosquash && t.Mapped == wtsync.MappedEmptied && t.LeftOut == 0 && len(t.Emptied) == 0 && len(t.Picks) == 0
+// endsAt names the commit a layer now ends at, "" when it cannot be read.
+func (f *stackFinisher) endsAt(sha string) string {
+	if name := f.nameCommit(sha); name != "" {
+		return "; ends at " + name
+	}
+	return ""
+}
+
+// nameCommit is sha's short id and subject, "" when it cannot be read.
+func (f *stackFinisher) nameCommit(sha string) string {
+	out, err := git.Run(f.main, "log", "-1", "--format=%h %s", sha)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
 }
 
 // FoldOf is the fold a stack record is of, before its guard has run; nil
