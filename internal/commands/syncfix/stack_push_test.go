@@ -1,7 +1,6 @@
 package syncfix
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -158,19 +157,7 @@ func TestSyncResumePushDeclinesARecordWithNoLeases(t *testing.T) {
 	if err != nil || len(files) != 1 {
 		t.Fatalf("records %v %v", files, err)
 	}
-	raw, err := os.ReadFile(files[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rec map[string]any
-	if err := json.Unmarshal(raw, &rec); err != nil {
-		t.Fatal(err)
-	}
-	delete(rec, "pushes")
-	raw, _ = json.Marshal(rec)
-	if err := os.WriteFile(files[0], raw, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	asAnOlderWtWroteIt(t, files[0], "pushes")
 	before := testkit.GitOut(t, bare, "for-each-ref", "--format=%(refname) %(objectname)")
 	opts := noResumeAgents()
 	opts.Push = syncrun.PushAlways

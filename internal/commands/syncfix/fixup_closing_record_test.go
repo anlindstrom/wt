@@ -22,7 +22,7 @@ func TestAResumeOfARecordThatNamesNoFixupClosesNothing(t *testing.T) {
 	if rec.Noted == nil || len(rec.Noted.Fixups) != 2 {
 		t.Fatalf("record %+v, want both fixups named", rec.Noted)
 	}
-	rec.Noted = nil
+	rec.Format, rec.Noted = 0, nil
 	if err := wtsync.WriteStackRecord(l.ctx.Repo.MainRoot, rec); err != nil {
 		t.Fatal(err)
 	}

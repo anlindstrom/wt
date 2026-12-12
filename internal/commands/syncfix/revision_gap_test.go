@@ -2,9 +2,7 @@ package syncfix
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -101,7 +99,7 @@ func TestResumeSaysARecordWithNoFixupTargetsLeavesLaterStopsUnchecked(t *testing
 	if _, out, err := synccmdtest.StackRun(t, ctx, "tmp/rev", runAt(603, &synccmd.StackOptions{Autosquash: true})); err == nil || !strings.Contains(err.Error(), "needs you") {
 		t.Fatalf("run: err %v, want the first fixup handed over\n%s", err, out)
 	}
-	asAnOlderRecord(t, ctx.Repo.MainRoot, state().Epoch)
+	withoutFoldContext(t, ctx.Repo.MainRoot, state().Epoch)
 	resolve("u.txt", "u\nu2\n")
 	opts := noResumeAgents()
 	opts.Push = syncrun.PushNever
@@ -129,7 +127,7 @@ func TestResumeChecksTheStopsOwnGapWithNoRecordedTargets(t *testing.T) {
 	if err != nil || len(records) != 1 {
 		t.Fatalf("records %v %v", records, err)
 	}
-	asAnOlderRecord(t, ctx.Repo.MainRoot, 604)
+	withoutFoldContext(t, ctx.Repo.MainRoot, 604)
 	opts := noResumeAgents()
 	opts.Push = syncrun.PushNever
 	_, err = syncResumeJSON(t, ctx, gittest.ContextTmp, opts)
@@ -142,25 +140,11 @@ func failedAnalysis(string, []string, wtsync.FoldTargets, *wtsync.Config) (wtsyn
 	return wtsync.FixupAnalysis{}, errors.New("merge-tree: out of cheese")
 }
 
-// asAnOlderRecord takes out of the stack's record of epoch what a wt that
+// withoutFoldContext takes out of the stack's record of epoch what a wt that
 // recorded neither a fold's context nor its targets did not write.
-func asAnOlderRecord(t *testing.T, main string, epoch int64) {
+func withoutFoldContext(t *testing.T, main string, epoch int64) {
 	t.Helper()
-	path := filepath.Join(main, ".git", "wt-sync-stack", strconv.FormatInt(epoch, 10)+".json")
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rec map[string]any
-	if err := json.Unmarshal(b, &rec); err != nil {
-		t.Fatal(err)
-	}
-	delete(rec, "context")
-	delete(rec, "foldTargets")
-	if b, err = json.Marshal(rec); err != nil {
-		t.Fatal(err)
-	}
-	gittest.WriteFile(t, path, string(b))
+	asAnOlderWtWroteIt(t, filepath.Join(main, ".git", "wt-sync-stack", strconv.FormatInt(epoch, 10)+".json"), "context", "foldTargets")
 }
 
 // A dropped hunk of a gap in doubt is refused with no commit to move it to.

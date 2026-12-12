@@ -99,7 +99,7 @@ func TestSyncResumeOfAnOlderStackRecordReportsFoldedFixupsAsUnmatched(t *testing
 	if err != nil || !ok {
 		t.Fatalf("record %v %v", ok, err)
 	}
-	rec.Replay = nil
+	rec.Format, rec.Replay = 0, nil
 	if err := wtsync.WriteStackRecord(ctx.Repo.MainRoot, rec); err != nil {
 		t.Fatal(err)
 	}
