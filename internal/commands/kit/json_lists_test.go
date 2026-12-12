@@ -11,7 +11,7 @@ func TestEveryJSONListPrintsAnArrayUnlessItsSchemaAllowsNull(t *testing.T) {
 	nullable := map[string]string{
 		"kit.doctorDocument.Repos": "doctor.v1.json#/properties/repos",
 	}
-	for _, gap := range jsonouttest.ListGaps(roots, nullable, nil) {
+	for _, gap := range jsonouttest.ListGaps(roots, nullable) {
 		t.Error(gap)
 	}
 }

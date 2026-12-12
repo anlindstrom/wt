@@ -21,7 +21,7 @@ func TestEveryJSONListPrintsAnArrayUnlessItsSchemaAllowsNull(t *testing.T) {
 		"syncrun.UpParticipant.FixCommand":         "up.v1.json#/$defs/participant/properties/fixCommand",
 		"syncrun.UpParticipant.PushCommand":        "up.v1.json#/$defs/participant/properties/pushCommand",
 	}
-	for _, gap := range jsonouttest.ListGaps(roots, nullable, nil) {
+	for _, gap := range jsonouttest.ListGaps(roots, nullable) {
 		t.Error(gap)
 	}
 }

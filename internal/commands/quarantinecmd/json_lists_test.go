@@ -8,7 +8,7 @@ import (
 
 func TestEveryJSONListPrintsAnArrayUnlessItsSchemaAllowsNull(t *testing.T) {
 	roots := []any{RestorePlanOutput{}, RestoreOutput{}, PurgePlanOutput{}, PurgeOutput{}}
-	for _, gap := range jsonouttest.ListGaps(roots, nil, nil) {
+	for _, gap := range jsonouttest.ListGaps(roots, nil) {
 		t.Error(gap)
 	}
 }

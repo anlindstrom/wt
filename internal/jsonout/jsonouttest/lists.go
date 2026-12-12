@@ -15,11 +15,11 @@ import (
 )
 
 // ListGaps is what is wrong with the list fields in the JSON of roots: each is
-// a jsonout.List, or a plain slice that nullable or notYetConverted names.
-// nullable gives where a schema lets the field be null,
-// "sweep.v1.json#/$defs/item/properties/restoreCommand", and that is checked.
+// a jsonout.List, or a plain slice that nullable names with where a schema lets
+// it be null, "sweep.v1.json#/$defs/item/properties/restoreCommand", and that
+// is checked.
 // A field is named by the type that declares it, "retire.SweepItem.Kept".
-func ListGaps(roots []any, nullable map[string]string, notYetConverted []string) []string {
+func ListGaps(roots []any, nullable map[string]string) []string {
 	var gaps []string
 	gap := func(name, format string, args ...any) { gaps = append(gaps, name+" "+fmt.Sprintf(format, args...)) }
 	plainSlices := map[string]reflect.StructField{}
@@ -38,18 +38,13 @@ func ListGaps(roots []any, nullable map[string]string, notYetConverted []string)
 			if err := allowsNull(pointer, f); err != nil {
 				gap(name, "is listed as nullable: %v", err)
 			}
-		} else if !slices.Contains(notYetConverted, name) {
+		} else {
 			gap(name, "is a plain slice: make it a jsonout.List, or list it as nullable")
 		}
 	}
 	for name := range nullable {
 		if _, ok := plainSlices[name]; !ok {
 			gap(name, "is listed as nullable, but is no plain slice")
-		}
-	}
-	for _, name := range notYetConverted {
-		if _, ok := plainSlices[name]; !ok {
-			gap(name, "is listed as not yet converted, but is no plain slice")
 		}
 	}
 	slices.Sort(gaps)
