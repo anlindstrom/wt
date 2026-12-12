@@ -878,9 +878,10 @@ func stackMarksFor(req Request) (stackMarks, error) {
 
 // liftPlan is what the run does to the sequencer's list: marks is the picks
 // it stops around, the commits changing a file a lifting rule claims; drops
-// is the picks it takes out, the commits trunk already carries patch for
-// patch, which git would have left out itself had the list not been asked
-// to keep them (reapply) for a marked commit's sake.
+// is the picks it takes out, each with the fixups and squashes behind it: the
+// commits trunk already carries patch for patch, which git would have left out
+// itself had the list not been asked to keep them (reapply) for a marked
+// commit's sake.
 type liftPlan struct {
 	marks, drops []string
 	reapply      bool
