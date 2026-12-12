@@ -669,14 +669,14 @@ func (l *checkLook) original(d *driver, c string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "rewritten-list"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	rewritten, err := readRewritten(dir)
+	if err != nil {
 		return "", err
 	}
 	line := d.req.Stack.Line.Commits
-	for _, entry := range strings.Split(string(b), "\n") {
-		if f := strings.Fields(entry); len(f) >= 2 && f[1] == c && !l.folded[f[0]] && slices.Contains(line, f[0]) {
-			return f[0], nil
+	for _, r := range rewritten {
+		if r.to == c && !l.folded[r.from] && slices.Contains(line, r.from) {
+			return r.from, nil
 		}
 	}
 	if slices.Contains(line, c) {

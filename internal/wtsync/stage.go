@@ -88,6 +88,25 @@ func rebaseDir(wtPath string) (string, error) {
 	return sequencerDir(wtPath, "rebase-merge")
 }
 
+// rewrittenCommit is a commit the rebase replayed, from, and the one it made of it.
+type rewrittenCommit struct{ from, to string }
+
+// readRewritten is git's own record, in the rebase's directory dir, of what it
+// has rewritten so far.
+func readRewritten(dir string) ([]rewrittenCommit, error) {
+	b, err := os.ReadFile(filepath.Join(dir, "rewritten-list"))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	var rewritten []rewrittenCommit
+	for _, line := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(line); len(f) >= 2 {
+			rewritten = append(rewritten, rewrittenCommit{from: f[0], to: f[1]})
+		}
+	}
+	return rewritten, nil
+}
+
 // RebaseInProgress reports whether the worktree is mid-rebase under either
 // backend: run forces the merge backend (rebase-merge), but a rebase someone
 // started by hand with the apply backend (rebase-apply) must block too. The

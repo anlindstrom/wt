@@ -563,15 +563,14 @@ func (d *driver) targetsAmong(run []string) ([]bool, error) {
 			}
 		}
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "rewritten-list"))
-	if err != nil && !os.IsNotExist(err) {
+	rewritten, err := readRewritten(dir)
+	if err != nil {
 		return nil, err
 	}
 	var became []string
-	for _, line := range strings.Split(string(b), "\n") {
-		f := strings.Fields(line)
-		if len(f) >= 2 && slices.ContainsFunc(taken, func(id string) bool { return strings.HasPrefix(f[0], id) }) {
-			became = append(became, f[1])
+	for _, r := range rewritten {
+		if slices.ContainsFunc(taken, func(id string) bool { return strings.HasPrefix(r.from, id) }) {
+			became = append(became, r.to)
 		}
 	}
 	out := make([]bool, len(run))
@@ -651,16 +650,12 @@ func (d *driver) layerSurvived() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "rewritten-list"))
-	if os.IsNotExist(err) {
-		return false, nil
-	}
+	rewritten, err := readRewritten(dir)
 	if err != nil {
 		return false, err
 	}
-	for _, line := range strings.Split(string(b), "\n") {
-		f := strings.Fields(line)
-		if len(f) >= 2 && slices.ContainsFunc(d.layerIDs, func(id string) bool { return strings.HasPrefix(f[0], id) }) {
+	for _, r := range rewritten {
+		if slices.ContainsFunc(d.layerIDs, func(id string) bool { return strings.HasPrefix(r.from, id) }) {
 			return true, nil
 		}
 	}
@@ -680,16 +675,12 @@ func (d *driver) pickCommitted(sha, head string, edited bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "rewritten-list"))
-	if os.IsNotExist(err) {
-		return false, nil
-	}
+	rewritten, err := readRewritten(dir)
 	if err != nil {
 		return false, err
 	}
-	for _, line := range strings.Split(string(b), "\n") {
-		f := strings.Fields(line)
-		if len(f) >= 2 && f[1] == head && (f[0] == sha || (d.checkTail != "" && strings.HasPrefix(f[0], d.checkTail))) {
+	for _, r := range rewritten {
+		if r.to == head && (r.from == sha || (d.checkTail != "" && strings.HasPrefix(r.from, d.checkTail))) {
 			return true, nil
 		}
 	}
