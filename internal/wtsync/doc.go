@@ -74,6 +74,8 @@
 //   - layer_end.go, layer_steps_pending.go: what a layer end and a layer's steps
 //     record before the rebase goes on, and what a resume reads back
 //     (noteLayerEnd, resumeLayersInRebase, undoLayerSteps).
+//   - line_look.go: LookAtChecks, the run replayed in a scratch repository to
+//     report every stop, and what it does differently from a run (checkLook).
 //   - edit.go, edit_conflicts.go, edit_replay.go: the stop of a --stack
 //     --edit run and the plumbing that reads and replays across it.
 //   - stage.go: StagedConflicts and RebaseProgress, read from the index and
@@ -92,7 +94,7 @@
 // Used from outside: Preflight, Verdict, Request, Handover, Result, Rebase,
 // Resume, StripMarks, MarksLeft, VerifyFinished, VerifyLeft, StopPaths,
 // AtHandoverStop, TodoHash, Recheck, RunAfterSteps, ChangedPaths,
-// DeferredResult, StepsDue, RewriteDue, Folds, FoldStop, DueAtStop, Due, ProbeNeedsWith, Adopt, ProveAdoption,
+// DeferredResult, StepsDue, RewriteDue, LookAtChecks, Folds, FoldStop, DueAtStop, Due, ProbeNeedsWith, Adopt, ProveAdoption,
 // EachCommitMode, CheckStopOf, Unchecked, CheckFailure, LayerStep,
 // StagedConflicts, RebaseInProgress, Timings, TimingSummary,
 // RemoveTempDirs.

@@ -298,7 +298,10 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    tip and each fold target. A fold also takes a line with no layer branch
    (`layerlessRefusal` says what it does not); local trunk then waits
    (`trunkUnderLock`) for the checks under the lock, which read the layers, side branches and own remote
-   again (`changedSinceRead`).
+   again (`changedSinceRead`). The look at a fold's checks
+   (`wt sync <worktree> --stack --autosquash --each-commit=targets`) makes this
+   same rebase in a scratch repository (`wtsync.LookAtChecks`); what it does
+   differently from a run is in `internal/wtsync/line_look.go`.
 4. **Finish.** `syncrun.FinishLayers` reads the stack's record, which the
    run or resume amends, and calls `syncrun.checkAndMoveLayers`
    (`internal/commands/syncrun/stack.go`;
