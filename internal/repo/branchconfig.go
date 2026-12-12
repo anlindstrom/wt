@@ -40,6 +40,21 @@ func (r *Repo) AddConfig(key, value string) error {
 	return err
 }
 
+// BranchConfigStayedError is a branch that was deleted while its config
+// section could not be removed.
+type BranchConfigStayedError struct {
+	Branch string
+	Cause  error
+}
+
+func (e *BranchConfigStayedError) Error() string {
+	return fmt.Sprintf("branch %[1]s is deleted, but its config section could not be removed (%[2]s), and a new "+
+		"branch of that name would inherit it: git config --remove-section branch.%[1]s clears it",
+		e.Branch, git.Reason(e.Cause))
+}
+
+func (e *BranchConfigStayedError) Unwrap() error { return e.Cause }
+
 // RestoreBranchConfig adds to branch name's section what it lacks of
 // recorded, the section it had when it was deleted. A key holding a value
 // the record does not have was set since: it is left as it is, and setSince

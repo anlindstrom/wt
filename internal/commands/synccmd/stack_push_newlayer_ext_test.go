@@ -3,7 +3,6 @@ package synccmd_test
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -632,15 +631,12 @@ func TestPushLaterNotesAPublicationItCouldNotRecord(t *testing.T) {
 	skipShort(t)
 	l := leftOut(t)
 	l.record(t)
-	lock := filepath.Join(l.main, ".git", "config.lock")
-	testkit.WriteFile(t, filepath.Dir(lock), filepath.Base(lock), "")
+	unlock := testkit.LockConfig(t, l.main)
 	human, err := l.push(t, false)
 	if err != nil || !l.created(t) || !strings.Contains(human, "until wt has recorded its publication") {
 		t.Fatalf("push: %v\n%s", err, human)
 	}
-	if err := os.Remove(lock); err != nil {
-		t.Fatal(err)
-	}
+	unlock()
 	pushes := pushCount(t, l.hooks)
 	human, err = l.push(t, false)
 	if err != nil || pushCount(t, l.hooks) != pushes {

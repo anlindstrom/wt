@@ -1,6 +1,7 @@
 package testkit
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -36,4 +37,18 @@ func GitTry(t *testing.T, dir string, args ...string) string {
 func WriteFile(t *testing.T, dir, rel, content string) {
 	t.Helper()
 	gittest.WriteFile(t, filepath.Join(dir, rel), content)
+}
+
+// LockConfig makes every write of the config of the repository at main fail,
+// as another git holding its lock does, until unlock is called.
+func LockConfig(t *testing.T, main string) (unlock func()) {
+	t.Helper()
+	lock := filepath.Join(main, ".git", "config.lock")
+	WriteFile(t, filepath.Dir(lock), filepath.Base(lock), "")
+	return func() {
+		t.Helper()
+		if err := os.Remove(lock); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

@@ -1018,7 +1018,12 @@ func (p SweepPlan) apply(ctx *kit.Context, opts SweepOptions, w io.Writer) error
 		pin, err := pins.Move(ctx.Repo, b.Name, b.Tip)
 		j.settle(key, err)
 		if err != nil {
-			fmt.Fprintf(w, "- kept %s: %s\n", b.Name, whyKept(err))
+			var configStayed *repo.BranchConfigStayedError
+			if errors.As(err, &configStayed) {
+				fmt.Fprintf(w, "! %s is partly done: %s\n", b.Name, err)
+			} else {
+				fmt.Fprintf(w, "- kept %s: %s\n", b.Name, whyKept(err))
+			}
 			kept++
 			continue
 		}

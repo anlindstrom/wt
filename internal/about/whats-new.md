@@ -25,6 +25,13 @@ wt exits. A clean-up that is stuck ends by itself after a minute, and a second C
 took it for "not a layer" and went on. It now stops before anything moves, with what git said; so it does for
 `--upstream`, and a side branch held because the line's tip could not be checked says that is why.
 
+## 2026-12-12 10:01 — wt says when a deleted branch's config stayed behind
+
+When `wt sweep`, `wt remove` or `wt refs sweep` deletes a branch and git cannot remove its config section
+(another git holds the config's lock, say), the branch is reported as partly done, with the command that
+clears the section. It used to say nothing, and a new branch of that name took over the old one's upstream
+and push destination.
+
 ## 2026-12-12 09:58 — A branch git calls broken is no longer taken for one that is not there
 
 When git cannot read what a branch points at, as after a disk filled up, wt took the branch for missing and

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/anlindstrom/wt/internal/agents"
@@ -155,5 +156,60 @@ func TestRemoveStoppedAfterTheMoveNamesTheRunOfThePin(t *testing.T) {
 	}
 	if pin := refpins.PinOf(*r.RunID, refpins.RefBranch, branch); testkit.GitOut(t, ctx.Repo.MainRoot, "rev-parse", pin) != tip {
 		t.Errorf("%s must hold the branch's tip %s", pin, tip)
+	}
+}
+
+// configLocked is an AfterRefDeleted that locks the config of the repository
+// at main before the branch's section is removed.
+func configLocked(t *testing.T, main string) func(string) error {
+	return func(string) error {
+		testkit.LockConfig(t, main)
+		return nil
+	}
+}
+
+// A branch whose config section cannot be removed is deleted and pinned all
+// the same, and the sweep says the section stayed and what clears it.
+func TestSweepSaysWhenABranchsConfigStayed(t *testing.T) {
+	t.Parallel()
+	ctx, main, _ := testkit.SweepRepo(t)
+	testkit.BranchWithWork(t, main, "done-work", 1)
+	testkit.LandOnMain(t, main, "done-work")
+	testkit.GitIn(t, main, "config", "branch.done-work.description", "left behind")
+	r, human, err := retiretest.SweepJSON(t, ctx, retire.SweepOptions{NoFetch: true, Agents: []agents.Agent{},
+		PRs: map[string]github.PR{}, AfterRefDeleted: configLocked(t, main)})
+	if err == nil || r.Outcome != jsonout.OutcomePartial {
+		t.Fatalf("%v %+v\n%s", err, r, human)
+	}
+	it := retiretest.ResultItem(t, r, "done-work")
+	clears := "git config --remove-section branch.done-work"
+	if it.Result != retire.SweepFailed || !it.BranchDeleted || it.Pin == nil || !strings.Contains(jsonout.Deref(it.Reason), clears) {
+		t.Errorf("done-work = %+v, reason %q", it, jsonout.Deref(it.Reason))
+	}
+	if strings.Contains(human, "kept done-work") || !strings.Contains(human, clears) {
+		t.Errorf("the branch is gone, its section is not:\n%s", human)
+	}
+}
+
+// A removal says the same, that the branch itself is deleted, and how to
+// restore it.
+func TestRemoveSaysWhenABranchsConfigStayed(t *testing.T) {
+	t.Parallel()
+	ctx, path := provisiontest.SafetyWorktree(t, "fix/stayed")
+	testkit.GitIn(t, path, "config", "branch.fix_wt/stayed.description", "left behind")
+	var out, human bytes.Buffer
+	err := retire.RemoveJSON(ctx, retire.RemoveTarget{Path: path},
+		retire.RemoveOptions{AfterRefDeleted: configLocked(t, ctx.Repo.MainRoot)}, &out, &human)
+	r := retiretest.DecodeRemoveOutput(t, out.Bytes())
+	if err == nil || r.Outcome != retire.RemovePartial {
+		t.Fatalf("%v %+v", err, r)
+	}
+	s := retiretest.Step(t, r, jsonout.StepBranch)
+	if why := jsonout.Deref(s.Reason); s.Pin == nil || strings.Contains(why, "deleting it failed") ||
+		!strings.Contains(why, "git config --remove-section branch.fix_wt/stayed") {
+		t.Errorf("branch %+v, reason %q", s, why)
+	}
+	if restores := strings.Join(r.RestoreCommand, " ") + " puts the branch back"; !strings.Contains(human.String(), restores) {
+		t.Errorf("the output must say %q:\n%s", restores, human.String())
 	}
 }
