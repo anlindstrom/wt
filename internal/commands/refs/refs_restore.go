@@ -534,6 +534,9 @@ type RefRestorePlanItem struct {
 	Object   string `json:"object"`
 	Action   string `json:"action"`
 	Selected bool   `json:"selected"`
+	// Config is one of the Config* values: in a plan what a selected row
+	// will come to, in a result what a restored one did.
+	Config *string `json:"config"`
 }
 
 // RestoreRefsPlanOutput is the one object wt refs restore --dry-run --json
@@ -599,7 +602,11 @@ func RestoreRefsPlanJSON(ctx *kit.Context, runID string, only []string, out, pro
 			plan.Render(progress)
 		}
 		for _, r := range plan.Rows {
-			o.Items = append(o.Items, restorePlanItem(r))
+			it := restorePlanItem(r)
+			if r.Selected {
+				it.Config = jsonout.Strp(r.Config)
+			}
+			o.Items = append(o.Items, it)
 		}
 	}
 	if err != nil {
@@ -705,7 +712,7 @@ func settleRestoreItem(it *RefRestoreItem, st RestoreState) {
 	case st.Kept != "":
 		it.Result, it.Reason = RefResultKept, jsonout.Strp(st.Kept)
 	case st.err == nil && st.restored && st.PinDeleted:
-		it.Result, it.Reason = RefRestored, nil
+		it.Result, it.Reason, it.Config = RefRestored, nil, jsonout.Strp(st.config)
 	default:
 		it.Result = RefFailed
 		why := "not finished"

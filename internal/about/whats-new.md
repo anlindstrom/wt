@@ -23,8 +23,8 @@ wt exits. A clean-up that is stuck ends by itself after a minute, and a second C
 
 A branch `wt sweep`, `wt remove` or `wt refs sweep` deletes now has its config pinned with it, and
 `wt refs restore` puts it back: the upstream, the destination `wt sync push-to` recorded and the rest.
-Config set for that branch since the sweep stays as it is, and the plan says so. Branches pinned before this
-come back as they did, without their config.
+Config set for that branch since the sweep stays as it is, and the plan says so; `--json` has it as `config`
+on each item. Branches pinned before this come back as they did, without their config.
 
 ## 2026-12-12 10:01 — wt sync --onto stops when git cannot check the target
 

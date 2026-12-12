@@ -2,6 +2,7 @@ package refs_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -67,10 +68,10 @@ func sweptRun(t *testing.T, ctx *kit.Context, opts retire.SweepOptions) string {
 func TestRefsRestoreThatCannotWriteTheConfigIsFinishedByTheNext(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name, setSince, want string
+		name, setSince, config, want string
 	}{
-		{"nothing set since", "", doneWorkSection},
-		{"one key set since", "refs/heads/elsewhere", sectionAroundMerge},
+		{"nothing set since", "", refs.ConfigRestored, doneWorkSection},
+		{"one key set since", "refs/heads/elsewhere", refs.ConfigKept, sectionAroundMerge},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -84,12 +85,16 @@ func TestRefsRestoreThatCannotWriteTheConfigIsFinishedByTheNext(t *testing.T) {
 			if err == nil || res.Outcome != jsonout.OutcomePartial || len(res.Items) != 1 {
 				t.Fatalf("%v %+v", err, res)
 			}
-			if it := res.Items[0]; it.Result != refs.RefFailed || !it.Restored || it.PinDeleted {
+			if it := res.Items[0]; it.Result != refs.RefFailed || !it.Restored || it.PinDeleted || it.Config != nil {
 				t.Fatalf("the branch is back, its config is not, so the pin stays: %+v", it)
 			}
 			unlock()
-			res, err = refstest.RestoreJSON(t, ctx, run, refs.RestoreRefsOptions{})
-			if err != nil || res.Outcome != jsonout.OutcomeDone {
+			plan, err := refstest.RestorePlanJSON(t, ctx, run, nil)
+			if err != nil || jsonout.Deref(plan.Items[0].Config) != c.config {
+				t.Fatalf("%v %+v", err, plan)
+			}
+			res, err = refstest.RestoreJSON(t, ctx, run, refs.RestoreRefsOptions{Expect: *plan.Token})
+			if err != nil || res.Outcome != jsonout.OutcomeDone || jsonout.Deref(res.Items[0].Config) != c.config {
 				t.Fatalf("%v %+v", err, res)
 			}
 			if got := section(t, main); got != c.want {
@@ -137,9 +142,18 @@ func TestRefsRestoreLeavesConfigSetSinceTheSweep(t *testing.T) {
 			if c.there {
 				testkit.GitIn(t, main, "branch", "done-work", refpins.PinOf(run, refpins.RefBranch, "done-work"))
 			}
-			var out bytes.Buffer
-			if err := refs.RestoreRefs(ctx, run, refs.RestoreRefsOptions{Yes: true}, &out); err != nil {
+			planned, err := refstest.RestorePlanJSON(t, ctx, run, nil)
+			if err != nil || jsonout.Deref(planned.Items[0].Config) != refs.ConfigKept {
+				t.Fatalf("%v %+v", err, planned)
+			}
+			var object, out bytes.Buffer
+			opts := refs.RestoreRefsOptions{Yes: true, Journal: refs.NewRefsRestoreJournal(&object, run)}
+			if err := refs.RestoreRefs(ctx, run, opts, &out); err != nil {
 				t.Fatalf("%v\n%s", err, out.String())
+			}
+			var res refs.RestoreRefsResult
+			if err := json.Unmarshal(object.Bytes(), &res); err != nil || jsonout.Deref(res.Items[0].Config) != refs.ConfigKept {
+				t.Errorf("%v %+v", err, res)
 			}
 			if got := section(t, main); got != c.want {
 				t.Errorf("config:\n%s\nwant:\n%s", got, c.want)

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-restore.v1.json",
-  "x-version": "1.0.0",
+  "x-version": "1.1.0",
   "title": "wt refs restore <runId> --yes --json",
   "description": "What `wt refs restore <runId> --yes` put back. Printed by `wt refs restore <runId> --yes --json` as the only thing on stdout, also when a handled SIGINT, SIGTERM or hangup ends the run. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
@@ -82,6 +82,7 @@
           "object",
           "action",
           "selected",
+          "config",
           "result",
           "reason",
           "restored",
@@ -129,6 +130,15 @@
           "selected": {
             "type": "boolean",
             "description": "Whether the restore takes it: every row whose action is create or none, or exactly what --only names."
+          },
+          "config": {
+            "enum": [
+              "none",
+              "restored",
+              "kept",
+              null
+            ],
+            "description": "What became of the branch's config. none: no config was pinned with it. restored: all the pinned config is back. kept: config set for the branch since the sweep is kept, so not all of it is back. Null for a row whose result is not restored."
           },
           "result": {
             "enum": [

@@ -163,8 +163,8 @@ generating types from it:
 | `<dir>/recovery.json` | [`schema/recovery.v1.json`](../schema/recovery.v1.json) | 1.2.1 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/recovery.v1.json` |
 | `wt refs purge --yes --json` | [`schema/refs-purge.v1.json`](../schema/refs-purge.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-purge.v1.json` |
 | `wt refs purge --dry-run --json` | [`schema/refs-purge-plan.v1.json`](../schema/refs-purge-plan.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-purge-plan.v1.json` |
-| `wt refs restore <runId> --yes --json` | [`schema/refs-restore.v1.json`](../schema/refs-restore.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-restore.v1.json` |
-| `wt refs restore <runId> --dry-run --json` | [`schema/refs-restore-plan.v1.json`](../schema/refs-restore-plan.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-restore-plan.v1.json` |
+| `wt refs restore <runId> --yes --json` | [`schema/refs-restore.v1.json`](../schema/refs-restore.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-restore.v1.json` |
+| `wt refs restore <runId> --dry-run --json` | [`schema/refs-restore-plan.v1.json`](../schema/refs-restore-plan.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-restore-plan.v1.json` |
 | `wt refs sweep --yes --json` | [`schema/refs-sweep.v1.json`](../schema/refs-sweep.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-sweep.v1.json` |
 | `wt refs sweep --dry-run --json` | [`schema/refs-sweep-plan.v1.json`](../schema/refs-sweep-plan.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-sweep-plan.v1.json` |
 | `wt refs swept --json` | [`schema/refs-swept.v1.json`](../schema/refs-swept.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-swept.v1.json` |
@@ -1653,6 +1653,7 @@ just those; an id the run does not have, or one whose name is taken, refuses.
 | `items[].object` | string, matching `^[0-9a-f]{40}([0-9a-f]{24})?$` | yes | The ref's own value: the tag object of an annotated tag, else the tip. |
 | `items[].action` | `"create"` \| `"none"` \| `"occupied"` \| `"remoteOccupied"` \| `"pinGone"` \| `"endpointChanged"` \| `"endpointUnknown"` | yes | create: the name is free; it is made at object. none: it is already there at object; it is not made, and the pin goes. occupied: the name holds another object here. remoteOccupied: origin has something there. endpointChanged: a remote ref, and origin no longer resolves to the URLs the run recorded in its meta. endpointUnknown: a remote ref, and the run has no meta. pinGone: the pin is not there any more; a pin that goes between the plan and the run is reported as kept, its reason starting pinGone. |
 | `items[].selected` | boolean | yes | A restore with this plan acts on it: every row whose action is create or none, or what --only names. |
+| `items[].config` | `"none"` \| `"restored"` \| `"kept"` \| `null` | yes | What a restore would do with the branch's config. none: no config was pinned with it. restored: all the pinned config goes back. kept: config set for the branch since the sweep is kept, so not all of it goes back. Null for a row that is not selected. |
 <!-- json-docs:end -->
 
 `action` is `create` (the name is free: the ref is made at `object`), `none` (it
@@ -1665,6 +1666,13 @@ meta). A pin that moves or goes between the plan and the run is `kept`, its
 `reason` starting `pinGone`. Local refs are not affected by the endpoint. `selected` is every row whose action
 is `create` or `none`, or what `--only` names.
 
+`config` is what becomes of the config section pinned with a branch: `none`
+(none was pinned: a tag, one of origin's refs, a branch that had no config or
+was pinned by a wt that left it out), `restored` (all of it goes back) or `kept`
+(config set for the branch since the sweep is kept, so some or all of what was
+pinned does not go back). It is null for a row that is not selected, and the token
+covers it.
+
 ## `wt refs restore <runId> --yes --json` — the result
 
 Here each ref is one `update-ref --stdin` transaction: create the ref at
@@ -1676,7 +1684,8 @@ at `object`. A restore that fails or stops in between leaves all three, and the
 next one plans `none` and finishes. A setting made since the sweep is never
 overwritten: a branch the restore made, now or before it stopped, gets the keys
 nobody set, and one somebody else made keeps its section whole once anything in
-it was set since. On origin it is
+it was set since; `config` says which came back, as in the plan,
+and is null for a row that was not restored. On origin it is
 `git push --force-with-lease=<ref>: origin <pin>:<ref>` (only where origin has
 nothing), then `git ls-remote` must show the ref at `object`, and only then is
 the pin deleted, at its own value. A push that was rejected, timed out or was
@@ -1708,6 +1717,7 @@ output goes to stderr; a handled SIGINT or SIGTERM writes the object too.
 | `items[].object` | string, matching `^[0-9a-f]{40}([0-9a-f]{24})?$` | yes | The ref's own value: the tag object of an annotated tag, else the tip. |
 | `items[].action` | `"create"` \| `"none"` \| `"occupied"` \| `"remoteOccupied"` \| `"pinGone"` \| `"endpointChanged"` \| `"endpointUnknown"` | yes | create: the name is free; it is made at object. none: it is already there at object; it is not made, and the pin goes. occupied: the name holds another object here. remoteOccupied: origin has something there. endpointChanged: a remote ref, and origin no longer resolves to the URLs the run recorded in its meta. endpointUnknown: a remote ref, and the run has no meta. pinGone: the pin is not there any more; a pin that goes between the plan and the run is reported as kept, its reason starting pinGone. |
 | `items[].selected` | boolean | yes | Whether the restore takes it: every row whose action is create or none, or exactly what --only names. |
+| `items[].config` | `"none"` \| `"restored"` \| `"kept"` \| `null` | yes | What became of the branch's config. none: no config was pinned with it. restored: all the pinned config is back. kept: config set for the branch since the sweep is kept, so not all of it is back. Null for a row whose result is not restored. |
 | `items[].result` | `"restored"` \| `"kept"` \| `"failed"` \| `"notRun"` \| `"interrupted"` \| `"notSelected"` | yes | restored: the ref is at object and the pin is gone. kept: left alone on purpose (reason says). failed: tried and not finished. notRun: the run ended before it. interrupted: a signal caught it. notSelected: not selected. |
 | `items[].reason` | string \| null | yes | Why, for kept and failed. |
 | `items[].restored` | boolean | yes | The ref holds object, read back after the row. |
@@ -3798,3 +3808,4 @@ change made it.
 | `sync` 1.24.0 | `fold.mayRepoint` also names a layer below every fold target where the last run left a step owed that can commit or fold, and the layers above it up to the lowest target; they were in `fold.unchanged`, though the run can move them |
 | `sync` 1.25.0, `sync-run` 2.8.0 | `locked` among the `state` values of a layer and of a side branch: another run's live lock is on its worktree, and a run holds it. The look of a fold lists such a layer in `fold.held`, where it listed it in `fold.repointed`. With no new field in `sync-run`: a fold of a line with layers that is refused for a fixup's target or a `move!` commit is `refused` with `error` set, its worktree `notRun` and its [`stack`](#stack--a-stack-held-on-one-line) null, as a line with no layer already was; the worktree was `restored` with the refusal as its `reason` |
 | `restore-plan` 1.2.0, `quarantine-purge-plan` 1.1.0, `quarantine-purge` 1.1.0 | the problem code `busy`: a removal, a restore or a purge is working on the folder, so the plan reads nothing else in it and refuses |
+| `refs-restore-plan` 1.1.0, `refs-restore` 1.1.0 | `config` on each item: what a restore does with the config pinned with a deleted branch, `none`, `restored` or `kept`; null for a row that is not restored |

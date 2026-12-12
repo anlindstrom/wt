@@ -3,6 +3,7 @@ package refs_test
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -127,17 +128,26 @@ func TestRefsRestorePutsBack(t *testing.T) {
 	if err != nil || p.Token == nil || !strings.HasPrefix(*p.Token, "rr1-") {
 		t.Fatalf("%v %+v", err, p)
 	}
-	actions := map[string]string{}
+	actions, configs := map[string]string{}, map[string]string{}
 	for _, it := range p.Items {
-		actions[it.ID] = it.Action
+		actions[it.ID], configs[it.ID] = it.Action, jsonout.Deref(it.Config)
 	}
 	if actions["refs/heads/safe/old"] != refs.RestoreCreate || actions["refs/heads/safe/contained"] != refs.RestoreOccupied ||
 		actions["refs/tags/safe-tag"] != refs.RestoreCreate {
 		t.Fatalf("actions = %v", actions)
 	}
+	if want := map[string]string{"refs/heads/safe/old": refs.ConfigNone, "refs/heads/safe/contained": "",
+		"refs/tags/safe-tag": refs.ConfigNone}; !maps.Equal(configs, want) {
+		t.Errorf("configs = %v, want %v: none but for the branch that stays swept", configs, want)
+	}
 	res, err := refstest.RestoreJSON(t, ctx, run, refs.RestoreRefsOptions{Expect: *p.Token})
 	if err != nil || res.Outcome != jsonout.OutcomeDone {
 		t.Fatalf("%v %+v", err, res)
+	}
+	for _, it := range res.Items {
+		if jsonout.Deref(it.Config) != configs[it.ID] {
+			t.Errorf("%s: the plan says config %q, the run %v", it.ID, configs[it.ID], it.Config)
+		}
 	}
 	if got := testkit.GitOut(t, main, "rev-parse", "refs/heads/safe/old"); got != old.Object {
 		t.Errorf("safe/old back at %s, want %s", got, old.Object)
