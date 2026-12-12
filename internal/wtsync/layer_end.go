@@ -137,8 +137,8 @@ func (d *driver) resumeLayersInRebase() error {
 	if err != nil {
 		return err
 	}
-	if note == nil || !note.State.newerThan(d.req.Resumed) {
-		d.restoreLayers(d.req.Resumed)
+	if note == nil || !note.State.newerThan(d.req.Handed.Layers) {
+		d.restoreLayers(d.req.Handed.Layers)
 		return nil
 	}
 	if err := d.refuseLostLayerEnd(note); err != nil {
@@ -171,7 +171,7 @@ func (d *driver) refuseLostLayerEnd(note *layerEndNote) error {
 // resumeLayersAfterRebase is resumeLayersInRebase once git has finished the
 // rebase and taken the note away.
 func (d *driver) resumeLayersAfterRebase() error {
-	last, err := layersAfterRebase(d.mainRoot, d.req.Epoch, d.req.Resumed)
+	last, err := layersAfterRebase(d.mainRoot, d.req.Epoch, d.req.Handed.Layers)
 	if err != nil {
 		return err
 	}

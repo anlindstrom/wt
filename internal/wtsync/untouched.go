@@ -132,7 +132,7 @@ func (d *driver) skipUnchanged(sha string) (bool, error) {
 	}
 	// A resume runs again a check that started at the stop: it failed, or was
 	// cut short. A stop no check started at is judged as any other.
-	if d.recheck && (head == d.req.HandedCheck || d.startedAt(sha)) {
+	if d.recheck && (head == d.req.Handed.FailedCheck || d.startedAt(sha)) {
 		return false, nil
 	}
 	if n > 0 && n <= d.layersKeptByList() && !d.layerDebt(n) {

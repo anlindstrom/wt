@@ -209,11 +209,11 @@ func Adopt(mainRoot string, cfg *Config, req Request, old string, safety Safety,
 	if err := d.resumeLayersAfterRebase(); err != nil {
 		return d.res, err
 	}
-	d.res.Unchecked = slices.Clone(req.UncheckedBefore)
+	d.res.Unchecked = slices.Clone(req.Handed.Unchecked)
 	if d.res.SignaturesDropped, err = signedCount(req.Path, req.base(), old); err != nil {
 		return d.res, err
 	}
-	a, err := ProveAdoption(req.Path, req.Branch, req.Onto, old, req.Total)
+	a, err := ProveAdoption(req.Path, req.Branch, req.Onto, old, req.Handed.Total)
 	if err != nil {
 		return d.res, err
 	}

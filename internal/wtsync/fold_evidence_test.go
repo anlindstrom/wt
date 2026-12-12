@@ -169,7 +169,7 @@ func TestAResumeRecordsTheFoldsItSettlesBeforeItReturns(t *testing.T) {
 	}
 	resolveTarget(t, dir)
 	old := gitIn(t, dir, "rev-parse", "feat")
-	req := Request{Path: dir, Branch: "feat", Trunk: "main", Onto: "main", Epoch: 9, ReportPlan: plan}
+	req := Request{Path: dir, Branch: "feat", Trunk: "main", Onto: "main", Epoch: 9, Handed: Handed{Plan: plan}}
 	if _, err := Resume(dir, &Config{}, req, old, Safety{Branch: "feat", Epoch: 9}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestASkippedTargetStaysUnconfirmedThroughASecondHandover(t *testing.T) {
 	old := gitIn(t, dir, "rev-parse", "feat")
 	resume := func(plan *ReplayPlan) Result {
 		t.Helper()
-		req := Request{Path: dir, Branch: "feat", Trunk: "main", Onto: "main", Epoch: 9, ReportPlan: plan}
+		req := Request{Path: dir, Branch: "feat", Trunk: "main", Onto: "main", Epoch: 9, Handed: Handed{Plan: plan}}
 		res, err := Resume(dir, &Config{}, req, old, Safety{Branch: "feat", Epoch: 9}, nil)
 		if err != nil {
 			t.Fatal(err)

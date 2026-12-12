@@ -75,7 +75,7 @@ func TestResumeThatMeetsANewConflictAtAFixupStopsLikeAnyOtherStop(t *testing.T) 
 	}
 	resolveWith(t, tmp, "a1.txt", "s1 a1.txt\n")
 	old := res.OldTip
-	req.Resumed = res.LayerState
+	req.Handed = Handed{Layers: res.LayerState}
 	var rlog bytes.Buffer
 	res2, err := Resume(s.Dir, cfg, req, old, res.Safety, &rlog)
 	if err != nil {
@@ -93,7 +93,7 @@ func TestResumeThatMeetsANewConflictAtAFixupStopsLikeAnyOtherStop(t *testing.T) 
 	// The first resume's stop is recorded as the new stop: the rebase sits
 	// at the fixup, and a second resume goes on from there.
 	resolveWith(t, tmp, "a1.txt", "s1 a1.txt FIXED\nmid1\n")
-	req.Resumed = res2.LayerState
+	req.Handed = Handed{Layers: res2.LayerState}
 	res3, err := Resume(s.Dir, cfg, req, old, res2.Safety, &rlog)
 	if err != nil {
 		t.Fatalf("second resume: %v\n%s", err, rlog.String())
@@ -113,7 +113,7 @@ func TestResumeThatMeetsANewConflictAtAFixupStopsLikeAnyOtherStop(t *testing.T) 
 		for _, f := range last.Left.Left {
 			resolveWith(t, tmp, f, final[f])
 		}
-		req.Resumed = last.LayerState
+		req.Handed = Handed{Layers: last.LayerState}
 		if last, err = Resume(s.Dir, cfg, req, old, last.Safety, &rlog); err != nil {
 			t.Fatalf("resume: %v\n%s", err, rlog.String())
 		}
@@ -151,7 +151,7 @@ func TestResumeChecksAGroupWhoseOnlyTheFixupTouchesTheCheckedPath(t *testing.T) 
 			}
 			resolveWith(t, tmp, f, content)
 		}
-		req.Resumed = res.LayerState
+		req.Handed = Handed{Layers: res.LayerState}
 		res, err = Resume(s.Dir, cfg, req, res.OldTip, res.Safety, &log)
 	}
 	if err != nil {
