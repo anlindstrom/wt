@@ -1,8 +1,6 @@
 package wtsync
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -415,7 +413,7 @@ func (w *rewrite) checkStops() ([]FoldStop, map[int]bool, error) {
 		// where a step is owed.
 		var absent []int
 		for _, j := range run {
-			gone, err := w.absent(pick, w.cfg.EachCommit[j].Run)
+			gone, err := w.goneAtReplay(pick, w.cfg.EachCommit[j].Run)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -471,9 +469,9 @@ func (w *rewrite) mayFoldInto(at int) bool {
 	})
 }
 
-// absent is scriptAbsent as the run will find it at sha: a script the worktree
-// tracks is gone from it at a commit that does not hold it.
-func (w *rewrite) absent(sha, run string) (bool, error) {
+// goneAtReplay predicts scriptAbsent for the run's checkout of sha: a script
+// the worktree tracks now is gone from it at a commit that does not hold it.
+func (w *rewrite) goneAtReplay(sha, run string) (bool, error) {
 	if absent, err := scriptAbsent(w.req.Path, sha, run); err != nil || absent {
 		return absent, err
 	}
@@ -513,21 +511,6 @@ func (w *rewrite) netPaths(g rewriteGroup) ([]string, error) {
 		tree = next
 	}
 	return ChangedPaths(w.req.Path, pick+"^", tree)
-}
-
-// scriptAbsent is whether run names a repository script that the commit at sha
-// does not hold, nor the worktree beside git: the driver skips it where it is
-// still missing.
-func scriptAbsent(wtPath, sha, run string) (bool, error) {
-	script := repoScript(run)
-	if script == "" {
-		return false, nil
-	}
-	if has, err := gitHas(wtPath, sha, script); err != nil || has {
-		return false, err
-	}
-	_, err := os.Stat(filepath.Join(wtPath, script))
-	return err != nil, nil
 }
 
 // deferredDue is the deferred steps that may run: a per-layer step at a layer

@@ -803,28 +803,31 @@ func (d *driver) unavailable(needs []string) string {
 	return unavailableWhy(needs, d.req.Unavailable)
 }
 
-// scriptMissing is why a step whose command starts with a repository path
-// (bin/x.sh, ./gradlew) cannot run at the commit head: the script is not in
-// its tree. A tree that predates a script trunk declares is the usual
-// reason, and the step is owed, not failed with exit 127. A script trunk
-// does not have either is a declaration error. A file the worktree has is
-// there, tracked or not. "" when the command does not
-// start with a repository path, or the script is there.
-func (d *driver) scriptMissing(run, head string) (string, error) {
+// scriptAbsent is whether run names a repository script (bin/x.sh, ./gradlew)
+// that neither the commit at sha nor the worktree has. A tool the worktree has
+// untracked (.venv/bin/pytest, node_modules/.bin/tsc) is there.
+func scriptAbsent(wtPath, sha, run string) (bool, error) {
 	script := repoScript(run)
 	if script == "" {
-		return "", nil
+		return false, nil
 	}
-	if has, err := gitHas(d.req.Path, head, script); err != nil || has {
+	if has, err := gitHas(wtPath, sha, script); err != nil || has {
+		return false, err
+	}
+	_, err := os.Stat(filepath.Join(wtPath, script))
+	return err != nil, nil
+}
+
+// scriptMissing is why the step run is owed at the commit head, "" when its
+// script is there: the commit predates a script trunk has, or the declaration
+// names one that is nowhere.
+func (d *driver) scriptMissing(run, head string) (string, error) {
+	absent, err := scriptAbsent(d.req.Path, head, run)
+	if err != nil || !absent {
 		return "", err
 	}
-	// A tool the worktree has but git does not track (.venv/bin/pytest,
-	// node_modules/.bin/tsc) is there.
-	if _, err := os.Stat(filepath.Join(d.req.Path, script)); err == nil {
-		return "", nil
-	}
-	trunk := cmp.Or(d.req.Trunk, d.req.Onto)
-	onTrunk, err := gitHas(d.req.Path, trunk, script)
+	script := repoScript(run)
+	onTrunk, err := gitHas(d.req.Path, cmp.Or(d.req.Trunk, d.req.Onto), script)
 	if err != nil {
 		return "", err
 	}
