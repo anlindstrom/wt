@@ -356,13 +356,13 @@ func ReadRemoteRefs(mainRoot, url string, timeout time.Duration) (RemoteRefs, er
 // RemoteValue is what origin, at url, holds at one ref now; ok is false
 // when it has no such ref.
 func RemoteValue(mainRoot, url, ref string, timeout time.Duration) (string, bool, error) {
-	out, err := git.RunTimeout(mainRoot, timeout, "ls-remote", url, ref)
+	refs, err := git.LsRemote(mainRoot, url, timeout, ref)
 	if err != nil {
 		return "", false, fmt.Errorf("could not ask origin about %s: %s", ref, git.Reason(err))
 	}
-	for _, line := range strings.Split(out, "\n") {
-		if oid, name, ok := strings.Cut(line, "\t"); ok && name == ref {
-			return oid, true, nil
+	for _, r := range refs {
+		if r.Name == ref {
+			return r.ID, true, nil
 		}
 	}
 	return "", false, nil
