@@ -4,6 +4,11 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-12 12:40 — wt names a broken local trunk
+
+In a repository with no configuration whose local trunk ref is broken, and whose trunk was not fetched, wt said
+that trunk is not fetched and suggested `wt init`. It now names the broken ref.
+
 ## 2026-12-12 12:37 — wt knows it is outside a repository in any language
 
 With git set to another language than English, wt took "no repository here" for a git that failed, so

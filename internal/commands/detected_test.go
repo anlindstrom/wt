@@ -83,6 +83,25 @@ func TestOpenWithoutConfigOrTrunkKeepsTheError(t *testing.T) {
 	}
 }
 
+// A local trunk that is broken is named, not taken for one never fetched:
+// wt init would not mend it. origin's trunk, when there is one, is enough.
+func TestOpenWithABrokenLocalTrunk(t *testing.T) {
+	t.Parallel()
+	main := testkit.UnconfiguredRepo(t)
+	testkit.GitIn(t, main, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	tip := testkit.GitOut(t, main, "rev-parse", "main")
+	testkit.GitIn(t, main, "checkout", "-q", "--detach")
+	testkit.MustWrite(t, filepath.Join(main, ".git", "refs", "heads", "main"), "garbage\n")
+	_, err := kit.Open(main, io.Discard)
+	if err == nil || errors.Is(err, config.ErrNoConfig) || !strings.Contains(err.Error(), "refs/heads/main is broken") {
+		t.Errorf("err = %v, want the broken ref named", err)
+	}
+	testkit.GitIn(t, main, "update-ref", "refs/remotes/origin/main", tip)
+	if ctx, err := kit.Open(main, io.Discard); err != nil || ctx.Config.MainBranch != "main" {
+		t.Errorf("with origin's trunk there: %v", err)
+	}
+}
+
 // Inside a worktree of an unconfigured repository, neither checkout has a
 // file, and the detection is the main checkout's.
 func TestOpenInsideAWorktreeOfAnUnconfiguredRepo(t *testing.T) {
