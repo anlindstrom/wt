@@ -347,30 +347,6 @@ func (d *driver) keepPendingLayers(ref, head string) (*keptMap, error) {
 	return &m, err
 }
 
-// editChecks keeps, of the commits to check, the edit's commit and those
-// above it: nothing below the edit is replayed.
-func (d *driver) editChecks(commits []string) ([]string, error) {
-	e := d.req.Edit
-	if e == nil || len(commits) == 0 {
-		return commits, nil
-	}
-	out, err := d.git("rev-list", e.Commit+"^.."+d.req.Branch)
-	if err != nil {
-		return nil, err
-	}
-	from := map[string]bool{}
-	for _, c := range strings.Fields(out) {
-		from[c] = true
-	}
-	var kept []string
-	for _, c := range commits {
-		if from[c] {
-			kept = append(kept, c)
-		}
-	}
-	return kept, nil
-}
-
 // editMarks is what an edit run puts in the list: the edit of its commit,
 // until the run has gone on from it, and the break that ends the list.
 func (d *driver) editMarks() (edit string, final bool) {

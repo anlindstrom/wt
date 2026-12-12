@@ -79,3 +79,27 @@ func TestAnOwedStepAtALayerWithNoMatchingPathStillRuns(t *testing.T) {
 		t.Errorf("owed record %+v (%v), want it settled by the run", left, err)
 	}
 }
+
+// An edit run checks nothing below its commit but the end of a layer where a
+// step is owed, and what it may run, which the package holds every run to
+// (rebaseWithinDue), lists that commit.
+func TestAnEditRunChecksTheLayerBelowItWhereAStepIsOwed(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	checks := filepath.Join(t.TempDir(), "checks.log")
+	step := "true"
+	ctx, s := synccmdtest.StackLine(t, "each_commit:\n  - run: git log -1 --format=%s >> '"+checks+"'\n"+
+		"defer:\n  - run: "+step+"\n    paths: [nothing/**]\n    each: layer\n")
+	main := ctx.Repo.MainRoot
+	owed := &wtsync.Owed{Branch: gittest.StackTmp, Epoch: 1, Steps: []wtsync.OwedStep{{Step: step, Layer: "s1", Why: "docker did not answer"}}}
+	if err := wtsync.WriteOwed(main, owed); err != nil {
+		t.Fatal(err)
+	}
+	opts := synccmdtest.NoAgents()
+	opts.Stack = &synccmd.StackOptions{Edit: s.Tips["s2"]}
+	_, human, _ := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts)
+	want := strings.ReplaceAll(testkit.GitOut(t, main, "log", "-1", "--format=%s", "s1"), " ", "_")
+	if got := ranAt(t, checks); !slices.Equal(got, []string{want}) {
+		t.Errorf("checked %q, want only s1's tip %q\n%s", got, want, human)
+	}
+}

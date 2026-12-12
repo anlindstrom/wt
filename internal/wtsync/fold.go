@@ -710,7 +710,7 @@ func recommit(dir, c, tree, parent string, keepCommitter bool) (string, error) {
 // and after. ran is what passed or is owed, for the caller to record once it
 // keeps the rewrite.
 func (d *driver) recheckFold(rewritten, files []string, own map[string][]int) (ran []FoldCheck, failed *CheckFailure, err error) {
-	changed := d.cfg.calledBy(files)
+	changed := d.cfg.checksCalledBy(files)
 	if len(changed) == 0 && len(own) == 0 || d.req.EachCommit == EachOff {
 		return nil, nil, nil
 	}

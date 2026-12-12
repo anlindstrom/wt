@@ -278,25 +278,15 @@ func TipsDue(dir string, cfg *Config, tips []Tip) ([]EachCommit, error) {
 	if cfg == nil {
 		return nil, nil
 	}
-	due := make([]bool, len(cfg.EachCommit))
+	var called []int
 	for _, tip := range tips {
 		paths, err := rangePaths(dir, tip.Base, tip.Commit)
 		if err != nil {
 			return nil, err
 		}
-		for j, s := range cfg.EachCommit {
-			if len(s.Paths) == 0 || touchesAny(s.Paths, paths) {
-				due[j] = true
-			}
-		}
+		called = append(called, cfg.checksCalledBy(paths)...)
 	}
-	var out []EachCommit
-	for j, s := range cfg.EachCommit {
-		if due[j] {
-			out = append(out, s)
-		}
-	}
-	return out, nil
+	return cfg.declared(unionOf(called)), nil
 }
 
 // AdoptDue is what an adopt may run, for its needs to be probed before

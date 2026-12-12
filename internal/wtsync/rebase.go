@@ -388,19 +388,13 @@ type driver struct {
 	// sequencer past such a pick reads it back from the marker the break
 	// wrote in the sequencer's own directory.
 	before string
-	// checks is the commits the each_commit steps run after, full ids.
-	checks []string
+	// calls is which commits call for an each_commit check (planChecks).
+	calls checkCalls
 	// moves is the move! commits of the fold, each with its kept part: a
 	// run's from PlanMoves, a resume's from the refs the run kept.
-	// moveSources is their sources that are checked for them under targets
-	// (planTipChecks), full ids.
-	moves       []PartMove
-	moveSources []string
-	// callSteps is, under --each-commit=tips, the indexes of the steps each
-	// of them calls for. layerIDs is the commands of the layer a check stop
-	// ends, as the list names their commits, and layerEdit whether one was
-	// an edit.
-	callSteps map[string][]int
+	moves []PartMove
+	// layerIDs is the commands of the layer a check stop ends, as the list
+	// names their commits, and layerEdit whether one was an edit.
 	layerIDs  []string
 	layerEdit bool
 	// foldTargets says, for each commit of the run a per-layer step folds its
@@ -688,7 +682,7 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 		return early(err)
 	}
 	d.liftMarks = lift.marks
-	plan := todoPlan{liftPlan: lift, checks: d.checks, tips: atTips(req.EachCommit), targets: req.EachCommit == EachTargets}
+	plan := todoPlan{liftPlan: lift, checks: d.calls.commits, tips: atTips(req.EachCommit), targets: req.EachCommit == EachTargets}
 	if req.Stack != nil && req.Stack.Autosquash {
 		if plan.foldEnd, err = foldEnd(req.Path); err != nil {
 			return early(err)
@@ -696,7 +690,7 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 	}
 	plan.stops, plan.tail = d.layerStops()
 	plan.edit, plan.final = d.editMarks()
-	plan.moves, plan.sources = d.moves, d.moveSources
+	plan.moves, plan.sources = d.moves, d.calls.sources
 	if req.Stack != nil {
 		if plan.stack, err = stackMarksFor(req); err != nil {
 			return early(err)
@@ -1124,7 +1118,7 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 		return d.fail(err)
 	}
 	if atEdit {
-		d.recheck = slices.Contains(d.checks, d.req.Edit.Commit)
+		d.recheck = slices.Contains(d.calls.commits, d.req.Edit.Commit)
 		if d.recheck {
 			// The edit is a check to run again, amended or not.
 			if err := d.noteStarted(d.req.Edit.Commit); err != nil {
@@ -1226,7 +1220,7 @@ func (d *driver) markTodo() error {
 		return err
 	}
 	d.liftMarks = lift.marks
-	plan := todoPlan{liftPlan: lift, checks: d.checks, tips: atTips(d.req.EachCommit), targets: d.req.EachCommit == EachTargets, sources: d.moveSources}
+	plan := todoPlan{liftPlan: lift, checks: d.calls.commits, tips: atTips(d.req.EachCommit), targets: d.req.EachCommit == EachTargets, sources: d.calls.sources}
 	plan.stops, plan.tail = d.layerStops()
 	plan.edit, plan.final = d.editMarks()
 	if plan.open, plan.due, plan.folded, err = d.stoppedGroup(); err != nil {

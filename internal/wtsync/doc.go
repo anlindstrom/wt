@@ -69,6 +69,8 @@
 //   - todo.go: todoPlan, what the run does to the sequencer's list.
 //   - each_commit.go: the each_commit checks, planned onto commits, run at
 //     them, and what a failed or missing one leaves unchecked.
+//   - check_calls.go: which commits call for a check and what is checked at a
+//     fold target, a source and a layer's end, for the driver and RewriteDue.
 //   - fold.go: the per-layer steps and the fold in place of a stack held on
 //     one line (layerSteps, foldInto, restoreLayers).
 //   - layer_end.go, layer_steps_pending.go: what a layer end and a layer's steps

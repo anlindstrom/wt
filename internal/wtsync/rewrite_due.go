@@ -36,9 +36,7 @@ type rewrite struct {
 	// subjects and paths are each commit's and each move part's.
 	subjects map[string]string
 	paths    map[string][]string
-	// called is the each_commit steps each commit to check calls for.
-	called  map[string][]int
-	sources []string
+	calls    checkCalls
 	// kept is how many commits from the bottom the rebase leaves as they are.
 	kept int
 	owed owedRecord
@@ -108,15 +106,17 @@ func readRewrite(mainRoot string, cfg *Config, req Request, known *Folds) (*rewr
 		return nil, "", err
 	}
 	slices.Reverse(listed)
-	w := &rewrite{cfg: cfg, req: req, subjects: map[string]string{}, paths: map[string][]string{}, called: map[string][]int{}, owed: readOwedRecord(mainRoot, req.Branch)}
+	w := &rewrite{cfg: cfg, req: req, subjects: map[string]string{}, paths: map[string][]string{}, owed: readOwedRecord(mainRoot, req.Branch)}
 	lift := cfg.liftPatterns()
-	replayed := map[string]bool{}
+	var replayed []commitPaths
+	picked := map[string]bool{}
 	for _, c := range listed {
 		w.subjects[c.SHA], w.paths[c.SHA] = c.Subject, c.Paths
 		if c.carried(lift) {
 			continue
 		}
-		replayed[c.SHA] = true
+		replayed = append(replayed, c)
+		picked[c.SHA] = true
 		w.commits = append(w.commits, c.SHA)
 	}
 	if req.Stack != nil {
@@ -148,7 +148,7 @@ func readRewrite(mainRoot string, cfg *Config, req Request, known *Folds) (*rewr
 	groupOf := map[string]int{}
 	for at, c := range w.commits {
 		// A pick git drops is no stop; its place on the line still counts.
-		if into[c] == "" && !moved[c] && replayed[c] {
+		if into[c] == "" && !moved[c] && picked[c] {
 			groupOf[c] = len(w.groups)
 			w.groups = append(w.groups, rewriteGroup{at: at, members: []string{c}})
 		}
@@ -166,36 +166,13 @@ func readRewrite(mainRoot string, cfg *Config, req Request, known *Folds) (*rewr
 			join(into[c], c)
 		}
 	}
-	for _, c := range w.commits {
-		if replayed[c] {
-			if called := cfg.calledBy(w.paths[c]); len(called) > 0 {
-				w.called[c] = called
-			}
-		}
-	}
 	for _, m := range moves {
 		join(m.Target, m.Part)
 		join(m.Target, m.Commit)
 		w.paths[m.Part] = m.touched()
-		if called := cfg.calledBy(m.touched()); len(called) > 0 {
-			w.called[m.Part] = called
-			w.sources = append(w.sources, m.Source)
-		}
 	}
-	if e := req.Edit; e != nil {
-		out, err := gitEnv(req.Path, nil, nil, "rev-list", e.Commit+"^.."+req.Branch)
-		if err != nil {
-			return nil, "", err
-		}
-		from := strings.Fields(out)
-		for c := range w.called {
-			if !slices.Contains(from, c) {
-				delete(w.called, c)
-			}
-		}
-	}
-	if o := req.reorder(); o != nil {
-		w.sources = append(w.sources, o.Span...)
+	if w.calls, err = req.checkCalls(cfg, replayed, moves); err != nil {
+		return nil, "", err
 	}
 	if err := w.predictKept(); err != nil {
 		return nil, "", err
@@ -340,42 +317,31 @@ func (w *rewrite) checkStops() ([]FoldStop, map[int]bool, error) {
 		return nil, steps, nil
 	}
 	var stops []FoldStop
-	var layerCalls []int
+	var layer []string // what the list has of the layer so far
 	for i, g := range w.groups {
 		pick := w.commits[g.at]
 		branch, end := w.layer(g.at)
-		var calls []int
-		for _, m := range g.members {
-			calls = append(calls, w.called[m]...)
-		}
-		layerCalls = append(layerCalls, calls...)
+		layer = append(layer, g.members...)
 		layerEnds := i == len(w.groups)-1 || w.groups[i+1].at >= end
 		var run []int
 		tipStop := false
-		switch {
-		case (atTips(mode) || w.owes(branch)) && layerEnds && len(layerCalls) > 0:
-			run, tipStop = layerCalls, true
-		case mode == EachTips:
-		default:
-			source := mode == EachTargets && slices.Contains(w.sources, pick)
-			if len(calls) == 0 && !source {
-				break
+		if layerEnds {
+			if atTips(mode) || w.owes(branch) {
+				run = w.calls.ofLayer(layer)
+				tipStop = len(run) > 0
 			}
-			if mode == EachTargets && len(g.members) == 1 && !source {
-				break
-			}
+			layer = nil
+		}
+		if !tipStop && w.calls.atGroup(pick, g.members[1:]) {
 			changed, err := w.netPaths(g)
 			if err != nil {
 				return nil, nil, err
 			}
 			for j, s := range w.cfg.EachCommit {
-				if len(s.Paths) == 0 || touchesAny(s.Paths, changed) || source && slices.Contains(w.called[pick], j) {
+				if len(s.Paths) == 0 || touchesAny(s.Paths, changed) || w.calls.isSource(pick) && slices.Contains(w.calls.steps[pick], j) {
 					run = append(run, j)
 				}
 			}
-		}
-		if layerEnds {
-			layerCalls = nil
 		}
 		if len(run) == 0 {
 			continue

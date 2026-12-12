@@ -175,11 +175,7 @@ func readPicksAndFolds(wtPath, name string) ([]seqCommand, error) {
 		return nil, err
 	}
 	cmds = picksAndFolds(cmds)
-	ids := make([]string, len(cmds))
-	for i, c := range cmds {
-		ids[i] = c.id
-	}
-	shas, err := commitIDs(wtPath, ids)
+	shas, err := commitIDs(wtPath, idsOf(cmds))
 	if err != nil {
 		return nil, err
 	}
@@ -187,6 +183,14 @@ func readPicksAndFolds(wtPath, name string) ([]seqCommand, error) {
 		cmds[i].sha = shas[i]
 	}
 	return slices.DeleteFunc(cmds, func(c seqCommand) bool { return c.sha == "" }), nil
+}
+
+func idsOf(cmds []seqCommand) []string {
+	ids := make([]string, len(cmds))
+	for i, c := range cmds {
+		ids[i] = c.id
+	}
+	return ids
 }
 
 // lastGroup is the group to check cmds end in, its pick with the folds behind
