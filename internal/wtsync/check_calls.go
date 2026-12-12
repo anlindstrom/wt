@@ -47,7 +47,11 @@ func (r Request) checkCalls(cfg *Config, replayed []commitPaths, moves []PartMov
 			}
 		}
 		if o := r.reorder(); o != nil {
-			calls.sources = append(calls.sources, slices.DeleteFunc(slices.Clone(o.Span), func(c string) bool { return !calls.has(c) })...)
+			for _, c := range o.Span {
+				if calls.has(c) {
+					calls.sources = append(calls.sources, c)
+				}
+			}
 		}
 	}
 	if r.Edit == nil {

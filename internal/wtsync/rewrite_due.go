@@ -109,48 +109,70 @@ func readRewrite(mainRoot string, cfg *Config, req Request, known *Folds) (*rewr
 	w := &rewrite{cfg: cfg, req: req, subjects: map[string]string{}, paths: map[string][]string{}, owed: readOwedRecord(mainRoot, req.Branch)}
 	lift := cfg.liftPatterns()
 	var replayed []commitPaths
-	picked := map[string]bool{}
 	for _, c := range listed {
 		w.subjects[c.SHA], w.paths[c.SHA] = c.Subject, c.Paths
-		if c.carried(lift) {
-			continue
+		if !c.carried(lift) {
+			replayed = append(replayed, c)
+			w.commits = append(w.commits, c.SHA)
 		}
-		replayed = append(replayed, c)
-		picked[c.SHA] = true
-		w.commits = append(w.commits, c.SHA)
 	}
 	if req.Stack != nil {
 		w.commits = req.Stack.Line.Commits
 	}
-
-	folds := Folds{}
-	if req.Stack != nil && req.Stack.Autosquash {
-		if known == nil {
-			var why string
-			if folds.Moves, why, err = PlanMovesOnto(req.Path, cfg, w.commits, req.Onto, req.Upstream); err != nil || why != "" {
-				return nil, why, err
-			}
-			if folds.Pairs, err = FoldPairs(req.Path, w.commits); err != nil {
-				return nil, "", err
-			}
-		} else {
-			folds = *known
-		}
+	folds, why, err := foldsOfLine(cfg, req, w.commits, known)
+	if err != nil || why != "" {
+		return nil, why, err
 	}
-	into, moves := map[string]string{}, folds.Moves
+	for _, m := range folds.Moves {
+		w.paths[m.Part] = m.touched()
+	}
+	w.groups = groupPicks(w.commits, replayed, folds)
+	if w.calls, err = req.checkCalls(cfg, replayed, folds.Moves); err != nil {
+		return nil, "", err
+	}
+	if err := w.predictKept(); err != nil {
+		return nil, "", err
+	}
+	return w, "", nil
+}
+
+// foldsOfLine is the folds a run of req makes of the line's commits, known where
+// the caller has read them, or why the run refuses them.
+func foldsOfLine(cfg *Config, req Request, commits []string, known *Folds) (Folds, string, error) {
+	if req.Stack == nil || !req.Stack.Autosquash {
+		return Folds{}, "", nil
+	}
+	if known != nil {
+		return *known, "", nil
+	}
+	moves, why, err := PlanMovesOnto(req.Path, cfg, commits, req.Onto, req.Upstream)
+	if err != nil || why != "" {
+		return Folds{}, why, err
+	}
+	pairs, err := FoldPairs(req.Path, commits)
+	return Folds{Pairs: pairs, Moves: moves}, "", err
+}
+
+// groupPicks is the picks of the list a rebase of commits starts with, each with
+// what folds into it. A commit git leaves out of the list is no pick; its place
+// on the line still counts.
+func groupPicks(commits []string, replayed []commitPaths, folds Folds) []rewriteGroup {
+	into, moved, picked := map[string]string{}, map[string]bool{}, map[string]bool{}
 	for _, p := range folds.Pairs {
 		into[p.Fixup] = p.Target
 	}
-	moved := map[string]bool{}
-	for _, m := range moves {
+	for _, m := range folds.Moves {
 		moved[m.Commit] = true
 	}
+	for _, c := range replayed {
+		picked[c.SHA] = true
+	}
+	var groups []rewriteGroup
 	groupOf := map[string]int{}
-	for at, c := range w.commits {
-		// A pick git drops is no stop; its place on the line still counts.
+	for at, c := range commits {
 		if into[c] == "" && !moved[c] && picked[c] {
-			groupOf[c] = len(w.groups)
-			w.groups = append(w.groups, rewriteGroup{at: at, members: []string{c}})
+			groupOf[c] = len(groups)
+			groups = append(groups, rewriteGroup{at: at, members: []string{c}})
 		}
 	}
 	join := func(target, member string) {
@@ -158,26 +180,19 @@ func readRewrite(mainRoot string, cfg *Config, req Request, known *Folds) (*rewr
 			target = into[target]
 		}
 		if i, ok := groupOf[target]; ok {
-			w.groups[i].members = append(w.groups[i].members, member)
+			groups[i].members = append(groups[i].members, member)
 		}
 	}
-	for _, c := range w.commits {
+	for _, c := range commits {
 		if into[c] != "" {
 			join(into[c], c)
 		}
 	}
-	for _, m := range moves {
+	for _, m := range folds.Moves {
 		join(m.Target, m.Part)
 		join(m.Target, m.Commit)
-		w.paths[m.Part] = m.touched()
 	}
-	if w.calls, err = req.checkCalls(cfg, replayed, moves); err != nil {
-		return nil, "", err
-	}
-	if err := w.predictKept(); err != nil {
-		return nil, "", err
-	}
-	return w, "", nil
+	return groups
 }
 
 // predictKept counts the commits from the bottom the rebase surely leaves as they
