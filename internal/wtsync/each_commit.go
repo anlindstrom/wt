@@ -396,36 +396,6 @@ func (d *driver) doneCommands() ([][]string, string, error) {
 	return cmds, dir, err
 }
 
-// readList is the sequencer's list name in dir, done or git-rebase-todo, less
-// the fixups of foldEnd's commit, which are no command of the line's. Every
-// reader of a list takes it from here, but foldsLeft.
-func readList(dir, name string) ([]byte, error) {
-	data, err := os.ReadFile(filepath.Join(dir, name))
-	if err != nil {
-		return nil, err
-	}
-	lines := strings.Split(string(data), "\n")
-	return []byte(strings.Join(slices.DeleteFunc(lines, func(l string) bool { return isFoldEnd(strings.Fields(l)) }), "\n")), nil
-}
-
-// sequencerList is the commands of readList, each as its fields, comments left
-// out.
-func sequencerList(dir, name string) ([][]string, error) {
-	data, err := readList(dir, name)
-	return listCommands(data), err
-}
-
-// listCommands is a list's lines as fields, comments and blank lines left out.
-func listCommands(data []byte) [][]string {
-	var cmds [][]string
-	for _, line := range strings.Split(string(data), "\n") {
-		if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") {
-			cmds = append(cmds, f)
-		}
-	}
-	return cmds
-}
-
 // layerEndsNext says the next command of the list is a layer's marker, or
 // there is none: the place a layer's end break sits before.
 func layerEndsNext(dir string) (bool, error) {

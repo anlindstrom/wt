@@ -80,8 +80,10 @@
 //     a failed step is undone from.
 //   - edit.go, edit_conflicts.go, edit_replay.go: the stop of a --stack
 //     --edit run and the plumbing that reads and replays across it.
-//   - stage.go: StagedConflicts and RebaseProgress, read from the index and
-//     the rebase's own state.
+//   - sequencer.go: what git's own files in the worktree say of a rebase in
+//     progress: its lists, what it rewrote, where it is (RebaseProgress) and
+//     what it was started with (ReadRebaseTarget).
+//   - stage.go: StagedConflicts, read from the index, and Apply.
 //   - defer.go, needs.go: the deferred steps (RunDeferred, RunAfterSteps) and
 //     the needs that can make one unavailable.
 //   - rewrite_due.go: RewriteDue, the checks and steps a fold, edit or steps

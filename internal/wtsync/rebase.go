@@ -2,8 +2,6 @@ package wtsync
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -2140,21 +2138,6 @@ func AtHandoverStop(wtPath string, st State) bool {
 		return err == nil && parent == was
 	}
 	return false
-}
-
-// TodoHash is a hash of the sequencer's list of what is still to replay in
-// the rebase in wtPath, "" when it cannot be read.
-func TodoHash(wtPath string) string {
-	file, err := sequencerDir(wtPath, "rebase-merge/git-rebase-todo")
-	if err != nil {
-		return ""
-	}
-	b, err := os.ReadFile(file)
-	if err != nil {
-		return ""
-	}
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
 }
 
 // timings is the record the run fills: the caller's, or a new one.
