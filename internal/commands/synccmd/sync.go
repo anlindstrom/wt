@@ -230,8 +230,8 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	tgt, base, against := wtsync.Target{Onto: onto}, onto, onto
 	var parents map[string]string
 	if target != nil {
-		if why := target.refuseFor(ctx, work, wt.Branch); why != "" {
-			return errors.New(why)
+		if err := target.refuseFor(ctx, work, wt.Branch); err != nil {
+			return err
 		}
 		tgt, base, against = target.Target(sha), target.cutoff(), target.Short()
 	}

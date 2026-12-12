@@ -315,6 +315,32 @@ func TestOntoRefusesABranchOnTheStackLine(t *testing.T) {
 	}
 }
 
+// A git that cannot say whether the target is on the line, or --upstream
+// below the branch, stops the run with what git said: neither is taken for
+// "no".
+func TestOntoStopsWhereGitCannotSayWhatTheTargetIs(t *testing.T) {
+	skipShort(t)
+	ctx, s := synccmdtest.StackLine(t, "")
+	main := ctx.Repo.MainRoot
+	tip := s.Tips[gittest.StackTmp]
+	fakeGit(t, `case "$1 $2 $4" in
+"merge-base --is-ancestor `+tip+`"|"merge-base --is-ancestor refs/heads/`+gittest.StackTmp+`")
+	[ "$3" = `+s.Tips["s2"]+` ] && { echo 'fatal: unable to read the commit' >&2; exit 128; } ;;
+esac`)
+	for name, opts := range map[string]synccmd.RunOptions{
+		"a target on the line": synccmdtest.Onto("s2", ""),
+		"an upstream":          synccmdtest.Onto("origin/main", "s2"),
+	} {
+		_, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts)
+		if err == nil || !strings.Contains(err.Error(), "unable to read the commit") {
+			t.Errorf("%s: err %v, want what git said\n%s", name, err, human)
+		}
+		if now := testkit.GitOut(t, main, "rev-parse", gittest.StackTmp); now != tip {
+			t.Fatalf("%s: the line moved to %s", name, now)
+		}
+	}
+}
+
 func TestOntoUsageMistakes(t *testing.T) {
 	t.Parallel()
 	ctx, _ := provisiontest.RunFixture(t, false)

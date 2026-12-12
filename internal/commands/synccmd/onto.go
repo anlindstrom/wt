@@ -203,36 +203,46 @@ func resolveOnto(ctx *kit.Context, ref, upstream string) (OntoTarget, error) {
 	return o, nil
 }
 
-// refuseFor is why o is no target for branch, the branch of work: its own
-// branch, or an upstream that is not below it. "" when it is one.
-func (o OntoTarget) refuseFor(ctx *kit.Context, work, branch string) string {
+// refuseFor refuses o as a target for branch, the branch of work: its own
+// branch, or an upstream that is not below it.
+func (o OntoTarget) refuseFor(ctx *kit.Context, work, branch string) error {
 	if o.Full == "refs/heads/"+branch {
-		return fmt.Sprintf("--onto %s is %s's own branch: name the branch to rebase it onto", o.Ref, work)
+		return fmt.Errorf("--onto %s is %s's own branch: name the branch to rebase it onto", o.Ref, work)
 	}
-	if o.Upstream != "" {
-		if _, err := git.Run(ctx.Repo.MainRoot, "merge-base", "--is-ancestor", o.Upstream, "refs/heads/"+branch); err != nil {
-			return fmt.Sprintf("--upstream %s is not an ancestor of %s: only commits above it on the branch are rebased", o.UpstreamRef, branch)
-		}
+	if o.Upstream == "" {
+		return nil
 	}
-	return ""
+	below, err := git.IsAncestor(git.Opts{Dir: ctx.Repo.MainRoot}, o.Upstream, "refs/heads/"+branch)
+	if err != nil {
+		return fmt.Errorf("cannot tell whether --upstream %s is below %s: %w", o.UpstreamRef, branch, err)
+	}
+	if !below {
+		return fmt.Errorf("--upstream %s is not an ancestor of %s: only commits above it on the branch are rebased", o.UpstreamRef, branch)
+	}
+	return nil
 }
 
-// onLine is why o is no target for the stack held on line, read against
-// trunkSHA: a local branch whose tip is on the line, between where it leaves
-// trunk and its head. "" when it is not one.
-func (o OntoTarget) onLine(ctx *kit.Context, line wtsync.Line, trunkSHA, work string) string {
+// refuseOnLine refuses o as a target for the stack held on line, read against
+// trunkSHA, when it is a local branch whose tip is on the line, between where
+// it leaves trunk and its head.
+func (o OntoTarget) refuseOnLine(ctx *kit.Context, line wtsync.Line, trunkSHA, work string) error {
 	branch, ok := strings.CutPrefix(o.Full, "refs/heads/")
 	if !ok {
-		return ""
+		return nil
 	}
-	root := ctx.Repo.MainRoot
-	if _, err := git.Run(root, "merge-base", "--is-ancestor", o.SHA, line.Head); err != nil {
-		return ""
+	in := git.Opts{Dir: ctx.Repo.MainRoot}
+	tipOnLine, err := git.IsAncestor(in, o.SHA, line.Head)
+	if err != nil {
+		return fmt.Errorf("cannot tell whether --onto %s is on the line of %s: %w", branch, work, err)
 	}
-	if _, err := git.Run(root, "merge-base", "--is-ancestor", o.SHA, trunkSHA); err == nil {
-		return ""
+	onTrunk, err := git.IsAncestor(in, o.SHA, trunkSHA)
+	if err != nil {
+		return fmt.Errorf("cannot tell whether trunk has --onto %s: %w", branch, err)
 	}
-	return fmt.Sprintf("--onto %s is a layer on the line of %s: a stack is not rebased onto a branch of its own", branch, work)
+	if tipOnLine && !onTrunk {
+		return fmt.Errorf("--onto %s is a layer on the line of %s: a stack is not rebased onto a branch of its own", branch, work)
+	}
+	return nil
 }
 
 // followUps is the command that moves each worktree stacked above named
@@ -295,8 +305,8 @@ func (r *RunPlan) ontoBranches(named []string, worktrees []repo.Worktree) error 
 					kit.BranchWorkName(ctx, upper), kit.BranchWorkName(ctx, lower))
 			}
 		}
-		if why := r.target.refuseFor(ctx, kit.BranchWorkName(ctx, a), a); why != "" {
-			return errors.New(why + "; nothing is rebased")
+		if err := r.target.refuseFor(ctx, kit.BranchWorkName(ctx, a), a); err != nil {
+			return fmt.Errorf("%w; nothing is rebased", err)
 		}
 	}
 	r.stacked = parents
@@ -331,8 +341,8 @@ func (r *RunPlan) ontoPrecheck(works []string) error {
 	if err != nil {
 		return err
 	}
-	if why := r.target.onLine(ctx, line, r.trunkSHA, kit.BranchWorkName(ctx, named[0])); why != "" {
-		return errors.New(why + "; nothing is rebased")
+	if err := r.target.refuseOnLine(ctx, line, r.trunkSHA, kit.BranchWorkName(ctx, named[0])); err != nil {
+		return fmt.Errorf("%w; nothing is rebased", err)
 	}
 	if r.opts.Stack.Autosquash {
 		wt, err := kit.LocateBranch(ctx, named[0])
