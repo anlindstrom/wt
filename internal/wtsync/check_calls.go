@@ -111,7 +111,7 @@ func unionOf(sets ...[]int) []int {
 func (c *Config) checksCalledBy(paths []string) []int {
 	var called []int
 	for j, s := range c.EachCommit {
-		if len(s.Paths) == 0 || touchesAny(s.Paths, paths) {
+		if s.matches(paths) {
 			called = append(called, j)
 		}
 	}

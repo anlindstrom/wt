@@ -212,7 +212,7 @@ func (d *driver) atLayerEnd(n int) error {
 			skippedHere = true
 		case failed:
 			r.Result, r.Why = LayerOwed, fmt.Sprintf("not run: it failed at layer %d (%s)", below, d.layerName(below))
-		case !d.req.ForceSteps && len(step.Paths) > 0 && !anyMatches(step.Paths, changed) && !d.lastOwed().holds(step.Run, branch):
+		case !step.isDue(changed, d.req.ForceSteps, d.lastOwed().holds(step.Run, branch)):
 			r.Result, r.Why = LayerSkipped, "no listed path changed in this layer"
 		case d.unavailable(step.Needs) != "":
 			r.Result, r.Why = LayerOwed, "not run: "+d.unavailable(step.Needs)
@@ -396,7 +396,7 @@ func (d *driver) runLayerStep(r *LayerStep, head string, commits []string, touch
 	}
 	owner := -1
 	for i, c := range commits {
-		if len(step.Paths) > 0 && anyMatches(step.Paths, touched[c]) {
+		if touchesAny(step.Paths, touched[c]) {
 			owner = i
 		}
 	}

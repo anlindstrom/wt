@@ -16,8 +16,9 @@
 // What .wt-sync.yaml says and how each named strategy resolves a conflict.
 //
 //   - config.go: Config, Rule, Deferred, Parse, LoadFromTrunk, LoadFromRef,
-//     MatchGlob; the declaration read from trunk and its steps. (--layer
-//     patterns are not declared: ReadLine and CheckLayerPatterns in
+//     MatchGlob; the declaration read from trunk, its steps, and when a
+//     deferred one is due (Deferred.isDue) for the run and for RewriteDue.
+//     (--layer patterns are not declared: ReadLine and CheckLayerPatterns in
 //     stack_line.go take them.)
 //   - strategy.go: the Strategy interface and kinds, the one table of the
 //     strategies a rule may name (what it must say, how to build it).

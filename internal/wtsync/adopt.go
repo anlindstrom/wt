@@ -312,7 +312,7 @@ func AdoptDue(dir string, cfg *Config, tips []Tip, old, head string) (Due, error
 		return due, err
 	}
 	for _, s := range after {
-		if len(s.Paths) == 0 || anyMatches(s.Paths, paths) {
+		if s.matches(paths) {
 			due.Deferred = append(due.Deferred, s)
 		}
 	}
@@ -485,7 +485,7 @@ func AdoptedLayerSteps(dir string, cfg *Config, done []LayerStep, tips []Tip) ([
 						return nil, err
 					}
 				}
-				if !anyMatches(s.Paths, paths) {
+				if !touchesAny(s.Paths, paths) {
 					continue
 				}
 			}

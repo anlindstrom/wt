@@ -338,7 +338,7 @@ func (w *rewrite) checkStops() ([]FoldStop, map[int]bool, error) {
 				return nil, nil, err
 			}
 			for j, s := range w.cfg.EachCommit {
-				if len(s.Paths) == 0 || touchesAny(s.Paths, changed) || w.calls.isSource(pick) && slices.Contains(w.calls.steps[pick], j) {
+				if s.matches(changed) || w.calls.isSource(pick) && slices.Contains(w.calls.steps[pick], j) {
 					run = append(run, j)
 				}
 			}
@@ -397,12 +397,12 @@ func (w *rewrite) mayFoldInto(at int) bool {
 		return false
 	}
 	return slices.ContainsFunc(w.req.layerSteps(w.cfg), func(d Deferred) bool {
-		if d.Fold != FoldOwner || len(d.Paths) == 0 || !d.runsAtLayer(end == len(w.commits)) {
+		if d.Fold != FoldOwner || !d.runsAtLayer(end == len(w.commits)) {
 			return false
 		}
 		return slices.ContainsFunc(w.groups, func(g rewriteGroup) bool {
 			b, _ := w.layer(g.at)
-			return b == branch && g.at <= at && slices.ContainsFunc(g.members, func(m string) bool { return anyMatches(d.Paths, w.paths[m]) })
+			return b == branch && g.at <= at && slices.ContainsFunc(g.members, func(m string) bool { return touchesAny(d.Paths, w.paths[m]) })
 		})
 	})
 }
@@ -508,11 +508,8 @@ func (w *rewrite) deferredDue() ([]Deferred, error) {
 		if !w.req.selects(d) {
 			continue
 		}
-		matches := func(paths []string) bool {
-			return w.req.ForceSteps || len(d.Paths) == 0 || anyMatches(d.Paths, paths)
-		}
 		if !d.PerLayer() {
-			if matches(changed) {
+			if d.isDue(changed, w.req.ForceSteps, false) {
 				out = append(out, d)
 			}
 			continue
@@ -525,7 +522,7 @@ func (w *rewrite) deferredDue() ([]Deferred, error) {
 			if !w.inPlace() {
 				paths = changed
 			}
-			if matches(paths) || w.owed.holds(d.Run, s.branch) {
+			if d.isDue(paths, w.req.ForceSteps, w.owed.holds(d.Run, s.branch)) {
 				out = append(out, d)
 				break
 			}
@@ -574,7 +571,7 @@ func DueAtStop(wtPath string, cfg *Config, due Due) Due {
 		paths = append(paths, p)
 	}
 	due.Checks = slices.DeleteFunc(slices.Clone(due.Checks), func(s EachCommit) bool {
-		return !slices.ContainsFunc(paths, func(p []string) bool { return len(s.Paths) == 0 || touchesAny(s.Paths, p) })
+		return !slices.ContainsFunc(paths, func(p []string) bool { return s.matches(p) })
 	})
 	return due
 }

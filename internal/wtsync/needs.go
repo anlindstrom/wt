@@ -244,7 +244,7 @@ func StepsDue(wtPath string, cfg *Config, base, branch, trunk, upstream string) 
 		return due, err
 	}
 	for _, s := range cfg.Defer {
-		if len(s.Paths) == 0 || anyMatches(s.Paths, paths) {
+		if s.matches(paths) {
 			due.Deferred = append(due.Deferred, s)
 		}
 	}

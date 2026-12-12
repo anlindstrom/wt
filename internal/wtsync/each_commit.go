@@ -538,7 +538,7 @@ func (d *driver) dueAt(sha string, forced bool) ([]int, error) {
 	if len(called) > 0 {
 		decls = nil
 		for j, s := range d.cfg.EachCommit {
-			if slices.Contains(called, j) || len(s.Paths) == 0 || touchesAny(s.Paths, changed) {
+			if slices.Contains(called, j) || s.matches(changed) {
 				decls = append(decls, j)
 			}
 		}
