@@ -2,6 +2,8 @@ package syncrun
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/git"
@@ -59,6 +61,29 @@ func (f layerFacts) patch() (patch, why string) {
 		return patchChanged, "a fixup was folded into it"
 	}
 	return patchChanged, "the rebase changed it: a stop resolved, a version lifted, or " + f.carrier + "'s changes around it"
+}
+
+// reorderWhy is what a reorder did to the layer of branch, "" for a run
+// with none.
+func reorderWhy(rec *wtsync.StackRecord, branch string) string {
+	if len(rec.Reorders) == 0 {
+		return ""
+	}
+	var moved []string
+	for _, r := range rec.Reorders {
+		what := git.ShortID(r.Moved, 7) + " " + strconv.Quote(r.MovedSubject)
+		switch {
+		case r.Layer == r.FromLayer:
+		case r.Layer == branch:
+			moved = append(moved, "the reorder moved "+what+" into it")
+		case r.FromLayer == branch:
+			moved = append(moved, "the reorder moved "+what+" out of it")
+		}
+	}
+	if len(moved) == 0 {
+		return "the reorder changed the order of its commits"
+	}
+	return strings.Join(moved, "; ")
 }
 
 // layerEnd is how a layer came to end where it does.

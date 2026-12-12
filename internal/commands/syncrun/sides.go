@@ -1,6 +1,7 @@
 package syncrun
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 
@@ -59,39 +60,40 @@ func (f *stackFinisher) carrySides(leave string) (sideCount, error) {
 			continue
 		}
 		fillSide(x, c)
-		m := c.Move
-		switch m.Result {
-		case wtsync.MoveMoved:
+		saySide(w, main, c)
+		switch r := c.Move.Result; {
+		case r == wtsync.MoveMoved:
 			n.moved++
-			how := "branch moved"
-			if m.How == wtsync.MoveByWorktree {
-				how = "worktree reset"
-			}
-			fmt.Fprintf(w, "  ✓ %s  %s → %s  onto %s; %s\n", m.Branch, git.ShortID(m.Old, 7), git.ShortID(m.New, 7), sideOnto(main, c), how)
-		case wtsync.MoveUnchanged:
-			fmt.Fprintf(w, "  = %s  %s unchanged\n", m.Branch, git.ShortID(m.Old, 7))
-		case wtsync.MoveHeld:
-			switch {
-			case c.Side.Backup:
-				fmt.Fprintf(w, "  · %s  %s left where it is: %s\n", m.Branch, git.ShortID(m.Old, 7), m.Held)
-			case m.Command != "":
-				n.held++
-				fmt.Fprintf(w, "  ⏸ %s held: %s; to move it later: %s\n", m.Branch, m.Held, m.Command)
-			default:
-				n.held++
-				fmt.Fprintf(w, "  ⏸ %s held: %s\n", m.Branch, m.Held)
-			}
-		case wtsync.MoveRecovery:
+		case r == wtsync.MoveRecovery, r == wtsync.MoveHeld && !c.Side.Backup:
 			n.held++
-			fmt.Fprintf(w, "  ✗ %s needs recovery: %s\n", m.Branch, m.Held)
-		case wtsync.MovePlanned, wtsync.MoveMoving:
-			fmt.Fprintf(w, "  · %s not moved: the moves stopped before it\n", m.Branch)
-		}
-		if m.Note != "" {
-			fmt.Fprintf(w, "      note: %s\n", m.Note)
 		}
 	}
 	return n, cerr
+}
+
+// saySide prints what came of one side branch.
+func saySide(w io.Writer, main string, c wtsync.SideCarry) {
+	m := c.Move
+	switch m.Result {
+	case wtsync.MoveMoved:
+		fmt.Fprintf(w, "  ✓ %s  %s → %s  onto %s; %s\n", m.Branch, git.ShortID(m.Old, 7), git.ShortID(m.New, 7), sideOnto(main, c), movedHow(m))
+	case wtsync.MoveUnchanged:
+		fmt.Fprintf(w, "  = %s  %s unchanged\n", m.Branch, git.ShortID(m.Old, 7))
+	case wtsync.MoveHeld:
+		switch {
+		case c.Side.Backup:
+			fmt.Fprintf(w, "  · %s  %s left where it is: %s\n", m.Branch, git.ShortID(m.Old, 7), m.Held)
+		case m.Command != "":
+			fmt.Fprintf(w, "  ⏸ %s held: %s; to move it later: %s\n", m.Branch, m.Held, m.Command)
+		default:
+			fmt.Fprintf(w, "  ⏸ %s held: %s\n", m.Branch, m.Held)
+		}
+	case wtsync.MoveRecovery, wtsync.MovePlanned, wtsync.MoveMoving:
+		sayUnfinishedMove(w, m)
+	}
+	if m.Note != "" {
+		fmt.Fprintf(w, "      note: %s\n", m.Note)
+	}
 }
 
 // sidesNotMoved marks every side branch of s as not moved, for why, and
@@ -137,10 +139,7 @@ func fillSide(x *StackSide, c wtsync.SideCarry) {
 
 // sideOnto names where a moved side branch went: its new base and subject.
 func sideOnto(main string, c wtsync.SideCarry) string {
-	if out, err := git.Run(main, "log", "-1", "--format=%h %s", c.NewBase); err == nil {
-		return out
-	}
-	return git.ShortID(c.NewBase, 7)
+	return cmp.Or(nameCommit(main, c.NewBase), git.ShortID(c.NewBase, 7))
 }
 
 func countSides(n int) string {

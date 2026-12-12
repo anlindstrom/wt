@@ -993,29 +993,6 @@ func (f *stackFinisher) guardOrder() string {
 	return ""
 }
 
-// reorderWhy is what a reorder did to the layer of branch, "" for a run
-// with none.
-func reorderWhy(rec *wtsync.StackRecord, branch string) string {
-	if len(rec.Reorders) == 0 {
-		return ""
-	}
-	var moved []string
-	for _, r := range rec.Reorders {
-		what := git.ShortID(r.Moved, 7) + " " + strconv.Quote(r.MovedSubject)
-		switch {
-		case r.Layer == r.FromLayer:
-		case r.Layer == branch:
-			moved = append(moved, "the reorder moved "+what+" into it")
-		case r.FromLayer == branch:
-			moved = append(moved, "the reorder moved "+what+" out of it")
-		}
-	}
-	if len(moved) == 0 {
-		return "the reorder changed the order of its commits"
-	}
-	return strings.Join(moved, "; ")
-}
-
 // follow is plans as they are once the rebase finished: an edit's emptied
 // commits dropped, or the drops wt is certain of taken out (git empties the
 // picks the target already has, above an upstream, and the ones a conflict
@@ -1092,117 +1069,6 @@ func (f *stackFinisher) moveLayers(tips []wtsync.LayerTip) error {
 	}
 	return wtsync.MoveLayers(main, rec, tips, wtsync.MoveOptions{Listed: in.Listed, Scan: scan, ScanErr: scanErr,
 		Force: in.Force, Now: in.Now, Hooks: in.Hooks})
-}
-
-// reportLayers says what came of each layer and records it in the report.
-// A move that stopped, or needs recovery, still reports every layer: what
-// moved, what did not, and what to look at.
-func (f *stackFinisher) reportLayers(tips []wtsync.LayerTip) (held, moved int) {
-	w, s, rec, main, in := f.w, f.s, f.rec, f.main, f.in
-	// What the line was rebased onto, as a layer it carries is said to be on.
-	carrier := cmp.Or(rec.OntoRef, "trunk")
-	oldBase, newBase := rec.Line.Base, in.Onto
-	for i, t := range tips {
-		m := rec.Moves[i]
-		l := &s.Layers[i]
-		l.NewTip, l.CommitsAfter, l.Mapped = jsonout.Strp(t.New), &t.Expect, jsonout.Strp(t.Mapped)
-		l.Result, l.How = jsonout.Strp(m.Result), nil
-		if m.How != "" {
-			l.How = jsonout.Strp(m.How)
-		}
-		if m.Path != "" {
-			l.Worktree = jsonout.Strp(m.Path)
-		}
-		facts := layerFacts{tip: t, edit: rec.Edit, reorder: reorderWhy(rec, t.Branch), autosquash: rec.Autosquash, upstream: rec.Upstream, carrier: carrier}
-		facts.samePatch, facts.patchErr = wtsync.SamePatch(main, oldBase, t.Old, newBase, t.New)
-		patch, why := facts.patch()
-		l.Patch = jsonout.Strp(patch)
-		if why != "" {
-			l.PatchWhy = jsonout.Strp(why)
-		}
-		below := "the new base"
-		if i > 0 {
-			below = tips[i-1].Branch
-		}
-		end := f.endClause(facts, below)
-		switch m.Result {
-		case wtsync.MoveMoved:
-			how := "branch moved"
-			if m.How == wtsync.MoveByWorktree {
-				how = "worktree reset"
-			}
-			fmt.Fprintf(w, "  ✓ %s  %s → %s  %s%s; %s\n", m.Branch, git.ShortID(m.Old, 7), git.ShortID(m.New, 7), kit.Count(t.Expect, "commit"), end, how)
-			moved++
-			bp := pushOf(rec, m.Branch)
-			if s.stood == nil {
-				s.stood = map[string]wtsync.OwnState{}
-			}
-			s.stood[m.Branch] = bp.Own
-			if m.New == newBase {
-				if s.empty == nil {
-					s.empty = map[string]bool{}
-				}
-				s.empty[m.Branch] = true
-			}
-			// The command comes from the destination and lease the push
-			// itself goes over, never from a reading made since.
-			var push []string
-			var noPush string
-			switch {
-			case len(rec.Pushes) == 0:
-				push, noPush = layerPush(in.Own, m.Branch, m.Path, main)
-			case s.empty[m.Branch] && (bp.Pushes() && bp.Lease == "" || bp.Own == wtsync.OwnNone):
-				noPush = noCommitsOfItsOwn
-			case bp.Pushes():
-				s.items = append(s.items, stackItem{BranchPush: bp, New: m.New})
-				push = pushArgv(m.Branch, m.Path, main, bp.Remote, bp.RemoteBranch, bp.Lease, bp.SetUpstream && bp.Lease == "")
-			default:
-				noPush = bp.Why
-			}
-			l.PushCommand = push
-			if noPush != "" {
-				l.NoPushReason = jsonout.Strp(noPush)
-				fmt.Fprintf(w, "      not pushed by this run, and no safe push: %s\n", noPush)
-				record := m.Branch + " (wt sync " + PushToName + " records where)"
-				if to, ok := in.Own.SiblingPushTo(m.Branch, layerBranches(tips)); ok {
-					record = recordCommand(m.Branch, kit.ShellQuote(to.String()))
-					fmt.Fprintf(w, "      its siblings' records give %s; to record that: %s\n", to, record)
-				} else if bp.Own == wtsync.OwnNone && !s.empty[m.Branch] && in.Own.NowhereRecorded(m.Branch) {
-					fmt.Fprintf(w, "      to record where it pushes: %s\n", recordCommand(m.Branch, anyDestination))
-				}
-				if in.Own.NowhereRecorded(m.Branch) {
-					s.nowhere = append(s.nowhere, record)
-				}
-			} else {
-				fmt.Fprintf(w, "      push: %s\n", strings.Join(push, " "))
-			}
-		case wtsync.MoveUnchanged:
-			fmt.Fprintf(w, "  = %s  %s unchanged%s\n", m.Branch, git.ShortID(m.Old, 7), end)
-		case wtsync.MoveHeld:
-			held++
-			fmt.Fprintf(w, "  ⏸ %s held: %s; to move it later: %s\n", m.Branch, m.Held, m.Command)
-			l.Held, l.MoveCommand = jsonout.Strp(m.Held), jsonout.Strp(m.Command)
-		case wtsync.MoveRecovery:
-			fmt.Fprintf(w, "  ✗ %s needs recovery: %s\n", m.Branch, m.Held)
-			l.Held = jsonout.Strp(m.Held)
-		case wtsync.MovePlanned, wtsync.MoveMoving:
-			fmt.Fprintf(w, "  · %s not moved: the moves stopped before it\n", m.Branch)
-		}
-		if m.Note != "" {
-			fmt.Fprintf(w, "      note: %s\n", m.Note)
-			l.Note = jsonout.Strp(m.Note)
-		}
-		oldBase, newBase = t.Old, t.New
-	}
-	return held, moved
-}
-
-func layerBranches(tips []wtsync.LayerTip) []string {
-	out := make([]string, len(tips))
-	for i, t := range tips {
-		out[i] = t.Branch
-	}
-	return out
 }
 
 // moveSides carries the side branches, forgets the record and says how to
@@ -1339,59 +1205,6 @@ func StackAfterRebase(ctx *kit.Context, rec *wtsync.StackRecord, res wtsync.Resu
 		rec.PassedOver = res.PassedOver
 	}
 	return wtsync.WriteStackRecord(ctx.Repo.MainRoot, rec)
-}
-
-// endClause says, on a layer's line, how it came to end where it does, ""
-// when it ends at its own tip. below is the layer under it.
-func (f *stackFinisher) endClause(facts layerFacts, below string) string {
-	t := facts.tip
-	switch facts.end() {
-	case endReordered:
-		return ", reordered: another commit ends it"
-	case endTipCarried:
-		return ", tip dropped: " + facts.carrier + " carries it"
-	case endAllCarried:
-		return ", emptied: " + facts.carrier + " carries every commit of it"
-	case endDroppedEmpty:
-		dropped := make([]string, len(t.Emptied))
-		for i, sha := range t.Emptied {
-			dropped[i] = cmp.Or(f.nameCommit(sha), git.ShortID(sha, 7))
-		}
-		clause := ", dropped as empty: " + strings.Join(dropped, ", ")
-		switch t.Mapped {
-		case wtsync.MappedEmptied:
-			return clause + "; ends where " + below + " ends"
-		case wtsync.MappedTipDropped:
-			return clause + f.endsAt(t.New)
-		}
-		return clause
-	case endTipFolded:
-		return ", tip folded: the fixup went into an earlier commit" + f.endsAt(t.New)
-	case endAllFolded:
-		return ", folded: every commit of it went into an earlier commit; ends where " + below + " ends"
-	case endTipEmptiedByEdit:
-		return ", tip dropped: the edit emptied it"
-	case endAllEmptiedByEdit:
-		return ", emptied: the edit emptied every commit of it"
-	}
-	return ""
-}
-
-// endsAt names the commit a layer now ends at, "" when it cannot be read.
-func (f *stackFinisher) endsAt(sha string) string {
-	if name := f.nameCommit(sha); name != "" {
-		return "; ends at " + name
-	}
-	return ""
-}
-
-// nameCommit is sha's short id and subject, "" when it cannot be read.
-func (f *stackFinisher) nameCommit(sha string) string {
-	out, err := git.Run(f.main, "log", "-1", "--format=%h %s", sha)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(out)
 }
 
 // FoldOf is the fold a stack record is of, before its guard has run; nil
