@@ -324,7 +324,7 @@ func (d *driver) loadPassedOver(busy bool) error {
 			return err
 		}
 		lines = strings.Split(string(b), "\n")
-	} else if d.req.Epoch != 0 {
+	} else {
 		rec, ok, err := ReadStackRecord(d.mainRoot, d.req.Epoch)
 		if err != nil {
 			return err

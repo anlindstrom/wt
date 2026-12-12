@@ -43,6 +43,50 @@ func trunkReq(wt string, epoch int64) Request {
 	return Request{Path: wt, Branch: "feature", Trunk: "origin/main", Onto: "origin/main", Epoch: epoch}
 }
 
+// A request no rebase can be made from is refused at each way in, before
+// anything is read, with the safety ref the caller already wrote.
+func TestARequestThatCannotBeRunIsRefused(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	waysIn := map[string]func(Request) (Result, error){
+		"start":  func(r Request) (Result, error) { return Rebase(dir, &Config{}, r, nil) },
+		"resume": func(r Request) (Result, error) { return Resume(dir, &Config{}, r, "", r.Safety, nil) },
+		"adopt":  func(r Request) (Result, error) { return Adopt(dir, &Config{}, r, "", r.Safety, Adoption{}, nil) },
+	}
+	edit, content := &EditStop{}, func(string, EditStop, []string) string { return "" }
+	for _, c := range []struct {
+		name      string
+		req       Request
+		startOnly bool
+		why       string
+	}{
+		{"unknown mode", Request{Epoch: 1, EachCommit: "some"}, false, "--each-commit takes all, tips, targets or off"},
+		{"no epoch", Request{}, false, "a fault in wt: the rebase was asked for with no epoch"},
+		{"edit with no content check", Request{Epoch: 1, Edit: edit}, false, "a fault in wt: the edit run"},
+		{"edit under tips", Request{Epoch: 1, Edit: edit, Content: content, EachCommit: EachTips}, true, "--each-commit=tips and --edit are two runs"},
+		{"edit under targets", Request{Epoch: 1, Edit: edit, Content: content, EachCommit: EachTargets}, true, TargetsRefusal(true)},
+		{"targets with no stack", Request{Epoch: 1, EachCommit: EachTargets}, true, TargetsRefusal(false)},
+		{"targets with no fold", Request{Epoch: 1, EachCommit: EachTargets, Stack: &StackRequest{}}, true, TargetsRefusal(false)},
+	} {
+		for in, call := range waysIn {
+			if c.startOnly && in != "start" {
+				continue
+			}
+			t.Run(c.name+"/"+in, func(t *testing.T) {
+				req := c.req
+				req.Path, req.Safety = dir, Safety{Ref: "refs/wt-sync/feature/1"}
+				res, err := call(req)
+				if err == nil || !strings.HasPrefix(err.Error(), c.why) {
+					t.Errorf("err %v, want %q", err, c.why)
+				}
+				if res.Safety != req.Safety {
+					t.Errorf("safety %+v", res.Safety)
+				}
+			})
+		}
+	}
+}
+
 func TestRebaseReplaysACleanBranchAndPinsASafetyRef(t *testing.T) {
 	t.Parallel()
 	dir, wt, cfg := runRepo(t, []map[string]string{{"a.txt": "a2\n"}}, []map[string]string{{"b.txt": "b2\n"}})

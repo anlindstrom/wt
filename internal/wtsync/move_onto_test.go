@@ -83,7 +83,7 @@ func TestRebaseRefusesTargetsOntoAnotherCommitWithoutAMove(t *testing.T) {
 	g := newGuardRepo(t, false)
 	gittest.Git(t, g.dir, "checkout", "-q", "line")
 	line := Line{Branch: "line", Base: g.base, Head: g.oldTip, Commits: []string{g.oldTip}}
-	_, err := Rebase(g.dir, &Config{}, Request{Path: g.dir, Branch: "line", Onto: g.onto, EachCommit: EachTargets,
+	_, err := Rebase(g.dir, &Config{}, Request{Path: g.dir, Branch: "line", Onto: g.onto, Epoch: 1, EachCommit: EachTargets,
 		Stack: &StackRequest{Line: line, Autosquash: true}}, nil)
 	if err == nil || err.Error() != TargetsRefusal(false) {
 		t.Fatalf("err %v", err)

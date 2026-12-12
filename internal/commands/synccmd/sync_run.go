@@ -313,11 +313,11 @@ func (r *RunPlan) run(works []string) error {
 		return err
 	}
 	r.eachCommit = mode
-	if mode == wtsync.EachTargets && opts.Steps == nil && (opts.Stack == nil || !opts.Stack.Autosquash || opts.Stack.Edit != "") {
-		return errors.New(wtsync.TargetsRefusal(opts.Stack != nil && opts.Stack.Edit != ""))
-	}
-	if mode == wtsync.EachTips && opts.Stack != nil && opts.Stack.Edit != "" {
-		return errors.New("--each-commit=tips and --edit are two runs: an edit run's checks sit at the commits above the edit; use --each-commit=off, or edit first and check after")
+	if opts.Steps == nil {
+		fold, edit := opts.Stack != nil && opts.Stack.Autosquash, opts.Stack != nil && opts.Stack.Edit != ""
+		if why := wtsync.EachCommitRefusal(mode, fold, edit); why != "" {
+			return errors.New(why)
+		}
 	}
 	opts.Journal.SetEachCommit(mode)
 	if err := ontoUsage(works, opts.Onto, opts.Upstream); err != nil {

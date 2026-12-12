@@ -287,6 +287,7 @@ func (f runFlags) check(look bool) error {
 	if _, err := wtsync.EachCommitMode(eachCommit); err != nil {
 		return usagef("%v", err)
 	}
+	modeRefusal := wtsync.EachCommitRefusal(f.eachCommit, f.autosquash, f.edit != "")
 	switch {
 	case len(f.layers) > 0 && !f.stack:
 		return usagef("--layer needs --stack")
@@ -302,10 +303,8 @@ func (f runFlags) check(look bool) error {
 		return usagef("--edit and --autosquash are two runs: edit in place first (--stack --edit <rev>), then fold (--stack --autosquash)")
 	case f.edit != "" && f.onto != "":
 		return usagef("--edit and --onto are two runs: edit in place first (--stack --edit <rev>), then move (--stack --onto <ref>)")
-	case f.eachCommit == wtsync.EachTargets && (!f.autosquash || f.edit != ""):
-		return usagef("%s", wtsync.TargetsRefusal(f.edit != ""))
-	case f.eachCommit == wtsync.EachTips && f.edit != "":
-		return usagef("--each-commit=tips and --edit are two runs: an edit run's checks sit at the commits above the edit; use --each-commit=off, or edit first and check after")
+	case modeRefusal != "":
+		return usagef("%s", modeRefusal)
 	case look && f.eachCommit != "" && f.eachCommit != wtsync.EachTargets:
 		return usagef("the look runs checks only with --each-commit=targets; --each-commit=%s is for wt sync rebase", f.eachCommit)
 	case look && f.alone && f.json:

@@ -165,7 +165,9 @@ type Request struct {
 	Trunk    string // the ref the declaration and scripts are read from; never a parent's tip
 	Onto     string // what to rebase onto: Trunk, or a stack parent's new tip
 	Upstream string // "" for a plain rebase; the parent's old tip for a stack child
-	Epoch    int64
+	// Epoch names the run in its refs and records, which undo finds it by.
+	// Rebase, Resume and Adopt refuse a request without one.
+	Epoch int64
 	// Work is what a person calls this worktree, for the messages a run puts
 	// in front of them: every other line of wt sync names the work, not the
 	// branch. Empty falls back to the branch.
@@ -241,7 +243,7 @@ type Request struct {
 	// Gaps is the hunks of the fold's fixups that lack their context behind
 	// their targets (AnalyseFixups): a stop at one of those fixups says so.
 	Gaps []ContextGap
-	// Content is the content check of an edit run at the end of its list,
+	// Content is the content check every edit run has at the end of its list,
 	// before the line's branch moves: given the rebased tip, the edit as the
 	// run went on from it, and the paths this rebase stopped on, why the
 	// content is refused, "" when it holds.
@@ -258,6 +260,35 @@ func (r Request) base() string {
 		return r.Upstream
 	}
 	return r.Onto
+}
+
+// validate is why r cannot be driven, whether it starts a rebase or goes on
+// with one. It reads nothing but the request.
+func (r Request) validate() error {
+	if _, err := EachCommitMode(r.EachCommit); err != nil {
+		return err
+	}
+	switch {
+	case r.Epoch == 0:
+		return errors.New("a fault in wt: the rebase was asked for with no epoch, which undo finds its refs and records by")
+	case r.Edit != nil && r.Content == nil:
+		return errors.New("a fault in wt: the edit run was asked for with no check of the line's content")
+	}
+	return nil
+}
+
+// validateStart is validate for a request that starts a rebase. It also
+// refuses a mode the run cannot have; a resume's was checked when its run
+// started.
+func (r Request) validateStart() error {
+	if err := r.validate(); err != nil {
+		return err
+	}
+	fold, edit := r.Stack != nil && r.Stack.Autosquash, r.Edit != nil
+	if why := EachCommitRefusal(r.EachCommit, fold, edit); why != "" {
+		return errors.New(why)
+	}
+	return nil
 }
 
 // StopResult is one place the rebase stopped and what happened there.
@@ -578,19 +609,12 @@ func (d *driver) fail(err error) (Result, error) {
 // or a restore that could not be verified.
 func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, error) {
 	defer releaseFoldEnd(req.Path)
-	mode, err := EachCommitMode(req.EachCommit)
-	if err != nil {
-		return Result{Branch: req.Branch}, err
-	}
-	if mode == EachTargets && (req.Stack == nil || !req.Stack.Autosquash || req.Edit != nil) {
-		return Result{Branch: req.Branch}, errors.New(TargetsRefusal(req.Edit != nil))
-	}
-	if mode == EachTips && req.Edit != nil {
-		return Result{Branch: req.Branch}, errors.New("--each-commit=tips cannot be combined with --edit: the checks of an edit run sit at the commits above the edit")
-	}
 	d := newDriver(mainRoot, cfg, req, log)
 	req = d.req
 	d.res.Safety = req.Safety
+	if err := req.validateStart(); err != nil {
+		return d.res, err
+	}
 	old, err := d.git("rev-parse", "--verify", req.Branch)
 	if err != nil {
 		return d.res, err
@@ -961,20 +985,18 @@ func shellQuote(s string) string {
 // made.
 func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety, log io.Writer) (Result, error) {
 	defer releaseFoldEnd(req.Path)
-	_, err := EachCommitMode(req.EachCommit)
-	if err != nil {
-		return Result{Branch: req.Branch}, err
-	}
 	d := newDriver(mainRoot, cfg, req, log)
 	d.old, d.keep, d.resumed = old, true, true
 	d.res.OldTip, d.res.Safety = old, safety
+	err := req.validate()
+	if err != nil {
+		return d.res, err
+	}
 	d.res.Unchecked = slices.Clone(req.UncheckedBefore)
-	if req.Epoch != 0 {
-		// The parts the run folds are in its list already; their checks
-		// are planned again from the refs it kept them under.
-		if d.moves, err = KeptMoves(mainRoot, req.Branch, req.Epoch); err != nil {
-			return d.res, err
-		}
+	// The parts the run folds are in its list already; their checks are
+	// planned again from the refs it kept them under.
+	if d.moves, err = KeptMoves(mainRoot, req.Branch, req.Epoch); err != nil {
+		return d.res, err
 	}
 	if d.res.SignaturesDropped, err = signedCount(req.Path, req.base(), old); err != nil {
 		return d.res, err
@@ -2166,7 +2188,7 @@ func (d *driver) noteUnsaved(err error) {
 // updateStackRecord applies change to a resume's stack record. The first
 // run's record is its caller's to write.
 func (d *driver) updateStackRecord(change func(rec *StackRecord)) error {
-	if !d.keep || d.req.Epoch == 0 {
+	if !d.keep {
 		return nil
 	}
 	rec, ok, err := ReadStackRecord(d.mainRoot, d.req.Epoch)
@@ -2182,7 +2204,7 @@ func (d *driver) updateStackRecord(change func(rec *StackRecord)) error {
 // it. A run's first stop is recorded by its caller, with the whole plan. Only a
 // run that closes fixups stops over an error.
 func (d *driver) saveFolds() error {
-	if d.watch == nil || !d.keep || d.req.Epoch == 0 {
+	if d.watch == nil || !d.keep {
 		return nil
 	}
 	rec, ok, err := ReadStackRecord(d.mainRoot, d.req.Epoch)

@@ -37,6 +37,19 @@ const (
 	EachOff = "off"
 )
 
+// EachCommitRefusal is why a run cannot start under mode, "" when it can: fold
+// says it folds its fixups (--autosquash), edit that it stops at a commit for
+// a person (--edit).
+func EachCommitRefusal(mode string, fold, edit bool) string {
+	switch {
+	case mode == EachTips && edit:
+		return "--each-commit=tips and --edit are two runs: an edit run's checks sit at the commits above the edit; use --each-commit=off, or edit first and check after"
+	case mode == EachTargets && (edit || !fold):
+		return TargetsRefusal(edit)
+	}
+	return ""
+}
+
 // TargetsRefusal is why --each-commit=targets is refused for a run that is
 // neither a fold in place nor a fold with a move! commit. An edit run is told what an edit run under tips is: its
 // checks sit above the edit, so off, or edit first and check after.
@@ -170,9 +183,6 @@ func (d *driver) planChecks() error {
 	d.calls = checkCalls{mode: d.req.EachCommit}
 	if d.cfg == nil || len(d.cfg.EachCommit) == 0 || d.req.EachCommit == EachOff {
 		return nil
-	}
-	if atTips(d.req.EachCommit) && d.req.Edit != nil {
-		return errors.New("--each-commit=tips cannot be combined with --edit: the checks of an edit run sit at the commits above the edit")
 	}
 	replayed, err := d.req.target().replayed(d.req.Path, d.req.Branch, d.cfg, "--right-only", "--no-merges")
 	if err != nil {
