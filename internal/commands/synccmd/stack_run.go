@@ -104,10 +104,12 @@ func (r *RunPlan) readStack() error {
 		if r.planned != nil {
 			r.planned.Pairs = pairs
 		}
-		r.gaps, r.gapsRead = syncrun.ContextGaps(dir, line, r.folds, s, r.cfg, r.target == nil)
+		fixups := syncrun.ReadFixups(dir, line.Commits, r.folds, r.cfg)
+		syncrun.SetFixups(s, fixups, r.target == nil)
+		r.gaps, r.gapsRead = fixups.Gaps, fixups.Err == nil
 		wtsync.OfferByGit(dir, line.Commits, r.trunkSHA, r.gaps)
 		r.gapsUnchecked = s.ContextUnchecked
-		r.noted = wtsync.Noted(s.Fixups.Outcomes)
+		r.noted = wtsync.Noted(fixups.Outcomes)
 	}
 	r.shape = lineShape(line, r.sides)
 	syncrun.PrintLayers(r.w, s)

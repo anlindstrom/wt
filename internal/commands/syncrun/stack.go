@@ -163,9 +163,6 @@ type Stack struct {
 	// ends is where the rebase left the end of each layer, bottom first;
 	// none where that was not read.
 	ends []string
-	// Fixups is, for a fold, what ContextGaps read of each fixup, which the
-	// look sums up in its `fold`; nil when no analysis ran.
-	Fixups *FixupsRead `json:"-"`
 	// Push is what a run that pushed the line's moved layers did: one atomic
 	// push per remote, each branch with its lease and the commit pushed. Null
 	// in the look, and for a run that pushed nothing.
@@ -225,8 +222,6 @@ type Stack struct {
 	done map[string]bool
 	// empty is the moved layers the run left with no commits of their own.
 	empty map[string]bool
-	// applied is the fixups of ContextGaps that a fold in place applies.
-	applied map[string]bool
 }
 
 // StackFold is, for a run that folds the line (--autosquash, --edit or
@@ -307,6 +302,8 @@ type StackContextGap struct {
 	Message       string `json:"message"`
 	// Change is what of the hunk Needs is needed for: wtsync.GapChange.
 	Change string `json:"change"`
+	// appliedHere says the fold, in place, applies the fixup all the same.
+	appliedHere bool
 }
 
 // StackEdit is the commit a --edit run stopped at, what it was amended to,
@@ -440,50 +437,40 @@ func ReadSideHolders(ctx *kit.Context, sides []wtsync.SideBranch, listed []agent
 	return readHolders(ctx, branches, listed, now)
 }
 
-// ContextGaps is, for a fold of line read in dir, its worktree, under the
-// run's declaration cfg, the hunks of its fixups that lack
-// their context behind their targets, set on s as --json reports them, with
-// what could not be analysed, and returned for the rebase. What the analysis
-// finds of each fixup is s.Fixups. An analysis that fails is noted on s and
-// the look or run goes on without: the gaps are a warning, and read is false.
-// PrintLayers says the gaps and notes, and for a fold in place, inPlace, which
-// gaps are of fixups it applies.
-func ContextGaps(dir string, line wtsync.Line, targets wtsync.FoldTargets, s *Stack, cfg *wtsync.Config, inPlace bool) (read []wtsync.ContextGap, ok bool) {
-	a, err := AnalyseFixupsOf(dir, line.Commits, targets, cfg)
-	s.Fixups = &FixupsRead{Outcomes: a.Fixups, Err: err}
-	if err != nil {
-		s.ContextUnchecked = append(s.ContextUnchecked, "which fixups lack their context could not be read: "+err.Error())
-		return nil, false
-	}
-	s.ContextGaps = GapsJSON(a.Gaps)
-	s.ContextUnchecked = append(s.ContextUnchecked, a.Unchecked...)
-	for _, g := range a.Gaps {
-		if inPlace && g.Applies {
-			if s.applied == nil {
-				s.applied = map[string]bool{}
-			}
-			s.applied[g.Fixup] = true
-		}
-	}
-	return a.Gaps, true
+// FixupsRead is what ReadFixups found of each fixup of a fold, the hunks that
+// lack their context behind their targets, and what could not be analysed; or
+// Err, why none of it could.
+type FixupsRead struct {
+	Outcomes  []wtsync.FixupOutcome
+	Gaps      []wtsync.ContextGap
+	Unchecked []string
+	Err       error
 }
 
-// FixupsRead is what ContextGaps found of each fixup of a fold, or Err, why
-// it could analyse none.
-type FixupsRead struct {
-	Outcomes []wtsync.FixupOutcome
-	Err      error
+// ReadFixups analyses, for a fold of commits in dir, the line's worktree, the
+// fixups among them, which name targets, under the run's declaration cfg. The
+// look or run goes on without an analysis that fails: the gaps are a warning.
+func ReadFixups(dir string, commits []string, targets wtsync.FoldTargets, cfg *wtsync.Config) *FixupsRead {
+	a, err := AnalyseFixupsOf(dir, commits, targets, cfg)
+	if err != nil {
+		return &FixupsRead{Outcomes: a.Fixups, Err: err,
+			Unchecked: []string{"which fixups lack their context could not be read: " + err.Error()}}
+	}
+	return &FixupsRead{Outcomes: a.Fixups, Gaps: a.Gaps, Unchecked: a.Unchecked}
+}
+
+// SetFixups puts the gaps of read on s, and what could not be analysed.
+// inPlace is a fold in place, which applies some of the fixups all the same.
+func SetFixups(s *Stack, read *FixupsRead, inPlace bool) {
+	s.ContextGaps = GapsJSON(read.Gaps)
+	for i, g := range read.Gaps {
+		s.ContextGaps[i].appliedHere = inPlace && g.Applies
+	}
+	s.ContextUnchecked = append(s.ContextUnchecked, read.Unchecked...)
 }
 
 // AnalyseFixupsOf is wtsync.AnalyseFolds, replaced in a test.
 var AnalyseFixupsOf = wtsync.AnalyseFolds
-
-// ContextGapsOf is the gaps AnalyseFixupsOf finds of commits, whose fixups
-// name targets, and its notes.
-func ContextGapsOf(dir string, commits []string, targets wtsync.FoldTargets, cfg *wtsync.Config) ([]wtsync.ContextGap, []string, error) {
-	a, err := AnalyseFixupsOf(dir, commits, targets, cfg)
-	return a.Gaps, a.Unchecked, err
-}
 
 // GapsJSON is gaps as --json reports them.
 func GapsJSON(gaps []wtsync.ContextGap) []StackContextGap {
@@ -570,7 +557,7 @@ func printLayers(w io.Writer, s *Stack, refused bool) {
 	stops, kept, unsure := false, false, false
 	for _, g := range s.ContextGaps {
 		here := ""
-		if s.applied[g.Fixup] {
+		if g.appliedHere {
 			here = "; the fold in place applies this fixup"
 		} else {
 			stops = true

@@ -773,20 +773,20 @@ func (r *resume) fixupContext(rec *wtsync.StackRecord) ([]wtsync.ContextGap, []s
 		wtsync.OfferByGit(r.ctx.Repo.MainRoot, rec.Line.Commits, r.st.Trunk, c.Gaps)
 		return c.Gaps, c.Unchecked
 	}
-	var why string
-	if rec.FoldTargets == nil {
-		why = "the stack's record names no commit its fixups name (an older wt wrote it): " +
-			"which fixups lack their context is not known, and a later stop is not checked for dropped lines"
-	} else {
-		gaps, unchecked, err := syncrun.ContextGapsOf(r.ctx.Repo.MainRoot, rec.Line.Commits, rec.FoldTargets, r.cfg)
-		if err == nil {
-			wtsync.OfferByGit(r.ctx.Repo.MainRoot, rec.Line.Commits, r.st.Trunk, gaps)
-			return gaps, unchecked
+	unchecked := []string{"the stack's record names no commit its fixups name (an older wt wrote it): " +
+		"which fixups lack their context is not known, and a later stop is not checked for dropped lines"}
+	if rec.FoldTargets != nil {
+		read := syncrun.ReadFixups(r.ctx.Repo.MainRoot, rec.Line.Commits, rec.FoldTargets, r.cfg)
+		if read.Err == nil {
+			wtsync.OfferByGit(r.ctx.Repo.MainRoot, rec.Line.Commits, r.st.Trunk, read.Gaps)
+			return read.Gaps, read.Unchecked
 		}
-		why = "which fixups lack their context could not be read: " + err.Error()
+		unchecked = read.Unchecked
 	}
-	fmt.Fprintf(r.w, "  note: %s\n", why)
-	return nil, []string{why}
+	for _, why := range unchecked {
+		fmt.Fprintf(r.w, "  note: %s\n", why)
+	}
+	return nil, unchecked
 }
 
 // handOverAgain hands a rebase that stopped again at a stop a person owns
