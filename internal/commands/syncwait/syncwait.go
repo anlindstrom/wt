@@ -41,10 +41,10 @@ type Options struct {
 	// still runs; nil is wtsync.ProcessRunning. Tests inject a slow or a
 	// scripted one.
 	Running func(pid int, notAfter time.Time) bool
-	// Hold is how long a wait with no Timeout holds on for a run to take a
-	// lock; zero is a minute.
+	// Hold is how long a wait with no Timeout holds on for a run to start;
+	// zero is a minute.
 	Hold time.Duration
-	// Last follows the run the pointer names even though it ended before the
+	// Last follows the worktree's last run even though it ended before the
 	// wait began: its log is printed and its code is the wait's.
 	Last bool
 	// Resolve finds the worktree's own git dir and the name to call it by;
@@ -53,8 +53,8 @@ type Options struct {
 	Resolve func(target string) (gitDir, name string, err error)
 }
 
-// Wait follows the log of the latest run to take the lock of the worktree
-// work names ("." for the one the caller is in), printing it to out. A run that
+// Wait follows the log of the run in the worktree work names ("." for the one
+// the caller is in), printing it to out; waiter.choose says which run. One that
 // ended before the wait began is followed only with Options.Last. It returns
 // nil when the run ended 0, kit.ExitError with the run's code when it did not
 // and TimeoutStatus when the timeout came first, and an error for the cases
@@ -158,11 +158,19 @@ func (w *waiter) running(pid int, notAfter time.Time) (bool, error) {
 
 // resolve finds the worktree the wait is for.
 func (w *waiter) resolve() error {
-	failed, err := beforeDeadline(w, func() (err error) {
-		w.gitDir, w.name, err = w.opts.Resolve(cmp.Or(w.work, "."))
-		return err
+	type worktree struct {
+		gitDir, name string
+		err          error
+	}
+	found, err := beforeDeadline(w, func() (f worktree) {
+		f.gitDir, f.name, f.err = w.opts.Resolve(cmp.Or(w.work, "."))
+		return f
 	})
-	return cmp.Or(err, failed)
+	if err != nil {
+		return err
+	}
+	w.gitDir, w.name = found.gitDir, found.name
+	return found.err
 }
 
 // wait holds on for a run to follow, and follows it.
@@ -171,7 +179,7 @@ func (w *waiter) wait() error {
 	if until.IsZero() {
 		until, label = w.started.Add(w.opts.Hold), short(w.opts.Hold)
 	}
-	lastEnd := ""
+	var last *end
 	for said := false; ; said = true {
 		run, ended, err := w.choose()
 		if said && errors.Is(err, errTimeout) {
@@ -182,40 +190,49 @@ func (w *waiter) wait() error {
 			return err
 		}
 		if run != nil {
-			return w.follow(*run)
+			return w.follow(run)
 		}
-		lastEnd = ended
+		last = ended
 		if !said {
-			fmt.Fprintln(w.out, w.holdLine(lastEnd, label))
+			fmt.Fprintln(w.out, w.holdLine(last, label))
 		}
 		time.Sleep(min(w.opts.Poll, until.Sub(w.opts.Now())))
 		if !w.opts.Now().Before(until) {
 			break
 		}
 	}
-	return w.noRun(lastEnd, label)
+	return w.noRun(last, label)
 }
 
-// follow prints run's log until the run ends, and ends as it did.
-func (w *waiter) follow(run runlog.Pointer) error {
+// follow prints run's log until the run ends, and ends as it did. A run that
+// takes the worktree's lock before that is followed from there on.
+func (w *waiter) follow(run *runlog.Pointer) error {
+	for {
+		next, err := w.tail(run)
+		if errors.Is(err, errTimeout) {
+			return w.timedOut(run)
+		}
+		if err != nil || next == nil {
+			return err
+		}
+		fmt.Fprintf(w.out, "… another run (pid %d) has taken the lock in %s: following that one\n", next.PID, w.name)
+		run = next
+	}
+}
+
+// tail prints run's log until the run ends, or until another takes the
+// worktree's lock: next is that one.
+func (w *waiter) tail(run *runlog.Pointer) (next *runlog.Pointer, err error) {
 	log, err := os.Open(run.Log) //nolint:gosec // G304: the log a run of wt wrote, named by its pointer
 	if err != nil {
-		return fmt.Errorf("cannot read the run log %s: %w", run.Log, err)
+		return nil, fmt.Errorf("cannot read the run log %s: %w", run.Log, err)
 	}
 	defer log.Close() //nolint:errcheck // read only
-	err = w.tail(run, log)
-	if errors.Is(err, errTimeout) {
-		return w.timedOut(run)
-	}
-	return err
-}
-
-func (w *waiter) tail(run runlog.Pointer, log *os.File) error {
 	lastGrew := w.opts.Now()
 	for {
 		grew, err := w.print(log)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if grew {
 			lastGrew = w.opts.Now()
@@ -224,28 +241,30 @@ func (w *waiter) tail(run runlog.Pointer, log *os.File) error {
 		// has written the end it will ever write.
 		alive, err := w.running(run.PID, run.Started())
 		if err != nil {
-			return err
-		}
-		if err := w.newerRun(run, alive); err != nil {
-			return err
+			return nil, err
 		}
 		code, ended, err := runlog.ReadEnd(run.Log)
 		if err != nil {
-			return err
+			return nil, err
+		}
+		if !ended {
+			if next, err := w.overtakenBy(run, alive); err != nil || next != nil {
+				return next, err
+			}
 		}
 		if ended || !alive {
 			// Everything the run printed was written before its end file.
 			if _, err := w.print(log); err != nil {
-				return err
+				return nil, err
 			}
 			if !ended {
-				return fmt.Errorf("the run in %s ended without saying how (killed, a crash or a racing signal); wt sync doctor shows what it left", w.name)
+				return nil, fmt.Errorf("the run in %s ended without saying how (killed, a crash or a racing signal); wt sync doctor shows what it left", w.name)
 			}
-			return w.finish(code)
+			return nil, w.finish(code)
 		}
 		left, err := w.left()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if now := w.opts.Now(); now.Sub(lastGrew) >= w.opts.Quiet {
 			fmt.Fprintf(w.out, "… still running (%dm)\n", int(now.Sub(run.Started())/time.Minute))
@@ -281,17 +300,13 @@ func (w *waiter) print(log *os.File) (grew bool, err error) {
 
 // timedOut ends a wait whose deadline passed while it followed run: with the
 // run's own code when it has ended, however late the replay of its log was.
-func (w *waiter) timedOut(run runlog.Pointer) error {
+func (w *waiter) timedOut(run *runlog.Pointer) error {
 	code, ended, err := runlog.ReadEnd(run.Log)
 	if err != nil {
 		return err
 	}
 	if !ended {
 		return w.stillRunning()
-	}
-	// No time is left to ask whether a process runs: each counts as running.
-	if lock := w.newerLock(run, true); lock != nil {
-		return w.cannotFollow(lock)
 	}
 	return w.finish(code)
 }

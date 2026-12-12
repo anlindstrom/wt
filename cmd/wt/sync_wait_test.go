@@ -262,7 +262,8 @@ func TestSyncWaitFollowsALongRunAndExitsWithItsCode(t *testing.T) {
 	}
 }
 
-// A look and a refusal before any lock leave no log and no pointer.
+// A look, and a run refused over the name it was given, leave no log and no
+// pointer: there is no worktree they were about to work in.
 func TestSyncLookAndRefusalWriteNoLog(t *testing.T) {
 	t.Parallel()
 	dir, tmp, gate := pacedFold(t)
@@ -308,7 +309,7 @@ func TestSyncWaitTimeoutLeavesTheRunAlone(t *testing.T) {
 	}
 	// The run has ended: it is not one a new wait can be waiting for, unless
 	// --last asks for it.
-	if out, code := wtOut(t, dir, gate, "sync", "wait", tmp, "--timeout", "1s"); code != 1 || !strings.Contains(out, "no run took a lock") {
+	if out, code := wtOut(t, dir, gate, "sync", "wait", tmp, "--timeout", "1s"); code != 1 || !strings.Contains(out, "no run started") {
 		t.Fatalf("wait after the end exited %d:\n%s", code, out)
 	}
 	if out, code := wtOut(t, dir, gate, "sync", "wait", tmp, "--last"); code != 0 {

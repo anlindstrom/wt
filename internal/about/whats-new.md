@@ -9,6 +9,13 @@ would want read out to them; the full story is in git history.
 With a remote such as `https://me@example.com@github.com/acme/server`, wt took `example.com@github.com` for
 the host and asked `gh` about that. It now reads `github.com`, so pull requests show up for such a checkout.
 
+## 2026-12-12 08:26 — wt sync wait follows a run from its start, not from its first lock
+
+A wait started while a run still fetches, or asks its question, now follows that run. One refused before it
+took a lock ends the wait with its own message and exit code, where the wait used to see no run and hold on;
+`--last` prints such a run too. The run that holds the worktree's lock comes first, and when another one
+takes the lock while the wait follows a run, the wait says so and follows that one.
+
 ## 2026-12-12 08:12 — wt sync wait follows wt up
 
 `wt up` now keeps a copy of what it prints, as `wt sync rebase` does, so `wt sync wait` shows it as it goes

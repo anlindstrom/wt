@@ -461,17 +461,26 @@ passed.
 
 A verb that logs (`verb.logged` in `cmd/wt/sync.go`: up, rebase, steps, resume)
 starts `runlog.Begin` in `withVerbContext`; what it prints for a person (stderr,
-and stdout unless `--json`) is copied into `.git/wt-sync-logs/`. Each lock the run takes calls `kit.Context.NoteLock`,
-which writes `wt-sync-run.json` in that worktree's git dir, pointing at the log.
-`Execute` writes the exit code with `runlog.EndActive` into the `.end` file
-beside the log. `syncwait.Wait` reads the pointer, prints the log as it grows,
-and exits with the code from the end file; a log with no end whose process is
-gone (`wtsync.ProcessRunning`) is a run that died. A run whose end file is
-older than the wait's own start is not followed unless `--last`
-(`endedBefore`): the pointer stays after its run ends, and a later run writes
-one only at its first lock, so the wait polls the pointer for that run, also
-in a worktree with none, until its timeout (a minute without one) and refuses
-when none came. It takes no lock and writes nothing.
+and stdout unless `--json`) is copied into `.git/wt-sync-logs/`. The log is
+named in the own git dir of each worktree the run works in: first in
+`wt-sync-run-pending.json`, by `kit.Context.NotePending` (the worktrees named
+before the fetch, every one of the run once `selectBranches` has them, a
+resume's before `readHandover`), then in `wt-sync-run.json`, by `NoteLock` at each
+lock the run takes. A pointer is written only under the worktree's lock, so the
+pending file stands beside it; it is written and removed under the git dir's
+flock (`internal/runlog/pending.go`). `Execute` writes the exit code with
+`runlog.EndActive` into the `.end` file beside the log.
+
+`syncwait.Wait` prints the log as it grows and exits with the code from the end
+file. Which run it follows is decided in `syncwait/choose.go`. `waiter.choose`
+takes the one that holds the lock, the pointer's or the pending one by the pid in
+`wt-sync.lock`; else the pending one while it is going; else the pointer's, which
+may still run after it let the lock go; else the last one to end, unless that was
+before the wait began and `--last` is not given. With none the wait looks again
+until its timeout (a minute without one), and then refuses. While it follows one,
+`waiter.overtakenBy` moves it to a run that has taken the lock since. A log with no
+end whose process is gone (`wtsync.ProcessRunning`) is a run that died. The wait
+takes no lock and writes nothing.
 
 ## The safety model
 

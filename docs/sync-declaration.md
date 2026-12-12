@@ -990,35 +990,46 @@ wt sync wait tmp/stack --timeout 9m    # shows progress; exit 124: run it again
 `wt up`, `wt sync rebase`, `wt sync steps` and `wt sync resume` copy
 what they print into a log of their own, `wt-sync-logs/<start>-<pid>.log` under
 the repository's git dir (the person's output is as it was; with `--json` the
-copy holds what goes to stderr, never the result object). The log is made when
-the run takes its first lock. A worktree whose lock the run takes gets a
-`wt-sync-run.json` in its own git dir that names the log; a later run in the
-worktree replaces it. The exit code goes in `<log>.end` when the command ends.
-A look (`wt sync <work>`), a refusal before any lock, `wt sync undo`
-and a rebase across repositories (`--all`, `--roots`, `--profile`) write none, and a
-wait on their worktree finds no run, or the last logged run there, which has
-ended: it holds on, and exits 1.
+copy holds what goes to stderr, never the result object). The exit code goes in
+`<log>.end` when the command ends. A look (`wt sync <work>`), `wt sync undo`,
+`push` and `fixup`, the keeper and a rebase across repositories (`--all`,
+`--roots`, `--profile`) write none, and a wait does not see them.
+
+Two files in a worktree's own git dir name the log of a run there:
+
+- `wt-sync-run-pending.json`, of a run about to work in the worktree that holds
+  no lock yet. A worktree named on the command line gets it before the fetch, and
+  one that a run with nothing named picks, or that comes along as part of a
+  stack, before the question. The first of two runs that start together keeps
+  it. It goes when the run takes the lock; a run refused before that leaves it,
+  with its log and its end, for the next run to replace.
+- `wt-sync-run.json`, of the latest run to take the worktree's lock. It stays
+  after the run ends.
+
+A wait follows the run that holds the lock; with none, the one about to take it,
+so a run refused at its fetch or at its question ends the wait with its own
+refusal and code; else the one that had it last and still runs, at another
+worktree or at its push question. When another run takes the lock meanwhile, the
+wait says so and follows that one from the start of its log. A pending file whose process is gone
+and whose log has no end is no run.
 
 A wait does not follow a run that ended before the wait began: that is the last
-run the worktree saw, not one being waited for. The run just started fetches
-and asks before its first lock, so the wait says when that run ended and with
-what code, or that the worktree has seen none, and holds on until a run takes a
-lock there, then follows that one. It holds on for as long as `--timeout`
-allows, and for a minute without one. With none by then, because the run ended
-before any lock or is one of those that keep no log, the wait exits 1.
+run the worktree saw, not one being waited for. It says when that run ended and
+with what code, or that the worktree has seen none, and holds on until a run
+starts there, then follows that one. It holds on for as long as `--timeout`
+allows, and for a minute without one. With none by then the wait exits 1.
 `wt sync wait <work> --last` prints the ended run's log at once and exits with
 its code; use it when the run may have finished before the wait started. Logs
-older than 7 days whose process is
-gone are removed when a new one is made. A log that cannot be written is one
-warning and never changes the run.
+older than 7 days whose process is gone are removed when a new one is made. A log
+that cannot be written is one warning and never changes the run.
 
 A wait only reads. Its exit codes:
 
 | code | meaning |
 |---|---|
-| the run's | 0 done; 1 a handover or a failure (with a line pointing at `wt sync resume <work>` when the run left a plan); 130 Ctrl-C, 143 SIGTERM, 129 a hangup |
+| the run's | 0 done; 1 a refusal, a handover or a failure (with a line pointing at `wt sync resume <work>` when the run left a plan); 130 Ctrl-C, 143 SIGTERM, 129 a hangup |
 | 124 | `--timeout` passed with the run still going; the run is untouched, wait again. A run that has ended exits with its own code, even when the timeout passes while the last of its log is still printing: the rest is left unprinted |
-| 1 | no run took a lock in the worktree while the wait held on (`--timeout`, or a minute without one; `--last` follows the one that ended before); a newer run holds it that the wait cannot follow; the run ended without saying how (killed or crashed: `wt sync doctor`) |
+| 1 | no run started in the worktree while the wait held on (`--timeout`, or a minute without one; `--last` follows the one that ended before); a newer run holds it that the wait cannot follow; the run ended without saying how (killed or crashed: `wt sync doctor`) |
 
 ## `needs` — what a step cannot run without
 
