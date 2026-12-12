@@ -75,6 +75,10 @@ const (
 // without each: layer takes everything the rebase replayed as one layer.
 func (d Deferred) PerLayer() bool { return d.Each == EachLayer || d.Fold == FoldOwner }
 
+// runsAtLayer is whether a per-layer step runs at the end of a layer, top
+// being the last one.
+func (d Deferred) runsAtLayer(top bool) bool { return d.Each == EachLayer || top }
+
 // mayCommit is whether a per-layer step that runs over a layer changing paths
 // can leave it ending on another commit than the rebase put there.
 func (c *Config) mayCommit(paths []string) bool {

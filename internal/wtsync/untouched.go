@@ -209,7 +209,7 @@ func (d *driver) owedRunsAt(n int) bool {
 	}
 	branch, _ := d.segment(n)
 	for _, s := range d.layerSteps() {
-		if s.Each != EachLayer && n != d.segments() {
+		if !s.runsAtLayer(n == d.segments()) {
 			continue
 		}
 		if _, failed := d.stepFailed[s.Run]; !failed && d.owedBefore(s.Run, branch) && d.unavailable(s.Needs) == "" {

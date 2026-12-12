@@ -68,15 +68,13 @@ func (d *driver) layerStops() (stops, tail bool) {
 }
 
 // layerSteps is the per-layer steps this rebase runs.
-func (d *driver) layerSteps() []Deferred {
-	var out []Deferred
-	for _, s := range d.cfg.LayerSteps() {
-		if d.req.Steps == nil || d.req.Steps[s.Run] {
-			out = append(out, s)
-		}
-	}
-	return out
+func (d *driver) layerSteps() []Deferred { return d.req.layerSteps(d.cfg) }
+
+func (r Request) layerSteps(cfg *Config) []Deferred {
+	return slices.DeleteFunc(cfg.LayerSteps(), func(s Deferred) bool { return !r.selects(s) })
 }
+
+func (r Request) selects(step Deferred) bool { return r.Steps == nil || r.Steps[step.Run] }
 
 // segments is how many layers the stops cover: the stack's layers and the
 // line's own commits above them, or the one branch.
@@ -204,7 +202,7 @@ func (d *driver) atLayerEnd(n int) error {
 	sameTip := n <= d.layersKeptByList() && head == old && !d.layerDebt(n)
 	skippedHere := false
 	for _, step := range d.layerSteps() {
-		if step.Each != EachLayer && !final {
+		if !step.runsAtLayer(final) {
 			continue
 		}
 		r := LayerStep{Layer: n, Layers: total, Branch: branch, Step: step}

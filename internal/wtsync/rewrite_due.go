@@ -299,15 +299,8 @@ func MayCommitAt(dir string, cfg *Config, o *Reordered, branch string) (bool, er
 
 // owes is whether a per-layer step is owed at the layer of branch.
 func (w *rewrite) owes(branch string) bool {
-	return slices.ContainsFunc(w.layerSteps(), func(d Deferred) bool { return w.owedAt(d.Run, branch) })
+	return slices.ContainsFunc(w.req.layerSteps(w.cfg), func(d Deferred) bool { return w.owedAt(d.Run, branch) })
 }
-
-// layerSteps is the per-layer steps the rebase runs.
-func (w *rewrite) layerSteps() []Deferred {
-	return slices.DeleteFunc(w.cfg.LayerSteps(), func(d Deferred) bool { return !w.selected(d) })
-}
-
-func (w *rewrite) selected(d Deferred) bool { return w.req.Steps == nil || w.req.Steps[d.Run] }
 
 func (w *rewrite) owedAt(step, branch string) bool {
 	return w.owedLost || w.owed[step+"\x00"+branch]
@@ -451,8 +444,8 @@ func (w *rewrite) mayFoldInto(at int) bool {
 	if w.untouched(branch, end) {
 		return false
 	}
-	return slices.ContainsFunc(w.layerSteps(), func(d Deferred) bool {
-		if d.Fold != FoldOwner || len(d.Paths) == 0 || d.Each != EachLayer && end != len(w.commits) {
+	return slices.ContainsFunc(w.req.layerSteps(w.cfg), func(d Deferred) bool {
+		if d.Fold != FoldOwner || len(d.Paths) == 0 || !d.runsAtLayer(end == len(w.commits)) {
 			return false
 		}
 		return slices.ContainsFunc(w.groups, func(g rewriteGroup) bool {
@@ -560,7 +553,7 @@ func (w *rewrite) deferredDue() ([]Deferred, error) {
 	}
 	var out []Deferred
 	for _, d := range w.cfg.Defer {
-		if !w.selected(d) {
+		if !w.req.selects(d) {
 			continue
 		}
 		matches := func(paths []string) bool {
@@ -573,7 +566,7 @@ func (w *rewrite) deferredDue() ([]Deferred, error) {
 			continue
 		}
 		for n, s := range segments {
-			if d.Each != EachLayer && n != len(segments)-1 || w.untouched(s.branch, s.end) {
+			if !d.runsAtLayer(n == len(segments)-1) || w.untouched(s.branch, s.end) {
 				continue
 			}
 			paths := s.paths
