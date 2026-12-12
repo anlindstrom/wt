@@ -2,7 +2,6 @@ package wtsync
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -1242,15 +1241,8 @@ func TestUndoPassesAnIdleSessionAndRefusesABusyOne(t *testing.T) {
 // inside dir since the last call: one line of arguments per git.
 func gitLoggedIn(t *testing.T, dir string) func() []string {
 	t.Helper()
-	found, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stub := t.TempDir()
-	log := filepath.Join(stub, "git.log")
-	body := "#!/bin/sh\nprintf '%s\\t%s\\n' \"$(pwd -P)\" \"$*\" >> '" + log + "'\nexec '" + found + "' \"$@\"\n"
-	gittest.WriteExecutable(t, filepath.Join(stub, "git"), body)
-	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+	log := filepath.Join(t.TempDir(), "git.log")
+	gittest.FakeGit(t, "printf '%s\\t%s\\n' \"$(pwd -P)\" \"$*\" >> '"+log+"'")
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		t.Fatal(err)

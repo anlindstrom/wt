@@ -78,7 +78,7 @@ func atContinueFrom(subject string) interruptPoint {
 // onceCommitted is after git made the step's commit and before wt knows its id.
 func onceCommitted() interruptPoint {
 	return interruptPoint{git: func(t *testing.T, _ string) {
-		shimGit(t, "*' commit --no-gpg-sign '*", "true", "\"$git\" \"$@\"; "+interruptRun)
+		shimGit(t, "*' commit --no-gpg-sign '*", "true", "\"$real\" \"$@\"; "+interruptRun)
 	}}
 }
 
@@ -87,7 +87,7 @@ func onceCommitted() interruptPoint {
 func betweenTheRecords() interruptPoint {
 	return interruptPoint{git: func(t *testing.T, wt string) {
 		dir := testkit.GitOut(t, wt, "rev-parse", "--path-format=absolute", "--git-path", "rebase-merge")
-		shimGit(t, "*", "[ \"$(\"$git\" -C '"+wt+"' log -1 --format=%s)\" = 'chore: gen' ] && { [ ! -f '"+dir+"/wt-sync-folding' ] || [ -f '"+dir+"/wt-sync-layer-end' ]; }", interruptRun)
+		shimGit(t, "*", "[ \"$(\"$real\" -C '"+wt+"' log -1 --format=%s)\" = 'chore: gen' ] && { [ ! -f '"+dir+"/wt-sync-folding' ] || [ -f '"+dir+"/wt-sync-layer-end' ]; }", interruptRun)
 	}}
 }
 

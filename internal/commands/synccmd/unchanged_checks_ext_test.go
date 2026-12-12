@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -510,25 +509,18 @@ func TestSyncStepsUnderAllChecksTheFirstCommit(t *testing.T) {
 	}
 }
 
-// shimGit puts in front of PATH a git that runs the real one, after running do
-// once, at the first call whose arguments match the shell pattern args while
-// the shell condition only holds. Both may call the real one as "$git".
+// shimGit is gittest.FakeGit that runs do once, at the first call whose
+// arguments match the shell pattern args while the shell condition only holds.
+// Both may call the real git as "$real".
 func shimGit(t *testing.T, args, only, do string) {
 	t.Helper()
-	bin, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	shim := t.TempDir()
-	gittest.WriteExecutable(t, filepath.Join(shim, "git"), "#!/bin/sh\ngit='"+bin+"'\n"+
-		"case \" $* \" in "+args+") if [ ! -f '"+shim+"/done' ] && "+only+"; then touch '"+shim+"/done'; "+do+"; fi ;; esac\n"+
-		"exec \"$git\" \"$@\"\n")
-	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	done := filepath.Join(t.TempDir(), "done")
+	gittest.FakeGit(t, "case \" $* \" in "+args+") if [ ! -f '"+done+"' ] && "+only+"; then touch '"+done+"'; "+do+"; fi ;; esac")
 }
 
 // headIs is shimGit's condition that HEAD's subject is subject.
 func headIs(subject string) string {
-	return "[ \"$(\"$git\" log -1 --format=%s 2>/dev/null)\" = '" + subject + "' ]"
+	return "[ \"$(\"$real\" log -1 --format=%s 2>/dev/null)\" = '" + subject + "' ]"
 }
 
 // An interrupt at the recheck of an owner fold leaves the next resume to fold

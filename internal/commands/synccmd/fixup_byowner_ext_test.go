@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -786,19 +785,6 @@ func TestSyncFixupByOwnerDoesNotTrustAFilesystemMonitor(t *testing.T) {
 	}
 }
 
-// fakeGit puts a git first on this process's PATH that runs script, then the
-// real git. For a test that is a process of its own, or not parallel.
-func fakeGit(t *testing.T, script string) {
-	t.Helper()
-	found, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	gittest.WriteExecutable(t, filepath.Join(bin, "git"), "#!/bin/sh\nreal='"+found+"'\n"+script+"\nexec \"$real\" \"$@\"\n")
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-}
-
 // A signal while the commits are checked against the worktree, the index
 // locked, ends the run: nothing has been written yet.
 func TestSyncFixupByOwnerInterruptedWhileValidatingCommitsNothing(t *testing.T) {
@@ -828,7 +814,7 @@ func TestSyncFixupByOwnerInterruptedWhileValidatingCommitsNothing(t *testing.T) 
 	driftGen(t, tmp)
 	fmt.Printf("FIXTURE %s %s\n", tmp, testkit.GitOut(t, tmp, "rev-parse", "HEAD"))
 	lock := testkit.GitOut(t, tmp, "rev-parse", "--path-format=absolute", "--git-path", "index.lock")
-	fakeGit(t, fmt.Sprintf("case \"$*\" in *symbolic-ref*) if test -e '%s'; then kill -INT %d; sleep 2; fi;; esac", lock, os.Getpid()))
+	gittest.FakeGit(t, fmt.Sprintf("case \"$*\" in *symbolic-ref*) if test -e '%s'; then kill -INT %d; sleep 2; fi;; esac", lock, os.Getpid()))
 	err := synccmd.SyncFixup(ctx, synccmd.FixupOptions{ByOwner: true, JSON: true}, os.Stdout)
 	// Without the test's cleanup, which would remove the repository.
 	fmt.Println("returned:", err)
@@ -851,7 +837,7 @@ func TestSyncFixupByOwnerWhenTheBranchIsLostAsItMoves(t *testing.T) {
 			ctx, _, tmp := genLine(t, synccmdtest.StackYAML)
 			driftGen(t, tmp)
 			index := testkit.GitOut(t, tmp, "ls-files", "--stage")
-			fakeGit(t, `case "$*" in "update-ref --no-deref"*) `+tc.lose+`;; esac`)
+			gittest.FakeGit(t, `case "$*" in "update-ref --no-deref"*) `+tc.lose+`;; esac`)
 			got, err := byOwner(t, ctx, false)
 			if err == nil || len(got.Commits) != 0 || got.Refusal == nil || !strings.Contains(*got.Refusal, tc.want) {
 				t.Errorf("%v %+v, want a refusal saying %q", err, got.Refusal, tc.want)
