@@ -201,7 +201,7 @@ func (d *driver) atLayerEnd(n int) error {
 		return err
 	}
 	final := n == total
-	sameTip := n <= d.unchangedLayers() && head == old && !d.layerDebt(n)
+	sameTip := n <= d.layersKeptByList() && head == old && !d.layerDebt(n)
 	skippedHere := false
 	for _, step := range d.layerSteps() {
 		if step.Each != EachLayer && !final {

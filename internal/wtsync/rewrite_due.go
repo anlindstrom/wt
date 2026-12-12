@@ -51,7 +51,7 @@ type rewrite struct {
 
 // inPlace is whether the rebase replays the line onto its own base.
 func (w *rewrite) inPlace() bool {
-	return w.req.Stack != nil && w.req.Upstream == "" && w.onBase
+	return w.req.Upstream == "" && w.onBase
 }
 
 // Folds is the fold commits of a line as a caller already resolved them.
@@ -207,30 +207,23 @@ func readRewrite(mainRoot string, cfg *Config, req Request, known *Folds) (*rewr
 			w.owed[s.Step+"\x00"+s.Layer] = true
 		}
 	}
-	if err := w.readKept(); err != nil {
+	if err := w.predictKept(); err != nil {
 		return nil, "", err
 	}
 	return w, "", nil
 }
 
-// readKept counts the commits from the bottom the rebase surely leaves as they
+// predictKept counts the commits from the bottom the rebase surely leaves as they
 // are: onto the line's own base, picked in order with nothing folded in, none a
 // lift edits, and no layer below owing a step, which may commit there. A lift
 // that turns out to change nothing leaves its commit too, so the count of
 // checks is then an upper bound.
-func (w *rewrite) readKept() error {
-	s := w.req.Stack
-	if s == nil || s.Line.Base == "" {
-		return nil
-	}
-	onto, err := gitEnv(w.req.Path, nil, nil, "rev-parse", "--verify", w.req.Onto+"^{commit}")
-	if err != nil {
+func (w *rewrite) predictKept() error {
+	var err error
+	if w.onBase, err = w.req.ontoOwnBase(); err != nil || !w.onBase || !w.req.mayLeaveCommits() {
 		return err
 	}
-	w.onBase = onto == s.Line.Base
-	if !w.onBase || w.req.ForceSteps || w.req.Edit != nil {
-		return nil
-	}
+	s := w.req.Stack
 	lift := w.cfg.liftPatterns()
 	for _, g := range w.groups {
 		owedBelow := slices.ContainsFunc(s.Line.Layers, func(l LineLayer) bool { return l.Count <= g.at && w.owes(l.Branch) })

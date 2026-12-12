@@ -15,24 +15,36 @@ import (
 // A commit the run leaves as the very commit it was needs no check: its
 // content, and everything below it, is what the last run, or the person, left.
 // A layer left that way as a whole needs no per-layer step either.
-// unchangedLayers says from the plan which layers those are.
+// layersKeptByList reads which layers those are from the list of the rebase
+// under way; rewrite.predictKept says it before there is one.
 
-// unchangedLayers is how many layers, from the bottom, the rest of this
-// rebase leaves as they are: the rebase goes onto the line's own base, and
-// the sequencer's list (what it has done and what it has left) picks the
-// line's commits one by one in their own order, each with nothing folded
-// into it. Zero when that cannot be told.
-func (d *driver) unchangedLayers() int {
-	if d.req.Stack == nil || d.req.ForceSteps || d.req.Edit != nil {
+// mayLeaveCommits is whether a run can leave a commit as it was: a forced one
+// replays the line to check it, and an edit changes what follows.
+func (r Request) mayLeaveCommits() bool { return !r.ForceSteps && r.Edit == nil }
+
+// ontoOwnBase is whether the rebase replays a stack's line onto the line's own
+// base.
+func (r Request) ontoOwnBase() (bool, error) {
+	if r.Stack == nil || r.Stack.Line.Base == "" {
+		return false, nil
+	}
+	onto, err := gitEnv(r.Path, nil, nil, "rev-parse", "--verify", r.Onto+"^{commit}")
+	return onto == r.Stack.Line.Base, err
+}
+
+// layersKeptByList is how many layers, from the bottom, the rest of this
+// rebase leaves as they are: the sequencer's list (what it has done and what
+// it has left) picks the line's commits one by one in their own order, each
+// with nothing folded into it. Zero when that cannot be told.
+func (d *driver) layersKeptByList() int {
+	if !d.req.mayLeaveCommits() {
+		return 0
+	}
+	if onBase, err := d.req.ontoOwnBase(); err != nil || !onBase {
 		return 0
 	}
 	l := d.req.Stack.Line
-	if len(l.Commits) == 0 || l.Base == "" {
-		return 0
-	}
-	// Whatever cannot be read leaves every layer as one to check.
-	onto, err := d.git("rev-parse", "--verify", d.req.Onto+"^{commit}")
-	if err != nil || onto != l.Base {
+	if len(l.Commits) == 0 {
 		return 0
 	}
 	dir, err := rebaseDir(d.req.Path)
@@ -123,7 +135,7 @@ func (d *driver) skipUnchanged(sha string) (bool, error) {
 	if d.recheck && (head == d.req.HandedCheck || d.startedAt(sha)) {
 		return false, nil
 	}
-	if n > 0 && n <= d.unchangedLayers() && !d.layerDebt(n) {
+	if n > 0 && n <= d.layersKeptByList() && !d.layerDebt(n) {
 		if _, old := d.segment(n); !d.tipStop || head == old {
 			d.noteUntouched(n)
 		}
