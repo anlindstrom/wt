@@ -29,7 +29,8 @@ func (p todoPlan) applyTo(list []seqCommand) (edited []string, refusal string) {
 }
 
 // refusalOf names the first command of list that folds otherwise than l has
-// it, in the three fields foldsRefused documents; "" when none does.
+// it: its commit, the one it was expected right after and the one it is listed
+// after, "-" for none; "" when none does.
 func (l foldList) refusalOf(list []seqCommand) string {
 	const none = "-"
 	before := none

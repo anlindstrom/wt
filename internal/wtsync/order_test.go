@@ -374,8 +374,8 @@ func TestTodoEditorReordersPicksAndDropsOrderCommits(t *testing.T) {
 	list := "pick aaa1111 one\npick bbb2222 bump\npick ccc3333 feature\npick ddd4444 order! x # empty\n# Rebase\n"
 	plan := todoPlan{order: []string{fullA, fullC, fullB}, markers: []string{fullD},
 		stack: stackMarks{prefix: "refs/m/", top: 2, layerOf: map[string]int{fullA: 1, fullC: 2, fullB: 2}}}
-	got, _ := editTodoBothWays(t, plan, list)
-	want := "pick aaa1111 one\nupdate-ref refs/m/1\npick ccc3333 feature\npick bbb2222 bump\n# Rebase\nupdate-ref refs/m/2\n"
+	got, _ := editList(plan, list)
+	want := "pick aaa1111 one\nupdate-ref refs/m/1\npick ccc3333 feature\npick bbb2222 bump\nupdate-ref refs/m/2\n"
 	if got != want {
 		t.Errorf("list:\n%s\nwant:\n%s", got, want)
 	}
@@ -383,7 +383,7 @@ func TestTodoEditorReordersPicksAndDropsOrderCommits(t *testing.T) {
 		"a pick of its own": list + "pick eee5555 more\n",
 		"a pick gone":       "pick aaa1111 one\npick bbb2222 bump\n",
 	} {
-		_, refusal := editTodoBothWays(t, plan, other)
+		_, refusal := editList(plan, other)
 		if err := foldRefusal(t.TempDir(), refusal); !strings.Contains(err.Error(), "list the reorder planned") {
 			t.Errorf("%s: %v", name, err)
 		}

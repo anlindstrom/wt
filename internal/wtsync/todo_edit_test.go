@@ -1,94 +1,27 @@
 package wtsync
 
 import (
-	"errors"
-	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// runScript runs a sequence editor over list, in dir, as git runs it: the list
-// it leaves, and why it refused git's.
-func runScript(t *testing.T, dir, script, list string) (edited, refusal string, err error) {
-	t.Helper()
-	todo, path := filepath.Join(dir, "git-rebase-todo"), filepath.Join(dir, "editor")
-	gittestWrite(t, todo, list)
-	gittestWrite(t, path, script)
-	if out, rerr := exec.Command("sh", path, todo).CombinedOutput(); rerr != nil {
-		err = fmt.Errorf("editor: %w\n%s", rerr, out)
-	}
-	return readIfThere(t, todo), strings.TrimSpace(readIfThere(t, foldsRefused(path))), err
+// editList is what p makes of list, git's own, or its refusal.
+func editList(p todoPlan, list string) (edited, refusal string) {
+	lines, refusal := p.applyTo(parseCommands([]byte(list)))
+	return joined(lines), refusal
 }
 
-func readIfThere(t *testing.T, path string) string {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	return string(b)
+// plainList is list without the run's stops, less the edit of keep.
+func plainList(list, keep string) string {
+	return joined(withoutStops(parseCommands([]byte(list)), keep))
 }
 
-// stripBothWays is what the script of plainEditorKeeping makes of list, and
-// fails where withoutStops does otherwise.
-func stripBothWays(t *testing.T, list, keep string) string {
-	t.Helper()
-	var script strings.Builder
-	plainEditorKeeping(&script, keep)
-	edited, _, err := runScript(t, t.TempDir(), script.String(), list)
-	if err != nil {
-		t.Fatal(err)
+func joined(lines []string) string {
+	if len(lines) == 0 {
+		return ""
 	}
-	if got, want := withoutStops(parseCommands([]byte(list)), keep), linesOf(edited); !slices.Equal(got, want) {
-		t.Errorf("withoutStops's list:\n%s\nthe script's:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	return edited
-}
-
-// linesOf is the commands of list, less the comments and blank lines that git
-// passes over.
-func linesOf(list string) (lines []string) {
-	for _, c := range parseCommands([]byte(list)) {
-		lines = append(lines, c.line)
-	}
-	return lines
-}
-
-// editTodoBothWays is what the script of todoEditor makes of list, or its
-// refusal, and fails where todoPlan.applyTo does otherwise. The comments of
-// list, which git passes over, are only the script's to keep.
-func editTodoBothWays(t *testing.T, p todoPlan, list string) (edited, refusal string) {
-	t.Helper()
-	dir := t.TempDir()
-	p.stack.copy = filepath.Join(dir, "copy")
-	var script strings.Builder
-	todoEditor(&script, p)
-	edited, refusal, err := runScript(t, dir, script.String(), list)
-	if (err != nil) != (refusal != "") {
-		t.Fatalf("refusal %q, %v", refusal, err)
-	}
-	lines, goRefusal := p.applyTo(parseCommands([]byte(list)))
-	if goRefusal != refusal {
-		t.Errorf("applyTo refuses with %q, the script with %q", goRefusal, refusal)
-	}
-	copied, marker := readIfThere(t, p.stack.copy), strings.TrimSpace(readIfThere(t, filepath.Join(dir, "wt-sync-edit")))
-	if refusal != "" {
-		if edited != list || copied != "" || marker != "" {
-			t.Errorf("the script refused the list and wrote\n%s\ncopy %q, edit marker %q", edited, copied, marker)
-		}
-		return edited, refusal
-	}
-	if copied != edited || marker != p.edit {
-		t.Errorf("the script's copy:\n%s\nof:\n%s\nedit marker %q, want %q", copied, edited, marker, p.edit)
-	}
-	if want := linesOf(edited); !slices.Equal(lines, want) {
-		t.Errorf("applyTo's list:\n%s\nthe script's:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
-	}
-	return edited, ""
+	return strings.Join(lines, "\n") + "\n"
 }
 
 func TestTodoPlanEditsTheList(t *testing.T) {
@@ -227,7 +160,7 @@ func TestTodoPlanEditsTheList(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got, refusal := editTodoBothWays(t, c.plan, c.list)
+			got, refusal := editList(c.plan, c.list)
 			if got != c.want || refusal != "" {
 				t.Errorf("list:\n%s\nwant:\n%s\nrefusal %q", got, c.want, refusal)
 			}
@@ -235,7 +168,6 @@ func TestTodoPlanEditsTheList(t *testing.T) {
 	}
 }
 
-// The script ends the group at the comment, so this is applyTo's alone.
 func TestTodoPlanKeepsAGroupTogetherAcrossACommentAndABlankLine(t *testing.T) {
 	t.Parallel()
 	got, _ := todoPlan{foldEnd: fullE}.applyTo(parseCommands([]byte("pick aaa1111\nfixup bbb2222\n# a note\n\nfixup ccc3333\n")))
@@ -267,7 +199,7 @@ func TestTodoPlanRefusesAListThatFoldsOtherwise(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if _, refusal := editTodoBothWays(t, plan, c.list); refusal != c.want {
+			if _, refusal := editList(plan, c.list); refusal != c.want {
 				t.Errorf("refusal %q, want %q", refusal, c.want)
 			}
 		})

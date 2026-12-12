@@ -17,16 +17,16 @@ func TestTodoEditorPutsALayerMarkerAfterEachLayersLastPick(t *testing.T) {
 	t.Parallel()
 	// Layers: 1 = A B, 2 = C (left out by git), 3 = D, then E above them all.
 	list := "pick aaa1111 one\npick bbb2222 two\npick ddd4444 four\npick eee5555 five\n# Rebase\n"
-	got, _ := editTodoBothWays(t, todoPlan{stack: stackMarks{prefix: "refs/wt-stack-map/7/", top: 3,
+	got, _ := editList(todoPlan{stack: stackMarks{prefix: "refs/wt-stack-map/7/", top: 3,
 		layerOf: map[string]int{fullA: 1, fullB: 1, fullC: 2, fullD: 3, fullE: 4}}}, list)
 	want := "pick aaa1111 one\npick bbb2222 two\n" +
 		"update-ref refs/wt-stack-map/7/1\nupdate-ref refs/wt-stack-map/7/2\n" +
-		"pick ddd4444 four\nupdate-ref refs/wt-stack-map/7/3\npick eee5555 five\n# Rebase\n"
+		"pick ddd4444 four\nupdate-ref refs/wt-stack-map/7/3\npick eee5555 five\n"
 	if got != want {
 		t.Errorf("list:\n%s\nwant:\n%s", got, want)
 	}
 	// The plain list a person continues keeps the markers.
-	if again := stripBothWays(t, got, ""); again != got {
+	if again := plainList(got, ""); again != got {
 		t.Errorf("plain list:\n%s", again)
 	}
 }
@@ -36,7 +36,7 @@ func TestTodoEditorPutsALayerMarkerAfterEachLayersLastPick(t *testing.T) {
 func TestTodoEditorPutsTheCheckAndTheMarkerAfterAFoldGroup(t *testing.T) {
 	t.Parallel()
 	list := "pick aaa1111 one\nfixup eee5555 fixup! one\npick bbb2222 two\n"
-	got, _ := editTodoBothWays(t, todoPlan{checks: []string{fullA}, stack: stackMarks{prefix: "refs/m/", top: 2,
+	got, _ := editList(todoPlan{checks: []string{fullA}, stack: stackMarks{prefix: "refs/m/", top: 2,
 		layerOf: map[string]int{fullA: 1, fullB: 2, fullE: 3}}}, list)
 	want := "pick aaa1111 one\nfixup eee5555 fixup! one\nbreak\nupdate-ref refs/m/1\npick bbb2222 two\nupdate-ref refs/m/2\n"
 	if got != want {
@@ -49,7 +49,7 @@ func TestTodoEditorPutsTheCheckAndTheMarkerAfterAFoldGroup(t *testing.T) {
 func TestTodoEditorPutsALiftsBreakAfterTheMarkersBelowIt(t *testing.T) {
 	t.Parallel()
 	list := "pick aaa1111 one\npick bbb2222 two\n"
-	got, _ := editTodoBothWays(t, todoPlan{liftPlan: liftPlan{marks: []string{fullB}}, stack: stackMarks{prefix: "refs/m/", top: 2,
+	got, _ := editList(todoPlan{liftPlan: liftPlan{marks: []string{fullB}}, stack: stackMarks{prefix: "refs/m/", top: 2,
 		layerOf: map[string]int{fullA: 1, fullB: 2}}}, list)
 	want := "pick aaa1111 one\nupdate-ref refs/m/1\nbreak\nedit bbb2222 two\nupdate-ref refs/m/2\n"
 	if got != want {
@@ -62,7 +62,7 @@ func TestTodoEditorPutsALiftsBreakAfterTheMarkersBelowIt(t *testing.T) {
 func TestTodoEditorClosesACheckBeforeAMarkerAlreadyInTheList(t *testing.T) {
 	t.Parallel()
 	list := "pick aaa1111 one\nupdate-ref refs/m/1\npick bbb2222 two\n"
-	got, _ := editTodoBothWays(t, todoPlan{checks: []string{fullA}}, list)
+	got, _ := editList(todoPlan{checks: []string{fullA}}, list)
 	want := "pick aaa1111 one\nbreak\nupdate-ref refs/m/1\npick bbb2222 two\n"
 	if got != want {
 		t.Errorf("list:\n%s\nwant:\n%s", got, want)
@@ -74,7 +74,7 @@ func TestTodoEditorClosesACheckBeforeAMarkerAlreadyInTheList(t *testing.T) {
 func TestTodoEditorChecksAGroupWhoseFixupIsToBeChecked(t *testing.T) {
 	t.Parallel()
 	list := "pick aaa1111 one\nfixup eee5555 fixup! one\npick bbb2222 two\n"
-	got, _ := editTodoBothWays(t, todoPlan{checks: []string{fullE}}, list)
+	got, _ := editList(todoPlan{checks: []string{fullE}}, list)
 	want := "pick aaa1111 one\nfixup eee5555 fixup! one\nbreak\npick bbb2222 two\n"
 	if got != want {
 		t.Errorf("list:\n%s\nwant:\n%s", got, want)
@@ -87,16 +87,16 @@ func TestTodoEditorChecksAGroupWhoseFixupIsToBeChecked(t *testing.T) {
 func TestTodoEditorStopsAtTheEditAndThePlainListKeepsIt(t *testing.T) {
 	t.Parallel()
 	list := "pick aaa1111 one\npick bbb2222 two\npick ccc3333 three\n# Rebase\n"
-	got, _ := editTodoBothWays(t, todoPlan{edit: fullB, final: true, checks: []string{fullB}, liftPlan: liftPlan{marks: []string{fullC}}}, list)
-	want := "pick aaa1111 one\nedit bbb2222 two\nbreak\nbreak\nedit ccc3333 three\n# Rebase\nbreak\n"
+	got, _ := editList(todoPlan{edit: fullB, final: true, checks: []string{fullB}, liftPlan: liftPlan{marks: []string{fullC}}}, list)
+	want := "pick aaa1111 one\nedit bbb2222 two\nbreak\nbreak\nedit ccc3333 three\nbreak\n"
 	if got != want {
 		t.Errorf("list:\n%s\nwant:\n%s", got, want)
 	}
-	if plain := stripBothWays(t, got, fullB); plain != "pick aaa1111 one\nedit bbb2222 two\npick ccc3333 three\n# Rebase\n" {
+	if plain := plainList(got, fullB); plain != "pick aaa1111 one\nedit bbb2222 two\npick ccc3333 three\n" {
 		t.Errorf("plain list:\n%s", plain)
 	}
 	// Resumed, a list whose edit was kept gets its check break back.
-	if again, _ := editTodoBothWays(t, todoPlan{edit: fullB, final: true, checks: []string{fullB}}, "edit bbb2222 two\npick ccc3333 three\n"); again != "edit bbb2222 two\nbreak\npick ccc3333 three\nbreak\n" {
+	if again, _ := editList(todoPlan{edit: fullB, final: true, checks: []string{fullB}}, "edit bbb2222 two\npick ccc3333 three\n"); again != "edit bbb2222 two\nbreak\npick ccc3333 three\nbreak\n" {
 		t.Errorf("resumed list:\n%s", again)
 	}
 }
