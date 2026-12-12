@@ -43,21 +43,21 @@ type FixupOptions struct {
 
 // fixupResult is wt sync fixup --json.
 type fixupResult struct {
-	Schema        int                 `json:"schema"`
-	SchemaVersion string              `json:"schemaVersion"`
-	Command       string              `json:"command"`
-	DryRun        bool                `json:"dryRun"`
-	Branch        *string             `json:"branch"`
-	Target        *lineCommitRef      `json:"target"`
-	Commit        *fixupCommit        `json:"commit"`
-	Files         []wtsync.StagedFile `json:"files"`
-	ByOwner       bool                `json:"byOwner"`
+	Schema        int                             `json:"schema"`
+	SchemaVersion string                          `json:"schemaVersion"`
+	Command       string                          `json:"command"`
+	DryRun        bool                            `json:"dryRun"`
+	Branch        *string                         `json:"branch"`
+	Target        *lineCommitRef                  `json:"target"`
+	Commit        *fixupCommit                    `json:"commit"`
+	Files         jsonout.List[wtsync.StagedFile] `json:"files"`
+	ByOwner       bool                            `json:"byOwner"`
 	// Tip is the line's tip as read, and Head the tip the run left.
-	Tip        *string          `json:"tip"`
-	Head       *string          `json:"head"`
-	Commits    []ownedCommit    `json:"commits"`
-	Unassigned []unassignedHunk `json:"unassigned"`
-	Refusal    *string          `json:"refusal"`
+	Tip        *string                      `json:"tip"`
+	Head       *string                      `json:"head"`
+	Commits    jsonout.List[ownedCommit]    `json:"commits"`
+	Unassigned jsonout.List[unassignedHunk] `json:"unassigned"`
+	Refusal    *string                      `json:"refusal"`
 }
 
 type fixupCommit struct {
@@ -104,8 +104,7 @@ func RefuseFixup(w io.Writer, opts FixupOptions, err error) error {
 
 func newFixupResult(opts FixupOptions) fixupResult {
 	return fixupResult{Schema: schema.MajorOf("sync-fixup"), SchemaVersion: schema.VersionOf("sync-fixup"), Command: "sync fixup",
-		DryRun: opts.DryRun, Files: []wtsync.StagedFile{}, ByOwner: opts.ByOwner,
-		Commits: []ownedCommit{}, Unassigned: []unassignedHunk{}}
+		DryRun: opts.DryRun, ByOwner: opts.ByOwner}
 }
 
 func refuseFixup(w io.Writer, opts FixupOptions, res fixupResult, refusal error) error {

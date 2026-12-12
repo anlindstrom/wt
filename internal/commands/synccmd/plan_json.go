@@ -75,11 +75,11 @@ type PlanStackMember struct {
 // declares, the same on every member.
 type PlanStack struct {
 	PlanStackMember
-	OwnRemote        syncrun.OwnRemote `json:"ownRemote"`
-	DeferredDeclared []DeclaredStep    `json:"deferredDeclared"`
+	OwnRemote        syncrun.OwnRemote          `json:"ownRemote"`
+	DeferredDeclared jsonout.List[DeclaredStep] `json:"deferredDeclared"`
 	// Layers is the branches in no worktree on this member's line that wt up
 	// moves with it, or leaves with the reason, bottom first.
-	Layers []PlanLayer `json:"layers"`
+	Layers jsonout.List[PlanLayer] `json:"layers"`
 }
 
 // PlanLayer is a branch in no worktree on a member's line: Left is why wt up
@@ -93,25 +93,25 @@ type PlanLayer struct {
 // UpPlan is the one object wt status <work> --json prints: what wt up would
 // start on, computed from local state alone.
 type UpPlan struct {
-	Schema             int                `json:"schema"`
-	SchemaVersion      string             `json:"schemaVersion"`
-	Command            string             `json:"command"`
-	Token              *string            `json:"token"`
-	Trunk              *string            `json:"trunk"`
-	TrunkSource        *string            `json:"trunkSource"`
-	TrunkRef           *string            `json:"trunkRef"`
-	TrunkRefExists     bool               `json:"trunkRefExists"`
-	TrunkTip           *string            `json:"trunkTip"`
-	TrunkRefUpdatedAt  *string            `json:"trunkRefUpdatedAt"`
-	TrunkSync          *syncrun.TrunkSync `json:"trunkSync"`
-	Configured         bool               `json:"configured"`
-	Worktree           *PlanWorktree      `json:"worktree"`
-	UpEligible         bool               `json:"upEligible"`
-	UpIneligibleCode   *string            `json:"upIneligibleCode"`
-	UpIneligibleReason *string            `json:"upIneligibleReason"`
-	Stack              []PlanStack        `json:"stack"`
-	Sessions           []PlanSession      `json:"sessions"`
-	SessionsError      *string            `json:"sessionsError"`
+	Schema             int                       `json:"schema"`
+	SchemaVersion      string                    `json:"schemaVersion"`
+	Command            string                    `json:"command"`
+	Token              *string                   `json:"token"`
+	Trunk              *string                   `json:"trunk"`
+	TrunkSource        *string                   `json:"trunkSource"`
+	TrunkRef           *string                   `json:"trunkRef"`
+	TrunkRefExists     bool                      `json:"trunkRefExists"`
+	TrunkTip           *string                   `json:"trunkTip"`
+	TrunkRefUpdatedAt  *string                   `json:"trunkRefUpdatedAt"`
+	TrunkSync          *syncrun.TrunkSync        `json:"trunkSync"`
+	Configured         bool                      `json:"configured"`
+	Worktree           *PlanWorktree             `json:"worktree"`
+	UpEligible         bool                      `json:"upEligible"`
+	UpIneligibleCode   *string                   `json:"upIneligibleCode"`
+	UpIneligibleReason *string                   `json:"upIneligibleReason"`
+	Stack              jsonout.List[PlanStack]   `json:"stack"`
+	Sessions           jsonout.List[PlanSession] `json:"sessions"`
+	SessionsError      *string                   `json:"sessionsError"`
 }
 
 // UpPlanJSON writes wt status <work> --json. It writes nothing to any repository:
@@ -120,7 +120,7 @@ type UpPlan struct {
 // the reason, not an error; only a worktree that cannot be found is.
 func UpPlanJSON(ctx *kit.Context, arg string, w io.Writer) error {
 	pl := &upPlanner{ctx: ctx, trunk: ctx.Config.MainBranch, p: UpPlan{Schema: schema.MajorOf("status"), SchemaVersion: schema.VersionOf("status"),
-		Command: "status", Stack: []PlanStack{}, Sessions: []PlanSession{}}}
+		Command: "status"}}
 	// Listed at most once, and only when asked: by the trunk check, when
 	// local trunk is checked out, and for the stack's sessions.
 	pl.listAgents = sync.OnceValues(func() ([]agents.Agent, error) { return ctx.ListAgents() })
@@ -479,7 +479,7 @@ func mainWorktree(ctx *kit.Context) (repo.Worktree, error) {
 
 // planLayers is the layers of a member as the plan lists them.
 func planLayers(line wtsync.LooseLine) []PlanLayer {
-	out := []PlanLayer{}
+	var out []PlanLayer
 	for _, l := range line.Layers {
 		pl := PlanLayer{Branch: l.Branch, Tip: l.Old}
 		if l.Left != "" {

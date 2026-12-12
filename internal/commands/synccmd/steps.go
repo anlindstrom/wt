@@ -215,19 +215,19 @@ func printChecks(w io.Writer, v checkView, due wtsync.Due) {
 
 // eachCommitSteps is cfg's each_commit steps for --json.
 func eachCommitSteps(cfg *wtsync.Config) []DeclaredStep {
-	steps := []DeclaredStep{}
 	if cfg == nil {
-		return steps
+		return nil
 	}
+	var steps []DeclaredStep
 	for _, s := range cfg.EachCommit {
-		steps = append(steps, DeclaredStep{Step: s.Run, Paths: append([]string{}, s.Paths...), Needs: append([]string{}, s.Needs...)})
+		steps = append(steps, DeclaredStep{Step: s.Run, Paths: s.Paths, Needs: s.Needs})
 	}
 	return steps
 }
 
 // checkCommits is due's commits for --json.
 func checkCommits(due wtsync.Due) []CheckCommit {
-	out := []CheckCommit{}
+	var out []CheckCommit
 	for _, c := range due.CheckCommits {
 		out = append(out, CheckCommit{Commit: c.SHA, Subject: c.Subject})
 	}
@@ -237,7 +237,7 @@ func checkCommits(due wtsync.Due) []CheckCommit {
 // needProbes is every need cfg declares, probed when a step of some due
 // would run with it.
 func needProbes(cfg *wtsync.Config, dues []wtsync.Due, prober *syncrun.Prober) []NeedProbe {
-	out := []NeedProbe{}
+	var out []NeedProbe
 	names := cfg.DeclaredNeeds()
 	for _, n := range names {
 		np := NeedProbe{Need: n}

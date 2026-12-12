@@ -39,11 +39,11 @@ type moveResult struct {
 	Commit *moveWritten `json:"commit"`
 	// From and Into are the commits --from and --into name on the line; null
 	// for one that was not found.
-	From    *moveEnd           `json:"from"`
-	Into    *moveEnd           `json:"into"`
-	Paths   []string           `json:"paths"`
-	Lines   []wtsync.LineRange `json:"lines"`
-	Refusal *string            `json:"refusal"`
+	From    *moveEnd                       `json:"from"`
+	Into    *moveEnd                       `json:"into"`
+	Paths   jsonout.List[string]           `json:"paths"`
+	Lines   jsonout.List[wtsync.LineRange] `json:"lines"`
+	Refusal *string                        `json:"refusal"`
 }
 
 type moveWritten struct {
@@ -84,7 +84,7 @@ func RefuseMove(w io.Writer, work string, opts MoveOptions, err error) error {
 
 func newMoveResult(work string, opts MoveOptions) moveResult {
 	return moveResult{Schema: schema.MajorOf("sync-move"), SchemaVersion: schema.VersionOf("sync-move"), Command: "sync move", Work: work,
-		Paths: append([]string{}, opts.Paths...), Lines: append([]wtsync.LineRange{}, opts.Lines...)}
+		Paths: opts.Paths, Lines: opts.Lines}
 }
 
 func refuseMove(w io.Writer, opts MoveOptions, res moveResult, refusal error) error {
@@ -170,6 +170,6 @@ func writeMove(ctx *kit.Context, work string, opts MoveOptions, res *moveResult)
 		return none, fmt.Errorf("%s; nothing is written", why)
 	}
 	res.Commit = &moveWritten{SHA: m.Commit, Message: msg}
-	res.Paths, res.Lines = append([]string{}, m.Paths...), append([]wtsync.LineRange{}, m.Lines...)
+	res.Paths, res.Lines = m.Paths, m.Lines
 	return m, nil
 }

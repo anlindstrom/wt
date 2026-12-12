@@ -17,11 +17,11 @@ import (
 // ownedCommit is a fixup --by-owner committed, or would.
 type ownedCommit struct {
 	// SHA is null for a dry run.
-	SHA     *string       `json:"sha"`
-	Subject string        `json:"subject"`
-	Target  lineCommitRef `json:"target"`
-	Hunks   []wtsync.Hunk `json:"hunks"`
-	Fold    fixupFold     `json:"fold"`
+	SHA     *string                   `json:"sha"`
+	Subject string                    `json:"subject"`
+	Target  lineCommitRef             `json:"target"`
+	Hunks   jsonout.List[wtsync.Hunk] `json:"hunks"`
+	Fold    fixupFold                 `json:"fold"`
 }
 
 type fixupFold struct {
@@ -32,9 +32,9 @@ type fixupFold struct {
 // unassignedHunk is a change --by-owner leaves in the worktree.
 type unassignedHunk struct {
 	wtsync.Hunk
-	Reason wtsync.LeftReason `json:"reason"`
-	Owners []lineCommitRef   `json:"owners"`
-	Why    *string           `json:"why"`
+	Reason wtsync.LeftReason           `json:"reason"`
+	Owners jsonout.List[lineCommitRef] `json:"owners"`
+	Why    *string                     `json:"why"`
 }
 
 // RevAmong is the first of paths that names no file here but a commit: what
@@ -115,7 +115,7 @@ func writeByOwner(ctx *kit.Context, opts FixupOptions, res *fixupResult, w io.Wr
 	}
 	ref := refsOf(ctx, line)
 	for _, l := range drift.Left {
-		left := unassignedHunk{Hunk: l.Hunk, Reason: l.Reason, Owners: []lineCommitRef{}}
+		left := unassignedHunk{Hunk: l.Hunk, Reason: l.Reason}
 		if l.Why != "" {
 			left.Why = &l.Why
 		}

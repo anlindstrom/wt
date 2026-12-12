@@ -10,6 +10,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
@@ -37,22 +38,22 @@ type FoldLook struct {
 	Refusal *string `json:"refusal"`
 	// Folds is every fixup with the commit and layer it folds into, oldest
 	// fixup first. A fixup above the top layer is on the line's own branch.
-	Folds []FoldLookPair `json:"folds"`
+	Folds jsonout.List[FoldLookPair] `json:"folds"`
 	FoldLookSummary
 	// Unchanged is the layers below every fold target: the fold leaves their
 	// commits as they are.
-	Unchanged []string `json:"unchanged"`
+	Unchanged jsonout.List[string] `json:"unchanged"`
 	// Repointed is the layers the fold gives new commits, bottom first.
-	Repointed []string `json:"repointed"`
+	Repointed jsonout.List[string] `json:"repointed"`
 	// MayRepoint is the layers that get new commits only if a per-layer step
 	// commits on them or on a layer below them.
-	MayRepoint []string `json:"mayRepoint"`
+	MayRepoint jsonout.List[string] `json:"mayRepoint"`
 	// owedCommits says a step the last run left owed may commit on the line,
 	// though nothing folds.
 	owedCommits bool
 	// Held is the layers the run leaves on their old commits although the
 	// fold changes them: a worktree holds them, or --alone.
-	Held []FoldLookHeld `json:"held"`
+	Held jsonout.List[FoldLookHeld] `json:"held"`
 	// endsHeld is how many of Held a worktree holds and the fold surely
 	// changes, and endsSides how many side branches the run holds: it ends
 	// not completed for them.
@@ -67,7 +68,7 @@ type FoldLook struct {
 	forks []string
 	// Reorders is the order! commits the fold folds, oldest first; empty
 	// for none.
-	Reorders []wtsync.Reorder `json:"reorders"`
+	Reorders jsonout.List[wtsync.Reorder] `json:"reorders"`
 	// reordered is the line as they leave it, nil for none; token is what
 	// the printed run command expects of it.
 	reordered *wtsync.Reordered
@@ -212,11 +213,11 @@ const (
 // FoldLookMove is what a move! commit moves: whole paths of Source, and line
 // ranges of others, in Source's own line numbers.
 type FoldLookMove struct {
-	Source        string             `json:"source"`
-	SourceSubject string             `json:"sourceSubject"`
-	SourceLayer   string             `json:"sourceLayer"`
-	Paths         []string           `json:"paths"`
-	Lines         []wtsync.LineRange `json:"lines"`
+	Source        string                         `json:"source"`
+	SourceSubject string                         `json:"sourceSubject"`
+	SourceLayer   string                         `json:"sourceLayer"`
+	Paths         jsonout.List[string]           `json:"paths"`
+	Lines         jsonout.List[wtsync.LineRange] `json:"lines"`
 }
 
 // noticeFixupRefusal says on progress, ahead of the look's slow phases, that
@@ -330,8 +331,7 @@ func foldLookOf(main string, cfg *wtsync.Config, looked lookedStack, target *Ont
 	if err != nil {
 		return nil, err
 	}
-	fl := &FoldLook{commits: commits, Base: s.Base, Folds: []FoldLookPair{}, Unchanged: []string{}, Repointed: []string{}, MayRepoint: []string{}, Held: []FoldLookHeld{},
-		FoldLookSummary: summariseFixups(nil, nil), Reorders: []wtsync.Reorder{}}
+	fl := &FoldLook{commits: commits, Base: s.Base, FoldLookSummary: summariseFixups(nil, nil)}
 	onto, upstream := s.Base, ""
 	if target != nil {
 		fl.onto, onto, upstream = target, target.SHA, target.Upstream
@@ -380,7 +380,7 @@ func foldLookOf(main string, cfg *wtsync.Config, looked lookedStack, target *Ont
 		fl.Folds = append(fl.Folds, FoldLookPair{Kind: foldKindMove, Fixup: m.Commit, FixupSubject: m.Subject, FixupLayer: layerAt(at[m.Commit]),
 			Target: m.Target, TargetSubject: m.TargetSubject, TargetLayer: layerAt(at[m.Target]),
 			Move: &FoldLookMove{Source: m.Source, SourceSubject: m.SourceSubject, SourceLayer: layerAt(at[m.Source]),
-				Paths: append([]string{}, m.Paths...), Lines: append([]wtsync.LineRange{}, m.Lines...)}})
+				Paths: m.Paths, Lines: m.Lines}})
 		lowest = min(lowest, at[m.Target])
 	}
 	slices.SortStableFunc(fl.Folds, func(a, b FoldLookPair) int { return at[a.Fixup] - at[b.Fixup] })
@@ -646,9 +646,9 @@ func (fl *FoldLook) refuseAllowed(why string, allowed bool) {
 
 func (fl *FoldLook) refuse(why string) {
 	fl.Refusal, fl.analysis = &why, wtsync.Folds{}
-	fl.Folds, fl.Unchanged, fl.Repointed, fl.Held = []FoldLookPair{}, []string{}, []string{}, []FoldLookHeld{}
-	fl.MayRepoint, fl.endsHeld, fl.endsSides = []string{}, 0, 0
-	fl.Reorders, fl.reordered, fl.token = []wtsync.Reorder{}, nil, ""
+	fl.Folds, fl.Unchanged, fl.Repointed, fl.Held = nil, nil, nil, nil
+	fl.MayRepoint, fl.endsHeld, fl.endsSides = nil, 0, 0
+	fl.Reorders, fl.reordered, fl.token = nil, nil, ""
 	fl.FoldLookSummary = summariseFixups(nil, nil)
 }
 

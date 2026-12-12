@@ -62,10 +62,10 @@ type SyncOverview struct {
 	Error         *string            `json:"error"`
 	SessionsError *string            `json:"sessionsError"`
 	// EachCommitDeclared is the each_commit checks trunk declares.
-	EachCommitDeclared []DeclaredStep `json:"eachCommitDeclared"`
+	EachCommitDeclared jsonout.List[DeclaredStep] `json:"eachCommitDeclared"`
 	// Needs is every need a declared step has, and what its probe said.
-	Needs     []NeedProbe        `json:"needs"`
-	Worktrees []OverviewWorktree `json:"worktrees"`
+	Needs     jsonout.List[NeedProbe]        `json:"needs"`
+	Worktrees jsonout.List[OverviewWorktree] `json:"worktrees"`
 	// Stack is the stack held on the line of the worktree --stack named,
 	// null without --stack.
 	Stack *syncrun.Stack `json:"stack"`
@@ -91,38 +91,38 @@ type CheckCommit struct {
 
 // OverviewWorktree is one worktree of the overview.
 type OverviewWorktree struct {
-	Work       string            `json:"work"`
-	Branch     *string           `json:"branch"`
-	Path       string            `json:"path"`
-	Group      string            `json:"group"`
-	Class      string            `json:"class"`
-	Verified   bool              `json:"verified"`
-	Verdict    string            `json:"verdict"`
-	Runnable   bool              `json:"runnable"`
-	Reason     *string           `json:"reason"`
-	Behind     int               `json:"behind"`
-	Ahead      int               `json:"ahead"`
-	Dirty      bool              `json:"dirty"`
-	HandedOver bool              `json:"handedOver"`
-	PlanFile   *string           `json:"planFile"`
-	Sessions   []PlanSession     `json:"sessions"`
-	Stack      []PlanStackMember `json:"stack"`
-	Stops      []OverviewStop    `json:"stops"`
+	Work       string                        `json:"work"`
+	Branch     *string                       `json:"branch"`
+	Path       string                        `json:"path"`
+	Group      string                        `json:"group"`
+	Class      string                        `json:"class"`
+	Verified   bool                          `json:"verified"`
+	Verdict    string                        `json:"verdict"`
+	Runnable   bool                          `json:"runnable"`
+	Reason     *string                       `json:"reason"`
+	Behind     int                           `json:"behind"`
+	Ahead      int                           `json:"ahead"`
+	Dirty      bool                          `json:"dirty"`
+	HandedOver bool                          `json:"handedOver"`
+	PlanFile   *string                       `json:"planFile"`
+	Sessions   jsonout.List[PlanSession]     `json:"sessions"`
+	Stack      jsonout.List[PlanStackMember] `json:"stack"`
+	Stops      jsonout.List[OverviewStop]    `json:"stops"`
 	// LikelyStops are the commits after the first stop that is yours that
 	// change a file trunk changed: guessed from the overlap, not simulated.
-	LikelyStops []OverviewLikelyStop `json:"likelyStops"`
+	LikelyStops jsonout.List[OverviewLikelyStop] `json:"likelyStops"`
 	// ReworkedOnTrunk are the replayed commits trunk carries under the same
 	// subject and author.
-	ReworkedOnTrunk []OverviewReworked `json:"reworkedOnTrunk"`
-	Strategies      []string           `json:"strategies"`
+	ReworkedOnTrunk jsonout.List[OverviewReworked] `json:"reworkedOnTrunk"`
+	Strategies      jsonout.List[string]           `json:"strategies"`
 	// DeferredDeclared is the repository's, the same on every worktree.
-	DeferredDeclared []DeclaredStep `json:"deferredDeclared"`
+	DeferredDeclared jsonout.List[DeclaredStep] `json:"deferredDeclared"`
 	// Checks is how many commits a run would check, CheckCommits which.
-	Checks       int               `json:"checks"`
-	CheckCommits []CheckCommit     `json:"checkCommits"`
-	Notes        []string          `json:"notes"`
-	Error        *string           `json:"error"`
-	OwnRemote    syncrun.OwnRemote `json:"ownRemote"`
+	Checks       int                       `json:"checks"`
+	CheckCommits jsonout.List[CheckCommit] `json:"checkCommits"`
+	Notes        jsonout.List[string]      `json:"notes"`
+	Error        *string                   `json:"error"`
+	OwnRemote    syncrun.OwnRemote         `json:"ownRemote"`
 }
 
 // DeclaredStep is one deferred step .wt-sync.yaml on trunk declares, as a
@@ -131,43 +131,43 @@ type OverviewWorktree struct {
 // runs after every finished rebase; one with paths only when the rebase
 // changed one of them, which nothing knows until the rebase is done.
 type DeclaredStep struct {
-	Step  string   `json:"step"`
-	Paths []string `json:"paths"`
-	Needs []string `json:"needs"`
+	Step  string               `json:"step"`
+	Paths jsonout.List[string] `json:"paths"`
+	Needs jsonout.List[string] `json:"needs"`
 }
 
 // declaredSteps is cfg's deferred steps for --json, in the declared order;
 // none for a trunk that declares nothing, which a nil cfg is.
 func declaredSteps(cfg *wtsync.Config) []DeclaredStep {
-	steps := []DeclaredStep{}
 	if cfg == nil {
-		return steps
+		return nil
 	}
+	var steps []DeclaredStep
 	for _, d := range cfg.Defer {
-		steps = append(steps, DeclaredStep{Step: d.Run, Paths: append([]string{}, d.Paths...), Needs: append([]string{}, d.Needs...)})
+		steps = append(steps, DeclaredStep{Step: d.Run, Paths: d.Paths, Needs: d.Needs})
 	}
 	return steps
 }
 
 // OverviewStop is one stop the simulated rebase reached.
 type OverviewStop struct {
-	Index    int            `json:"index"`
-	Total    int            `json:"total"`
-	Commit   *string        `json:"commit"`
-	Subject  string         `json:"subject"`
-	Resolved bool           `json:"resolved"`
-	Yours    bool           `json:"yours"`
-	Files    []OverviewFile `json:"files"`
+	Index    int                        `json:"index"`
+	Total    int                        `json:"total"`
+	Commit   *string                    `json:"commit"`
+	Subject  string                     `json:"subject"`
+	Resolved bool                       `json:"resolved"`
+	Yours    bool                       `json:"yours"`
+	Files    jsonout.List[OverviewFile] `json:"files"`
 }
 
 // OverviewLikelyStop is a commit the replay did not reach that changes a file
 // trunk changed.
 type OverviewLikelyStop struct {
-	Index   int      `json:"index"`
-	Total   int      `json:"total"`
-	Commit  string   `json:"commit"`
-	Subject string   `json:"subject"`
-	Paths   []string `json:"paths"`
+	Index   int                  `json:"index"`
+	Total   int                  `json:"total"`
+	Commit  string               `json:"commit"`
+	Subject string               `json:"subject"`
+	Paths   jsonout.List[string] `json:"paths"`
 }
 
 // OverviewReworked is a replayed commit with the subject and author of a
@@ -230,10 +230,7 @@ func SyncAllJSON(u *config.User, sel reposel.Selection, opts SyncOptions, w io.W
 		o.Error = jsonout.Strp(t.Problem)
 		return o
 	})
-	if out == nil {
-		out = []SyncOverview{}
-	}
-	if err := jsonout.WriteJSON(w, out); err != nil {
+	if err := jsonout.WriteJSON(w, jsonout.List[SyncOverview](out)); err != nil {
 		return err
 	}
 	var failed []string
@@ -250,7 +247,7 @@ func SyncAllJSON(u *config.User, sel reposel.Selection, opts SyncOptions, w io.W
 
 func newOverview(name, mainRoot string) SyncOverview {
 	return SyncOverview{Schema: schema.MajorOf("sync"), SchemaVersion: schema.VersionOf("sync"), Command: "sync",
-		Repo: mainRoot, Name: name, EachCommitDeclared: []DeclaredStep{}, Needs: []NeedProbe{}, Worktrees: []OverviewWorktree{}, Stack: nil}
+		Repo: mainRoot, Name: name}
 }
 
 // OverviewOf is what wt sync would print for ctx's repository, as data.
@@ -575,9 +572,7 @@ func (r *RunPlan) overviewRow(wt repo.Worktree, a wtsync.Assessment, byBranch ma
 		Work: kit.WorktreeName(ctx, wt.Branch, wt.Path), Branch: jsonout.Strp(wt.Branch), Path: wt.Path,
 		Class: a.Class.String(), Verified: !a.Unverified,
 		Behind: a.Behind, Ahead: a.Ahead, Dirty: a.Dirty, HandedOver: a.Paused, PlanFile: jsonout.Strp(a.PlanFile),
-		Sessions: []PlanSession{}, Stack: []PlanStackMember{}, Stops: []OverviewStop{}, LikelyStops: []OverviewLikelyStop{}, ReworkedOnTrunk: []OverviewReworked{},
-		Strategies: []string{}, Notes: append([]string{}, a.Notes...), CheckCommits: []CheckCommit{},
-		OwnRemote: syncrun.OwnRemoteOf(a.Own),
+		Notes: a.Notes, OwnRemote: syncrun.OwnRemoteOf(a.Own),
 	}
 	if a.Err != nil {
 		row.Error = jsonout.Strp(a.Err.Error())
@@ -621,7 +616,7 @@ func (r *RunPlan) overviewRow(wt repo.Worktree, a wtsync.Assessment, byBranch ma
 			files = a.Files
 		}
 		st := OverviewStop{Index: stop.Index, Total: stop.Total, Commit: jsonout.Strp(stop.Commit), Subject: stop.Subject,
-			Resolved: stop.Resolved, Yours: yours, Files: []OverviewFile{}}
+			Resolved: stop.Resolved, Yours: yours}
 		for _, f := range files {
 			st.Files = append(st.Files, OverviewFile{Path: f.Path, Resolved: f.Resolved, Strategy: jsonout.Strp(f.Strategy), Note: jsonout.Strp(f.Note)})
 			if f.Resolved && f.Strategy != "" && !slices.Contains(row.Strategies, f.Strategy) {
