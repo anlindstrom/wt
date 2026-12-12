@@ -360,7 +360,7 @@ func planRefs(ctx *kit.Context, opts Options, progress io.Writer) (Plan, error) 
 func newRefRow(c refCandidate, patterns []config.RefPattern, objects map[string]refpins.ObjectInfo) RefRow {
 	pattern, _ := config.MatchRefPattern(patterns, c.name)
 	r := RefRow{ID: refpins.RefID(c.kind, c.name), Kind: c.kind, Name: c.name, Ref: c.ref, Pattern: pattern,
-		Tip: c.tip, Object: c.object, Kept: []string{}}
+		Tip: c.tip, Object: c.object}
 	if c.kind == refpins.RefTag || c.kind == refpins.RefRemoteTag {
 		a := objects[c.object].Type == "tag" || c.annotated
 		r.Annotated = &a
