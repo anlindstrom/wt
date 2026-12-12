@@ -242,7 +242,7 @@ func TestRemoveJSONPairsEachStaleRouteWithItsOwnDestination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []retire.RemoveStaleRoute{
+	want := jsonout.List[retire.RemoveStaleRoute]{
 		{Ref: "origin/fix_wt/stale-push", Via: retire.ViaRecorded, Dropped: true},
 		{Ref: "origin/review", Via: retire.ViaRefspec, Refspec: jsonout.Strp("remote.origin.push=" + spec)},
 	}

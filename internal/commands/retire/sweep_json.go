@@ -125,39 +125,39 @@ type SweepPR struct {
 
 // SweepItem is one row of the plan.
 type SweepItem struct {
-	Category    string       `json:"category"`
-	Branch      *string      `json:"branch"`
-	Tip         *string      `json:"tip"`
-	Work        *string      `json:"work"`
-	Path        *string      `json:"path"`
-	Merged      *SweepMerged `json:"merged"`
-	PullRequest *SweepPR     `json:"pullRequest"`
-	Kept        []string     `json:"kept"`
-	Reason      string       `json:"reason"`
-	Ahead       *int         `json:"ahead"`
-	Subject     *string      `json:"subject"`
+	Category    string               `json:"category"`
+	Branch      *string              `json:"branch"`
+	Tip         *string              `json:"tip"`
+	Work        *string              `json:"work"`
+	Path        *string              `json:"path"`
+	Merged      *SweepMerged         `json:"merged"`
+	PullRequest *SweepPR             `json:"pullRequest"`
+	Kept        jsonout.List[string] `json:"kept"`
+	Reason      string               `json:"reason"`
+	Ahead       *int                 `json:"ahead"`
+	Subject     *string              `json:"subject"`
 	// Processes are the processes working in its worktree: stopped when a
 	// remove row goes under --reap, the reason an inUse row is kept
 	// without it.
-	Processes []RemoveProcess `json:"processes"`
+	Processes jsonout.List[RemoveProcess] `json:"processes"`
 }
 
 // SweepPlanOutput is the one object wt sweep --dry-run --json prints.
 type SweepPlanOutput struct {
-	Schema        int         `json:"schema"`
-	SchemaVersion string      `json:"schemaVersion"`
-	Command       string      `json:"command"`
-	Repo          *string     `json:"repo"`
-	Trunk         *string     `json:"trunk"`
-	TrunkSource   *string     `json:"trunkSource"`
-	Bases         []SweepBase `json:"bases"`
-	Fetched       bool        `json:"fetched"`
-	Token         *string     `json:"token"`
-	Error         *string     `json:"error"`
-	Items         []SweepItem `json:"items"`
-	Quarantine    *string     `json:"quarantine"`
-	KeepSuperset  bool        `json:"keepSuperset"`
-	Reap          bool        `json:"reap"`
+	Schema        int                     `json:"schema"`
+	SchemaVersion string                  `json:"schemaVersion"`
+	Command       string                  `json:"command"`
+	Repo          *string                 `json:"repo"`
+	Trunk         *string                 `json:"trunk"`
+	TrunkSource   *string                 `json:"trunkSource"`
+	Bases         jsonout.List[SweepBase] `json:"bases"`
+	Fetched       bool                    `json:"fetched"`
+	Token         *string                 `json:"token"`
+	Error         *string                 `json:"error"`
+	Items         jsonout.List[SweepItem] `json:"items"`
+	Quarantine    *string                 `json:"quarantine"`
+	KeepSuperset  bool                    `json:"keepSuperset"`
+	Reap          bool                    `json:"reap"`
 	// ConfigFingerprint is the wt configuration the token covers: the
 	// SHA-256 of the file, nil when there is none.
 	ConfigFingerprint *string `json:"configFingerprint"`
@@ -185,7 +185,7 @@ type SweepResultItem struct {
 	Superset *SweepSuperset `json:"superset"`
 	// Reaped is the processes --reap stopped, or tried to, before the
 	// worktree went.
-	Reaped []ReapedProcess `json:"reaped"`
+	Reaped jsonout.List[ReapedProcess] `json:"reaped"`
 }
 
 // SweepSuperset is one removed worktree's Superset step.
@@ -205,18 +205,18 @@ type SweepQuarantine struct {
 
 // SweepResult is the one object wt sweep --yes --json prints.
 type SweepResult struct {
-	Schema        int                `json:"schema"`
-	SchemaVersion string             `json:"schemaVersion"`
-	Command       string             `json:"command"`
-	Repo          *string            `json:"repo"`
-	Trunk         *string            `json:"trunk"`
-	Fetched       bool               `json:"fetched"`
-	Token         *string            `json:"token"`
-	Outcome       string             `json:"outcome"`
-	Error         *string            `json:"error"`
-	Items         []*SweepResultItem `json:"items"`
-	Recovery      *string            `json:"recovery"`
-	Quarantine    *string            `json:"quarantine"`
+	Schema        int                            `json:"schema"`
+	SchemaVersion string                         `json:"schemaVersion"`
+	Command       string                         `json:"command"`
+	Repo          *string                        `json:"repo"`
+	Trunk         *string                        `json:"trunk"`
+	Fetched       bool                           `json:"fetched"`
+	Token         *string                        `json:"token"`
+	Outcome       string                         `json:"outcome"`
+	Error         *string                        `json:"error"`
+	Items         jsonout.List[*SweepResultItem] `json:"items"`
+	Recovery      *string                        `json:"recovery"`
+	Quarantine    *string                        `json:"quarantine"`
 	// RunID is the run under refs/wt-swept/ the deleted branches were
 	// moved into; nil when none was.
 	RunID *string `json:"runId"`
@@ -225,7 +225,7 @@ type SweepResult struct {
 // sweepItem is one row of the plan as --json reports it.
 func sweepItem(category string, b SweepBranch, reason string, reap bool) SweepItem {
 	it := SweepItem{Category: category, Tip: jsonout.Strp(b.Tip), Path: jsonout.Strp(b.Worktree), Reason: reason,
-		Kept: append([]string{}, b.KeptCodes...), Subject: jsonout.Strp(b.Subject),
+		Kept: b.KeptCodes, Subject: jsonout.Strp(b.Subject),
 		Processes: removeProcesses(b.Processes, reap && category == SweepRemove)}
 	if !b.Detached {
 		it.Branch, it.Work = jsonout.Strp(b.Name), jsonout.Strp(b.Work)
@@ -251,7 +251,7 @@ func sweepItem(category string, b SweepBranch, reason string, reap bool) SweepIt
 
 // PlanItemsOf is every row of the plan, in the order wt sweep prints them.
 func PlanItemsOf(p SweepPlan) []SweepItem {
-	items := []SweepItem{}
+	var items []SweepItem
 	for _, w := range p.Remove {
 		items = append(items, sweepItem(SweepRemove, w.SweepBranch, w.removeReason(), p.Reap))
 	}
@@ -343,8 +343,7 @@ func prepareSweep(ctx *kit.Context, opts SweepOptions, progress io.Writer) (plan
 // It fetches unless opts.NoFetch, and deletes nothing. A plan that cannot be
 // made is still one object, with error set, and the error is returned too.
 func SweepPlanJSON(ctx *kit.Context, opts SweepOptions, out, progress io.Writer) error {
-	res := SweepPlanOutput{Schema: schema.MajorOf("sweep-plan"), SchemaVersion: schema.VersionOf("sweep-plan"), Command: "sweep",
-		Bases: []SweepBase{}, Items: []SweepItem{}}
+	res := SweepPlanOutput{Schema: schema.MajorOf("sweep-plan"), SchemaVersion: schema.VersionOf("sweep-plan"), Command: "sweep"}
 	if ctx == nil {
 		return writeSweepPlan(out, res, kit.ErrNotInRepo)
 	}
@@ -379,7 +378,7 @@ func SweepPlanJSON(ctx *kit.Context, opts SweepOptions, out, progress io.Writer)
 // open the repository.
 func SweepPlanFailed(out io.Writer, err error) {
 	_ = writeSweepPlan(out, SweepPlanOutput{Schema: schema.MajorOf("sweep-plan"), SchemaVersion: schema.VersionOf("sweep-plan"),
-		Command: "sweep", Bases: []SweepBase{}, Items: []SweepItem{}}, err)
+		Command: "sweep"}, err)
 }
 
 func writeSweepPlan(w io.Writer, p SweepPlanOutput, err error) error {
@@ -407,8 +406,7 @@ type SweepJournal struct {
 // NewSweepJournal is a journal that writes its object to out.
 func NewSweepJournal(out io.Writer) *SweepJournal {
 	j := &SweepJournal{byKey: map[string]*SweepResultItem{}}
-	j.Journal = jsonout.NewJournal(out, SweepResult{Schema: schema.MajorOf("sweep"), SchemaVersion: schema.VersionOf("sweep"), Command: "sweep",
-		Items: []*SweepResultItem{}},
+	j.Journal = jsonout.NewJournal(out, SweepResult{Schema: schema.MajorOf("sweep"), SchemaVersion: schema.VersionOf("sweep"), Command: "sweep"},
 		jsonout.JournalRules[SweepResult]{Error: func(r *SweepResult, err error) { r.Error = jsonout.Strp(err.Error()) },
 			Caught: j.caught, Close: closeSweep})
 	return j
@@ -479,7 +477,7 @@ func (j *SweepJournal) begin(ctx *kit.Context, p SweepPlan, token string) {
 	j.Res.Repo, j.Res.Trunk = jsonout.Strp(ctx.Repo.MainRoot), jsonout.Strp(ctx.Config.MainBranch)
 	add := func(key string, it SweepItem) {
 		r := &SweepResultItem{Category: it.Category, Branch: it.Branch, Tip: it.Tip, Work: it.Work, Path: it.Path,
-			Result: SweepNotRun, Reaped: []ReapedProcess{}}
+			Result: SweepNotRun}
 		if it.Category == SweepInUse || it.Category == SweepUpstreamGone {
 			r.Result, r.Reason = SweepKept, jsonout.Strp(it.Reason)
 		}
