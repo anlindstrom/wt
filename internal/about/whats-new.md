@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-12 12:37 — wt knows it is outside a repository in any language
+
+With git set to another language than English, wt took "no repository here" for a git that failed, so
+`wt doctor` outside a repository stopped instead of checking the repositories you listed. The language of what
+git prints to you, and of your hooks, stays as it is.
+
 ## 2026-12-12 12:36 — wt refs sweep stops at a reflog it cannot read
 
 A backup is as old as its branch, which wt reads from the reflog. When that could not be read, wt used the date

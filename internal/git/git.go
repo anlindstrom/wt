@@ -29,12 +29,24 @@ func RunTimeout(dir string, d time.Duration, args ...string) (string, error) {
 	out, err := Exec(Opts{Dir: dir, Timeout: d}, args...)
 	if err != nil {
 		var gerr *Error
-		if errors.As(err, &gerr) && !gerr.TimedOut && strings.Contains(gerr.Stderr, "not a git repository") {
+		if errors.As(err, &gerr) && gerr.Code == 128 && outsideRepo(dir, d) {
 			return "", ErrNotRepo
 		}
 		return "", err
 	}
 	return strings.TrimRight(string(out), "\n"), nil
+}
+
+// untranslated is the environment of a git whose message wt reads. It is for
+// a question of wt's own: hooks and what a person reads keep their language.
+var untranslated = []string{"LC_ALL=C", "LANG=C"}
+
+// outsideRepo reports whether git finds no repository at dir. Its exit status
+// is the same for one git cannot open, so the message says which.
+func outsideRepo(dir string, d time.Duration) bool {
+	_, err := Exec(Opts{Dir: dir, Timeout: d, Env: untranslated}, "rev-parse", "--git-dir")
+	var gerr *Error
+	return errors.As(err, &gerr) && strings.Contains(gerr.Stderr, "not a git repository")
 }
 
 // ShortID is a commit id as a person reads it: its first n characters, or

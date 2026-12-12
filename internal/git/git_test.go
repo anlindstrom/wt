@@ -39,10 +39,24 @@ func TestShortIDKeepsAnIDShorterThanAsked(t *testing.T) {
 	}
 }
 
-func TestRunOutsideRepoReturnsErrNotRepo(t *testing.T) {
+func TestRunOutsideRepoReturnsErrNotRepoInAnyLanguage(t *testing.T) {
+	t.Setenv("LC_ALL", "")
 	dir := t.TempDir()
-	if _, err := Run(dir, "rev-parse", "--show-toplevel"); !errors.Is(err, ErrNotRepo) {
-		t.Errorf("got %v, want ErrNotRepo", err)
+	for _, lang := range []string{"C", "de_DE.UTF-8"} {
+		t.Setenv("LANG", lang)
+		if _, err := Run(dir, "rev-parse", "--show-toplevel"); !errors.Is(err, ErrNotRepo) {
+			t.Errorf("LANG=%s: got %v, want ErrNotRepo", lang, err)
+		}
+	}
+}
+
+// A git that fails inside a repository keeps its own message.
+func TestRunInARepoKeepsWhatGitSaid(t *testing.T) {
+	dir := newRepo(t)
+	_, err := Run(dir, "cat-file", "-p", "no-such-object")
+	var gerr *Error
+	if errors.Is(err, ErrNotRepo) || !errors.As(err, &gerr) || gerr.Code != 128 {
+		t.Errorf("got %v, want git's own error", err)
 	}
 }
 
