@@ -684,8 +684,7 @@ func readState(ctx *kit.Context, runID string, r *SweepResultItem) {
 }
 
 // caught reads back the row a signal caught in flight and marks it
-// interrupted, with what is true of it now. The handler's own git is not
-// parked, and nothing else holds the lock while running one.
+// interrupted, with what is true of it now.
 func (j *SweepJournal) caught(_ *SweepResult, inFlight, _ string) {
 	if r := j.byKey[inFlight]; r != nil {
 		readState(j.ctx, j.runID, r)

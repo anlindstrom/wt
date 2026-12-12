@@ -172,17 +172,14 @@ func exitOnNext(ch <-chan os.Signal) {
 	os.Exit(code)
 }
 
-// interrupt cleans up what a signal caught mid-flight: it kills every process
-// group still running (a git, a script, a deferred step, claude agents), then
-// leaves the rest to on. Everything is best effort; the process exits
+// interrupt cleans up what a signal caught mid-flight: it stops the run and
+// every process group it still has (a git, a script, a deferred step, claude
+// agents), then leaves the rest to on. Everything is best effort; the process exits
 // straight after.
 func interrupt(w io.Writer, on Interrupt) (inFlight string) {
-	// The groups die first: nothing may still be writing to a worktree
-	// whose lock on is about to drop, or to a temporary index it is about
-	// to remove. The goroutines that ran them park rather than act on the
-	// failure while this handler is still cleaning up.
+	// The run stops first: nothing may still be writing to a worktree whose
+	// lock on is about to drop, or to a temporary index it is about to remove.
 	git.Interrupt()
-	git.BoundCleanup()
 	if on == nil {
 		fmt.Fprintln(w, "\ninterrupted")
 		return ""

@@ -40,7 +40,7 @@ type JournalRules[R any] struct {
 	Error func(r *R, err error)
 	// Caught settles what a signal caught: inFlight is the step Start named,
 	// else the one the handler names, and recovery is what it printed. It
-	// may run git: the handler's own git is not parked.
+	// may read with git, and change nothing: a git that writes parks.
 	Caught func(r *R, inFlight, recovery string)
 	// Close is the object to write: it sets the outcome, which follows from
 	// what was recorded, or is interrupted for a run a signal ended.

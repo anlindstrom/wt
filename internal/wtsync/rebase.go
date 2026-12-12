@@ -1239,7 +1239,7 @@ func (d *driver) markTodo() error {
 	}
 	var b strings.Builder
 	todoEditor(&b, plan)
-	return editTodo(tempDir, d.req.Path, b.String())
+	return byRun.editTodo(d.req.Path, b.String())
 }
 
 // foldsLeft is, for a list with a fold still to run, the commit that closes a
@@ -1275,14 +1275,26 @@ func (d *driver) foldsLeft() (end string, open int, err error) {
 // the run would have. A list with no such line, or no rebase in progress,
 // is left alone. It runs wherever the run lets go of a rebase mid-way: a
 // handover, a resume that fails, an interrupt.
-func StripMarks(wtPath string) error { return stripMarks(wtPath, tempDir) }
+func StripMarks(wtPath string) error { return byRun.stripMarks(wtPath) }
 
-// StripMarksOnExit is StripMarks for the handler of a signal, which is given
-// no temporary directory after CloseTempDirs and removes its own before it
-// exits.
-func StripMarksOnExit(wtPath string) error { return stripMarks(wtPath, handlerTempDir) }
+// StripMarksOnExit is StripMarks for the handler of a signal.
+func StripMarksOnExit(wtPath string) error { return byHandler.stripMarks(wtPath) }
 
-func stripMarks(wtPath string, temp func(pattern string) (string, func(), error)) error {
+// listEditor is who edits a rebase's list: the run, or the handler of the
+// signal that stopped it. The handler is given no temporary directory after
+// CloseTempDirs, and no git that writes after git.Interrupt, so it has a
+// directory of its own, which it removes before it exits, and says so to git.
+type listEditor struct {
+	tempDir        func(pattern string) (string, func(), error)
+	afterInterrupt bool
+}
+
+var (
+	byRun     = listEditor{tempDir: tempDir}
+	byHandler = listEditor{tempDir: handlerTempDir, afterInterrupt: true}
+)
+
+func (e listEditor) stripMarks(wtPath string) error {
 	dir, err := rebaseDir(wtPath)
 	if err != nil {
 		return err
@@ -1304,7 +1316,7 @@ func stripMarks(wtPath string, temp func(pattern string) (string, func(), error)
 	}
 	var b strings.Builder
 	plainEditorKeeping(&b, keep)
-	return editTodo(temp, wtPath, b.String())
+	return e.editTodo(wtPath, b.String())
 }
 
 // MarksLeft is what a person is told when the run's stops could not be taken
@@ -1314,15 +1326,15 @@ func MarksLeft(err error) string {
 }
 
 // editTodo runs git's --edit-todo with script as the sequence editor.
-func editTodo(temp func(pattern string) (string, func(), error), wtPath, script string) error {
-	path, cleanup, err := writeScriptIn(temp, script)
+func (e listEditor) editTodo(wtPath, script string) error {
+	path, cleanup, err := writeScriptIn(e.tempDir, script)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
 	env := append(slices.Clone(sequencerEnv), "GIT_SEQUENCE_EDITOR="+shellQuote(path))
 	args := append(append([]string{}, rebaseConfig...), "rebase", "--edit-todo")
-	if _, err := gitEnv(wtPath, env, nil, args...); err != nil {
+	if _, err := execGit(git.Opts{Dir: wtPath, Env: env, AfterInterrupt: e.afterInterrupt}, args...); err != nil {
 		return fmt.Errorf("editing the rebase's list: %w", err)
 	}
 	return nil

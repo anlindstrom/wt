@@ -111,7 +111,7 @@ func TestKillRunningTakesDownARunningGit(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if n := killRunning(false); n < 1 {
+	if n := killRunning(); n < 1 {
 		t.Fatal("killRunning signalled nothing")
 	}
 	select {

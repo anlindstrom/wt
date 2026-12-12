@@ -20,7 +20,10 @@ import (
 // registry git.Interrupt signals, which is what wt's signal handler calls,
 // and its caller does not come back to act on the failure.
 func TestInterruptTakesDownARunningClaudeAgents(t *testing.T) {
-	// Not parallel: swaps the package-level Deadline and sets PATH.
+	// In its own process: Interrupt stops every change of its process for good.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	if testing.Short() {
 		t.Skip("kills a running claude agents process")
 	}
