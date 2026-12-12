@@ -166,11 +166,11 @@ func (w *foldWatch) confirmedAt(list []seqCommand, i int) bool {
 // is not there counts nothing: the rebase has gone on to its end. One that
 // cannot be read is an error.
 func (w *foldWatch) look(wtPath string) error {
-	done, err := readPicksAndFolds(wtPath, doneList)
+	done, err := readKnownPicksAndFolds(wtPath, doneList)
 	if err != nil {
 		return listGone(err)
 	}
-	todo, err := readPicksAndFolds(wtPath, todoList)
+	todo, err := readKnownPicksAndFolds(wtPath, todoList)
 	if err != nil {
 		return listGone(err)
 	}
@@ -224,7 +224,7 @@ func startAt(wtPath string, plan *ReplayPlan) (*foldWatch, error) {
 	w := newFoldWatch(plan)
 	w.executed = slices.Clone(plan.Folded)
 	w.floor, w.parted = plan.Floor, slices.Clone(plan.Parted)
-	done, err := readPicksAndFolds(wtPath, doneList)
+	done, err := readKnownPicksAndFolds(wtPath, doneList)
 	if err != nil {
 		return w, listGone(err)
 	}

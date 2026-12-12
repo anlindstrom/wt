@@ -370,21 +370,10 @@ func (u *undo) checkBranches(all []Safety, force bool) error {
 			return err
 		}
 		u.tips[s.Branch] = tip
-		// The run's own result is where the branch should still be. Without
-		// one the run never finished for this branch: it is then where the
-		// run fast-forwarded it to, when it did, and otherwise any movement
-		// at all is somebody else's.
-		want, ok, err := ResultTip(u.mainRoot, s.Branch, s.Epoch)
-		if err != nil {
+		want, err := leftAt(u.mainRoot, s)
+		unreadable := errors.Is(err, git.ErrBrokenRef)
+		if err != nil && !unreadable {
 			return err
-		}
-		if !ok {
-			if want, ok, err = ForwardTip(u.mainRoot, s.Branch, s.Epoch); err != nil {
-				return err
-			}
-		}
-		if !ok {
-			want = s.Tip
 		}
 		if tip == s.Tip || tip == want {
 			// Where the run found it or where the run left it: nothing of
@@ -400,6 +389,11 @@ func (u *undo) checkBranches(all []Safety, force bool) error {
 				u.pins = append(u.pins, Pin{Branch: s.Branch, Safety: h, Result: s.Tip})
 			}
 			continue
+		}
+		// Past a broken ref a forced undo goes on with want "": it keeps the
+		// tip it discards, whoever made it.
+		if unreadable && !force {
+			return u.unreadableRefusal(s, err)
 		}
 		if u.noPlanFinished(s) {
 			// The run's own rebase, finished by hand, and with no plan resume
@@ -484,6 +478,19 @@ func UndoWouldTake(mainRoot string, worktrees []repo.Worktree, wtPath string, st
 	return false, err
 }
 
+// leftAt is where the run of s left its branch: at the run's own result, or,
+// when it never finished for this branch, at the commit it fast-forwarded the
+// branch to, or where it found it.
+func leftAt(mainRoot string, s Safety) (string, error) {
+	if tip, ok, err := ResultTip(mainRoot, s.Branch, s.Epoch); err != nil || ok {
+		return tip, err
+	}
+	if tip, ok, err := ForwardTip(mainRoot, s.Branch, s.Epoch); err != nil || ok {
+		return tip, err
+	}
+	return s.Tip, nil
+}
+
 // movedRefusal is a plain undo's answer to a branch that is neither where
 // the run found it nor where the run left it.
 func (u *undo) movedRefusal(s Safety, want, tip string) error {
@@ -503,6 +510,13 @@ func (u *undo) movedRefusal(s Safety, want, tip string) error {
 	// is the forced undo, and the refusal has to say so.
 	moved := WayOut(Way{Work: cmp.Or(st.Work, s.Branch), Plan: stateOK, Moved: true})
 	return fmt.Errorf("%s has moved since that run (%s commits ahead of it); undo would discard them: %s", s.Branch, aheadCount(u.mainRoot, want, tip), moved)
+}
+
+// unreadableRefusal is a plain undo's answer to a branch the run moved, when
+// the ref that says where the run left it is broken.
+func (u *undo) unreadableRefusal(s Safety, broken error) error {
+	way := WayOut(Way{Work: cmp.Or(u.states[s.Branch].Work, s.Branch), Unreadable: true})
+	return fmt.Errorf("where that run left %s cannot be told: %w; nothing undone: %s", s.Branch, broken, way)
 }
 
 // abortHandovers aborts every handed-over rebase lockCheckouts marked, and
@@ -864,6 +878,6 @@ func editKept(wtPath string, st State, in Inside) (bool, error) {
 	if len(in.Commits) > 0 || st.Edit.Amended == "" || st.Edit.Amended == st.Edit.Commit {
 		return false, nil
 	}
-	_, code, err := gitEnvAllow(wtPath, nil, nil, 1, "merge-base", "--is-ancestor", in.Head, st.OldTip)
-	return code == 1, err
+	ofOldLine, err := isAncestor(wtPath, in.Head, st.OldTip)
+	return err == nil && !ofOldLine, err
 }

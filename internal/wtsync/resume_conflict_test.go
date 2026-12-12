@@ -164,7 +164,7 @@ func TestResumeChecksAGroupWhoseOnlyTheFixupTouchesTheCheckedPath(t *testing.T) 
 
 // The subject of the last command run, in both forms git writes a list line
 // in: with the subject after " # ", and as the words after the id.
-func TestLastDoneSubjectReadsBothFormsOfAListLine(t *testing.T) {
+func TestTheSubjectOfACommandReadsBothFormsOfAListLine(t *testing.T) {
 	t.Parallel()
 	want := map[string]string{"hash in it": "fixup! feat: one # note"}
 	for _, n := range []string{"comment form", "plain form", "with -C"} {
@@ -176,7 +176,8 @@ func TestLastDoneSubjectReadsBothFormsOfAListLine(t *testing.T) {
 		"with -C":      "pick abc123 feat: one\nfixup -C abc124 fixup! feat: one\n",
 		"hash in it":   "pick abc123 feat: one\nfixup abc124 fixup! feat: one # note\n",
 	} {
-		if got := lastDoneSubject(done); got != want[name] {
+		ran := parseCommands([]byte(done))
+		if got := ran[len(ran)-1].subject(); got != want[name] {
 			t.Errorf("%s: %q", name, got)
 		}
 	}

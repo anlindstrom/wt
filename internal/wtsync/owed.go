@@ -55,7 +55,7 @@ func (o *Owed) StepSet() map[string]bool {
 }
 
 func owedPath(mainRoot, branch string) (string, error) {
-	common, err := gitEnv(mainRoot, nil, nil, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := commonDir(mainRoot)
 	if err != nil {
 		return "", err
 	}

@@ -323,7 +323,7 @@ func TestOntoStopsWhereGitCannotSayWhatTheTargetIs(t *testing.T) {
 	ctx, s := synccmdtest.StackLine(t, "")
 	main := ctx.Repo.MainRoot
 	tip := s.Tips[gittest.StackTmp]
-	fakeGit(t, `case "$1 $2 $4" in
+	gittest.FakeGit(t, `case "$1 $2 $4" in
 "merge-base --is-ancestor `+tip+`"|"merge-base --is-ancestor refs/heads/`+gittest.StackTmp+`")
 	[ "$3" = `+s.Tips["s2"]+` ] && { echo 'fatal: unable to read the commit' >&2; exit 128; } ;;
 esac`)

@@ -363,45 +363,19 @@ type LayerTip struct {
 	New string
 }
 
-// todoEntry is one command of a sequencer list that names a commit.
-type todoEntry struct {
-	start bool // pick or edit: starts a group
-	amend bool // fixup -C or -c: the group takes this commit's message
-	sha   string
-}
-
-// readStackTodo reads the commands of a list that name a commit of the line,
-// resolving each abbreviated id among the line's commits.
-func readStackTodo(todo string, commits []string) []todoEntry {
-	var out []todoEntry
-	for _, line := range strings.Split(todo, "\n") {
-		f := strings.Fields(line)
-		if len(f) < 2 {
+// readStackTodo is the picks, edits and folds of a list that name a commit of
+// the line, each with its sha. foldEnd's fixup, whose commit is not of the
+// line, is skipped.
+func readStackTodo(todo string, commits []string) []seqCommand {
+	var out []seqCommand
+	for _, c := range parseCommands([]byte(todo)) {
+		if c.id == "" || !c.startsGroup() && !c.isFold() {
 			continue
 		}
-		e := todoEntry{}
-		id := f[1]
-		switch f[0] {
-		case "pick", "edit":
-			e.start = true
-		case "fixup", "squash":
-			if f[1] == "-C" || f[1] == "-c" {
-				if len(f) < 3 {
-					continue
-				}
-				e.amend, id = true, f[2]
-			}
-		default:
-			continue
-		}
-		for _, c := range commits {
-			if strings.HasPrefix(c, id) {
-				e.sha = c
-				break
-			}
-		}
-		if e.sha != "" {
-			out = append(out, e)
+		at := slices.IndexFunc(commits, func(sha string) bool { return strings.HasPrefix(sha, c.id) })
+		if at >= 0 {
+			c.sha = commits[at]
+			out = append(out, c)
 		}
 	}
 	return out
@@ -431,7 +405,7 @@ func planMarks(dir string, line Line, todo string, ref func(int) string) ([]Laye
 		p := LayerPlan{Branch: l.Branch, Old: l.Tip, Ref: ref(i + 1), Mapped: MappedTip}
 		last, lastAmend, own := -1, "", 0
 		for j, e := range entries {
-			if !e.start {
+			if !e.startsGroup() {
 				continue
 			}
 			if pos[e.sha] <= l.Count {
@@ -463,7 +437,7 @@ func planMarks(dir string, line Line, todo string, ref func(int) string) ([]Laye
 			}
 		}
 		for _, e := range entries {
-			if !e.start && pos[e.sha] <= l.Count {
+			if e.isFold() && pos[e.sha] <= l.Count {
 				p.Folded++
 			}
 		}
@@ -496,10 +470,10 @@ func planMarks(dir string, line Line, todo string, ref func(int) string) ([]Laye
 
 // amendIn is the last amend! commit folded into the group that starts the
 // list rest follows, "" when none is.
-func amendIn(rest []todoEntry) string {
+func amendIn(rest []seqCommand) string {
 	amend := ""
 	for _, e := range rest {
-		if e.start {
+		if e.startsGroup() {
 			break
 		}
 		if e.amend {
@@ -509,9 +483,9 @@ func amendIn(rest []todoEntry) string {
 	return amend
 }
 
-func isStart(entries []todoEntry, sha string) bool {
+func isStart(entries []seqCommand, sha string) bool {
 	for _, e := range entries {
-		if e.start && e.sha == sha {
+		if e.startsGroup() && e.sha == sha {
 			return true
 		}
 	}
@@ -564,17 +538,7 @@ func CheckLayers(dir, head, onto string, plans []LayerPlan) ([]LayerTip, error) 
 func DropStackMap(dir string, plans []LayerPlan) error {
 	var errs []error
 	for _, p := range plans {
-		tip, ok, err := refTip(dir, p.Ref)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if !ok {
-			continue
-		}
-		if _, err := gitEnv(dir, nil, nil, "update-ref", "-d", p.Ref, tip); err != nil {
-			errs = append(errs, err)
-		}
+		errs = append(errs, dropRef(dir, p.Ref))
 	}
 	return errors.Join(errs...)
 }
@@ -757,7 +721,7 @@ func reconcileDropped(dir, onto, newTip string, plans []LayerPlan, edit *EditSto
 	got := slices.Clone(plans)
 	from, droppedBelow, addedBelow := onto, 0, 0
 	for i, p := range plans {
-		tip, ok, err := refTip(dir, p.Ref)
+		tip, ok, err := resolveRev(dir, p.Ref)
 		if err != nil || !ok {
 			return plans, err
 		}
@@ -1151,7 +1115,7 @@ func ApplyAdded(dir, onto, tip string, plans []LayerPlan, fixes []CheckFix) ([]L
 	}
 	got := slices.Clone(plans)
 	for i, p := range got {
-		marker, ok, err := refTip(dir, p.Ref)
+		marker, ok, err := resolveRev(dir, p.Ref)
 		if err != nil {
 			return nil, err
 		}

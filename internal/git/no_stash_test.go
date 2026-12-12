@@ -2,9 +2,7 @@ package git
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,28 +18,9 @@ import (
 func stashUses(t *testing.T, root, allowed string) []string {
 	t.Helper()
 	var found []string
-	fset := token.NewFileSet()
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if n := d.Name(); n == ".git" || n == "vendor" || n == "node_modules" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, _ := filepath.Rel(root, path)
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		isAllowedFile := filepath.ToSlash(rel) == allowed
-		file, err := parser.ParseFile(fset, path, nil, 0)
-		if err != nil {
-			return err
-		}
+	eachSource(t, root, func(rel string, fset *token.FileSet, file *ast.File) {
 		classifier := map[*ast.BasicLit]bool{}
-		if isAllowedFile {
+		if rel == allowed {
 			ast.Inspect(file, func(n ast.Node) bool {
 				if b, ok := n.(*ast.BinaryExpr); ok && b.Op == token.EQL {
 					if x, ok := b.X.(*ast.Ident); ok && x.Name == "sub" {
@@ -53,28 +32,12 @@ func stashUses(t *testing.T, root, allowed string) []string {
 				return true
 			})
 		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			lit, ok := n.(*ast.BasicLit)
-			if ok && classifier[lit] {
-				return true
+		eachString(file, func(lit *ast.BasicLit, s string) {
+			if first, _, _ := strings.Cut(strings.TrimSpace(s), " "); first == "stash" && !classifier[lit] {
+				found = append(found, rel+":"+strconv.Itoa(fset.Position(lit.Pos()).Line))
 			}
-			if !ok || lit.Kind != token.STRING {
-				return true
-			}
-			s, err := strconv.Unquote(lit.Value)
-			if err != nil {
-				return true
-			}
-			if first, _, _ := strings.Cut(strings.TrimSpace(s), " "); first == "stash" {
-				found = append(found, filepath.ToSlash(rel)+":"+strconv.Itoa(fset.Position(lit.Pos()).Line))
-			}
-			return true
 		})
-		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	return found
 }
 

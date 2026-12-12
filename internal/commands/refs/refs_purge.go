@@ -237,7 +237,7 @@ func Purge(ctx *kit.Context, opts PurgeOptions, w io.Writer) (err error) {
 			j.start(s.Pin)
 			var res string
 			var derr error
-			if _, there, rerr := refpins.RefValue(root, s.Pin); rerr == nil && !there {
+			if _, there, rerr := git.Resolve(root, s.Pin); rerr == nil && !there {
 				res = j.settle(root, s.Pin, RefPurgeAbsent, nil)
 			} else {
 				derr = refpins.DeletePin(root, s)
@@ -493,7 +493,7 @@ func (j *PurgeJournal) metaDone(root, runID string) {
 	if j == nil {
 		return
 	}
-	_, there, err := refpins.RefValue(root, refpins.MetaRef(runID))
+	_, there, err := git.Resolve(root, refpins.MetaRef(runID))
 	j.Edit(func(res *PurgeResult) {
 		for i := range res.Runs {
 			if res.Runs[i].RunID == runID {
@@ -551,7 +551,7 @@ func (j *PurgeJournal) settle(root, pin, result string, err error) string {
 // readPurgePin is what became of a pin: deleted when it is gone now, kept
 // with why when it is still there or cannot be read.
 func readPurgePin(root, pin string, err error) (string, *string) {
-	_, ok, rerr := refpins.RefValue(root, pin)
+	_, ok, rerr := git.Resolve(root, pin)
 	switch {
 	case rerr != nil:
 		return RefPurgeKept, jsonout.Strp(kit.OneLine(rerr.Error()))

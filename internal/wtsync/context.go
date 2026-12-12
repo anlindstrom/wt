@@ -914,15 +914,12 @@ func (p pathCache) of(c string) ([]string, error) {
 // above is merged onto its output. A step with no paths owns every file.
 func layerStepOver(cfg *Config, paths pathCache, commits []string) (string, error) {
 	for _, step := range cfg.LayerSteps() {
-		if len(step.Paths) == 0 {
-			return step.Run, nil
-		}
 		for _, c := range commits {
 			changed, err := paths.of(c)
 			if err != nil {
 				return "", err
 			}
-			if slices.ContainsFunc(changed, func(p string) bool { return matchesAny(step.Paths, p) }) {
+			if step.matches(changed) {
 				return step.Run, nil
 			}
 		}
@@ -949,7 +946,7 @@ func stopGaps(dir string, blobs blobCache, all []lineCommit, j, i int, tree stri
 	var read []gapHunk
 	var whole laterFile
 	blob := func(rev string) (string, error) {
-		id, _, err := blobAt(dir, rev)
+		id, _, err := resolveRev(dir, rev)
 		return id, err
 	}
 	for _, path := range conflicted {
@@ -1313,25 +1310,13 @@ func entryMode(dir, rev, path string) (string, error) {
 	if lerr != nil {
 		// ls-tree fails alike for a rev that is not there and a tree it
 		// cannot read.
-		if _, there, err := blobAt(dir, rev+"^{object}"); err != nil || !there {
+		if _, there, err := resolveRev(dir, rev+"^{object}"); err != nil || !there {
 			return "", err
 		}
 		return "", lerr
 	}
 	mode, _, _ := strings.Cut(out, " ")
 	return mode, nil
-}
-
-// blobAt is the id of what rev names (a path in a commit or a tree, an
-// entry of the index); ok is false when nothing is there. A git that fails
-// is an error, never an absence.
-func blobAt(dir, rev string) (id string, ok bool, err error) {
-	// An absent path is exit 1 under --quiet.
-	out, code, err := gitEnvAllow(dir, nil, nil, 1, "rev-parse", "--verify", "--quiet", rev)
-	if err != nil || code != 0 {
-		return "", false, err
-	}
-	return out, true, nil
 }
 
 // has is whether path in tree holds lines, one after the other.
@@ -1476,23 +1461,13 @@ func stagedNames(wtPath string) (func(string) string, error) {
 // stopTarget is the commit the stopped fixup folds into, as the
 // sequencer's done list names it: the last pick before the fixups.
 func stopTarget(wtPath string) (string, error) {
-	dir, err := rebaseDir(wtPath)
+	done, err := readPicksAndFolds(wtPath, doneList)
 	if err != nil {
 		return "", err
 	}
-	done, err := readList(dir, "done")
-	if err != nil {
-		return "", err
-	}
-	lines := strings.Split(strings.TrimSpace(string(done)), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		f := strings.Fields(lines[i])
-		if len(f) < 2 {
-			continue
-		}
-		switch f[0] {
-		case "pick", "p", "edit", "e", "reword", "r":
-			return gitEnv(wtPath, nil, nil, "rev-parse", "--verify", "--quiet", f[1]+"^{commit}")
+	for _, c := range slices.Backward(done) {
+		if c.isPick() {
+			return c.sha, nil
 		}
 	}
 	return "", nil
@@ -1627,7 +1602,7 @@ func DroppedGaps(wtPath, fixup string, drops []HunkDrop, gaps []ContextGap) ([]C
 // back only when its own change writes that blob.
 func binaryDrop(wtPath, fixup, oldTip, p, at string, later []string, names map[string][]string, rp string) (*HunkDrop, string, error) {
 	blob := func(rev string) (string, error) {
-		id, _, err := blobAt(wtPath, rev)
+		id, _, err := resolveRev(wtPath, rev)
 		return id, err
 	}
 	mine, err := blob(fixup + ":" + p)
@@ -1835,32 +1810,13 @@ func fixupHunkAdds(dir, c, path string) ([][]string, error) {
 
 // todoCommits is the commits the sequencer in wtPath still has to replay.
 func todoCommits(wtPath string) ([]string, error) {
-	dir, err := rebaseDir(wtPath)
-	if err != nil {
-		return nil, err
-	}
-	todo, err := readList(dir, "git-rebase-todo")
+	todo, err := readPicksAndFolds(wtPath, todoList)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
-	for _, l := range strings.Split(string(todo), "\n") {
-		f := strings.Fields(l)
-		if len(f) < 2 || strings.HasPrefix(f[0], "#") {
-			continue
-		}
-		switch f[0] {
-		case "pick", "p", "edit", "e", "reword", "r", "squash", "s", "fixup", "f":
-			id := f[1]
-			if strings.HasPrefix(id, "-") && len(f) > 2 { // fixup -C <id>
-				id = f[2]
-			}
-			sha, err := gitEnv(wtPath, nil, nil, "rev-parse", "--verify", "--quiet", id+"^{commit}")
-			if err != nil {
-				return nil, fmt.Errorf("the rebase's list names %s, which is no commit here: %w", id, err)
-			}
-			out = append(out, sha)
-		}
+	for _, c := range todo {
+		out = append(out, c.sha)
 	}
 	return out, nil
 }

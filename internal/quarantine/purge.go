@@ -271,7 +271,12 @@ func planPurge(dir string) PurgePlan {
 		p.problem(ProblemRepository, "its repository %s cannot be opened: %s", r.Repo, git.Reason(err))
 		return p
 	}
-	if common := commonDir(rp); common == "" || !repo.SamePath(common, r.CommonDir) {
+	common, err := git.CommonDir(rp.MainRoot)
+	if err != nil {
+		p.problem(ProblemRepository, "the git dir of its repository %s cannot be read: %s", r.Repo, git.Reason(err))
+		return p
+	}
+	if !repo.SamePath(common, r.CommonDir) {
 		p.problem(ProblemRepository, "%s is no longer the repository whose git dir is %s", r.Repo, r.CommonDir)
 		return p
 	}
@@ -371,7 +376,7 @@ func (p *PurgePlan) readPins(rp *repo.Repo, r *Record) {
 			p.Pins = append(p.Pins, PurgePin{Name: pin.name, Ref: *pin.ref})
 			continue
 		}
-		oid, err := ReadPin(rp.MainRoot, *pin.ref)
+		oid, _, err := git.Resolve(rp.MainRoot, *pin.ref)
 		if err != nil {
 			p.problem(ProblemPinsUnreadable, "%s cannot be read: %s", *pin.ref, git.Reason(err))
 			continue
@@ -391,24 +396,6 @@ func (p *PurgePlan) readPins(rp *repo.Repo, r *Record) {
 		}
 		p.Pins = append(p.Pins, PurgePin{Name: pin.name, Ref: *pin.ref, OID: oid})
 	}
-}
-
-// ReadPin is where ref is, "" when it is not there; an error is a ref that
-// could not be read, which is not the same as one that is gone.
-func ReadPin(mainRoot, ref string) (string, error) {
-	out, err := git.Run(mainRoot, "rev-parse", "--verify", "--quiet", ref)
-	var gerr *git.Error
-	if errors.As(err, &gerr) && gerr.Code == 1 {
-		// Missing and broken both exit 1; only a broken one says so.
-		if strings.Contains(gerr.Stderr, "broken ref") {
-			return "", fmt.Errorf("%s is broken", ref)
-		}
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(out), nil
 }
 
 // settle decides the state from the journal: a purge that began, a restore
@@ -473,11 +460,9 @@ func (p *PurgePlan) checkRepository(rp *repo.Repo, r *Record) {
 				wt.Path, p.Dir)
 		}
 	}
-	if common := commonDir(rp); common != "" {
-		if repo.Inside(common, p.Dir, true) || holds(common, p.Dir) ||
-			repo.Inside(p.Dir, common, true) || within(common, p.Identity) {
-			p.problem(ProblemLocation, "it is inside, or holds, the git dir %s", common)
-		}
+	if repo.Inside(r.CommonDir, p.Dir, true) || holds(r.CommonDir, p.Dir) ||
+		repo.Inside(p.Dir, r.CommonDir, true) || within(r.CommonDir, p.Identity) {
+		p.problem(ProblemLocation, "it is inside, or holds, the git dir %s", r.CommonDir)
 	}
 }
 
@@ -541,14 +526,6 @@ func (p *PurgePlan) readReach(rp *repo.Repo) {
 			p.Lost = append(p.Lost, PurgeLost{Kind: pin.Name, OID: pin.OID, Count: n})
 		}
 	}
-}
-
-func commonDir(rp *repo.Repo) string {
-	out, err := git.Run(rp.MainRoot, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(out)
 }
 
 // treeOf adds up the files under dir, digests every path in it with its

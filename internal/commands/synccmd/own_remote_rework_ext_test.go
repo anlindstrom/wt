@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -102,19 +101,12 @@ func TestUpRunsOnAGitWithoutFetchPorcelain(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: real repositories with an origin to push to")
 	}
-	realGit, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
 	f := synccmdtest.NewTrunkFixture(t)
 	x, opts := f.PushedWork(t)
 	theirs := f.Theirs(t, "feat_wt/x", "t.txt", "t\n")
 	f.AdvanceOrigin(t, 1)
-	bin := t.TempDir()
 	// Only fetch: git status --porcelain is as old as git.
-	script := "#!/bin/sh\nfetch=\nfor a in \"$@\"; do case \"$a\" in fetch) fetch=1;; --porcelain) [ -n \"$fetch\" ] && { echo \"error: unknown option \\`porcelain'\" >&2; exit 129; };; esac; done\nexec " + realGit + " \"$@\"\n"
-	gittest.WriteExecutable(t, filepath.Join(bin, "git"), script)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	gittest.FakeGit(t, "fetch=\nfor a in \"$@\"; do case \"$a\" in fetch) fetch=1;; --porcelain) [ -n \"$fetch\" ] && { echo \"error: unknown option \\`porcelain'\" >&2; exit 129; };; esac; done")
 	r, human, err := synccmdtest.UpOut(t, f.Ctx, "x", opts)
 	if err != nil || !r.Worktrees[0].OwnRemoteSync.FastForwarded || testkit.Str(r.Worktrees[0].OwnRemoteSync.Remote) != theirs {
 		t.Fatalf("%v %+v\n%s", err, r, human)
@@ -270,20 +262,14 @@ func TestABranchDeletedBetweenTheListingAndTheFetchIsGone(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: real repositories with an origin to push to")
 	}
-	realGit, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
 	f := synccmdtest.NewTrunkFixture(t)
 	_, opts := f.PushedWork(t)
 	testkit.GitIn(t, f.Other, "commit", "-q", "--allow-empty", "-m", "origin moves")
 	testkit.GitIn(t, f.Other, "push", "-q", "origin", "main")
-	bin, marker := t.TempDir(), filepath.Join(t.TempDir(), "deleted")
+	marker := filepath.Join(t.TempDir(), "deleted")
 	// The first ls-remote answers, and then the branch goes.
-	script := "#!/bin/sh\ncase \" $* \" in *\" ls-remote \"*) " + realGit + " \"$@\"; s=$?; [ -e " + marker + " ] || { " + realGit + " -C " + f.Origin +
-		" update-ref -d refs/heads/feat_wt/x; : > " + marker + "; }; exit $s;; esac\nexec " + realGit + " \"$@\"\n"
-	gittest.WriteExecutable(t, filepath.Join(bin, "git"), script)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	gittest.FakeGit(t, "case \" $* \" in *\" ls-remote \"*) \"$real\" \"$@\"; s=$?; [ -e '"+marker+"' ] || { \"$real\" -C '"+f.Origin+
+		"' update-ref -d refs/heads/feat_wt/x; : > '"+marker+"'; }; exit $s;; esac")
 	r, human, err := synccmdtest.UpOut(t, f.Ctx, "x", opts)
 	if err != nil || r.Error != nil || r.Worktrees[0].Result != syncrun.ResultRebased || r.Worktrees[0].OwnRemoteSync.State != "gone" {
 		t.Fatalf("%v %+v\n%s", err, r, human)

@@ -437,7 +437,7 @@ func purgeOutput(dir string, p quarantine.PurgePlan, outcome string, err error, 
 		if pin.OID != "" && !p.RepoGone {
 			r.Result = PurgePinKept
 			// A pin that cannot be read is not known to be gone.
-			if now, err := quarantine.ReadPin(p.Record.Repo, pin.Ref); err == nil && now == "" {
+			if _, there, err := git.Resolve(p.Record.Repo, pin.Ref); err == nil && !there {
 				r.Result = PurgePinDeleted
 			}
 		}

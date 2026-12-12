@@ -13,6 +13,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/retire/retiretest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/github"
+	"github.com/anlindstrom/wt/internal/gittest"
 	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/quarantine"
 )
@@ -137,6 +138,24 @@ func TestSweepQuarantineRefusesAFolderInsideTheRepository(t *testing.T) {
 		Quarantine: filepath.Join(main, "trash-q")}
 	if r, _, err := retiretest.SweepJSON(t, ctx, opts); err == nil || r.Outcome != jsonout.OutcomeRefused || !testkit.Exists(path) {
 		t.Errorf("want a refusal: %v %+v", err, r)
+	}
+}
+
+// Where the git dir is decides whether the folder is in it: a git that does
+// not say refuses the sweep, even one that only deletes branches.
+func TestSweepQuarantineRefusesWhenTheGitDirCannotBeRead(t *testing.T) {
+	// In its own process: sets PATH.
+	if gittest.OwnProcess(t) {
+		return
+	}
+	ctx, main, _ := testkit.SweepRepo(t)
+	testkit.BranchWithWork(t, main, "done-work", 1)
+	testkit.LandOnMain(t, main, "done-work")
+	gittest.FakeGit(t, `case "$*" in *--git-common-dir) echo 'fatal: cannot read it' >&2; exit 128;; esac`)
+	opts := retire.SweepOptions{NoFetch: true, Agents: []agents.Agent{}, PRs: map[string]github.PR{}, Quarantine: testkit.TrashFor(t, ctx)}
+	r, human, err := retiretest.SweepJSON(t, ctx, opts)
+	if err == nil || !strings.Contains(err.Error(), "cannot read it") || !ctx.Repo.BranchExists("done-work") {
+		t.Fatalf("want a refusal with what git said: %v %+v\n%s", err, r, human)
 	}
 }
 

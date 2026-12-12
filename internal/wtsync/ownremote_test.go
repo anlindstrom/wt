@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
+	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/gittest"
 )
 
@@ -701,11 +702,11 @@ func TestDisownDropsOnlyTheRunsOwnReflogEntries(t *testing.T) {
 		prev = fields[1]
 	}
 	for _, ref := range []string{forwardRef("feat", epoch), resultRef("feat", epoch)} {
-		if _, ok, _ := refTip(f.dir, ref); ok {
+		if _, ok, _ := git.Resolve(f.dir, ref); ok {
 			t.Errorf("%s is still there", ref)
 		}
 	}
-	if _, ok, _ := refTip(f.dir, SafetyRef("feat", epoch)); !ok {
+	if _, ok, _ := git.Resolve(f.dir, SafetyRef("feat", epoch)); !ok {
 		t.Error("the safety ref went too")
 	}
 }

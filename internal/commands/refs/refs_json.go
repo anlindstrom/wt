@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
+	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/refpins"
 	"github.com/anlindstrom/wt/schema"
@@ -332,7 +333,7 @@ func closeRefs(r *Result, signalled bool, recovery string) any {
 // here, and origin briefly.
 func readRemoteState(root, url string, r RefRow, pin string) refState {
 	var st refState
-	if v, ok, err := refpins.RefValue(root, pin); err == nil && ok && v == r.Object {
+	if v, ok, err := git.Resolve(root, pin); err == nil && ok && v == r.Object {
 		st.pinned = true
 	}
 	if _, there, err := refpins.RemoteValue(root, url, r.Ref, 10*time.Second); err == nil && !there {

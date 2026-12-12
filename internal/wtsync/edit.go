@@ -37,11 +37,11 @@ func (e EditStop) Added(dir string) (added []Commit, why string, err error) {
 		}
 	}
 	below := fmt.Sprintf("%s, the commit below the stop", git.ShortID(parent, 7))
-	_, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", parent, e.Amended)
+	onTop, err := isAncestor(dir, parent, e.Amended)
 	if err != nil {
 		return nil, "", err
 	}
-	if code != 0 {
+	if !onTop {
 		return nil, fmt.Sprintf("%s is not on top of %s", git.ShortID(e.Amended, 7), below), nil
 	}
 	merges, err := gitEnv(dir, nil, nil, "rev-list", "--merges", parent+".."+e.Amended)
@@ -451,7 +451,7 @@ func keepSnapshot(mainRoot, base, sha, msg string) (string, error) {
 		if n > 1 {
 			ref = fmt.Sprintf("%s-%d", base, n)
 		}
-		tip, ok, err := refTip(mainRoot, ref)
+		tip, ok, err := resolveRev(mainRoot, ref)
 		if err != nil {
 			return "", err
 		}

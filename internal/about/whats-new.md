@@ -4,11 +4,57 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-12 12:42 — wt sync doctor names a broken trunk ref
+
+When the ref of trunk on origin was broken, `wt sync doctor` told you to fetch, which does not mend it. It now
+names the ref.
+
+## 2026-12-12 12:41 — wt sync undo names a broken ref of the run
+
+When the ref that says where a run left a branch was broken, `wt sync undo` said the branch had moved. It now
+names that ref and refuses, unless the branch is still where the run found it. `--force` goes past it and keeps
+what the branch has now under a safety ref. Past a broken ref of a fast-forward it still ends with an error, as
+wt cannot tell which commit to take out of the branch's reflog.
+
+## 2026-12-12 12:40 — wt names a broken local trunk
+
+In a repository with no configuration whose local trunk ref is broken, and whose trunk was not fetched, wt said
+that trunk is not fetched and suggested `wt init`. It now names the broken ref.
+
+## 2026-12-12 12:37 — wt knows it is outside a repository in any language
+
+With git set to another language than English, wt took "no repository here" for a git that failed, so
+`wt doctor` outside a repository stopped instead of checking the repositories you listed. The language of what
+git prints to you, and of your hooks, stays as it is.
+
+## 2026-12-12 12:36 — wt refs sweep stops at a reflog it cannot read
+
+A backup is as old as its branch, which wt reads from the reflog. When that could not be read, wt used the date
+of the last commit, so a branch made today from an old commit could be swept as an old backup. The plan now
+stops and names the branch. A branch that has no reflog still goes by its last commit.
+
+## 2026-12-12 12:34 — wt refs restore leaves a name whose ref is broken
+
+The plan of `wt refs restore` took a name whose ref is broken for a free one, and the run then failed on it and
+exited 1. The plan now says the ref is broken, and the run leaves that row as it leaves a name that is taken: it
+puts the others back and exits 0. `--json` has it as the action `broken`.
+
 ## 2026-12-12 12:30 — A rebase that never started no longer asks for recovery
 
 When a worktree was switched to a branch at another commit just before its rebase, wt rebased nothing, but
 `--json` said `needsRecovery` and named a `wt sync undo` that had nothing to undo. The row now says `restored`,
 with no recovery.
+
+## 2026-12-12 12:30 — wt purge reads a broken pin in any language
+
+A pin git cannot read refuses `wt purge`. With git set to another language than English, wt took such a pin for
+one already gone, and went on. It is now refused in any language, and so is a purge when git cannot say where
+the git dir is.
+
+## 2026-12-12 12:27 — wt sweep --move-to stops when the git dir cannot be read
+
+The folder `--move-to` names may not lie inside the git dir. When git could not say where that is, the check was
+skipped. Now nothing is moved or deleted, and wt says what git said.
 
 ## 2026-12-12 10:30 — wt sync steps --all says why it does not use the recorded base
 

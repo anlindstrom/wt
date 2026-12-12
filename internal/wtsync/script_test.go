@@ -38,7 +38,7 @@ esac
 	return "bin/conflict/special"
 }
 
-// hangOnPath puts a name first on the PATH that sleeps far past gitDeadline,
+// hangOnPath puts a name first on the PATH that sleeps far past git.GitTimeout,
 // which it shortens for the test. passThrough lists git subcommands the stub
 // hands to the real git, for a test whose hang must come after them.
 func hangOnPath(t *testing.T, name string, passThrough ...string) {
@@ -61,9 +61,9 @@ func hangOnPath(t *testing.T, name string, passThrough ...string) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
-	old := gitDeadline
-	gitDeadline = 500 * time.Millisecond
-	t.Cleanup(func() { gitDeadline = old })
+	old := git.GitTimeout
+	git.GitTimeout = 500 * time.Millisecond
+	t.Cleanup(func() { git.GitTimeout = old })
 }
 
 // cutOff fails the test unless err reports a deadline and came well inside
@@ -81,7 +81,7 @@ func cutOff(t *testing.T, err error, start time.Time) {
 // Both halves of materialising a script run under the deadline: a git
 // archive or a tar that never answers is reported, not waited on.
 func TestMaterialiseReportsAnArchiveOrTarThatDoesNotAnswer(t *testing.T) {
-	// Not parallel: shortens the package-level gitDeadline and sets PATH.
+	// Not parallel: shortens git.GitTimeout and sets PATH.
 	if testing.Short() {
 		t.Skip("waits out a real deadline")
 	}

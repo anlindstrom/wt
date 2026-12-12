@@ -121,8 +121,7 @@ func headBeforeSteps(wtPath, head string) (string, error) {
 
 // under says whether head still has what the layer end left.
 func (n *layerEndNote) under(wtPath, head string) (bool, error) {
-	_, code, err := gitEnvAllow(wtPath, nil, nil, 1, "merge-base", "--is-ancestor", n.Tip, head)
-	return code == 0, err
+	return isAncestor(wtPath, n.Tip, head)
 }
 
 // notLeftBySteps refuses head, a person's commit in place of what a layer's

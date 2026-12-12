@@ -169,7 +169,7 @@ func (s Script) ResolveInWorktree(wtPath, path string) error {
 // from trunk. It returns the executable's path.
 //
 // The archive goes to a file and tar extracts that file, one after the
-// other, so each runs under gitDeadline in its own process group the way
+// other, so each runs under git.GitTimeout in its own process group the way
 // every git here does. A deadline that fires is reported as one, never as a
 // script missing from trunk.
 func materialise(root, trunk, run string) (exe string, cleanup func(), err error) {
@@ -195,10 +195,10 @@ func materialise(root, trunk, run string) (exe string, cleanup func(), err error
 	tar := exec.Command("tar", "-x", "-f", archive, "-C", tree)
 	var tarErr bytes.Buffer
 	tar.Stderr = &tarErr
-	timedOut, _, runErr := git.RunBounded(gitDeadline, tar)
+	timedOut, _, runErr := git.RunBounded(git.GitTimeout, tar)
 	if timedOut {
 		cleanup()
-		return "", nil, fmt.Errorf("extracting %s from %s: tar timed out after %s", scriptDir, trunk, gitDeadline)
+		return "", nil, fmt.Errorf("extracting %s from %s: tar timed out after %s", scriptDir, trunk, git.GitTimeout)
 	}
 	if runErr != nil {
 		cleanup()
@@ -255,15 +255,6 @@ func blobID(root string, data []byte, oid string) (string, error) {
 	return hashObject(root, data)
 }
 
-// GitTimeout is the deadline one git invocation gets here. Nothing wtsync
-// runs is interactive: a git still going after this is stuck, not slow, and
-// a run that waits on it holds its locks the whole time.
-const GitTimeout = 10 * time.Minute
-
-// gitDeadline is the deadline execGit and materialise actually use: GitTimeout,
-// shortened only by a test proving that a git which never answers is cut off.
-var gitDeadline = GitTimeout
-
 // gitError is how a failed git reads in wtsync: what git said with how it
 // exited in parentheses, or only how it exited when it said nothing. A
 // deadline reads as git.Error words it. errors.As still reaches the
@@ -302,25 +293,36 @@ func runGit(dir string, env []string, stdin io.Reader, args ...string) ([]byte, 
 	return execGit(git.Opts{Dir: dir, Env: env, Stdin: stdin}, args...)
 }
 
-// execGit is git.Exec under gitDeadline, its failure as a gitError. A failure
+// execGit is git.Exec, its failure as a gitError. A failure
 // keeps the stdout git wrote before it, for merge-file, whose exit status
 // counts conflicts.
 func execGit(o git.Opts, args ...string) ([]byte, error) {
-	o.Timeout = gitDeadline
 	out, err := git.Exec(o, args...)
 	return out, worded(err)
 }
 
-// isAncestor is git.IsAncestor with runGit's deadline and wording.
+// isAncestor is git.IsAncestor with runGit's wording.
 func isAncestor(dir, ancestor, descendant string) (bool, error) {
-	yes, err := git.IsAncestor(git.Opts{Dir: dir, Timeout: gitDeadline}, ancestor, descendant)
+	yes, err := git.IsAncestor(git.Opts{Dir: dir}, ancestor, descendant)
 	return yes, worded(err)
+}
+
+// resolveRev is git.Resolve with runGit's wording.
+func resolveRev(dir, rev string) (id string, ok bool, err error) {
+	id, ok, err = git.Resolve(dir, rev)
+	return id, ok, worded(err)
+}
+
+// commonDir is git.CommonDir with runGit's wording.
+func commonDir(dir string) (string, error) {
+	common, err := git.CommonDir(dir)
+	return common, worded(err)
 }
 
 // gitEnvAllow runs git in dir with extra environment and optional stdin,
 // returning trimmed stdout and the exit status. A status equal to allow is
-// an answer, not a failure: merge-base --is-ancestor and merge-tree both
-// use one. Every other non-zero status is an error. allow < 0 allows none.
+// an answer, not a failure, as merge-tree's 1 is. Every other non-zero status
+// is an error. allow < 0 allows none.
 func gitEnvAllow(dir string, env []string, stdin io.Reader, allow int, args ...string) (string, int, error) {
 	out, err := runGit(dir, env, stdin, args...)
 	code, err := git.Answer(err, allow)

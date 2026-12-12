@@ -92,7 +92,7 @@ func TestRenderReplacesBlocksAndPreservesTheEnding(t *testing.T) {
 // merge-file's exit status is a conflict count, so a merge-file the deadline
 // kills must come back as an error, not as a merge with some conflicts.
 func TestMerge3ReportsAMergeFileThatDoesNotAnswer(t *testing.T) {
-	// Not parallel: shortens the package-level gitDeadline and sets PATH.
+	// Not parallel: shortens git.GitTimeout and sets PATH.
 	hangOnPath(t, "git")
 	start := time.Now()
 	_, err := Merge3(conflict("keep\nbase\n", "keep\ntrunk\n", "keep\nbranch\n"))

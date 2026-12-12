@@ -101,7 +101,7 @@ func replayPlanOf(dir string, line Line, todo string) (*ReplayPlan, error) {
 		return nil
 	}
 	for _, e := range readStackTodo(todo, line.Commits) {
-		if e.start {
+		if e.startsGroup() {
 			if err := flush(); err != nil {
 				return nil, err
 			}
@@ -275,7 +275,7 @@ func Landings(dir string, line []string, onto, tip string, plan *ReplayPlan) (ma
 	}
 	landed := map[string]string{}
 	// A tip that left onto behind amended it: nothing above it is a pick's.
-	if _, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", onto, tip); err != nil || code != 0 {
+	if onTop, err := isAncestor(dir, onto, tip); err != nil || !onTop {
 		return landed, err
 	}
 	picked := slices.DeleteFunc(slices.Clone(orig), func(c loggedCommit) bool {

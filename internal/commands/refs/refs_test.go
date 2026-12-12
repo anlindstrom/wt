@@ -371,6 +371,17 @@ func TestRefsSweepKeepsABranchCheckedOutSinceThePlan(t *testing.T) {
 	}
 }
 
+// A branch cut today from an old commit reads as an old backup by its
+// commit, so a reflog that cannot be read ends the plan.
+func TestRefsPlanStopsAtAReflogItCannotRead(t *testing.T) {
+	t.Parallel()
+	ctx, main := testkit.BackupsRepo(t)
+	testkit.MustWrite(t, filepath.Join(main, ".git", "logs", "refs", "heads", "safe", "rebased"), "garbage\n")
+	if p, err := RefsPlanJSON(t, ctx, Options{NoFetch: true}); err == nil || !strings.Contains(err.Error(), "safe/rebased") {
+		t.Fatalf("%v, want the branch named; the plan has %+v", err, RefPlanItem(t, p, "refs/heads/safe/rebased"))
+	}
+}
+
 // A remote backup whose object is not here is kept: containment cannot be
 // read.
 func TestRefsRemoteObjectMissing(t *testing.T) {

@@ -15,7 +15,7 @@ import (
 // epoch next to the record: a file named <epoch>.alone in wt-sync-stack.
 
 func aloneMarker(mainRoot string, epoch int64) (string, error) {
-	common, err := git.Run(mainRoot, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := git.CommonDir(mainRoot)
 	if err != nil {
 		return "", err
 	}

@@ -41,7 +41,7 @@ func PutBackLine(main string, rec *StackRecord, finished, why string) (_ string,
 	}
 	keptLine := fmt.Sprintf("what it came to, %s kept under %s, holds the amend and every resolution", git.ShortID(finished, 7), kept)
 	layers, err := keepLayerMap(main, kept, finished, rec, rec.Plans, rec.Edit, func(p LayerPlan) (string, error) {
-		tip, _, err := refTip(main, p.Ref)
+		tip, _, err := resolveRev(main, p.Ref)
 		return tip, err
 	})
 	if err != nil {

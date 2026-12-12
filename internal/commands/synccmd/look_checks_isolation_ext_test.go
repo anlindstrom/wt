@@ -84,15 +84,8 @@ func TestTargetsLookKeepsAStrategysMergeToTheScratch(t *testing.T) {
 	tmp := s.Paths[gittest.StackTmp]
 	testkit.WriteFile(t, tmp, "v.txt", "1.0.5\n")
 	testkit.GitIn(t, tmp, "commit", "-q", "--no-verify", "-am", "fixup! feat(s2): b1.txt")
-	found, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "merges")
-	gittest.WriteExecutable(t, filepath.Join(bin, "git"), "#!/bin/sh\n"+
-		"case \"$1\" in merge-file) echo \"$(pwd) params=${GIT_CONFIG_PARAMETERS-unset}\" >> '"+log+"';; esac\n"+
-		"exec '"+found+"' \"$@\"\n")
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	log := filepath.Join(t.TempDir(), "merges")
+	gittest.FakeGit(t, "case \"$1\" in merge-file) echo \"$(pwd) params=${GIT_CONFIG_PARAMETERS-unset}\" >> '"+log+"';; esac")
 	t.Setenv("GIT_CONFIG_PARAMETERS", "'wt.test=1'")
 	o, err := targetsLookJSON(t, ctx, targetsLookOptions(gittest.StackTmp))
 	if err != nil {

@@ -134,12 +134,11 @@ func recordedBaseDoubt(rp *repo.Repo, owed *wtsync.Owed, tip string) (string, er
 		if !found {
 			return fmt.Sprintf(c.gone, git.ShortID(c.sha, 7)), nil
 		}
-		_, err = git.Run(rp.MainRoot, "merge-base", "--is-ancestor", c.sha, tip)
-		code, err := git.Answer(err, 1)
+		under, err := git.IsAncestor(git.Opts{Dir: rp.MainRoot}, c.sha, tip)
 		if err != nil {
 			return "", err
 		}
-		if code == 1 {
+		if !under {
 			return fmt.Sprintf(c.apart, git.ShortID(c.sha, 7)), nil
 		}
 	}

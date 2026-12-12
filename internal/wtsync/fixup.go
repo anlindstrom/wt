@@ -517,10 +517,10 @@ func publish(wtPath, ref, tip, commit string, proceed func() bool) error {
 	}
 	ran := make(chan error, 1)
 	go func() {
-		timedOut, _, err := git.RunBounded(gitDeadline, cmd)
+		timedOut, _, err := git.RunBounded(git.GitTimeout, cmd)
 		switch {
 		case timedOut:
-			err = fmt.Errorf("git update-ref did not answer in %s", gitDeadline)
+			err = fmt.Errorf("git update-ref did not answer in %s", git.GitTimeout)
 		case err != nil:
 			err = fmt.Errorf("git update-ref: %s (%w)", strings.TrimSpace(stderr.String()), err)
 		}

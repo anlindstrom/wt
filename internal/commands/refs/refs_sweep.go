@@ -290,7 +290,10 @@ func planRefs(ctx *kit.Context, opts Options, progress io.Writer) (Plan, error) 
 	if err != nil {
 		return p, fmt.Errorf("could not read origin's HEAD, so cannot tell which branches are trunk: %w", err)
 	}
-	dates := &refpins.RefDates{MainRoot: root}
+	dates, err := refpins.NewRefDates(root)
+	if err != nil {
+		return p, err
+	}
 	cutoff := p.Now - int64(age/time.Second)
 
 	var rows []RefRow
@@ -298,8 +301,13 @@ func planRefs(ctx *kit.Context, opts Options, progress io.Writer) (Plan, error) 
 	for _, c := range local {
 		r := newRefRow(c, patterns, objects)
 		if c.kind == refpins.RefBranch {
-			if t, ok := dates.Created(c.ref); ok {
-				r.Date, r.DateSource = t, DateReflog
+			// A branch whose commit is missing is kept whatever its age.
+			if r.Tip != "" {
+				if t, ok, err := dates.Created(c.ref); err != nil {
+					return p, err
+				} else if ok {
+					r.Date, r.DateSource = t, DateReflog
+				}
 			}
 			if use, ok := users[c.name]; ok {
 				switch use.By {
@@ -604,7 +612,7 @@ func openPullRequests(ctx *kit.Context, opts Options, branches []string, url str
 // are contained and counts the rest; then the containers are asked in
 // order, trunk first, until every contained tip has one. Rows here are
 // asked with for-each-ref --merged, a container at a time; origin's, whose
-// refs are not here, with merge-base --is-ancestor.
+// refs are not here, with git.IsAncestor.
 func contain(root string, rows []RefRow, tips []string, conts []container, remote bool) error {
 	if len(tips) == 0 {
 		return nil
@@ -636,11 +644,10 @@ func contain(root string, rows []RefRow, tips []string, conts []container, remot
 		var still []*RefRow
 		if remote {
 			for _, r := range waiting {
-				_, err := git.Exec(git.Opts{Dir: root}, "merge-base", "--is-ancestor", r.Tip, c.tip)
-				switch code, aerr := git.Answer(err, 1); {
-				case aerr != nil:
-					return fmt.Errorf("could not compare %s with %s: %s", r.ID, c.name, git.Reason(aerr))
-				case code == 0:
+				switch held, err := git.IsAncestor(git.Opts{Dir: root}, r.Tip, c.tip); {
+				case err != nil:
+					return fmt.Errorf("could not compare %s with %s: %s", r.ID, c.name, git.Reason(err))
+				case held:
 					r.ContainedIn = c.name
 				default:
 					still = append(still, r)
@@ -972,7 +979,7 @@ type refState struct {
 // the object the plan read. A branch's config is pinned with it.
 func sweepLocalRef(ctx *kit.Context, r RefRow, runID string) refState {
 	root, pin := ctx.Repo.MainRoot, refpins.PinOf(runID, r.Kind, r.Name)
-	now, ok, err := refpins.RefValue(root, r.Ref)
+	now, ok, err := git.Resolve(root, r.Ref)
 	switch {
 	case err != nil:
 		return refState{err: err}
@@ -1001,10 +1008,10 @@ func sweepLocalRef(ctx *kit.Context, r RefRow, runID string) refState {
 // readLocalState reads back a local row's pin and ref.
 func readLocalState(root string, r RefRow, pin string) refState {
 	var st refState
-	if v, ok, err := refpins.RefValue(root, pin); err == nil && ok && v == r.Object {
+	if v, ok, err := git.Resolve(root, pin); err == nil && ok && v == r.Object {
 		st.pinned = true
 	}
-	if _, ok, err := refpins.RefValue(root, r.Ref); err == nil && !ok {
+	if _, ok, err := git.Resolve(root, r.Ref); err == nil && !ok {
 		st.deleted = true
 	}
 	return st
@@ -1020,7 +1027,7 @@ func sweepRemoteRef(root, url string, r RefRow, pin string) refState {
 		"--no-recurse-submodules", url, "+"+r.Ref+":"+pin); err != nil {
 		return refState{err: fmt.Errorf("could not pin it: %s", git.Reason(err))}
 	}
-	got, ok, err := refpins.RefValue(root, pin)
+	got, ok, err := git.Resolve(root, pin)
 	if err != nil {
 		return refState{err: err}
 	}

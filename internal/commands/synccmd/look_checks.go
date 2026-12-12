@@ -66,7 +66,7 @@ func (o SyncOptions) prober(cfg *wtsync.Config) *syncrun.Prober {
 // directory, where its scratch copy, its helpers and the failed steps' output
 // go, lies in a checkout of the repository or in its git dir.
 func tempOutside(ctx *kit.Context) error {
-	common, err := git.Run(ctx.Repo.MainRoot, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := git.CommonDir(ctx.Repo.MainRoot)
 	if err != nil {
 		return err
 	}

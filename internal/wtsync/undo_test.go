@@ -2,7 +2,6 @@ package wtsync
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -240,6 +239,45 @@ func TestUndoForcedPastAMovedBranchPinsWhatItDiscards(t *testing.T) {
 	}
 }
 
+// A broken ref of the run does not say the run never got there: undo names it
+// and refuses, and the forced undo keeps what the branch has and goes on.
+func TestUndoRefusesABrokenRefOfTheRunUnlessForced(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, ref string
+		forced    string // the error a forced undo ends with, "" for none
+	}{
+		{"result", resultRef("feature", 5), ""},
+		{"fast-forward", forwardRef("feature", 5), "feature is back, but the commit the run fast-forwarded it to still reads as one it had"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, wt, cfg := runRepo(t, []map[string]string{{"a.txt": "a2\n"}}, []map[string]string{{"b.txt": "b2\n"}})
+			old := gitIn(t, wt, "rev-parse", "HEAD")
+			if _, err := Rebase(dir, cfg, trunkReq(wt, 5), nil); err != nil {
+				t.Fatal(err)
+			}
+			rebased := gitIn(t, wt, "rev-parse", "HEAD")
+			gittestWrite(t, filepath.Join(dir, ".git", tc.ref), "garbage\n")
+			wts := listing([]repo.Worktree{{Path: wt, Branch: "feature"}})
+			_, err := Undo(dir, wts, nil, "feature", time.Now(), false)
+			if err == nil || !strings.Contains(err.Error(), tc.ref+" is broken") || !strings.Contains(err.Error(), "wt sync undo --force feature") {
+				t.Errorf("err %v; want the broken ref and the forced undo named", err)
+			}
+			if at := gitIn(t, wt, "rev-parse", "HEAD"); at != rebased {
+				t.Fatalf("the refused undo moved HEAD to %s", at)
+			}
+			got, err := Undo(dir, wts, nil, "feature", time.Unix(0, 1234), true)
+			if len(got) != 1 || got[0].KeptTip != rebased || gitIn(t, wt, "rev-parse", "HEAD") != old {
+				t.Errorf("forced: %+v, %v; want the old tip back and %s kept", got, err, rebased)
+			}
+			if (err != nil) != (tc.forced != "") || err != nil && !strings.Contains(err.Error(), tc.forced) {
+				t.Errorf("forced: err %v, want %q", err, tc.forced)
+			}
+		})
+	}
+}
+
 func TestUndoRefusesABranchWithALaterRun(t *testing.T) {
 	t.Parallel()
 	dir, wt, cfg := runRepo(t, []map[string]string{{"a.txt": "a2\n"}}, []map[string]string{{"b.txt": "b2\n"}})
@@ -420,6 +458,18 @@ func TestUndoAbortsAHandedOverRebase(t *testing.T) {
 	}
 	if len(got) != 1 || !got[0].Aborted || got[0].To != old || got[0].Path != wt {
 		t.Fatalf("restored %+v", got)
+	}
+}
+
+// A broken ref of the run refuses nothing on a branch that is still where the
+// run found it: there is nothing to discard.
+func TestUndoAbortsAHandedOverRebasePastABrokenRef(t *testing.T) {
+	t.Parallel()
+	dir, wt, _, old := handedOverRepo(t, 5, false)
+	gittestWrite(t, filepath.Join(dir, ".git", resultRef("feature", 5)), "garbage\n")
+	got, err := Undo(dir, listing([]repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}), nil, "feature", time.Now(), false)
+	if err != nil || len(got) != 1 || !got[0].Aborted || gitIn(t, wt, "rev-parse", "HEAD") != old {
+		t.Fatalf("restored %+v, %v; want the rebase aborted", got, err)
 	}
 }
 
@@ -1242,15 +1292,8 @@ func TestUndoPassesAnIdleSessionAndRefusesABusyOne(t *testing.T) {
 // inside dir since the last call: one line of arguments per git.
 func gitLoggedIn(t *testing.T, dir string) func() []string {
 	t.Helper()
-	found, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stub := t.TempDir()
-	log := filepath.Join(stub, "git.log")
-	body := "#!/bin/sh\nprintf '%s\\t%s\\n' \"$(pwd -P)\" \"$*\" >> '" + log + "'\nexec '" + found + "' \"$@\"\n"
-	gittest.WriteExecutable(t, filepath.Join(stub, "git"), body)
-	t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+	log := filepath.Join(t.TempDir(), "git.log")
+	gittest.FakeGit(t, "printf '%s\\t%s\\n' \"$(pwd -P)\" \"$*\" >> '"+log+"'")
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		t.Fatal(err)
