@@ -74,17 +74,35 @@ func namesOneOf(id string, commits []string) bool {
 	return slices.ContainsFunc(commits, func(sha string) bool { return strings.HasPrefix(sha, id) })
 }
 
-// atGroup is whether the run checks the pick once folds are folded into it: one
-// of them calls for a check and, under targets, something is folded into the
-// pick or it is a source.
-func (c checkCalls) atGroup(pick string, folds []string) bool {
-	switch {
-	case c.mode == EachTips:
+// foldGroup is a pick and the folds into it, in a list or in what the rebase
+// has run of one.
+type foldGroup struct {
+	// open says its pick has run or is written: the next fold is its.
+	open bool
+	// called says one of its commits calls for a check.
+	called bool
+	// isTarget says targets checks it: something was folded into its pick, or
+	// the pick is a source.
+	isTarget bool
+}
+
+// checked is g once its check is written: the next fold is still its, and only
+// that one can call for another.
+func (g foldGroup) checked() foldGroup { return foldGroup{open: g.open} }
+
+func (c checkCalls) group(pick string, folds []string) foldGroup {
+	return foldGroup{open: true, called: c.hasAny(pick, folds), isTarget: len(folds) > 0 || c.isSource(pick)}
+}
+
+// atEndOf is whether the run checks g at its end, and not only at its layer's.
+func (c checkCalls) atEndOf(g foldGroup) bool {
+	switch c.mode {
+	case EachTips:
 		return false
-	case c.mode == EachTargets && len(folds) == 0 && !c.isSource(pick):
-		return false
+	case EachTargets:
+		return g.called && g.isTarget
 	}
-	return c.hasAny(pick, folds)
+	return g.called
 }
 
 func (c checkCalls) hasAny(pick string, folds []string) bool {

@@ -4,6 +4,17 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-12 14:38 — wt sync keeps a commit made while the rebase starts
+
+When git refused to start a rebase, `wt sync` put the branch back where it had found it, and took a commit made
+in the meantime, by you or by your pre-rebase hook, out of it. Now it leaves a branch that moved alone, says so,
+and rebases nothing: run it again.
+
+## 2026-12-12 13:50 — The list of a stopped rebase names each commit by its subject
+
+With `rebase.instructionFormat` set, the list that `git rebase --edit-todo` shows you at a stop `wt sync` left to
+you was worded your way. It now has each commit's subject, as git writes it by default.
+
 ## 2026-12-12 12:42 — wt sync doctor names a broken trunk ref
 
 When the ref of trunk on origin was broken, `wt sync doctor` told you to fetch, which does not mend it. It now

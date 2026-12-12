@@ -1,26 +1,27 @@
 package wtsync
 
 import (
+	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/anlindstrom/wt/internal/git"
 )
 
-// applyTo makes the edit of todoEditor's script to list, git's own. A refusal,
-// which foldRefusal puts in words, leaves git's list as it is. A comment or a
-// blank line inside a group ends it for the script, and is passed over here.
-// The script also writes the list's copy and, for an edit run, the edit marker
-// stripMarks reads: those are the caller's to write once nothing is refused.
-func (p todoPlan) applyTo(list []seqCommand) (edited []string, refusal string) {
+// applyTo is list, git's own, as the run goes by it. A list other than the one
+// p was made for is an error.
+func (p todoPlan) applyTo(list []seqCommand) ([]string, error) {
 	if p.folds != nil {
-		if refusal = p.folds.refusalOf(list); refusal != "" {
-			return nil, refusal
+		if err := p.folds.verify(list); err != nil {
+			return nil, err
 		}
 	}
 	if len(p.order) > 0 {
 		var ok bool
 		if list, ok = p.reordered(list); !ok {
-			return nil, "order"
+			return nil, errors.New("git's list is not the list the reorder planned: the line changed; run the look again")
 		}
 	}
 	w := newTodoWriter(p)
@@ -28,31 +29,40 @@ func (p todoPlan) applyTo(list []seqCommand) (edited []string, refusal string) {
 		w.add(c)
 	}
 	w.finish()
-	return w.lines, ""
+	return w.lines, nil
 }
 
-// refusalOf names the first command of list that folds otherwise than l has
-// it, in the three fields foldsRefused documents; "" when none does.
-func (l foldList) refusalOf(list []seqCommand) string {
-	const none = "-"
-	before := none
+// verify is an error where list folds a commit otherwise than l has it.
+func (l foldList) verify(list []seqCommand) error {
+	before := ""
 	for _, c := range list {
 		if _, skipped := forCommit(c, l.skip); skipped || !c.startsGroup() && !c.isFold() {
 			continue
 		}
-		want, planned := forCommit(c, l.after)
-		if !planned {
-			want = none
-		}
+		expected, planned := forCommit(c, l.after)
 		switch {
-		case c.isFold() && (!planned || !strings.HasPrefix(want, before)):
-			return strings.Join([]string{c.id, want, before}, " ")
-		case !c.isFold() && planned:
-			return strings.Join([]string{c.id, want, none}, " ")
+		case c.isFold() && (!planned || before == "" || !strings.HasPrefix(expected, before)):
+			return foldedOtherwise(c, before, expected)
+		case c.startsGroup() && planned:
+			return foldedOtherwise(c, "", expected)
 		}
 		before = c.id
 	}
-	return ""
+	return nil
+}
+
+// foldedOtherwise is the error for a list that has c behind listed and not
+// behind expected, ids with "" for no commit.
+func foldedOtherwise(c seqCommand, listed, expected string) error {
+	named := func(id string) string {
+		if id == "" {
+			return "no commit"
+		}
+		return git.ShortID(id, 7)
+	}
+	subject := strings.TrimSuffix(c.subject(), " # empty") // git's note behind an empty commit
+	return fmt.Errorf("git would fold %s %q behind %s, which the run analysed behind %s: what a fixup names changed; run the look again",
+		named(c.id), oneLinePlan(subject), named(listed), named(expected))
 }
 
 // reordered is list with its picks in the plan's order, less the markers, and
@@ -81,21 +91,18 @@ func (p todoPlan) reordered(list []seqCommand) (out []seqCommand, ok bool) {
 }
 
 // todoWriter writes a plan's list: the lines written so far, and what the
-// group and the layer they end in still need. A group is a pick and the
-// commands folded into it.
+// group and the layer they end in still need.
 type todoWriter struct {
 	plan  todoPlan
 	lines []string
 
-	inGroup bool
+	group foldGroup
 	// movesLeft is the moves into the open group, folded in at its end.
 	movesLeft []PartMove
-	// groupFolds is how many commands the open group has folded in.
+	// groupFolds is how many folds in a row the open group ends in.
 	groupFolds int
-	// groupCalls says a commit of the open group calls for a check; groupBreak
-	// and layerBreak, that a break for a check is to follow the group and the
-	// layer.
-	groupCalls, groupBreak, layerBreak bool
+	// layerBreak says a break for a check is to follow the open layer.
+	layerBreak bool
 	// pickDropped says the last pick read was dropped: its folds go with it.
 	pickDropped bool
 
@@ -103,15 +110,7 @@ type todoWriter struct {
 }
 
 func newTodoWriter(p todoPlan) *todoWriter {
-	calls := p.open && p.due
-	return &todoWriter{
-		plan:       p,
-		inGroup:    p.open,
-		groupFolds: p.openFolds,
-		groupCalls: calls,
-		groupBreak: calls && (!p.targets || p.folded),
-		layerBreak: p.tips && p.carry,
-	}
+	return &todoWriter{plan: p, group: p.startsIn, groupFolds: p.startsInFolds, layerBreak: p.carry}
 }
 
 func (w *todoWriter) add(c seqCommand) {
@@ -124,7 +123,10 @@ func (w *todoWriter) add(c seqCommand) {
 		}
 	case c.isLayerEnd():
 		w.endLayer(c.line)
-	case c.isForkMark(), c.name == "break":
+	case c.name == "break":
+		w.endGroup()
+		w.write("break")
+	case c.isForkMark():
 		w.endGroup()
 		w.write(c.line)
 	default:
@@ -159,48 +161,37 @@ func (w *todoWriter) writePick(c seqCommand) {
 		w.write("break")
 	}
 	if lifts || c.names(w.plan.edit) {
-		_, rest, _ := strings.Cut(c.line, " ")
-		w.write("edit " + rest)
+		w.write(c.as("edit"))
 	} else {
 		w.write(c.line)
 	}
 }
 
 func (w *todoWriter) startGroup(pick seqCommand) {
-	w.inGroup, w.groupCalls = true, false
+	w.group = w.plan.calls.group(pick.id, nil)
+	w.callAtLayer(pick.id)
 	for _, m := range w.plan.moves {
 		if pick.names(m.Target) {
 			w.movesLeft = append(w.movesLeft, m)
 		}
 	}
-	isSource := w.plan.targets && namesOneOf(pick.id, w.plan.sources)
-	if isSource || namesOneOf(pick.id, w.plan.checks) {
-		w.callForCheck()
-	}
-	if isSource {
-		w.groupBreak = true
-	}
 }
 
 func (w *todoWriter) addFold(id, line string) {
-	if w.inGroup && namesOneOf(id, w.plan.checks) {
-		w.callForCheck()
-	}
-	if w.plan.targets && w.groupCalls {
-		w.groupBreak = true
+	if w.group.open {
+		w.group.called = w.group.called || w.plan.calls.has(id)
+		w.group.isTarget = true
+		w.callAtLayer(id)
 	}
 	w.write(line)
 	w.groupFolds++
 }
 
-// callForCheck has the open group checked: at its layer's end under tips,
-// else at its own. Under targets a fold target is checked at both.
-func (w *todoWriter) callForCheck() {
-	w.groupCalls = true
-	if w.plan.tips {
+// callAtLayer has the end of the open layer checked for the commit id, where
+// the run checks there.
+func (w *todoWriter) callAtLayer(id string) {
+	if atTips(w.plan.calls.mode) && w.plan.calls.has(id) {
 		w.layerBreak = true
-	} else {
-		w.groupBreak = true
 	}
 }
 
@@ -219,9 +210,9 @@ func (w *todoWriter) endFolds() {
 
 func (w *todoWriter) endGroup() {
 	w.endFolds()
-	if w.groupBreak {
+	if w.plan.calls.atEndOf(w.group) {
 		w.write("break")
-		w.groupBreak = false
+		w.group = w.group.checked()
 	}
 }
 
@@ -229,10 +220,10 @@ func (w *todoWriter) endGroup() {
 // last group, the layer and the steps that run there.
 func (w *todoWriter) endLayer(mark string) {
 	w.endFolds()
-	if w.groupBreak || w.layerBreak || w.plan.stops && !w.endsInBreak() {
+	if w.plan.calls.atEndOf(w.group) || w.layerBreak || w.plan.stops && !w.endsInBreak() {
 		w.write("break")
 	}
-	w.groupBreak, w.layerBreak = false, false
+	w.group, w.layerBreak = w.group.checked(), false
 	w.write(mark)
 }
 
@@ -257,7 +248,7 @@ func (w *todoWriter) finish() {
 	w.endLayersBelow(p.stack.top + 1)
 	w.endFolds()
 	// The layer's break, after the fork marks, serves its last group too.
-	if w.groupBreak && !w.layerBreak {
+	if p.calls.atEndOf(w.group) && !w.layerBreak {
 		w.write("break")
 	}
 	w.markForks(p.stack.forks)
@@ -270,4 +261,20 @@ func (w *todoWriter) write(line string) { w.lines = append(w.lines, line) }
 
 func (w *todoWriter) endsInBreak() bool {
 	return len(w.lines) > 0 && w.lines[len(w.lines)-1] == "break"
+}
+
+// withoutStops is list without the run's own stops, as a plain rebase would
+// have it: no break, and every edit a pick but that of keep, a full id, which
+// is a person's stop.
+func withoutStops(list []seqCommand, keep string) (lines []string) {
+	for _, c := range list {
+		switch {
+		case c.name == "break":
+		case c.name == "edit" && !c.names(keep):
+			lines = append(lines, c.as("pick"))
+		default:
+			lines = append(lines, c.line)
+		}
+	}
+	return lines
 }

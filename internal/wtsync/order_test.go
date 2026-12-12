@@ -369,13 +369,13 @@ func TestVerifyOrderHoldsTheRebasedLineToThePlan(t *testing.T) {
 // The order stage permutes git's own picks, drops the order! picks and lets
 // the layer markers fall at the new boundaries; a list with any other pick,
 // or without one it moves, is refused.
-func TestTodoEditorReordersPicksAndDropsOrderCommits(t *testing.T) {
+func TestTodoPlanReordersPicksAndDropsOrderCommits(t *testing.T) {
 	t.Parallel()
 	list := "pick aaa1111 one\npick bbb2222 bump\npick ccc3333 feature\npick ddd4444 order! x # empty\n# Rebase\n"
 	plan := todoPlan{order: []string{fullA, fullC, fullB}, markers: []string{fullD},
 		stack: stackMarks{prefix: "refs/m/", top: 2, layerOf: map[string]int{fullA: 1, fullC: 2, fullB: 2}}}
-	got, _ := editTodoBothWays(t, plan, list)
-	want := "pick aaa1111 one\nupdate-ref refs/m/1\npick ccc3333 feature\npick bbb2222 bump\n# Rebase\nupdate-ref refs/m/2\n"
+	got, _ := editList(plan, list)
+	want := "pick aaa1111 one\nupdate-ref refs/m/1\npick ccc3333 feature\npick bbb2222 bump\nupdate-ref refs/m/2\n"
 	if got != want {
 		t.Errorf("list:\n%s\nwant:\n%s", got, want)
 	}
@@ -383,11 +383,9 @@ func TestTodoEditorReordersPicksAndDropsOrderCommits(t *testing.T) {
 		"a pick of its own": list + "pick eee5555 more\n",
 		"a pick gone":       "pick aaa1111 one\npick bbb2222 bump\n",
 	} {
-		_, refusal := editTodoBothWays(t, plan, other)
-		refused := filepath.Join(t.TempDir(), "refused")
-		gittest.WriteFile(t, refused, refusal)
-		if why, err := foldRefusal(t.TempDir(), refused); err != nil || !strings.Contains(why, "list the reorder planned") {
-			t.Errorf("%s: why %q, err %v", name, why, err)
+		_, err := editList(plan, other)
+		if err == nil || !strings.Contains(err.Error(), "list the reorder planned") {
+			t.Errorf("%s: err %v", name, err)
 		}
 	}
 }

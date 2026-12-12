@@ -129,9 +129,23 @@ func parseCommands(list []byte) []seqCommand {
 	return cmds
 }
 
+// readCommands is the commands of the sequencer's list name in dir, less the
+// fixups of foldEnd's commit.
 func readCommands(dir, name string) ([]seqCommand, error) {
 	list, err := readList(dir, name)
 	return parseCommands(list), err
+}
+
+func readCommandsWithFoldEnd(dir, name string) ([]seqCommand, error) {
+	list, err := os.ReadFile(filepath.Join(dir, name))
+	return parseCommands(list), err
+}
+
+// as is the command's line with another command's name.
+func (c seqCommand) as(name string) string {
+	old := strings.Fields(c.line)[0]
+	_, rest, _ := strings.Cut(c.line, old)
+	return name + rest
 }
 
 // subject is what the list says behind the commit, "# subject" or "subject"

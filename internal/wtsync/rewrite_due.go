@@ -401,7 +401,7 @@ func (w *rewrite) predictStop(i int) (steps []int, tipStop bool, err error) {
 			return steps, true, nil
 		}
 	}
-	if !w.calls.atGroup(pick, g.members[1:]) {
+	if !w.calls.atEndOf(w.calls.group(pick, g.members[1:])) {
 		return nil, false, nil
 	}
 	changed, err := w.netPaths(g)
