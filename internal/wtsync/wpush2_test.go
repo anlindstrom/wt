@@ -18,7 +18,7 @@ func interruptedAfterFiles(t *testing.T, epoch int64) (*gittest.StackLine, Layer
 	s := stackLine(t, stackYAML)
 	rec, tips := rebasedLine(t, s, epoch)
 	opts := moveOpts(t)
-	opts.Between = func(stage string, m LayerMove) error {
+	opts.Hooks.Between = func(stage string, m LayerMove) error {
 		if stage == StageAfterFiles && m.Branch == "s1" {
 			return errors.New("interrupted")
 		}

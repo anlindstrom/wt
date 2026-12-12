@@ -30,12 +30,12 @@ func TestCompleteRunBuildsItsInputUnderTheRebasedTracker(t *testing.T) {
 	tracker := &syncrun.RebaseTracker{}
 	var atBuild *syncrun.RebaseInFlight
 	var out bytes.Buffer
-	head, owed, err := syncrun.CompleteRun(ctx, &out, cfg, tracker, "bump", bump, func() syncrun.CompleteInput {
+	c := syncrun.CompleteRun(ctx, &out, cfg, tracker, "bump", bump, func() syncrun.CompleteInput {
 		atBuild = tracker.Get()
 		return syncrun.CompleteInput{Branch: branch, Epoch: 7, Res: res, TrunkName: "main", Landed: 1}
 	})
-	if err != nil || len(owed) != 0 {
-		t.Fatalf("owed %v err %v\n%s", owed, err, out.String())
+	if c.Err != nil || len(c.Ran) != 0 {
+		t.Fatalf("%+v\n%s", c, out.String())
 	}
 	if atBuild == nil || !atBuild.Rebased || atBuild.Work != "bump" || atBuild.Path != bump {
 		t.Fatalf("the input was built with the tracker at %+v", atBuild)
@@ -43,7 +43,7 @@ func TestCompleteRunBuildsItsInputUnderTheRebasedTracker(t *testing.T) {
 	if at := tracker.Get(); at != nil {
 		t.Fatalf("the tracker still reads %+v after the finish", at)
 	}
-	if head != testkit.GitOut(t, bump, "rev-parse", "HEAD") {
-		t.Fatalf("head %s", head)
+	if c.Head != testkit.GitOut(t, bump, "rev-parse", "HEAD") {
+		t.Fatalf("head %s", c.Head)
 	}
 }

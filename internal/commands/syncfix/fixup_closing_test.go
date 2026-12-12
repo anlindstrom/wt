@@ -806,7 +806,7 @@ func TestARefusedFoldLeavesItsFixupsUnverified(t *testing.T) {
 	skipClosing(t)
 	l := newClosingLine(t, noopStep+loggedCheck, twoTargets...)
 	out, err := l.run("", func(o *synccmd.RunOptions) {
-		o.Stack.BeforeRebase = func() { gittest.Git(t, l.ctx.Repo.MainRoot, "branch", "-f", "low1", "main") }
+		o.Hooks.BeforeRebase = func() { gittest.Git(t, l.ctx.Repo.MainRoot, "branch", "-f", "low1", "main") }
 	})
 	if err == nil {
 		t.Fatalf("want the run refused\n%s", out)

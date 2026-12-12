@@ -33,7 +33,7 @@ func TestResumeRetriedAfterKeepingAnAddedFixCountsItOnce(t *testing.T) {
 	testkit.GitIn(t, tmp, "commit", "-q", "--no-verify", "-m", "fix: the check")
 	ropts := noResumeAgents()
 	ropts.Push = syncrun.PushNever
-	ropts.AfterKeepStop = func() error { return errors.New("interrupted") }
+	ropts.Hooks.AfterKeepStop = func() error { return errors.New("interrupted") }
 	var cut bytes.Buffer
 	if err := SyncResume(ctx, gittest.StackTmp, ropts, &cut); err == nil || err.Error() != "interrupted" {
 		t.Fatalf("first resume: err %v, want the interrupt\n%s", err, cut.String())
@@ -49,7 +49,7 @@ func TestResumeRetriedAfterKeepingAnAddedFixCountsItOnce(t *testing.T) {
 	if got := testkit.GitOut(t, main, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/"); got != refs {
 		t.Fatalf("branches moved between the resumes:\nbefore %s\nafter %s", refs, got)
 	}
-	ropts.AfterKeepStop = nil
+	ropts.Hooks.AfterKeepStop = nil
 	var human bytes.Buffer
 	err := SyncResume(ctx, gittest.StackTmp, ropts, &human)
 	if err == nil || err.Error() != "not completed: tmp/stack (2 layers held)" {

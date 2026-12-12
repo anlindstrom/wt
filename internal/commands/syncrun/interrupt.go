@@ -36,6 +36,17 @@ type RebaseInFlight struct {
 // RebaseTracker carries that across goroutines: the command sets it, the
 // signal handler reads it. A nil tracker is one that never rebases, which is
 // what sync undo passes.
+//
+// TrackedRebase, HandOver and CompleteRun set and clear it, so a run and a
+// resume change an interrupt's answer at the same moments:
+//
+//   - rebasing (resuming for a resume) from just before the rebase starts
+//     until it returns finished or failed. A stop being handed over stays set
+//     until the handover is written or has failed: an interrupt meanwhile
+//     still names the worktree and what puts it back.
+//   - rebased from just before CompleteRun starts, its input included, until
+//     it returns: an interrupt can no longer abort the rebase, only leave the
+//     deferred steps and the result ref undone.
 type RebaseTracker struct {
 	mu sync.Mutex
 	at *RebaseInFlight
@@ -126,4 +137,15 @@ func marksLeftNote(path string) string {
 		return "; " + wtsync.MarksLeft(err)
 	}
 	return ""
+}
+
+// TrackedRebase runs rebase with the tracker set to at for as long as the
+// rebase is stopped in the worktree: the first of RebaseTracker's moments.
+func TrackedRebase(t *RebaseTracker, at *RebaseInFlight, rebase func() (wtsync.Result, error)) (wtsync.Result, error) {
+	t.Set(at)
+	res, err := rebase()
+	if err != nil || res.Left == nil {
+		t.Set(nil)
+	}
+	return res, err
 }

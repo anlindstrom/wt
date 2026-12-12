@@ -78,7 +78,7 @@ func TestRetryAfterAFailedFinishKeepsTheCheckStopFix(t *testing.T) {
 	main := ctx.Repo.MainRoot
 	ropts := noResumeAgents()
 	ropts.Push = syncrun.PushNever
-	ropts.AfterMove = func(m wtsync.LayerMove) error {
+	ropts.Hooks.AfterMove = func(m wtsync.LayerMove) error {
 		if m.Branch == "s1" {
 			return errors.New("interrupted")
 		}
@@ -93,7 +93,7 @@ func TestRetryAfterAFailedFinishKeepsTheCheckStopFix(t *testing.T) {
 		t.Fatalf("s1 did not move before the stop\n%s", first.String())
 	}
 	unblock()
-	ropts.AfterMove = nil
+	ropts.Hooks.AfterMove = nil
 	var again bytes.Buffer
 	err := SyncResume(ctx, gittest.StackTmp, ropts, &again)
 	if err == nil || err.Error() != "not completed: tmp/stack (2 layers held)" {
@@ -125,7 +125,7 @@ func TestRetryAfterAFailedFinishAndACutMoveKeepsTheRecord(t *testing.T) {
 	main := ctx.Repo.MainRoot
 	ropts := noResumeAgents()
 	ropts.Push = syncrun.PushNever
-	ropts.Between = func(stage string, m wtsync.LayerMove) error {
+	ropts.Hooks.Between = func(stage string, m wtsync.LayerMove) error {
 		if stage == wtsync.StageAfterRef && m.Branch == "s1" {
 			return errors.New("interrupted")
 		}
@@ -134,7 +134,7 @@ func TestRetryAfterAFailedFinishAndACutMoveKeepsTheRecord(t *testing.T) {
 	var first bytes.Buffer
 	_ = SyncResume(ctx, gittest.StackTmp, ropts, &first)
 	unblock()
-	ropts.Between = nil
+	ropts.Hooks.Between = nil
 	var again bytes.Buffer
 	err := SyncResume(ctx, gittest.StackTmp, ropts, &again)
 	if err == nil || !strings.Contains(again.String(), "layer s1 has a move that was cut short") {

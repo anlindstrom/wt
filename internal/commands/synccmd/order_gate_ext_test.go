@@ -111,7 +111,8 @@ func TestOrderExpectRefusesAMarkerAddedAfterTheTokenWasRead(t *testing.T) {
 	before := testkit.GitOut(t, main, "rev-parse", "layer-a", "layer-b")
 	opts := synccmdtest.NoAgents()
 	opts.Expect = *token
-	opts.Stack = &synccmd.StackOptions{Autosquash: true, AfterExpect: func() { o.mark(t, o.bump, "Before", o.first) }}
+	opts.Stack = &synccmd.StackOptions{Autosquash: true}
+	opts.Hooks.AfterExpect = func() { o.mark(t, o.bump, "Before", o.first) }
 	_, out, err := o.run(t, opts)
 	if err == nil || !strings.Contains(err.Error(), "the look changed") {
 		t.Errorf("err %v, want the token refused\n%s", err, out)
@@ -140,9 +141,10 @@ func TestOrderRefusedUnderTheLockLeavesLocalTrunk(t *testing.T) {
 	opts := synccmdtest.NoAgents()
 	opts.NoFetch = false
 	opts.Expect = printedToken(t, human)
-	opts.Stack = &synccmd.StackOptions{Autosquash: true, BeforeRebase: func() {
+	opts.Stack = &synccmd.StackOptions{Autosquash: true}
+	opts.Hooks.BeforeRebase = func() {
 		testkit.GitIn(t, main, "branch", "layer-new", o.second)
-	}}
+	}
 	_, out, err := o.run(t, opts)
 	if err == nil || !strings.Contains(err.Error()+out, "changed since the reorder was read") {
 		t.Fatalf("err %v, want a refusal under the lock\n%s", err, out)
@@ -348,7 +350,8 @@ func TestOrderRefusalsOfAMarkedLineLeaveLocalTrunk(t *testing.T) {
 					t.Fatal("no token")
 				}
 				opts.Expect = *token
-				opts.Stack = &synccmd.StackOptions{Autosquash: true, AfterExpect: func() { o.mark(t, o.bump, "Before", o.first) }}
+				opts.Stack = &synccmd.StackOptions{Autosquash: true}
+				opts.Hooks.AfterExpect = func() { o.mark(t, o.bump, "Before", o.first) }
 			} else {
 				o.mark(t, o.bump, "Before", o.first)
 				opts.Stack = &synccmd.StackOptions{Edit: o.second}
@@ -426,7 +429,8 @@ func TestOrderRefusesADivergenceFetchedBeforeTheLock(t *testing.T) {
 	before := o.refs(t)
 	opts := synccmdtest.NoAgents()
 	opts.Expect, opts.AllowDiverged = printedToken(t, human), true
-	opts.Stack = &synccmd.StackOptions{Autosquash: true, BeforeRebase: func() { o.diverge(t, bare) }}
+	opts.Stack = &synccmd.StackOptions{Autosquash: true}
+	opts.Hooks.BeforeRebase = func() { o.diverge(t, bare) }
 	_, out, err := o.run(t, opts)
 	if err == nil || !strings.Contains(err.Error()+out, "changed since the reorder was read") {
 		t.Errorf("err %v, want a refusal under the lock\n%s", err, out)
@@ -486,9 +490,10 @@ func TestOrderPushSendsOnlyTheProvedTip(t *testing.T) {
 	remote := bareRefs(t, bare)
 	opts := synccmdtest.NoAgents()
 	opts.Push = syncrun.PushAlways
-	opts.Stack = &synccmd.StackOptions{Autosquash: true, BeforePush: func() {
+	opts.Stack = &synccmd.StackOptions{Autosquash: true}
+	opts.Hooks.BeforePush = func() {
 		testkit.GitIn(t, o.path, "commit", "-q", "--no-verify", "--allow-empty", "-m", "feat: too late")
-	}}
+	}
 	_, out, err := o.run(t, opts)
 	if err == nil || !strings.Contains(out, "moved since its reorder was proved") {
 		t.Errorf("err %v, want the push refused\n%s", err, out)

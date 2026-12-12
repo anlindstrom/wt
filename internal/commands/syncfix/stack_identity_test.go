@@ -72,7 +72,7 @@ func TestSettlingResumeWithoutTheRecordRefuses(t *testing.T) {
 		_ = SyncResume(c.ctx, gittest.EditTmp, cut, &out)
 	}()
 	opts := noResumeAgents()
-	opts.BeforeLock = func() {
+	opts.Hooks.BeforeLock = func() {
 		if err := wtsync.ForgetStack(c.main, c.state(t).Epoch); err != nil {
 			t.Fatal(err)
 		}

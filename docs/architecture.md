@@ -226,9 +226,9 @@ leaves out.
    was assessed at (`Assessment.Tip`) among them;
 6. `rebaseOne` per branch: `syncrun.TrackedRebase` around `wtsync.Rebase`,
    timings reported by `syncrun.ReportTimings`;
-7. the follow-ups, the counts line, and `syncrun.OfferPush`, which pushes
-   the commit the finish left (`PushTarget.Tip`) and refuses a branch that
-   moved since.
+7. the follow-ups, the counts line, and `syncrun.PushAtEnd`, whose
+   `OfferPush` pushes the commit the finish left (`PushTarget.Tip`) and
+   refuses a branch that moved since.
 
 `wtsync.Rebase` (`internal/wtsync/rebase.go`) refuses a worktree that is no
 longer on the branch at the tip it read (`driver.checkedOut`), writes the
@@ -238,8 +238,9 @@ its own marks, runs `git rebase --interactive --empty=drop --no-update-refs
 what they own; a stop nobody owns becomes a handover (`driver.handover`);
 `driver.finish` ends it. The tail after a finished rebase (deferred steps
 through `wtsync.RunAfterSteps`, the result ref, owed steps) is
-`syncrun.Finish` (its `CompleteRun` plus the stack's layers, what is owed and
-the journal's record), shared with resume. `wt up` is `synccmd.Up`: the same run
+`syncrun.Finish` (its `CompleteRun` plus the stack's layers through
+`FinishLayers`, what is owed and the journal's record), shared with resume, as
+are `syncrun.HandOver` at a stop and `syncrun.PushAtEnd` at the end. `wt up` is `synccmd.Up`: the same run
 with the one worktree named and `--if-ready`, and it also works in a repository
 with no `.wt-sync.yaml`.
 
@@ -293,7 +294,9 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    (`layerlessRefusal` says what it does not); local trunk then waits for the
    checks under the lock, which read the layers, side branches and own remote
    again (`changedSinceRead`).
-4. **Finish.** `syncrun.FinishStack` (`internal/commands/syncrun/stack.go`;
+4. **Finish.** `syncrun.FinishLayers` reads the stack's record, which the
+   run or resume amends, and calls `syncrun.checkAndMoveLayers`
+   (`internal/commands/syncrun/stack.go`;
    its phases are `guardEdit`, `guardFold`, `guardMessages`, `verifyTips`,
    `moveLayers`, `reportLayers`, `moveSides`) checks every new tip, runs the
    tree guard (`wtsync.TreeGuard`) on a fold and refuses one that left git's
@@ -316,8 +319,9 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    unless one was set since. Where the note cannot be written the record keeps
    the item (`PushRecordItem.MarkOwed`) until it is, and does not push it again.
    A run holds the line's worktree lock from its push's last reading to the
-   settling of its record (`Stack.HoldLine`). What it leaves out goes to
-   `OfferPush` as before, less the line's own branch: no run or resume offers a
+   settling of its record (`Stack.HoldLine`), a resume the lock it took over;
+   `syncrun.PushAtEnd` releases it before `OfferPush` asks anything. What the
+   stack's push leaves out goes to `OfferPush` as before, less the line's own branch: no run or resume offers a
    `git push` of a stack's line (`Stack.withoutLine`, `Stack.OfferJSON`), so it
    goes only over the lease, endpoint and destination in the record; with `--no-push` or nobody to ask it pushes
    nothing. A run or resume that leaves a record ends with `push: wt sync push
@@ -341,7 +345,7 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    lease, endpoint, tracking ref) and the tip the run left it at, the layers it
    left out, and what it did with every layer (`PushRecord.Layers`: moved,
    unchanged or held, with the tip it left). A stack whose layer moves stopped
-   part way is declined (`Stack.declined`, set by `FinishStack`): it pushes
+   part way is declined (`Stack.declined`, set by `checkAndMoveLayers`): it pushes
    nothing and keeps no record. A run writes it while it still holds the line's lock
    (`finishRebase`, or the resume before its push), from the tip it left, and
    `syncrun.SettleStackPush` takes out what its push sent, only while it is
@@ -494,7 +498,7 @@ wt's job is to move branches without losing anything. Every change keeps these:
   cannot be read. A held layer is left and named; `--force` lifts only an idle
   session or a process (`Forcible`).
 - **The tree guard.** A fold must not change what the line holds:
-  `wtsync.TreeGuard`, called by `syncrun.FinishStack`, compares the new tip
+  `wtsync.TreeGuard`, called by `syncrun.checkAndMoveLayers`, compares the new tip
   with the old one (a fold in place) or with git's merge of the old line onto the target (a fold that
   moves; for a line with `move!` commits, with the old line replayed onto the
   target without them, and nothing a conflict stop resolved), leaving out the declared per-layer step paths and, for a moving
@@ -509,7 +513,7 @@ wt's job is to move branches without losing anything. Every change keeps these:
   and says so; `wt sync undo` puts the folded line back. The result is
   `fold.guard` in `--json`.
 - **A reorder is proved.** For a line with `order!` commits
-  (`wtsync` `order.go`), `syncrun.FinishStack` also holds the run to a replay wt
+  (`wtsync` `order.go`), `syncrun.checkAndMoveLayers` also holds the run to a replay wt
   drove itself and to the planned order (`wtsync.VerifyOrder`), before any layer
   moves or anything is pushed.
 - **The command layer writes no ref or checkout.** Moves go through wtsync,
@@ -540,7 +544,7 @@ In the repository's common git dir (the main checkout's `.git`):
 | File | Written by | Read by |
 |---|---|---|
 | `wt-sync-logs/` (a log and its `.end` per invocation) | `runlog` | `wt sync wait` |
-| `wt-sync-stack/<epoch>.json`, `<epoch>.alone` | a stack run: the record of its layer moves, and the mark of an `--alone` run that moves no layer (`syncrun.MarkAlone`) | `FinishStack`, resume, undo |
+| `wt-sync-stack/<epoch>.json`, `<epoch>.alone` | a stack run: the record of its layer moves, and the mark of an `--alone` run that moves no layer (`syncrun.MarkAlone`) | `FinishLayers`, resume, undo |
 | `wt-sync-push/<branch>.json` | a stack run left unpushed (`syncrun.KeepStackPush`): the line's recorded leases and tips for a later push, keyed by the line's branch (escaped) | `wt sync push --stack` only; removed by it (also `--forget`) and by undo, and added to by the next run of the line: one contribution per unpushed run. `--unrecorded` writes one for the length of its push |
 | `wt-sync-owed/<branch>.json` | a run whose steps failed or were owed, with the run's `--each-commit` mode | the next run (an owed layer step still runs at an unchanged layer), `wt sync steps` (keeps the mode), resume |
 | `wt-sync-keep.json`, `.log`, `.lock`, `.err` | `wt sync keep` (`keepstate`, launchd) | the overview, `wt sync keep status`, doctor |

@@ -105,10 +105,10 @@ func TestResumeDecidesThePushFromWhatItReadsUnderTheLock(t *testing.T) {
 
 	a := yesFlag()
 	ranB := false
-	a.BeforeLock = func() {
+	a.Hooks.BeforeLock = func() {
 		var b syncfix.ResumeOptions
 		b.Push = syncrun.PushNever
-		b.AfterKeepStop = func() error { return errors.New("interrupted") }
+		b.Hooks.AfterKeepStop = func() error { return errors.New("interrupted") }
 		if _, human, err := resumeAs(t, p, b); err == nil || !strings.Contains(err.Error(), "interrupted") {
 			t.Fatalf("resume B: err %v, want the interrupt\n%s", err, human)
 		}

@@ -117,7 +117,7 @@ func TestMoveLayersStoppedPartWayIsRecordedAndUndone(t *testing.T) {
 	s := stackLine(t, stackYAML)
 	rec, tips := rebasedLine(t, s, 32)
 	opts := moveOpts(t)
-	opts.AfterMove = func(LayerMove) error { return errors.New("interrupted") }
+	opts.Hooks.AfterMove = func(LayerMove) error { return errors.New("interrupted") }
 	if err := MoveLayers(s.Dir, rec, tips, opts); err == nil {
 		t.Fatal("the moves went on")
 	}
@@ -178,7 +178,7 @@ func TestMoveLayersGuardsACheckedOutLayerOnItsOldTip(t *testing.T) {
 	rec, tips := rebasedLine(t, s, 34)
 	opts := moveOpts(t)
 	s1 := s.Paths["s1"]
-	opts.Between = func(stage string, m LayerMove) error {
+	opts.Hooks.Between = func(stage string, m LayerMove) error {
 		if stage == StageBeforeMove && m.Branch == "s1" {
 			gittest.WriteFile(t, filepath.Join(s1, "late.txt"), "late\n")
 			gitIn(t, s1, "add", "-A")
@@ -219,7 +219,7 @@ exit 0
 `)
 	opts := moveOpts(t)
 	s1 := s.Paths["s1"]
-	opts.Between = func(stage string, m LayerMove) error {
+	opts.Hooks.Between = func(stage string, m LayerMove) error {
 		if stage == StageBeforeMove && m.Branch == "s1" {
 			gitIn(t, s1, "commit", "-q", "--allow-empty", "-m", "late")
 		}
@@ -241,7 +241,7 @@ func TestMoveLayersPutsBackALayerCheckedOutDuringItsMove(t *testing.T) {
 	rec, tips := rebasedLine(t, s, 35)
 	opts := moveOpts(t)
 	late := s.Dir + "-late-s2"
-	opts.Between = func(stage string, m LayerMove) error {
+	opts.Hooks.Between = func(stage string, m LayerMove) error {
 		if stage == StageBeforeMove && m.Branch == "s2" {
 			gitIn(t, s.Dir, "worktree", "add", "-q", late, "s2")
 		}
@@ -297,7 +297,7 @@ func TestMoveLayersKeepsALayerCheckedOutAtItsNewTipDuringItsMove(t *testing.T) {
 	rec, tips := rebasedLine(t, s, 37)
 	opts := moveOpts(t)
 	late := s.Dir + "-late-s2"
-	opts.Between = func(stage string, m LayerMove) error {
+	opts.Hooks.Between = func(stage string, m LayerMove) error {
 		if stage == StageAfterRef && m.Branch == "s2" {
 			gitIn(t, s.Dir, "worktree", "add", "-q", late, "s2")
 		}
@@ -330,7 +330,7 @@ func TestMoveLayersLeavesForRecoveryALayerCheckedOutWithAnotherIndex(t *testing.
 	rec, tips := rebasedLine(t, s, 38)
 	opts := moveOpts(t)
 	late := s.Dir + "-late-s2"
-	opts.Between = func(stage string, m LayerMove) error {
+	opts.Hooks.Between = func(stage string, m LayerMove) error {
 		if stage == StageAfterRef && m.Branch == "s2" {
 			gitIn(t, s.Dir, "worktree", "add", "-q", late, "s2")
 			gittest.WriteFile(t, filepath.Join(late, "b1.txt"), "staged by hand\n")
@@ -361,7 +361,7 @@ func TestUndoPutsBackALayerInterruptedBetweenItsRefAndItsFiles(t *testing.T) {
 	s := stackLine(t, stackYAML)
 	rec, tips := rebasedLine(t, s, 39)
 	opts := moveOpts(t)
-	opts.Between = func(stage string, m LayerMove) error {
+	opts.Hooks.Between = func(stage string, m LayerMove) error {
 		if stage == StageAfterRef && m.Branch == "s1" {
 			return errors.New("interrupted")
 		}
@@ -394,7 +394,7 @@ func interruptedAtS1(t *testing.T, epoch int64) (*gittest.StackLine, LayerMove) 
 	s := stackLine(t, stackYAML)
 	rec, tips := rebasedLine(t, s, epoch)
 	opts := moveOpts(t)
-	opts.Between = func(stage string, m LayerMove) error {
+	opts.Hooks.Between = func(stage string, m LayerMove) error {
 		if stage == StageAfterRef && m.Branch == "s1" {
 			return errors.New("interrupted")
 		}

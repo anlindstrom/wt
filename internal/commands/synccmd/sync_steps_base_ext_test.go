@@ -305,9 +305,10 @@ func TestSyncStepsRefusesAWorktreeThatSwitchedBeforeTheFirstRead(t *testing.T) {
 	s.rebaseOwed(t)
 	tip := s.tipOf(t, "layer-b")
 	opts := synccmdtest.NoAgents()
-	opts.Steps = &synccmd.StepsOptions{AfterSelect: func() {
+	opts.Steps = &synccmd.StepsOptions{}
+	opts.Hooks.AfterSelect = func() {
 		gittest.Git(t, s.bPath, "checkout", "-q", "-b", "elsewhere")
-	}}
+	}
 	human, err := s.steps(t, opts)
 	if err == nil || !strings.Contains(human+err.Error(), "run wt sync steps again") {
 		t.Fatalf("steps went ahead on the replacement branch: %v\n%s", err, human)

@@ -127,12 +127,13 @@ func TestSyncUndoPutsBackALayerMoveStoppedPartWay(t *testing.T) {
 	}
 	ctx, s := synccmdtest.StackLine(t, "")
 	opts := synccmdtest.NoAgents()
-	opts.Stack = &synccmd.StackOptions{AfterMove: func(m wtsync.LayerMove) error {
+	opts.Stack = &synccmd.StackOptions{}
+	opts.Hooks.AfterMove = func(m wtsync.LayerMove) error {
 		if m.Branch == "s1" {
 			return errors.New("interrupted")
 		}
 		return nil
-	}}
+	}
 	_, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts)
 	if err == nil || !strings.Contains(err.Error(), "layer moves stopped") {
 		t.Fatalf("err %v\n%s", err, human)

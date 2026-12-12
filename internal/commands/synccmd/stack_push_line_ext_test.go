@@ -87,7 +87,7 @@ func TestNoPushStackRunEndsWithTheStackPush(t *testing.T) {
 			testkit.GitIn(t, main, "remote", "add", "backup", "backup-repo")
 			human := m.noPush(t, func(o *synccmd.RunOptions) {
 				// Where the line goes changes after the run read it.
-				o.Stack.BeforePush = func() { testkit.GitIn(t, main, change...) }
+				o.Hooks.BeforePush = func() { testkit.GitIn(t, main, change...) }
 			})
 			if got := pushLines(human); slices.ContainsFunc(got, raw) {
 				t.Errorf("push lines %q, want no git push of the line\n%s", got, human)

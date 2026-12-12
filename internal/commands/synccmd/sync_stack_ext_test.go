@@ -179,7 +179,8 @@ func TestSyncRebaseStackMovesNoLayerWhenACheckFails(t *testing.T) {
 	ctx, s := synccmdtest.StackLine(t, "")
 	opts := synccmdtest.NoAgents()
 	// A hand-made mismatch: the plan expects another subject at s2's marker.
-	opts.Stack = &synccmd.StackOptions{BeforeCheck: func(rec *wtsync.StackRecord) { rec.Plans[1].Subject = "not this" }}
+	opts.Stack = &synccmd.StackOptions{}
+	opts.Hooks.BeforeCheck = func(rec *wtsync.StackRecord) { rec.Plans[1].Subject = "not this" }
 	res, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts)
 	if err == nil || !strings.Contains(err.Error(), "no layer moved") {
 		t.Fatalf("err %v\n%s", err, human)
@@ -263,13 +264,14 @@ func TestSyncRebaseStackHoldsALayerThatMovedDuringTheRun(t *testing.T) {
 	ctx, s := synccmdtest.StackLine(t, "")
 	s1 := s.Paths["s1"]
 	opts := synccmdtest.NoAgents()
-	opts.Stack = &synccmd.StackOptions{BeforeCheck: func(*wtsync.StackRecord) {
+	opts.Stack = &synccmd.StackOptions{}
+	opts.Hooks.BeforeCheck = func(*wtsync.StackRecord) {
 		if err := os.WriteFile(filepath.Join(s1, "late.txt"), []byte("late\n"), 0o644); err != nil {
 			t.Error(err)
 		}
 		testkit.GitIn(t, s1, "add", "-A")
 		testkit.GitIn(t, s1, "commit", "-q", "--no-verify", "-m", "late")
-	}}
+	}
 	res, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts)
 	if err == nil || !strings.Contains(err.Error(), "3 layers held") {
 		t.Fatalf("err %v\n%s", err, human)
@@ -293,13 +295,14 @@ func TestSyncRebaseStackRefusesALineThatMovedAfterItWasRead(t *testing.T) {
 	ctx, s := synccmdtest.StackLine(t, "")
 	tmp := s.Paths[gittest.StackTmp]
 	opts := synccmdtest.NoAgents()
-	opts.Stack = &synccmd.StackOptions{BeforeRebase: func() {
+	opts.Stack = &synccmd.StackOptions{}
+	opts.Hooks.BeforeRebase = func() {
 		if err := os.WriteFile(filepath.Join(tmp, "late.txt"), []byte("late\n"), 0o644); err != nil {
 			t.Error(err)
 		}
 		testkit.GitIn(t, tmp, "add", "-A")
 		testkit.GitIn(t, tmp, "commit", "-q", "--no-verify", "-m", "late")
-	}}
+	}
 	_, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts)
 	if err == nil || !strings.Contains(human, "moved since") {
 		t.Fatalf("err %v\n%s", err, human)
@@ -392,7 +395,8 @@ func TestSyncRebaseStackRefusesAWorktreeSwitchedOffTheLine(t *testing.T) {
 	ctx, s := synccmdtest.StackLine(t, "")
 	tmp := s.Paths[gittest.StackTmp]
 	opts := synccmdtest.NoAgents()
-	opts.Stack = &synccmd.StackOptions{BeforeRebase: func() { testkit.GitIn(t, tmp, "switch", "-q", "-c", "other") }}
+	opts.Stack = &synccmd.StackOptions{}
+	opts.Hooks.BeforeRebase = func() { testkit.GitIn(t, tmp, "switch", "-q", "-c", "other") }
 	_, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts)
 	if err == nil || !strings.Contains(human, "no longer on") {
 		t.Fatalf("err %v\n%s", err, human)
@@ -417,7 +421,8 @@ func TestSyncRebaseStackReportsALayerWhosePutBackFailed(t *testing.T) {
 	main := ctx.Repo.MainRoot
 	late := main + "-late-s2"
 	opts := synccmdtest.NoAgents()
-	opts.Stack = &synccmd.StackOptions{Between: func(stage string, m wtsync.LayerMove) error {
+	opts.Stack = &synccmd.StackOptions{}
+	opts.Hooks.Between = func(stage string, m wtsync.LayerMove) error {
 		if m.Branch != "s2" {
 			return nil
 		}
@@ -429,7 +434,7 @@ func TestSyncRebaseStackReportsALayerWhosePutBackFailed(t *testing.T) {
 			testkit.GitIn(t, main, "update-ref", "refs/heads/s2", s.Tips["s1"])
 		}
 		return nil
-	}}
+	}
 	res, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts)
 	if err == nil || !strings.Contains(human, "wt sync undo "+gittest.StackTmp) {
 		t.Fatalf("err %v\n%s", err, human)

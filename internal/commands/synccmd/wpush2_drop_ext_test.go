@@ -268,7 +268,7 @@ func TestDropCutPartWayHasKeptThePersonsFilesFirst(t *testing.T) {
 	testkit.WriteFile(t, tmp, "x.txt", "half merged by hand\n")
 	staged := testkit.GitOut(t, tmp, "show", ":0:t.txt")
 	ropts := dropResume(lifted)
-	ropts.DuringDrop = func(path string) error { return errors.New("interrupted after " + path) }
+	ropts.Hooks.DuringDrop = func(path string) error { return errors.New("interrupted after " + path) }
 	var cut bytes.Buffer
 	if err := syncfix.SyncResume(ctx, gittest.StackTmp, ropts, &cut); err == nil || !strings.Contains(err.Error(), "interrupted after") {
 		t.Fatalf("err %v, want the interrupt\n%s", err, cut.String())
@@ -340,7 +340,7 @@ func TestDropRetriedPlainKeepsEveryTakenFile(t *testing.T) {
 	ctx, _, lifted, tips := foldLiftedLine(t)
 	main := ctx.Repo.MainRoot
 	ropts := dropResume(lifted)
-	ropts.AfterKeepStop = func() error { return errors.New("interrupted") }
+	ropts.Hooks.AfterKeepStop = func() error { return errors.New("interrupted") }
 	var cut bytes.Buffer
 	if err := syncfix.SyncResume(ctx, gittest.StackTmp, ropts, &cut); err == nil || err.Error() != "interrupted" {
 		t.Fatalf("err %v, want the interrupt\n%s", err, cut.String())

@@ -4,6 +4,13 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-11 17:15 — wt sync resume of a plain branch lets its lock go before it asks to push
+
+A resume held the worktree's lock while its push question waited for an answer, so another run or
+`wt sync undo` of that worktree was refused for as long as the question stood. It now lets the lock go
+before it asks, as `wt sync rebase` does. The question about a `--stack` line's push is still asked under
+the lock, by a run and a resume alike.
+
 ## 2026-12-10 22:20 — wt sync push --stack --unrecorded pushes a line moved outside wt
 
 A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) has no push record, so

@@ -42,7 +42,7 @@ func (f *stackFinisher) carrySides(leave string) (sideCount, error) {
 		scanErr = in.ListErr
 	}
 	opts.MoveOptions = wtsync.MoveOptions{Listed: in.Listed, Scan: scan, ScanErr: scanErr, Force: in.Force, Now: in.Now,
-		AfterMove: in.AfterMove, Between: in.Between}
+		Hooks: in.Hooks}
 	carries, cerr := wtsync.CarrySides(main, rec, opts)
 	byName := map[string]wtsync.SideCarry{}
 	for _, c := range carries {

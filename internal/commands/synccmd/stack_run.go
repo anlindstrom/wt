@@ -493,57 +493,50 @@ func (r *RunPlan) stackRecord(b string, p *participant, req wtsync.Request) (*wt
 // finished, and records what came of them. restored says an edit run's line
 // was put back at the tip the run found; ferr is the finish's own error.
 func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result, head string) (restored bool, ferr error) {
-	st := r.opts.Stack
-	if st == nil {
+	if r.opts.Stack == nil {
 		return
 	}
 	if r.stackBroken != "" {
-		r.unverified = "no layer moved"
-		fmt.Fprintf(r.w, "  ✗ no layer moved: %s; the line is rebased, wt sync undo %s puts it back\n", r.stackBroken, p.work)
-		if err := wtsync.DropStackMap(r.ctx.Repo.MainRoot, res.Layers); err != nil {
-			fmt.Fprintf(r.w, "  note: %v\n", err)
-		}
-		if err := wtsync.ForgetStack(r.ctx.Repo.MainRoot, r.epoch); err != nil {
-			fmt.Fprintf(r.w, "  ✗ the stack's record could not be removed (%v): wt sync undo %s removes it\n", err, p.work)
-		}
-		r.failures = append(r.failures, p.work+" (no layer moved)")
+		r.dropBrokenStack(p.work, res.Layers)
 		return
 	}
-	rec, ok, err := wtsync.ReadStackRecord(r.ctx.Repo.MainRoot, r.epoch)
-	if err != nil || !ok {
-		why := "the stack's record is gone"
-		if err != nil {
-			why = err.Error()
-		}
-		fmt.Fprintf(r.w, "  ✗ no layer moved: %s; wt sync undo %s puts the line back\n", why, p.work)
-		r.unverified = "no layer moved"
-		r.failures = append(r.failures, p.work+" (no layer moved)")
-		return
+	out := syncrun.FinishLayers(r.ctx, r.w, r.opts.Journal, syncrun.LayersInput{
+		Work: p.work, Branch: b, Epoch: r.epoch, Res: res, Cfg: r.cfg, Verb: r.opts.VerbOptions,
+		Required: true,
+		CallerInput: func(rec *wtsync.StackRecord) (syncrun.CallerInput, error) {
+			if res.Edit != nil {
+				rec.Edit = res.Edit
+			}
+			if r.opts.Hooks.BeforeCheck != nil {
+				r.opts.Hooks.BeforeCheck(rec)
+			}
+			return syncrun.CallerInput{
+				Head: head, OldTip: res.OldTip, Own: r.own, Stopped: wtsync.StopPaths(res.Stops), Confirmed: res.Replay != nil && res.Replay.Confirmed,
+				Gaps: r.gaps, Unchecked: r.gapsUnchecked, Hooks: r.opts.Hooks.Hooks, Planned: r.reorder,
+			}, nil
+		},
+	})
+	r.stack = out.Stack
+	if out.Unverified != "" {
+		r.unverified = out.Unverified
 	}
-	if res.Edit != nil {
-		rec.Edit = res.Edit
+	if out.Failure != "" {
+		r.failures = append(r.failures, p.work+" ("+out.Failure+")")
 	}
-	if st.BeforeCheck != nil {
-		st.BeforeCheck(rec)
+	return out.Stack != nil && out.Stack.Restored, out.Err
+}
+
+// dropBrokenStack moves no layer of a stack that broke before its finish,
+// and forgets its record.
+func (r *RunPlan) dropBrokenStack(work string, layers []wtsync.LayerPlan) {
+	main := r.ctx.Repo.MainRoot
+	fmt.Fprintf(r.w, "  ✗ no layer moved: %s; the line is rebased, wt sync undo %s puts it back\n", r.stackBroken, work)
+	if err := wtsync.DropStackMap(main, layers); err != nil {
+		fmt.Fprintf(r.w, "  note: %v\n", err)
 	}
-	// Listed again: a session may have started, or turned busy, in a
-	// layer's worktree while the line was rebased. One that cannot be
-	// listed holds every layer in a worktree.
-	listed, lerr := r.opts.SessionsAgain(r.ctx, syncrun.RebasedNothing)
-	s, failure, ferr := syncrun.FinishStack(r.ctx, r.w, syncrun.StackFinishFor(rec, res, r.cfg, r.opts.Clock(), listed, lerr, syncrun.StackFinishCaller{
-		Head: head, OldTip: res.OldTip, Own: r.own, Stopped: wtsync.StopPaths(res.Stops), Confirmed: res.Replay != nil && res.Replay.Confirmed,
-		Gaps: r.gaps, Unchecked: r.gapsUnchecked, AfterMove: st.AfterMove, Between: st.Between, Planned: r.reorder}))
-	r.opts.Journal.SetSync(b, func(jp *syncrun.SyncParticipant) { jp.Stack = s; syncrun.SetFold(jp, s) })
-	r.stack = s
-	restored = s != nil && s.Restored
-	if ferr != nil {
-		r.unverified = "the layer moves stopped"
-		fmt.Fprintf(r.w, "  ✗ the layer moves stopped: %v; wt sync undo %s puts back the line and every layer moved\n", ferr, p.work)
-		r.failures = append(r.failures, p.work+" (layer moves stopped)")
-		return
+	if err := wtsync.ForgetStack(main, r.epoch); err != nil {
+		fmt.Fprintf(r.w, "  ✗ the stack's record could not be removed (%v): wt sync undo %s removes it\n", err, work)
 	}
-	if failure != "" {
-		r.failures = append(r.failures, p.work+" ("+failure+")")
-	}
-	return restored, nil
+	r.unverified = "no layer moved"
+	r.failures = append(r.failures, work+" (no layer moved)")
 }

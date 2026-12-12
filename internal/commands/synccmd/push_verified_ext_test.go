@@ -66,7 +66,8 @@ func TestRunWhoseSideCarryFailsPushesNothing(t *testing.T) {
 			remote := bareRefs(t, p.bare)
 			opts := synccmdtest.NoAgents()
 			opts.Push = mode
-			opts.Stack = &synccmd.StackOptions{AfterMove: stopAfter("side")}
+			opts.Stack = &synccmd.StackOptions{}
+			opts.Hooks.AfterMove = stopAfter("side")
 			_, human, err := synccmdtest.StackRun(t, p.ctx, gittest.StackTmp, opts)
 			if err == nil || !strings.Contains(human, "the layer moves stopped") {
 				t.Fatalf("err %v, want the side carry to fail\n%s", err, human)
@@ -84,9 +85,10 @@ func TestFoldPushSendsOnlyTheTipTheRunLeft(t *testing.T) {
 	tmp := p.s.Paths[gittest.StackTmp]
 	remote := bareRefs(t, p.bare)
 	opts := synccmdtest.PushAlways()
-	opts.Stack = &synccmd.StackOptions{BeforePush: func() {
+	opts.Stack = &synccmd.StackOptions{}
+	opts.Hooks.BeforePush = func() {
 		testkit.GitIn(t, tmp, "commit", "-q", "--no-verify", "--allow-empty", "-m", "feat: too late")
-	}}
+	}
 	_, human, err := synccmdtest.StackRun(t, p.ctx, gittest.StackTmp, opts)
 	if err == nil || !strings.Contains(human, "moved since the run left it") {
 		t.Errorf("err %v, want the push refused\n%s", err, human)
@@ -231,7 +233,7 @@ func TestResumeWithoutTheStacksRecordRefusesBeforeReplay(t *testing.T) {
 			head := testkit.GitOut(t, tmp, "rev-parse", "HEAD")
 			remote := bareRefs(t, p.bare)
 			opts := resumeOptions(syncrun.PushAlways)
-			opts.BeforeLock = func() { forgetRecords(t, main) }
+			opts.Hooks.BeforeLock = func() { forgetRecords(t, main) }
 			var out bytes.Buffer
 			err := syncfix.SyncResume(p.ctx, gittest.StackTmp, opts, &out)
 			want := "wt sync undo " + gittest.StackTmp
@@ -262,7 +264,7 @@ func TestResumeWithoutTheStacksRecordTakesNoDrop(t *testing.T) {
 	tmp := s.Paths[gittest.StackTmp]
 	before := testkit.GitOut(t, tmp, "status", "--porcelain=v1")
 	opts := dropResume(lifted)
-	opts.BeforeLock = func() { forgetRecords(t, ctx.Repo.MainRoot) }
+	opts.Hooks.BeforeLock = func() { forgetRecords(t, ctx.Repo.MainRoot) }
 	var out bytes.Buffer
 	err := syncfix.SyncResume(ctx, gittest.StackTmp, opts, &out)
 	if err == nil || !strings.Contains(err.Error(), "the stack's record is gone") {
@@ -308,7 +310,7 @@ func TestResumeWhoseSideCarryFailsPushesNothing(t *testing.T) {
 			testkit.GitIn(t, p.s.Paths[gittest.StackTmp], "add", "v.txt")
 			remote := bareRefs(t, p.bare)
 			opts := resumeOptions(mode)
-			opts.AfterMove = stopAfter("side")
+			opts.Hooks.AfterMove = stopAfter("side")
 			var out bytes.Buffer
 			err := syncfix.SyncResume(p.ctx, gittest.StackTmp, opts, &out)
 			if err == nil || !strings.Contains(out.String(), "the layer moves stopped") {
@@ -439,7 +441,7 @@ func TestResumeSaysTheRecordIsGoneBeforeReplayOrAdvice(t *testing.T) {
 			main, tmp := p.ctx.Repo.MainRoot, p.s.Paths[gittest.StackTmp]
 			opts := resumeOptions(syncrun.PushNever)
 			if late {
-				opts.AfterKeepStop = func() error { forgetRecords(t, main); return nil }
+				opts.Hooks.AfterKeepStop = func() error { forgetRecords(t, main); return nil }
 			} else {
 				testkit.GitIn(t, tmp, "checkout", "-q", "-m", "v.txt")
 				forgetRecords(t, main)

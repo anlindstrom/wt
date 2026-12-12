@@ -38,7 +38,7 @@ func TestUndoPutsBackALayerInterruptedAfterItsFilesMoved(t *testing.T) {
 		Agents: []agents.Agent{}, Now: func() time.Time { return time.Unix(5, 0) },
 	}, StepOptions: syncrun.StepOptions{Probes: synccmdtest.DockerUp()}}
 	ropts.Push = syncrun.PushNever
-	ropts.Between = func(stage string, m wtsync.LayerMove) error {
+	ropts.Hooks.Between = func(stage string, m wtsync.LayerMove) error {
 		if stage == wtsync.StageAfterFiles && m.Branch == "s1" {
 			return errors.New("interrupted")
 		}
@@ -59,7 +59,7 @@ func TestUndoPutsBackALayerInterruptedAfterItsFilesMoved(t *testing.T) {
 	}
 
 	refs := testkit.GitOut(t, main, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/")
-	ropts.Between = nil
+	ropts.Hooks.Between = nil
 	var again bytes.Buffer
 	if err := syncfix.SyncResume(p.ctx, gittest.StackTmp, ropts, &again); err == nil {
 		t.Fatalf("a second resume went on over the cut move\n%s", again.String())
