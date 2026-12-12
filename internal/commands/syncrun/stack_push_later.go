@@ -24,39 +24,39 @@ import (
 // replaced by this one's save; head is the line's tip as the run left it
 // (empty: read now, for a caller that still holds the lock). The record is
 // written before anything is pushed; SettleStackPush takes out what the push
-// then sent. A line whose steps are owed (Stack.KeepsOwed) is kept too: what
+// then sent. A line whose steps are owed (StackRun.KeepsOwed) is kept too: what
 // is owed blocks its push until wt sync steps has run them. Nothing is kept
 // for a line not left pushable (a check failed or is owed, its own branch has
 // no safe push, the record has no leases), and a run that moved nothing (refused, restored, nothing to
 // rebase) leaves what an earlier one kept: its tips are checked when it is
 // pushed, so keeping it longer is safe and deleting it early is what costs.
 // A record that cannot be written is said; it never fails the run.
-func KeepStackPush(ctx *kit.Context, w io.Writer, s *Stack, targets []PushTarget, head string) {
-	if s == nil || s.Restored || s.Refusal != nil {
+func KeepStackPush(ctx *kit.Context, w io.Writer, run *StackRun, targets []PushTarget, head string) {
+	if run == nil || run.Report.Restored || run.Report.Refusal != nil {
 		return
 	}
 	main := ctx.Repo.MainRoot
-	head = cmp.Or(s.provedTip, head)
+	head = cmp.Or(run.provedTip, head)
 	if head == "" {
 		var err error
-		if head, err = git.Run(main, "rev-parse", "--verify", "refs/heads/"+s.Branch); err != nil {
+		if head, err = git.Run(main, "rev-parse", "--verify", "refs/heads/"+run.Report.Branch); err != nil {
 			return
 		}
 	}
-	if !movedSomething(s, head) {
-		s.adoptOwing(main, targets)
+	if !movedSomething(run, head) {
+		run.adoptOwing(main, targets)
 		return
 	}
-	s.kept = keptPush(s, head, targets)
-	if s.kept == nil {
+	run.later.kept = keptPush(run, head, targets)
+	if run.later.kept == nil {
 		// Not pushable: it adds nothing, and what earlier runs kept stays.
 		// Their tips no longer match the line, so a push refuses until the
 		// line is put back (wt sync undo) or the record is dropped (--forget).
 		return
 	}
 	var err error
-	if s.kept, err = wtsync.AddPushRun(main, s.kept); err != nil {
-		s.kept, s.unsaved = nil, true
+	if run.later.kept, err = wtsync.AddPushRun(main, run.later.kept); err != nil {
+		run.later.kept, run.later.unsaved = nil, true
 		fmt.Fprintf(w, "  note: what is left unpushed could not be kept for a later push (%v)\n", err)
 	}
 }
@@ -65,23 +65,23 @@ func KeepStackPush(ctx *kit.Context, w io.Writer, s *Stack, targets []PushTarget
 // record for: what the push sent is taken out of it, and the record goes when
 // that was everything. Only the record this run wrote is touched: a later run
 // of the line has its own. Nothing is left to say when the push sent it all.
-func SettleStackPush(ctx *kit.Context, w io.Writer, s *Stack) {
-	if s == nil || s.kept == nil {
+func SettleStackPush(ctx *kit.Context, w io.Writer, run *StackRun) {
+	if run == nil || run.later.kept == nil {
 		return
 	}
-	sent, owed := maps.Clone(s.done), map[string]bool{}
+	sent, owed := maps.Clone(run.done), map[string]bool{}
 	if sent == nil {
 		sent = map[string]bool{}
 	}
-	if s.Push != nil {
-		for _, b := range s.Push.Branches {
+	if run.Report.Push != nil {
+		for _, b := range run.Report.Push.Branches {
 			sent[b.Branch] = b.Outcome == PushedOK && !b.markOwed
 			owed[b.Branch] = b.markOwed
 		}
 	}
-	all := s.kept.Branches()
-	next := s.kept.WithMarkOwed(owed).Without(sent)
-	sayMarkOwed(w, s.work, owed)
+	all := run.later.kept.Branches()
+	next := run.later.kept.WithMarkOwed(owed).Without(sent)
+	sayMarkOwed(w, run.work, owed)
 	var left []string
 	if next != nil {
 		left = next.Branches()
@@ -92,20 +92,20 @@ func SettleStackPush(ctx *kit.Context, w io.Writer, s *Stack) {
 	unchanged := len(left) == len(all) && len(left) > 0 && !anyOf(owed)
 	var err error
 	if unchanged {
-		err = wtsync.PushRecordStands(ctx.Repo.MainRoot, s.kept)
+		err = wtsync.PushRecordStands(ctx.Repo.MainRoot, run.later.kept)
 	} else {
-		err = wtsync.ReplacePushRecord(ctx.Repo.MainRoot, s.kept, next)
+		err = wtsync.ReplacePushRecord(ctx.Repo.MainRoot, run.later.kept, next)
 	}
 	// Whether the record still owes a branch of this run's.
-	mine := next != nil && slices.ContainsFunc(next.Runs(), func(r wtsync.PushRun) bool { return r.Epoch == s.kept.Epoch })
-	s.settled = true
+	mine := next != nil && slices.ContainsFunc(next.Runs(), func(r wtsync.PushRun) bool { return r.Epoch == run.later.kept.Epoch })
+	run.later.settled = true
 	if next != nil {
 		owed, rerr := owedBlock(ctx.Repo.MainRoot, next)
-		s.owedLater = owed != nil || rerr != nil
+		run.later.owed = owed != nil || rerr != nil
 	}
 	if err != nil {
-		if s.Push != nil {
-			s.Push.LineLeftOut = nil
+		if run.Report.Push != nil {
+			run.Report.Push.LineLeftOut = nil
 		}
 		why := "changed after this run saved it"
 		if !errors.Is(err, wtsync.ErrPushRecordReplaced) {
@@ -117,26 +117,26 @@ func SettleStackPush(ctx *kit.Context, w io.Writer, s *Stack) {
 			fmt.Fprintf(w, "  note: the record of what is left for a later push could not be %s (%v)\n", doing, err)
 		}
 		if mine {
-			s.recordNote = fmt.Sprintf("the line's push record %s; %s shows what is left to push now", why, stackPushCommand(s.work, "--dry-run"))
-			fmt.Fprintf(w, "  note: %s\n", s.recordNote)
+			run.later.note = fmt.Sprintf("the line's push record %s; %s shows what is left to push now", why, stackPushCommand(run.work, "--dry-run"))
+			fmt.Fprintf(w, "  note: %s\n", run.later.note)
 		}
 		return
 	}
 	// A run whose own branches all went has nothing left to name, whatever
 	// earlier runs still hold.
 	if mine {
-		s.nameLater(next, left)
+		run.nameLater(next, left)
 	}
 	switch {
 	case len(left) > 0:
-		fmt.Fprintf(w, "  ↪ %s\n", s.laterLine(next, left))
+		fmt.Fprintf(w, "  ↪ %s\n", run.laterLine(next, left))
 		return
-	case len(s.nowhere) > 0:
-		fmt.Fprintf(w, "  ↪ %s with nowhere to push: %s\n", kit.Count(len(s.nowhere), "moved layer"), strings.Join(s.nowhere, ", "))
+	case len(run.nowhere) > 0:
+		fmt.Fprintf(w, "  ↪ %s with nowhere to push: %s\n", kit.Count(len(run.nowhere), "moved layer"), strings.Join(run.nowhere, ", "))
 	}
 	if next != nil && len(left) == 0 && len(next.Owed()) > 0 {
 		fmt.Fprintf(w, "  ↪ the push record keeps %s: %s creates a layer once it has a destination it can push to\n",
-			strings.Join(next.Owed(), ", "), stackPushCommand(s.work))
+			strings.Join(next.Owed(), ", "), stackPushCommand(run.work))
 	}
 }
 
@@ -158,15 +158,15 @@ func sayMarkOwed(w io.Writer, work string, owed map[string]bool) {
 // command that pushes what it left in the record, once SettleStackPush has
 // checked there is a record and it holds something that command sends; for a
 // record no push takes, with the command that says why.
-func SayPushLater(w io.Writer, s *Stack) {
+func SayPushLater(w io.Writer, run *StackRun) {
 	switch {
-	case s == nil:
-	case s.blocked:
-		fmt.Fprintf(w, "no push takes the record: %s lists why\n", stackPushCommand(s.work, "--dry-run"))
-	case s.stepsLater != nil:
-		fmt.Fprintf(w, "steps: %s\n", stepsCommand(s.work))
-	case s.pushLater != nil:
-		fmt.Fprintf(w, "push: %s\n", stackPushCommand(s.work))
+	case run == nil:
+	case run.later.blocked:
+		fmt.Fprintf(w, "no push takes the record: %s lists why\n", stackPushCommand(run.work, "--dry-run"))
+	case run.later.stepsCommand != nil:
+		fmt.Fprintf(w, "steps: %s\n", stepsCommand(run.work))
+	case run.later.pushCommand != nil:
+		fmt.Fprintf(w, "push: %s\n", stackPushCommand(run.work))
 	}
 }
 
@@ -217,42 +217,42 @@ func ShellArg(work string) string {
 
 // recoveryNote is what a reader of the result has to be told about a record
 // the result cannot name, "" when there is nothing.
-func (s *Stack) recoveryNote() string {
-	if s.kept != nil && !s.settled {
-		return fmt.Sprintf("the run ended before it settled its push; %s shows what is left to push", stackPushCommand(s.work, "--dry-run"))
+func (run *StackRun) recoveryNote() string {
+	if run.later.kept != nil && !run.later.settled {
+		return fmt.Sprintf("the run ended before it settled its push; %s shows what is left to push", stackPushCommand(run.work, "--dry-run"))
 	}
-	return s.recordNote
+	return run.later.note
 }
 
 // laterLine is what is left for wt sync push --stack, counting the branches
 // that push sends: the line's own branch, left out when it would create its
 // remote branch, is named with the flag that includes it.
-func (s *Stack) laterLine(next *wtsync.PushRecord, left []string) string {
+func (run *StackRun) laterLine(next *wtsync.PushRecord, left []string) string {
 	var line string
 	sends := laterSends(next, left)
 	switch conflicts := destinationConflicts(next); {
 	case len(conflicts) > 0:
-		line = fmt.Sprintf("%s: the recorded runs push %s to different remote branches or endpoints", s.unpushedLine(left), strings.Join(conflicts, ", "))
-	case s.owedLater:
-		line = fmt.Sprintf("%s: %s runs the steps owed, which no push goes before", s.unpushedLine(left), stepsCommand(s.work))
+		line = fmt.Sprintf("%s: the recorded runs push %s to different remote branches or endpoints", run.unpushedLine(left), strings.Join(conflicts, ", "))
+	case run.later.owed:
+		line = fmt.Sprintf("%s: %s runs the steps owed, which no push goes before", run.unpushedLine(left), stepsCommand(run.work))
 	case len(sends) == 0:
-		line = fmt.Sprintf("%s kept for %s", next.Branch, stackPushCommand(s.work, "--push-line"))
+		line = fmt.Sprintf("%s kept for %s", next.Branch, stackPushCommand(run.work, "--push-line"))
 	default:
-		line = fmt.Sprintf("%s: %s pushes %s later", s.unpushedLine(sends), stackPushCommand(s.work), itOrThem(len(sends)))
+		line = fmt.Sprintf("%s: %s pushes %s later", run.unpushedLine(sends), stackPushCommand(run.work), itOrThem(len(sends)))
 		if len(sends) < len(left) {
 			line += fmt.Sprintf("; the line's own branch, %s, goes with --push-line", next.Branch)
 		}
 	}
-	return line + s.nowhereClause()
+	return line + run.nowhereClause()
 }
 
 // nowhereClause ends the line that counts what is left with the moved layers
 // that count leaves out, as nothing says where they push; "" with none.
-func (s *Stack) nowhereClause() string {
-	if len(s.nowhere) == 0 {
+func (run *StackRun) nowhereClause() string {
+	if len(run.nowhere) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("; %d more with nowhere to push: %s", len(s.nowhere), strings.Join(s.nowhere, ", "))
+	return fmt.Sprintf("; %d more with nowhere to push: %s", len(run.nowhere), strings.Join(run.nowhere, ", "))
 }
 
 // destinationConflicts is the branches rec's runs push to more than one place.
@@ -279,28 +279,28 @@ func laterSends(next *wtsync.PushRecord, left []string) []string {
 // line's own branch and is for a person to add. With that branch alone left
 // there is no command, and the push says it is left out, unless it tried that
 // branch.
-func (s *Stack) nameLater(rec *wtsync.PushRecord, left []string) {
-	s.blocked = len(destinationConflicts(rec)) > 0
+func (run *StackRun) nameLater(rec *wtsync.PushRecord, left []string) {
+	run.later.blocked = len(destinationConflicts(rec)) > 0
 	if len(laterSends(rec, left)) > 0 {
-		cmd := []string{"wt", "sync", "push", s.work, "--stack"}
-		if s.owedLater {
+		cmd := []string{"wt", "sync", "push", run.work, "--stack"}
+		if run.later.owed {
 			cmd[2] = "steps"
-			s.stepsLater = cmd
+			run.later.stepsCommand = cmd
 		} else {
-			s.pushLater = cmd
+			run.later.pushCommand = cmd
 		}
 		return
 	}
 	items, _ := rec.Merged()
 	for _, it := range items {
-		tried := s.Push != nil && slices.ContainsFunc(s.Push.Branches, func(b StackPushed) bool { return b.Branch == it.Branch })
+		tried := run.Report.Push != nil && slices.ContainsFunc(run.Report.Push.Branches, func(b StackPushed) bool { return b.Branch == it.Branch })
 		if !it.Top || tried {
 			continue
 		}
-		if s.Push == nil {
-			s.Push = &StackPush{Branches: []StackPushed{}, Conflicted: []StackConflicted{}, Refused: []StackRefused{}}
+		if run.Report.Push == nil {
+			run.Report.Push = &StackPush{Branches: []StackPushed{}, Conflicted: []StackConflicted{}, Refused: []StackRefused{}}
 		}
-		s.Push.LineLeftOut = jsonout.Strp(LineLeftOutWhy(it.BranchPush, s.work))
+		run.Report.Push.LineLeftOut = jsonout.Strp(LineLeftOutWhy(it.BranchPush, run.work))
 	}
 }
 
@@ -312,39 +312,39 @@ func lineCreates(rec *wtsync.PushRecord) bool {
 }
 
 // movedSomething is whether the run moved a layer or the line.
-func movedSomething(s *Stack, head string) bool {
-	return head != s.Head || slices.ContainsFunc(s.Layers, func(l StackLayer) bool { return l.Result != nil && *l.Result == "moved" })
+func movedSomething(run *StackRun, head string) bool {
+	return head != run.Report.Head || slices.ContainsFunc(run.Report.Layers, func(l StackLayer) bool { return l.Result != nil && *l.Result == "moved" })
 }
 
 // adoptOwing takes, for a wt sync steps run that moved nothing, the record of
 // the run whose steps it ran as the one this run pushes and settles.
-func (s *Stack) adoptOwing(main string, targets []PushTarget) {
-	if s.owing == 0 || !slices.ContainsFunc(targets, func(t PushTarget) bool { return t.Branch == s.Branch }) {
+func (run *StackRun) adoptOwing(main string, targets []PushTarget) {
+	if run.owing == 0 || !slices.ContainsFunc(targets, func(t PushTarget) bool { return t.Branch == run.Report.Branch }) {
 		return
 	}
-	rec, ok, err := wtsync.ReadPushRecord(main, s.Branch)
-	if err == nil && ok && slices.ContainsFunc(rec.Runs(), func(r wtsync.PushRun) bool { return r.Epoch == s.owing }) {
-		s.kept, s.adopted = rec, true
+	rec, ok, err := wtsync.ReadPushRecord(main, run.Report.Branch)
+	if err == nil && ok && slices.ContainsFunc(rec.Runs(), func(r wtsync.PushRun) bool { return r.Epoch == run.owing }) {
+		run.later.kept, run.later.adopted = rec, true
 	}
 }
 
 // keptPush is what KeepStackPush keeps, nil for nothing.
-func keptPush(s *Stack, head string, targets []PushTarget) *wtsync.PushRecord {
-	if !slices.ContainsFunc(targets, func(t PushTarget) bool { return t.Branch == s.Branch }) ||
-		s.declined != "" || s.top == nil || !s.top.Pushes() || s.Top == nil {
+func keptPush(run *StackRun, head string, targets []PushTarget) *wtsync.PushRecord {
+	if !slices.ContainsFunc(targets, func(t PushTarget) bool { return t.Branch == run.Report.Branch }) ||
+		run.declined != "" || !run.linePush.Pushes() {
 		return nil
 	}
-	items := append(slices.Clone(s.items), stackItem{BranchPush: *s.top, New: head, Top: true})
-	if len(items) == 0 || len(s.items) == 0 && head == s.Head {
+	items := append(slices.Clone(run.layerPushes), stackItem{BranchPush: run.linePush, New: head, Top: true})
+	if len(items) == 0 || len(run.layerPushes) == 0 && head == run.Report.Head {
 		return nil
 	}
-	rec := &wtsync.PushRecord{Branch: s.Branch, Work: s.work, Epoch: s.epoch, Written: time.Now(),
-		Head: s.Head, Base: s.Base, Commits: s.Top.Commits, Subject: s.Top.Subject}
-	if s.Top.Worktree != nil {
-		rec.Path = *s.Top.Worktree
+	rec := &wtsync.PushRecord{Branch: run.Report.Branch, Work: run.work, Epoch: run.epoch, Written: time.Now(),
+		Head: run.Report.Head, Base: run.Report.Base, Commits: run.Report.Top.Commits, Subject: run.Report.Top.Subject}
+	if run.Report.Top.Worktree != nil {
+		rec.Path = *run.Report.Top.Worktree
 	}
 	rec.LayersRead = true
-	for _, l := range s.Layers {
+	for _, l := range run.Report.Layers {
 		pl := wtsync.PushLayer{Branch: l.Branch, Result: str(l.Result), Tip: l.OldTip}
 		if pl.Result == wtsync.MoveMoved {
 			pl.Tip = str(l.NewTip)
@@ -354,13 +354,13 @@ func keptPush(s *Stack, head string, targets []PushTarget) *wtsync.PushRecord {
 	for _, it := range items {
 		rec.Items = append(rec.Items, wtsync.PushRecordItem{BranchPush: it.BranchPush, New: it.New, Top: it.Top})
 	}
-	for _, l := range s.Layers {
+	for _, l := range run.Report.Layers {
 		switch {
 		case l.Held != nil:
 			rec.Left = append(rec.Left, wtsync.PushLeft{Branch: l.Branch, Tip: l.OldTip, Why: "held: " + *l.Held})
 		case l.NoPushReason != nil && l.Result != nil && *l.Result == "moved":
 			rec.Left = append(rec.Left, wtsync.PushLeft{Branch: l.Branch, Tip: str(l.NewTip), Why: wtsync.NoSafePush + *l.NoPushReason,
-				Own: s.stood[l.Branch], Empty: s.empty[l.Branch]})
+				Own: run.movedLayers[l.Branch].stood, Empty: run.movedLayers[l.Branch].empty})
 		}
 	}
 	return rec
@@ -1131,7 +1131,7 @@ func printWouldPush(w io.Writer, pushing []stackItem, from func(stackItem) strin
 func recordedStack(rec *wtsync.PushRecord) *Stack {
 	s := &Stack{Branch: rec.Branch, Base: rec.Base, Head: rec.Head,
 		Layers: []StackLayer{}, Skipped: []StackSkipped{}, SideBranches: []StackSide{}, ContextGaps: []StackContextGap{}, ContextUnchecked: []string{},
-		Top: &StackTop{Branch: rec.Branch, OldTip: rec.Head, Commits: rec.Commits, Subject: rec.Subject}, work: rec.Work, epoch: rec.Epoch}
+		Top: &StackTop{Branch: rec.Branch, OldTip: rec.Head, Commits: rec.Commits, Subject: rec.Subject}}
 	if rec.Path != "" {
 		s.Top.Worktree = jsonout.Strp(rec.Path)
 	}
@@ -1143,9 +1143,9 @@ func recordedStack(rec *wtsync.PushRecord) *Stack {
 
 // unpushedLine is how many branches the record leaves for a later push, and
 // how many of them an earlier run left there and this run did not move.
-func (s *Stack) unpushedLine(left []string) string {
+func (run *StackRun) unpushedLine(left []string) string {
 	own := map[string]bool{}
-	for _, it := range s.kept.Run().Items {
+	for _, it := range run.later.kept.Run().Items {
 		own[it.Branch] = true
 	}
 	earlier := 0

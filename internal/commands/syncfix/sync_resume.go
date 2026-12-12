@@ -190,7 +190,7 @@ type resume struct {
 	// still goes ahead.
 	held []string
 	// stack is what the layers' finish left, for the push of a --stack run.
-	stack *syncrun.Stack
+	stack *syncrun.StackRun
 	// pinned is the tip the safety ref pins.
 	pinned   string
 	sessions agents.Sessions
@@ -892,12 +892,12 @@ func (r *resume) complete(res wtsync.Result) error {
 	})
 	cerr, owed := out.Err, out.Owed
 	r.stack.TakeOwing(owing)
-	if cerr == nil && keeps && (r.stack == nil || !r.stack.Unkept) {
+	if cerr == nil && keeps && (r.stack == nil || !r.stack.Report.Unkept) {
 		cerr = wtsync.RemovePlan(r.gitDir)
 	}
 	if cerr == nil {
 		syncrun.CloseFold(r.w, syncrun.Closing{Main: r.ctx.Repo.MainRoot, Noted: r.noted, Line: r.line, Onto: r.onto, Res: res,
-			Stack: r.stack, Unverified: cmp.Or(r.unverified, r.doubt)})
+			Run: r.stack, Unverified: cmp.Or(r.unverified, r.doubt)})
 		r.noted = nil
 	}
 	r.j.SetSync(st.Branch, func(p *syncrun.SyncParticipant) {
@@ -918,7 +918,7 @@ func (r *resume) complete(res wtsync.Result) error {
 	if cerr != nil {
 		return cerr
 	}
-	if r.stack != nil && r.stack.Unkept {
+	if r.stack != nil && r.stack.Report.Unkept {
 		// Nothing is pushed: the line is refused and still to be put back.
 		return fmt.Errorf("not completed: %s (%s)", name, stackFailure)
 	}
@@ -959,7 +959,7 @@ func (r *resume) complete(res wtsync.Result) error {
 func (r *resume) pushesStack() bool {
 	s := r.stack
 	asking := r.opts.Push == syncrun.PushAsk && r.opts.ConfirmPush != nil
-	return s != nil && s.Refusal == nil && !s.Restored && (r.opts.Push == syncrun.PushAlways || asking) && s.HasPush()
+	return s != nil && s.Report.Refusal == nil && !s.Report.Restored && (r.opts.Push == syncrun.PushAlways || asking) && s.HasPush()
 }
 
 // proveAdopt proves the one shape --adopt takes over, before anything
@@ -1215,8 +1215,8 @@ func (r *resume) finishStack(res wtsync.Result, head string) string {
 		Required:    r.stacked,
 		CallerInput: func(rec *wtsync.StackRecord) (syncrun.CallerInput, error) { return r.callerInput(rec, res, head) },
 	})
-	r.stack, r.stackErr = out.Stack, out.Err
-	r.restored = out.Stack != nil && out.Stack.Restored
+	r.stack, r.stackErr = out.Run, out.Err
+	r.restored = out.Run != nil && out.Run.Report.Restored
 	if out.Unverified != "" {
 		r.unverified = out.Unverified
 	}
@@ -1317,7 +1317,7 @@ func (r *resume) push() error {
 	}
 	syncrun.KeepStackPush(ctx, r.w, r.stack, targets, "")
 	pushed, failed, err := syncrun.PushAtEnd(ctx, r.w, syncrun.EndPush{
-		Stack: r.stack, Targets: targets, Options: r.opts.PushOptions, Release: r.releaseLock,
+		Run: r.stack, Targets: targets, Options: r.opts.PushOptions, Release: r.releaseLock,
 	})
 	if err != nil {
 		return err

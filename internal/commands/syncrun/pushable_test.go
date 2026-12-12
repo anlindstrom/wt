@@ -22,7 +22,11 @@ func TestStackIsPushableOnlyWhenItsFinishVerifiedIt(t *testing.T) {
 		"layers held":    {stack: &syncrun.Stack{Layers: []syncrun.StackLayer{{Held: &held}}}, want: true},
 		"nothing to say": {stack: &syncrun.Stack{}, want: true},
 	} {
-		if got := c.stack.Pushable(c.err); got != c.want {
+		var run *syncrun.StackRun
+		if c.stack != nil {
+			run = &syncrun.StackRun{Report: c.stack}
+		}
+		if got := run.Pushable(c.err); got != c.want {
 			t.Errorf("%s: pushable %v, want %v", name, got, c.want)
 		}
 	}

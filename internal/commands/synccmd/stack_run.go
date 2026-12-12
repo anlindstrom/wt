@@ -520,14 +520,14 @@ func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result, head 
 			}, nil
 		},
 	})
-	r.stack = out.Stack
+	r.stack = out.Run
 	if out.Unverified != "" {
 		r.unverified = out.Unverified
 	}
 	if out.Failure != "" {
 		r.failures = append(r.failures, p.work+" ("+out.Failure+")")
 	}
-	return out.Stack != nil && out.Stack.Restored, out.Err
+	return out.Run != nil && out.Run.Report.Restored, out.Err
 }
 
 // dropBrokenStack moves no layer of a stack that broke before its finish,

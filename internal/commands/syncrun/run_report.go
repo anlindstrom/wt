@@ -1,6 +1,7 @@
 package syncrun
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/anlindstrom/wt/internal/jsonout"
@@ -44,14 +45,14 @@ type StackCounts struct {
 func reported(p *SyncParticipant, summary bool) *SyncParticipant {
 	out := *p
 	if p.Stack != nil {
-		s := *p.Stack
-		s.StackReport = &StackReport{Counts: countRows(&s, p.LayerSteps), PushLaterCommand: s.pushLater, StepsCommand: s.stepsLater}
+		s, run := *p.Stack, cmp.Or(p.stackRun, &StackRun{})
+		s.StackReport = &StackReport{Counts: countRows(&s, p.LayerSteps), PushLaterCommand: run.later.pushCommand, StepsCommand: run.later.stepsCommand}
 		if summary {
 			// With no record saved, a layer's own command is all that says
 			// how to push it. A record taken or replaced since is another
 			// matter: the command would push what the branch holds now.
 			s.Layers = only(s.Layers, func(l StackLayer) bool {
-				return layerNeedsAttention(l) || s.unsaved && l.PushCommand != nil
+				return layerNeedsAttention(l) || run.later.unsaved && l.PushCommand != nil
 			})
 			s.SideBranches = only(s.SideBranches, sideNeedsAttention)
 			if s.Push != nil {
@@ -61,7 +62,7 @@ func reported(p *SyncParticipant, summary bool) *SyncParticipant {
 			}
 		}
 		out.Stack = &s
-		if note := s.recoveryNote(); note != "" {
+		if note := run.recoveryNote(); note != "" {
 			if out.Recovery != nil {
 				note = *out.Recovery + "; " + note
 			}

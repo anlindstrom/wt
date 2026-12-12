@@ -63,15 +63,18 @@ func TestGuardFoldRecordsTheGuardAsTheseExactBytes(t *testing.T) {
 			"", `{"oldTip":"` + coldTip + `","newTip":"` + resolved + `","onto":"` + conto + `","excludedGlobs":[],"conflictAllowed":["t.txt"],"outcome":"passed","reason":null}`},
 	}
 	for _, c := range cases {
-		f := &stackFinisher{w: io.Discard, main: c.dir, s: &Stack{Fold: c.fold},
+		f := &stackFinisher{w: io.Discard, main: c.dir, run: &StackRun{fold: c.fold},
 			rec: &wtsync.StackRecord{Autosquash: true, Work: "w", Line: wtsync.Line{Base: c.base}},
 			in: checkAndMoveInput{CallerInput: CallerInput{OldTip: c.old, Stopped: c.stopped},
 				Onto: c.onto, NewTip: c.new, Folds: c.folds}}
-		why := f.guardFold()
+		why, err := f.guardFold()
+		if err != nil {
+			t.Fatal(err)
+		}
 		if (why == "") != (c.wantWhy == "") || !strings.Contains(why, c.wantWhy) {
 			t.Fatalf("%s: why %q", c.name, why)
 		}
-		got, err := json.Marshal(f.s.Fold.Guard)
+		got, err := json.Marshal(f.run.fold.Guard)
 		if err != nil {
 			t.Fatal(err)
 		}

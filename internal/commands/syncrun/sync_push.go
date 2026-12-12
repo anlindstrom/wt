@@ -77,7 +77,7 @@ func PushJSON(t PushTarget, to wtsync.Push) (command []string, noPush *string, f
 
 // EndPush is what the push a run or a resume ends with needs.
 type EndPush struct {
-	Stack   *Stack
+	Run     *StackRun
 	Targets []PushTarget
 	Options PushOptions
 	// Release lets go of the lock the stack's push and its record are
@@ -92,14 +92,14 @@ type EndPush struct {
 // left, and the command that pushes the rest later. It returns the works
 // pushed and the pushes that did not come off, the stack's first.
 func PushAtEnd(ctx *kit.Context, w io.Writer, in EndPush) (pushed, failed []string, err error) {
-	left, leftMode, pushed, failed := PushStack(ctx, w, in.Options.Push, in.Options, in.Stack, in.Targets)
-	SettleStackPush(ctx, w, in.Stack)
+	left, leftMode, pushed, failed := PushStack(ctx, w, in.Options.Push, in.Options, in.Run, in.Targets)
+	SettleStackPush(ctx, w, in.Run)
 	in.Release()
 	more, moreFailed, err := OfferPush(ctx, w, leftMode, in.Options, left)
 	if err != nil {
 		return nil, nil, err
 	}
-	SayPushLater(w, in.Stack)
+	SayPushLater(w, in.Run)
 	return append(pushed, more...), append(failed, moreFailed...), nil
 }
 

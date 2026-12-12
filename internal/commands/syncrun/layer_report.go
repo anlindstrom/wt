@@ -19,7 +19,7 @@ func (f *stackFinisher) reportLayers(tips []wtsync.LayerTip) (held, moved int) {
 	w := f.w
 	oldBase, newBase, below := f.rec.Line.Base, f.in.Onto, "the new base"
 	for i, t := range tips {
-		m, l := f.rec.Moves[i], &f.s.Layers[i]
+		m, l := f.rec.Moves[i], &f.run.Report.Layers[i]
 		facts := f.readLayerFacts(t, oldBase, newBase)
 		fillLayer(l, facts, m)
 		switch m.Result {
@@ -27,7 +27,15 @@ func (f *stackFinisher) reportLayers(tips []wtsync.LayerTip) (held, moved int) {
 			moved++
 			fmt.Fprintf(w, "  ✓ %s  %s → %s  %s%s; %s\n", m.Branch, git.ShortID(m.Old, 7), git.ShortID(m.New, 7),
 				kit.Count(t.Expect, "commit"), f.endClause(facts, below), movedHow(m))
-			f.offerLayerPush(l, m, m.New == newBase, layerBranches(tips))
+			empty := m.New == newBase
+			push, noPush := f.planLayerPush(m, empty)
+			l.PushCommand = push
+			if noPush != "" {
+				l.NoPushReason = jsonout.Strp(noPush)
+			}
+			if record := f.sayLayerPush(l, layerBranches(tips)); record != "" {
+				f.run.nowhere = append(f.run.nowhere, record)
+			}
 		case wtsync.MoveUnchanged:
 			fmt.Fprintf(w, "  = %s  %s unchanged%s\n", m.Branch, git.ShortID(m.Old, 7), f.endClause(facts, below))
 		case wtsync.MoveHeld:
@@ -97,54 +105,32 @@ func sayUnfinishedMove(w io.Writer, m wtsync.LayerMove) {
 	fmt.Fprintf(w, "  · %s not moved: the moves stopped before it\n", m.Branch)
 }
 
-// offerLayerPush says how a moved layer is pushed, or why nothing pushes it.
-// empty is a layer left with no commits of its own, and layers every layer's
-// branch.
-func (f *stackFinisher) offerLayerPush(l *StackLayer, m wtsync.LayerMove, empty bool, layers []string) {
-	s, rec := f.s, f.rec
-	bp := pushOf(rec, m.Branch)
-	if s.stood == nil {
-		s.stood, s.empty = map[string]wtsync.OwnState{}, map[string]bool{}
-	}
-	s.stood[m.Branch], s.empty[m.Branch] = bp.Own, empty
-	// The command comes from the destination and lease the push itself goes
-	// over, never from a reading made since.
-	var noPush string
-	switch {
-	case len(rec.Pushes) == 0:
-		l.PushCommand, noPush = layerPush(f.in.Own, m.Branch, m.Path, f.main)
-	case empty && (bp.Pushes() && bp.Lease == "" || bp.Own == wtsync.OwnNone):
-		noPush = noCommitsOfItsOwn
-	case bp.Pushes():
-		s.items = append(s.items, stackItem{BranchPush: bp, New: m.New})
-		l.PushCommand = pushArgv(m.Branch, m.Path, f.main, bp.Remote, bp.RemoteBranch, bp.Lease, bp.SetUpstream && bp.Lease == "")
-	default:
-		noPush = bp.Why
-	}
-	if noPush == "" {
+// sayLayerPush says how a moved layer is pushed, or why nothing pushes it, and
+// returns what sayHowToRecordPush does. layers is every layer's branch.
+func (f *stackFinisher) sayLayerPush(l *StackLayer, layers []string) string {
+	if l.NoPushReason == nil {
 		fmt.Fprintf(f.w, "      push: %s\n", strings.Join(l.PushCommand, " "))
-		return
+		return ""
 	}
-	l.NoPushReason = jsonout.Strp(noPush)
-	fmt.Fprintf(f.w, "      not pushed by this run, and no safe push: %s\n", noPush)
-	f.sayHowToRecordPush(bp, empty, layers)
+	fmt.Fprintf(f.w, "      not pushed by this run, and no safe push: %s\n", *l.NoPushReason)
+	return f.sayHowToRecordPush(l.Branch, layers)
 }
 
-// sayHowToRecordPush names, for a moved layer nothing says where to push, the
-// command that records it.
-func (f *stackFinisher) sayHowToRecordPush(bp wtsync.BranchPush, empty bool, layers []string) {
-	own, branch := f.in.Own, bp.Branch
+// sayHowToRecordPush says how to record where a moved layer pushes, and returns
+// it as the run's push ends with it; "" for a layer something says it for.
+func (f *stackFinisher) sayHowToRecordPush(branch string, layers []string) string {
+	own, layer := f.in.Own, f.run.movedLayers[branch]
 	if !own.NowhereRecorded(branch) {
-		return
+		return ""
 	}
 	record := branch + " (wt sync " + PushToName + " records where)"
 	if to, ok := own.SiblingPushTo(branch, layers); ok {
 		record = recordCommand(branch, kit.ShellQuote(to.String()))
 		fmt.Fprintf(f.w, "      its siblings' records give %s; to record that: %s\n", to, record)
-	} else if bp.Own == wtsync.OwnNone && !empty {
+	} else if layer.stood == wtsync.OwnNone && !layer.empty {
 		fmt.Fprintf(f.w, "      to record where it pushes: %s\n", recordCommand(branch, anyDestination))
 	}
-	f.s.nowhere = append(f.s.nowhere, record)
+	return record
 }
 
 func layerBranches(tips []wtsync.LayerTip) []string {

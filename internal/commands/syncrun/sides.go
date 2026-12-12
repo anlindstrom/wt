@@ -21,7 +21,7 @@ type sideCount struct{ moved, held int }
 // could not be recorded, or moves stopped part way: the record then says
 // what moved.
 func (f *stackFinisher) carrySides(leave string) (sideCount, error) {
-	main, w, s, rec, in := f.main, f.w, f.s, f.rec, f.in
+	main, w, s, rec, in := f.main, f.w, f.run.Report, f.rec, f.in
 	var n sideCount
 	if len(rec.Sides) == 0 {
 		return n, nil

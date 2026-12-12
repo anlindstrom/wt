@@ -356,7 +356,7 @@ func TestKeepStackPushLeavesTheRecordOfARunThatMovedNothing(t *testing.T) {
 		"nothing moved": {Branch: gittest.StackTmp, Head: s.Tips[gittest.StackTmp]},
 	} {
 		var out bytes.Buffer
-		syncrun.KeepStackPush(ctx, &out, st, targets, st.Head)
+		syncrun.KeepStackPush(ctx, &out, &syncrun.StackRun{Report: st}, targets, st.Head)
 		if got, ok, err := wtsync.ReadPushRecord(main, gittest.StackTmp); err != nil || !ok || got.Epoch != 7 {
 			t.Errorf("%s: the earlier run's record is gone: %+v %v %v\n%s", name, got, ok, err, out.String())
 		}

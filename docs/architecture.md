@@ -304,15 +304,19 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    differently from a run is in `internal/wtsync/line_look.go`.
 4. **Finish.** `syncrun.FinishLayers` reads the stack's record, which the
    run or resume amends, and calls `syncrun.checkAndMoveLayers`
-   (`internal/commands/syncrun/stack.go`;
-   its phases are `guardEdit`, `guardFold`, `guardMessages`, `verifyTips`,
-   `moveLayers`, `reportLayers`, `moveSides`) checks every new tip, runs the
-   tree guard (`wtsync.TreeGuard`) on a fold and refuses one that left git's
-   squash template as a message (`wtsync.TemplateLeaks`), and moves each layer
+   (`internal/commands/syncrun/stack.go`; its phases are `guardEdit`,
+   `guardFold`, `guardMessages`, `verifyTips`, `moveLayers`, `reportLayers`,
+   `finishMoved`) checks every new tip, runs the tree guard
+   (`wtsync.TreeGuard`) on a fold and refuses one that left git's squash
+   template as a message (`wtsync.TemplateLeaks`), and moves each layer
    branch; a layer checked out in a worktree is moved there too, its files
-   with it. A layer a holder holds is left, and named.
+   with it. A layer a holder holds is left, and named. What a layer's row says
+   is decided in `layer_row.go` and printed from `layer_report.go`. The finish
+   returns a `syncrun.StackRun` (`stack_run.go`): the run's working state, which its push
+   is decided from, with the `syncrun.Stack` that `--json` prints as its
+   `Report`.
 5. **Push.** A `--stack` line is offered to a push, now or later, only when
-   `syncrun.Stack.Pushable` says its finish verified it, and only at the tip the
+   `StackRun.Pushable` says its finish verified it, and only at the tip the
    finish left. With `--push` (or a yes), `syncrun.PushStack` pushes the moved
    layers and the line's branch in one `git push --atomic` per remote, each
    ref over a `--force-with-lease` on the commit the record holds for it
@@ -327,10 +331,10 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    unless one was set since. Where the note cannot be written the record keeps
    the item (`PushRecordItem.MarkOwed`) until it is, and does not push it again.
    A run holds the line's worktree lock from its push's last reading to the
-   settling of its record (`Stack.HoldLine`), a resume the lock it took over;
+   settling of its record (`StackRun.HoldLine`), a resume the lock it took over;
    `syncrun.PushAtEnd` releases it before `OfferPush` asks anything. What the
    stack's push leaves out goes to `OfferPush` as before, less the line's own branch: no run or resume offers a
-   `git push` of a stack's line (`Stack.withoutLine`, `Stack.OfferJSON`), so it
+   `git push` of a stack's line (`StackRun.withoutLine`, `StackRun.OfferJSON`), so it
    goes only over the lease, endpoint and destination in the record; with `--no-push` or nobody to ask it pushes
    nothing. A run or resume that leaves a record ends with `push: wt sync push
    <work> --stack` (`syncrun.SayPushLater`). A moved layer with nowhere to push
@@ -353,7 +357,7 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    lease, endpoint, tracking ref) and the tip the run left it at, the layers it
    left out, and what it did with every layer (`PushRecord.Layers`: moved,
    unchanged or held, with the tip it left). A stack whose layer moves stopped
-   part way is declined (`Stack.declined`, set by `checkAndMoveLayers`): it pushes
+   part way is declined (`StackRun.declined`, set by `checkAndMoveLayers`): it pushes
    nothing and keeps no record. A run writes it while it still holds the line's lock
    (`finishRebase`, or the resume before its push), from the tip it left, and
    `syncrun.SettleStackPush` takes out what its push sent, only while it is
@@ -368,7 +372,7 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    anything (`recordedPush.settleLeases`) and goes on only where each is at the
    newest lease, which it is then still leased on. A run that moved nothing, or that is not
    pushable (a check failed or owed), leaves the record as it is; a run owing
-   only deferred steps is kept (`Stack.KeepsOwed`), and the push refuses while
+   only deferred steps is kept (`StackRun.KeepsOwed`), and the push refuses while
    `wtsync.ReadOwed` names a run the record holds (`syncrun.owedBlock`) until
    `wt sync steps` removes that owed record (`syncrun.ReadOwing` first holds
    the line to the recorded tips); every write gives it a new

@@ -157,71 +157,14 @@ type Stack struct {
 	// Restored says an edit run's line was put back at the tip the run
 	// found, its layers refused: the participant is restored, not rebased.
 	Restored bool `json:"-"`
-	// Fold is what a fold's tree guard compared, for the run's own
-	// `fold` field; it is not part of the look, so it is not serialized here.
-	Fold *StackFold `json:"-"`
-	// ends is where the rebase left the end of each layer, bottom first;
-	// none where that was not read.
-	ends []string
+	// Unkept says what a refused edit run's line came to is not all kept, so
+	// the run is left for a resume to keep it.
+	Unkept bool `json:"-"`
 	// Push is what a run that pushed the line's moved layers did: one atomic
 	// push per remote, each branch with its lease and the commit pushed. Null
 	// in the look, and for a run that pushed nothing.
 	Push *StackPush `json:"push"`
 	*StackReport
-	// pushLater is the command for what the run's push record still holds,
-	// nil until the record is verified, and when it holds nothing of the
-	// run's for that command.
-	pushLater []string
-	// stepsLater is wt sync steps instead, while that record waits for owed
-	// steps.
-	stepsLater []string
-	// blocked says the record the push left is one no push takes.
-	blocked bool
-	// unsaved says the record could not be saved; settled that the saved one
-	// was settled; recordNote why it could not be verified then.
-	unsaved, settled bool
-	recordNote       string
-	// items is the moved layers that have somewhere safe to push, top the
-	// line's own branch's push, and work the worktree the line is held on:
-	// what PushStack takes.
-	items []stackItem
-	top   *wtsync.BranchPush
-	work  string
-	// epoch is the run's, for the record a push left for later is kept under.
-	epoch int64
-	// Unkept says what a refused edit run's line came to is not all kept, so
-	// the run is left for a resume to keep it.
-	Unkept bool `json:"-"`
-	// provedTip is the tip of the line as its finish verified it: nothing else
-	// of that branch is kept or pushed. reordered says it was proved against a
-	// reorder.
-	provedTip string
-	reordered bool
-	// moved is why the push refused a line that is no longer at provedTip.
-	moved string
-	// kept is the record KeepStackPush wrote for this run, for SettleStackPush;
-	// adopted says it is the owing run's, which this run added nothing to.
-	kept    *wtsync.PushRecord
-	adopted bool
-	// owing and stale are what TakeOwing took; owedLater says the record left
-	// waits for owed steps.
-	owing            int64
-	stale, owedLater bool
-	// nowhere is, for each moved layer nothing says where to push, the
-	// command that records it or the layer with what does.
-	nowhere []string
-	// declined is why the stack is not pushed as one, when it is not.
-	declined string
-	// stood is, for each moved layer, how it stood against its own remote
-	// when the run read its lease.
-	stood map[string]wtsync.OwnState
-	// read is what the run's push took from a record of several runs, nil for a
-	// push of its own branches; done the branches of it there is nothing left
-	// to push of, once the push was agreed to.
-	read *recordedPush
-	done map[string]bool
-	// empty is the moved layers the run left with no commits of their own.
-	empty map[string]bool
 }
 
 // StackFold is, for a run that folds the line (--autosquash, --edit or
@@ -693,35 +636,6 @@ type CallerInput struct {
 	Planned *wtsync.Reordered
 }
 
-// Pushable is whether the finish that returned s and finishErr verified the
-// stack, which alone lets its line be pushed, now or later.
-func (s *Stack) Pushable(finishErr error) bool {
-	return s != nil && finishErr == nil && s.Refusal == nil && !s.Restored
-}
-
-// OfferJSON is PushJSON of t, read now, for a run or resume whose stack is s,
-// nil for none. A stack's line has no git push of its own to offer: only
-// wt sync push holds it to the tip, lease, address and upstream of the run.
-func (s *Stack) OfferJSON(ctx *kit.Context, t PushTarget) (command []string, noPush *string, fix []string) {
-	command, noPush, fix = PushJSON(t, PushOf(ctx, t))
-	if s == nil || command == nil {
-		return command, noPush, fix
-	}
-	flags := []string{}
-	if s.top != nil && s.top.Creates() {
-		flags = append(flags, "--push-line")
-	}
-	return nil, jsonout.Strp("a stack's line is pushed by " + stackPushCommand(s.work, flags...) + ", from the record the run kept"), nil
-}
-
-// Moved is why PushStack refused the line for having moved, "" when it did not.
-func (s *Stack) Moved() string {
-	if s == nil {
-		return ""
-	}
-	return s.moved
-}
-
 // Unverified is why a stack that is not Pushable has no push command.
 func Unverified(work string) string {
 	return "the stack was not verified; wt sync undo " + work + " puts the line back"
@@ -747,40 +661,37 @@ func checkAndMoveInputFor(rec *wtsync.StackRecord, res wtsync.Result, cfg *wtsyn
 // the failure the run ends with, empty when every layer moved. err is a
 // move that could not be recorded, or moves stopped part way; the record on
 // disk then says what moved.
-func checkAndMoveLayers(ctx *kit.Context, w io.Writer, in checkAndMoveInput) (s *Stack, failure string, err error) {
+func checkAndMoveLayers(ctx *kit.Context, w io.Writer, in checkAndMoveInput) (run *StackRun, failure string, err error) {
 	rec, main := in.Record, ctx.Repo.MainRoot
 	holders := make([]wtsync.LayerHolder, len(rec.Line.Layers))
 	for i, l := range rec.Line.Layers {
 		holders[i] = wtsync.LayerHolder{Branch: l.Branch, State: wtsync.HolderNone}
 	}
-	s = StackOf(rec.Line, rec.Autosquash, holders, rec.Path)
+	s := StackOf(rec.Line, rec.Autosquash, holders, rec.Path)
 	SetSides(s, rec.Sides, nil, "")
 	s.ContextGaps = GapsJSON(in.Gaps)
 	s.ContextUnchecked = append(s.ContextUnchecked, in.Unchecked...)
-	s.work, s.epoch = rec.Work, rec.Epoch
-	top := pushOf(rec, rec.Line.Branch)
-	s.top = &top
+	run = &StackRun{Report: s, work: rec.Work, epoch: rec.Epoch, linePush: pushOf(rec, rec.Line.Branch),
+		movedLayers: map[string]movedLayer{}}
 	if len(rec.Pushes) == 0 {
-		s.declined = "the run's record has no leases (an older wt wrote it), and a lease read now would be on whatever was fetched since"
+		run.declined = "the run's record has no leases (an older wt wrote it), and a lease read now would be on whatever was fetched since"
 	}
-	f := &stackFinisher{w: w, main: main, rec: rec, in: in, s: s}
+	f := &stackFinisher{w: w, main: main, rec: rec, in: in, run: run}
 	if ierr := wtsync.IncompleteMove(rec); ierr != nil {
 		// Before any check that could refuse and forget the record: undo
 		// needs it to put the cut move back.
-		s.declined = "the layer moves stopped before every layer moved, and a push of the ones that did would leave the stack split on the remote; wt sync undo " + rec.Work + " puts back the line and every layer moved"
-		sidesNotMoved(w, s, "the layer moves stopped before it")
-		return s, "", ierr
+		return f.stopPartWay(ierr)
 	}
 	if why := f.guardEdit(); why != "" {
 		return f.refuse(why)
 	}
-	s.Fold = FoldOf(rec)
-	if why := f.guardFold(); f.unchecked != nil {
-		// The record stays: nothing moved, and undo reads it.
-		s.declined = "the content check of the fold could not be made; wt sync undo " + rec.Work + " puts the line back"
-		sidesNotMoved(w, s, "no layer moved, and no side branch")
-		return s, "", fmt.Errorf("the content check of the fold could not be made, and no layer moved: %w; wt sync undo %s puts the line back", f.unchecked, rec.Work)
-	} else if why != "" {
+	run.fold = FoldOf(rec)
+	why, err := f.guardFold()
+	if err != nil {
+		return f.stop("the content check of the fold could not be made; wt sync undo "+rec.Work+" puts the line back", "no layer moved, and no side branch",
+			fmt.Errorf("the content check of the fold could not be made, and no layer moved: %w; wt sync undo %s puts the line back", err, rec.Work))
+	}
+	if why != "" {
 		return f.refuse(why)
 	}
 	if why := f.guardMessages(); why != "" {
@@ -789,15 +700,15 @@ func checkAndMoveLayers(ctx *kit.Context, w io.Writer, in checkAndMoveInput) (s 
 	// Before an --alone finish too: what moves no layer still says whether
 	// the line is the one planned.
 	if why := f.guardOrder(); why != "" {
-		s.declined = "the reorder was not proved; wt sync undo " + rec.Work + " puts the line back"
+		run.declined = "the reorder was not proved; wt sync undo " + rec.Work + " puts the line back"
 		ClearAlone(main, rec.Epoch)
 		return f.refuse(why)
 	}
-	s.reordered = len(rec.Reorders) > 0
-	if s.provedTip = in.Head; s.provedTip == "" {
+	run.reordered = len(rec.Reorders) > 0
+	if run.provedTip = in.Head; run.provedTip == "" {
 		var err error
-		if s.provedTip, err = git.Run(main, "rev-parse", "--verify", "refs/heads/"+rec.Line.Branch); err != nil {
-			return s, "", err
+		if run.provedTip, err = git.Run(main, "rev-parse", "--verify", "refs/heads/"+rec.Line.Branch); err != nil {
+			return run, "", err
 		}
 	}
 	// The fork plans follow the rebase as the layers' do, for the commands
@@ -810,7 +721,7 @@ func checkAndMoveLayers(ctx *kit.Context, w io.Writer, in checkAndMoveInput) (s 
 		// Read for the report of the fixups only: no layer is checked or moved.
 		if plans, why := f.followPlans(); why == "" {
 			tips, _ := f.verifyTips(plans)
-			s.noteEnds(tips)
+			run.noteEnds(tips)
 		}
 		return f.alone()
 	}
@@ -822,17 +733,13 @@ func checkAndMoveLayers(ctx *kit.Context, w io.Writer, in checkAndMoveInput) (s 
 	if why != "" {
 		return f.refuse(why)
 	}
-	s.noteEnds(tips)
+	run.noteEnds(tips)
 	merr := f.moveLayers(tips)
 	held, moved := f.reportLayers(tips)
-	return f.moveSides(merr, held, moved)
-}
-
-// noteEnds keeps where the rebase left the end of each layer of tips.
-func (s *Stack) noteEnds(tips []wtsync.LayerTip) {
-	for _, t := range tips {
-		s.ends = append(s.ends, t.New)
+	if merr != nil {
+		return f.stopPartWay(merr)
 	}
+	return f.finishMoved(held, moved)
 }
 
 // stackFinisher is what checkAndMoveLayers' phases share: the run's record and
@@ -842,9 +749,7 @@ type stackFinisher struct {
 	main string
 	rec  *wtsync.StackRecord
 	in   checkAndMoveInput
-	s    *Stack
-	// unchecked is why the fold's content check could not be made.
-	unchecked error
+	run  *StackRun
 	// forks is the fork plans as they are once the rebase finished (follow);
 	// forksWhy is why they could not be followed.
 	forks    []wtsync.LayerPlan
@@ -854,29 +759,45 @@ type stackFinisher struct {
 // refuse ends the finish with no layer moved. An edit run is never left
 // rebased under layers that did not follow: the line goes back where the run
 // found it.
-func (f *stackFinisher) refuse(why string) (*Stack, string, error) {
-	w, s, rec, main := f.w, f.s, f.rec, f.main
+func (f *stackFinisher) refuse(why string) (*StackRun, string, error) {
+	w, run, rec, main := f.w, f.run, f.rec, f.main
 	if rec.Edit != nil {
-		why, s.Restored, s.Unkept = wtsync.PutBackLine(main, rec, f.in.Head, why)
+		why, run.Report.Restored, run.Report.Unkept = wtsync.PutBackLine(main, rec, f.in.Head, why)
 	}
-	if s.Unkept {
+	if run.Report.Unkept {
 		why += "; the run's record and marks stay, and wt sync resume " + rec.Work + " keeps it again"
 	}
 	fmt.Fprintf(w, "  ✗ no layer moved: %s\n", why)
-	s.Refusal = jsonout.Strp(why)
-	sidesNotMoved(w, s, "no layer moved, and no side branch")
-	if !s.Unkept {
+	run.Report.Refusal = jsonout.Strp(why)
+	sidesNotMoved(w, run.Report, "no layer moved, and no side branch")
+	if !run.Report.Unkept {
 		if ferr := wtsync.ForgetStack(main, rec.Epoch); ferr != nil {
 			fmt.Fprintf(w, "  ✗ the stack's record could not be removed (%v): wt sync undo %s removes it\n", ferr, rec.Work)
 		}
 	}
-	return s, "no layer moved", nil
+	return run, "no layer moved", nil
+}
+
+// stopPartWay ends the finish with the layer moves cut short by err. What did
+// move is not pushed without the rest.
+func (f *stackFinisher) stopPartWay(err error) (*StackRun, string, error) {
+	return f.stop("the layer moves stopped before every layer moved, and a push of the ones that did would leave the stack split on the remote; wt sync undo "+f.rec.Work+" puts back the line and every layer moved",
+		"the layer moves stopped before it", err)
+}
+
+// stop ends the finish with err: declined is why the stack is not pushed, and
+// sides why no side branch moved. The record stays: it says what moved, and
+// undo reads it.
+func (f *stackFinisher) stop(declined, sides string, err error) (*StackRun, string, error) {
+	f.run.declined = declined
+	sidesNotMoved(f.w, f.run.Report, sides)
+	return f.run, "", err
 }
 
 // guardEdit reports what an edit run's amend did and holds the line to it;
 // the reason it cannot be accepted, "" for accepted or not an edit run.
 func (f *stackFinisher) guardEdit() string {
-	w, s, rec, main, in := f.w, f.s, f.rec, f.main, f.in
+	w, run, rec, main, in := f.w, f.run, f.rec, f.main, f.in
 	if rec.Edit == nil {
 		return ""
 	}
@@ -884,7 +805,7 @@ func (f *stackFinisher) guardEdit() string {
 	// held to the old line with the amend merged in inside the rebase,
 	// before the line's branch moved.
 	e, eerr := stackEdit(main, rec, in.OldTip, in.NewTip)
-	s.Edit = e
+	run.Report.Edit = e
 	printEdit(w, e)
 	if eerr != nil {
 		fmt.Fprintf(w, "      note: what the amend changed could not all be read: %v\n", eerr)
@@ -900,29 +821,31 @@ func (f *stackFinisher) guardEdit() string {
 }
 
 // guardFold holds a fold's result to the line's content, the tree guard, and
-// records it as fold.guard; the reason it failed, "" for passed or no fold. A
-// check that could not be made fails, and sets f.unchecked.
-func (f *stackFinisher) guardFold() string {
-	w, s, rec, main, in := f.w, f.s, f.rec, f.main, f.in
+// records it as fold.guard; the reason it failed, "" for passed or no fold. The
+// error is a check that could not be made, recorded as failed too.
+func (f *stackFinisher) guardFold() (why string, err error) {
+	w, run, rec, main, in := f.w, f.run, f.rec, f.main, f.in
 	if (!rec.Autosquash && !rec.InPlace) || rec.Edit != nil {
-		return ""
+		return "", nil
 	}
 	res := wtsync.TreeGuard(main, wtsync.GuardInput{Base: rec.Line.Base, Onto: in.Onto, Upstream: rec.Upstream, OldTip: in.OldTip, NewTip: in.NewTip,
 		Folds: in.Folds, Stopped: in.Stopped, Resolved: in.Resolved, Fixes: in.Fixed})
 	g := &FoldGuard{OldTip: in.OldTip, NewTip: in.NewTip, ExcludedGlobs: nonNil(res.Excluded),
 		ConflictAllowed: nonNil(res.ConflictAllowed), ResolvedAtStop: res.AtStop, Outcome: "passed"}
-	if !s.Fold.InPlace {
+	if !run.fold.InPlace {
 		g.Onto = jsonout.Strp(in.Onto)
 	}
-	s.Fold.Guard = g
+	run.fold.Guard = g
 	if res.Why != "" {
 		g.Outcome, g.Reason = "failed", jsonout.Strp(res.Why)
-		f.unchecked = res.Err
-		return fmt.Sprintf("the fold changed the line's content (%s); the line is folded, wt sync undo %s puts it back", res.Why, rec.Work)
+		if res.Err != nil {
+			return "", res.Err
+		}
+		return fmt.Sprintf("the fold changed the line's content (%s); the line is folded, wt sync undo %s puts it back", res.Why, rec.Work), nil
 	}
 	g.replayed = res.Replayed
 	fmt.Fprintf(w, "  ✓ %s\n", guardPassed(g))
-	return ""
+	return "", nil
 }
 
 // guardMessages holds a fold's rewritten commits to messages git finished:
@@ -999,8 +922,8 @@ func (f *stackFinisher) follow(plans []wtsync.LayerPlan) ([]wtsync.LayerPlan, er
 
 // alone ends the finish of an --alone run: the line is rebased, and no layer
 // is checked, moved or held. Each was named when the run began.
-func (f *stackFinisher) alone() (*Stack, string, error) {
-	w, s, rec, main := f.w, f.s, f.rec, f.main
+func (f *stackFinisher) alone() (*StackRun, string, error) {
+	w, run, rec, main := f.w, f.run, f.rec, f.main
 	defer ClearAlone(main, rec.Epoch)
 	leave := "--alone leaves every side branch on the old commits"
 	if _, serr := f.carrySides(leave); serr != nil {
@@ -1010,7 +933,7 @@ func (f *stackFinisher) alone() (*Stack, string, error) {
 		fmt.Fprintf(w, "  ✗ the stack's record could not be removed (%v): wt sync undo %s removes it\n", ferr, rec.Work)
 	}
 	fmt.Fprintf(w, "  no layer moved: --alone leaves every layer on the old commits; wt sync undo %s puts the line back\n", rec.Work)
-	return s, "", nil
+	return run, "", nil
 }
 
 // followPlans is the layers' plans as they are once the rebase finished
@@ -1058,21 +981,15 @@ func (f *stackFinisher) moveLayers(tips []wtsync.LayerTip) error {
 		Force: in.Force, Now: in.Now, Hooks: in.Hooks})
 }
 
-// moveSides carries the side branches, forgets the record and says how to
-// put it all back; the failure the run ends with is what stayed held.
-func (f *stackFinisher) moveSides(merr error, held, moved int) (*Stack, string, error) {
-	w, s, rec, main := f.w, f.s, f.rec, f.main
-	if merr != nil {
-		// The record stays: it says what moved, and undo reads it. What did
-		// move is not pushed without the rest.
-		s.declined = "the layer moves stopped before every layer moved, and a push of the ones that did would leave the stack split on the remote; wt sync undo " + rec.Work + " puts back the line and every layer moved"
-		sidesNotMoved(w, s, "the layer moves stopped before it")
-		return s, "", merr
-	}
+// finishMoved ends the finish once every layer is moved or held: it carries
+// the side branches, forgets the record and says how to put it all back; the
+// failure the run ends with is what stayed held.
+func (f *stackFinisher) finishMoved(held, moved int) (*StackRun, string, error) {
+	w, run, rec, main := f.w, f.run, f.rec, f.main
 	sides, serr := f.carrySides("")
 	if serr != nil {
 		// The record stays: it says what moved, and undo reads it.
-		return s, "", serr
+		return run, "", serr
 	}
 	if ferr := wtsync.ForgetStack(main, rec.Epoch); ferr != nil {
 		fmt.Fprintf(w, "  ✗ the stack's record could not be removed (%v): wt sync undo %s removes it\n", ferr, rec.Work)
@@ -1091,7 +1008,7 @@ func (f *stackFinisher) moveSides(merr error, held, moved int) (*Stack, string, 
 	if sides.held > 0 {
 		failures = append(failures, countSides(sides.held)+" held")
 	}
-	return s, strings.Join(failures, ", "), nil
+	return run, strings.Join(failures, ", "), nil
 }
 
 // guardPassed is what a passed tree guard compared, as one line: the old
@@ -1121,58 +1038,6 @@ func guardPassed(g *FoldGuard) string {
 
 func matchesAnyGlob(patterns []string, path string) bool {
 	return wtsync.GlobMatching(patterns, path) != ""
-}
-
-// layerPush is the push of a moved layer for a run whose record holds no
-// leases: to the branch's own remote, with a lease on the commit wt last
-// fetched there, or why there is no safe one.
-func layerPush(own *wtsync.Own, branch, path, mainRoot string) ([]string, string) {
-	if own == nil {
-		return nil, "its own remote was not read"
-	}
-	to := own.Push(branch)
-	if to.Remote == "" {
-		return nil, to.Why
-	}
-	st := own.State(branch)
-	switch st.State {
-	case wtsync.OwnNone, wtsync.OwnGone:
-		return nil, wtsync.NoRemoteBranchYet
-	case wtsync.OwnBehind, wtsync.OwnDiverged:
-		return nil, own.HasMore(branch, st, to.Ref())
-	case wtsync.OwnInSync, wtsync.OwnAhead, wtsync.OwnRebased:
-	default:
-		return nil, "it cannot be compared with " + to.Ref() + ": " + st.Why
-	}
-	return pushArgv(branch, path, mainRoot, to.Remote, to.Branch, st.Commit, false), ""
-}
-
-// noCommitsOfItsOwn is why a layer a run emptied gets no remote branch: its
-// commits went elsewhere, as when it was squash-merged.
-const noCommitsOfItsOwn = "it has no commits of its own, so its remote branch is not created"
-
-// pushArgv is the push of a layer by hand, over a lease: "" says the remote
-// branch must not exist yet.
-func pushArgv(branch, path, mainRoot, remote, remoteBranch, lease string, setUpstream bool) []string {
-	dir := path
-	if dir == "" {
-		dir = mainRoot
-	}
-	argv := []string{"git", "-C", dir, "push", "--force-with-lease=refs/heads/" + remoteBranch + ":" + lease}
-	if setUpstream {
-		argv = append(argv, "-u")
-	}
-	return append(argv, remote, "refs/heads/"+branch+":refs/heads/"+remoteBranch)
-}
-
-// anyDestination stands in a printed command for a destination wt has no
-// evidence to name.
-const anyDestination = "<remote>/<name>"
-
-// recordCommand is the command that records dest, as a shell takes it, as
-// where branch pushes.
-func recordCommand(branch, dest string) string {
-	return "wt sync " + PushToName + " --branch " + kit.ShellQuote(branch) + " " + dest
 }
 
 // StackAfterRebase records the plan a rebase of the line read from its list,
@@ -1224,14 +1089,6 @@ func FoldMoves(moves []wtsync.PartMove) []FoldMove {
 			SourceSubject: m.SourceSubject, Paths: nonNil(m.Paths), Lines: append([]wtsync.LineRange{}, m.Lines...), Kept: m.Kept})
 	}
 	return out
-}
-
-// SetFold gives the participant the fold the finished stack reports; a
-// stack that did not fold leaves what the run recorded as it was.
-func SetFold(p *SyncParticipant, s *Stack) {
-	if s != nil && s.Fold != nil {
-		p.Fold = s.Fold
-	}
 }
 
 // nonNil is l, or an empty list for none, so --json says [] and not null.

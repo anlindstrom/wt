@@ -50,25 +50,25 @@ func ReadOwing(ctx *kit.Context, w io.Writer, work, branch, lineTip string) Owin
 }
 
 // TakeOwing gives the stack what its run's ReadOwing found.
-func (s *Stack) TakeOwing(o Owing) {
-	if s == nil {
+func (run *StackRun) TakeOwing(o Owing) {
+	if run == nil {
 		return
 	}
-	s.owing = o.epoch
+	run.owing = o.epoch
 	if o.moved != "" {
-		s.declined, s.stale = o.moved, true
+		run.declined, run.stale = o.moved, true
 	}
 }
 
 // KeepsOwed is whether a run that ends owing owed keeps its push record all
 // the same: all of it is steps recorded for wt sync steps, which clears them
 // and so frees the record. A check that was not run is not one.
-func (s *Stack) KeepsOwed(ctx *kit.Context, owed []string) bool {
-	if s == nil || len(owed) == 0 {
+func (run *StackRun) KeepsOwed(ctx *kit.Context, owed []string) bool {
+	if run == nil || len(owed) == 0 {
 		return false
 	}
-	o, err := wtsync.ReadOwed(ctx.Repo.MainRoot, s.Branch)
-	if err != nil || o == nil || o.Epoch != s.epoch && (s.owing == 0 || o.Epoch != s.owing) {
+	o, err := wtsync.ReadOwed(ctx.Repo.MainRoot, run.Report.Branch)
+	if err != nil || o == nil || o.Epoch != run.epoch && (run.owing == 0 || o.Epoch != run.owing) {
 		return false
 	}
 	return !slices.ContainsFunc(owed, func(item string) bool {
