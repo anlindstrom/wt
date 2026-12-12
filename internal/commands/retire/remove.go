@@ -18,6 +18,7 @@ import (
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/supersetws"
+	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/naming"
@@ -209,6 +210,13 @@ const (
 // or left alone depends on facts the user cannot see from the argument they
 // typed. Printing it first turns a destructive command into one you can check.
 type Plan struct {
+	planFacts
+	deps planDeps
+}
+
+// planFacts is everything a plan read from the repository and the options
+// it was given: what two readings of a worktree are compared on.
+type planFacts struct {
 	Path    string
 	Branch  string // the branch checked out there, "" when detached
 	Outcome BranchOutcome
@@ -276,9 +284,10 @@ type Plan struct {
 	LockHeld   bool
 	// LockPid is the process the reason named, 0 when it named none.
 	LockPid int
-	// SyncRun is the wt sync run whose lock on the worktree is live, in the
-	// lock's own words, or why that lock could not be read; "" for none.
-	SyncRun string
+	// SyncLock is what holds the worktree's wt-sync.lock — a sync run,
+	// another removal or wt migrate — or why that cannot be told; "" for
+	// nothing.
+	SyncLock string
 	// Force is what the caller lets the removal go past.
 	Force kit.ForceSet
 	// MainBranch is carried on the plan so rendering needs nothing but the
@@ -301,6 +310,10 @@ type Plan struct {
 	ProcessesError string
 	Reap           bool
 	keepBusy       bool
+}
+
+// planDeps is what carrying out a plan needs: never compared, never printed.
+type planDeps struct {
 	// quarantineBy names the command in recovery.json.
 	quarantineBy string
 	// quarantineHooks are the options' QuarantineHooks, and afterFinalCheck
@@ -453,10 +466,10 @@ func removeWorktreeResult(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions
 	}
 	opts.Journal.applying()
 	if plan.Quarantine == "" {
-		plan.pins = &refpins.BranchPins{Command: "wt remove", WtVersion: kit.Version, Begun: opts.Journal.ran, AfterRef: opts.AfterRefDeleted}
+		plan.deps.pins = &refpins.BranchPins{Command: "wt remove", WtVersion: kit.Version, Begun: opts.Journal.ran, AfterRef: opts.AfterRefDeleted}
 	}
 	res, err := plan.run(ctx, w)
-	res.RunID = plan.pins.Finish(ctx.Repo, w)
+	res.RunID = plan.deps.pins.Finish(ctx.Repo, w)
 	return res, err
 }
 
@@ -467,10 +480,10 @@ func removeWorktreeResult(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions
 // those two differ, and the branch the sequencer will return HEAD to is not
 // the branch this checkout has.
 func planFor(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions) Plan {
-	p := Plan{Path: wt.Path, Branch: ctx.Repo.BranchAt(wt.Path),
+	p := Plan{planFacts: planFacts{Path: wt.Path, Branch: ctx.Repo.BranchAt(wt.Path),
 		MainBranch: ctx.Config.MainBranch, Force: opts.Force.Implied(), KeepSuperset: opts.KeepSuperset,
-		Reap: opts.Reap, keepBusy: opts.keepBusy, who: ctx,
-		relist: func() ([]agents.Agent, error) { return opts.relistAgents(ctx) }}
+		Reap: opts.Reap, keepBusy: opts.keepBusy},
+		deps: planDeps{who: ctx, relist: func() ([]agents.Agent, error) { return opts.relistAgents(ctx) }}}
 	listed, agentsErr := opts.Agents, opts.AgentsErr
 	if listed == nil && agentsErr == nil {
 		if listed, agentsErr = ctx.ListAgents(); listed == nil {
@@ -480,13 +493,13 @@ func planFor(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions) Plan {
 	p.setSessions(ctx.SessionsIn(listed, agentsErr, p.Path))
 	p.readProcesses(ctx, opts.Scan, listed, agentsErr)
 	p.readLock(wt)
-	p.readSyncRun()
-	p.readCheckout()
 	p.AdminDir, _ = repo.AdminDir(wt.Path)
-	p.afterFinalCheck, p.afterRefDeleted = opts.AfterFinalCheck, opts.AfterRefDeleted
+	p.readSyncLock()
+	p.readCheckout()
+	p.deps.afterFinalCheck, p.deps.afterRefDeleted = opts.AfterFinalCheck, opts.AfterRefDeleted
 	if opts.Quarantine != "" {
-		p.Quarantine, p.quarantineBy, p.quarantineHooks = opts.Quarantine, "remove", opts.QuarantineHooks
-		p.QuarantineError = quarantineProblem(ctx, p.Quarantine, p.Path, p.AdminDir, p.quarantineHooks)
+		p.Quarantine, p.deps.quarantineBy, p.deps.quarantineHooks = opts.Quarantine, "remove", opts.QuarantineHooks
+		p.QuarantineError = quarantineProblem(ctx, p.Quarantine, p.Path, p.AdminDir, p.deps.quarantineHooks)
 	}
 
 	s, standingErr := mergeStanding(ctx, p.Branch)
@@ -599,22 +612,17 @@ func (p *Plan) readCheckout() {
 	p.Head = head
 }
 
-// readSyncRun reads wt sync's own lock on the worktree, which no git
-// operation file shows while a run sits between two of its steps. A git dir
-// that cannot be found is readCheckout's to report.
-func (p *Plan) readSyncRun() {
-	gitDir, err := wtsync.GitDir(p.Path)
-	if err != nil {
-		return
-	}
-	var held *wtsync.LockHeld
-	switch err := wtsync.Held(gitDir, time.Now()); {
-	case errors.As(err, &held):
-		p.SyncRun = held.Error()
-	case err != nil:
-		p.SyncRun = "its lock cannot be read (" + kit.OneLine(err.Error()) + ")"
+// readSyncLock reads wt sync's own lock on the worktree, which no git
+// operation file shows while a run sits between two of its steps. An admin
+// dir that cannot be read is readCheckout's to report.
+func (p *Plan) readSyncLock() {
+	if p.AdminDir != "" {
+		p.setSyncLock(wtsync.HeldFor(p.AdminDir, time.Now(), wtsync.LockByRemoval))
 	}
 }
+
+// setSyncLock records err, why wt sync's lock keeps the removal out.
+func (p *Plan) setSyncLock(err error) { p.SyncLock = syncrun.SyncLockRefusal("it", err) }
 
 // readReach works out what the whole removal leaves unreachable: the
 // branch it deletes and this checkout's HEAD, each counted against every
@@ -705,8 +713,8 @@ func (p Plan) problems() []problem {
 	if p.Locked && p.LockHeld {
 		add(KeptLockHeld, heldLock(p), kit.ForceLock)
 	}
-	if p.SyncRun != "" {
-		add(KeptSyncRun, "a wt sync run holds it: "+p.SyncRun, kit.ForceLock)
+	if p.SyncLock != "" {
+		add(KeptSyncRun, p.SyncLock, kit.ForceLock)
 	}
 	if p.StatusError != "" {
 		add(KeptStatusUnknown, "cannot read its status ("+p.StatusError+")", 0)
@@ -882,14 +890,13 @@ func (p Plan) forceWould() kit.ForceSet {
 // change when a sweep removes another worktree holding the same tip. The
 // losses that refuse are compared.
 func (p Plan) same(q Plan) bool {
-	p.Sessions, q.Sessions = identities(p.Sessions), identities(q.Sessions)
-	p.relist, q.relist, p.pins, q.pins, p.who, q.who = nil, nil, nil, nil, nil, nil
-	p.quarantineHooks, q.quarantineHooks = nil, nil
+	a, b := p.planFacts, q.planFacts
+	a.Sessions, b.Sessions = identities(a.Sessions), identities(b.Sessions)
 	// Processes come and go; the ones there right before the checkout goes
 	// are the ones reaped, or the ones a sweep refuses for.
-	p.Processes, q.Processes, p.ProcessesError, q.ProcessesError = nil, nil, "", ""
-	p.Unreachable, q.Unreachable = refusingLosses(p.Unreachable), refusingLosses(q.Unreachable)
-	return reflect.DeepEqual(p, q)
+	a.Processes, b.Processes, a.ProcessesError, b.ProcessesError = nil, nil, "", ""
+	a.Unreachable, b.Unreachable = refusingLosses(a.Unreachable), refusingLosses(b.Unreachable)
+	return reflect.DeepEqual(a, b)
 }
 
 func refusingLosses(lost []Lost) []Lost {
@@ -1181,8 +1188,8 @@ func (p Plan) Render(w io.Writer) {
 	if p.Locked {
 		rows = append(rows, []string{"  lock", p.lockLine()})
 	}
-	if p.SyncRun != "" {
-		rows = append(rows, []string{"  sync run", p.SyncRun})
+	if p.SyncLock != "" {
+		rows = append(rows, []string{"  sync lock", p.SyncLock})
 	}
 	_ = kit.PrintTable(w, rows)
 	fmt.Fprintln(w)
@@ -1360,7 +1367,16 @@ func (p Plan) remove(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 			return res, fmt.Errorf("%s was not removed: %w", p.Path, err)
 		}
 	}
-	now, why := p.recheck()
+	admin, err := repo.AdminDir(p.Path)
+	if err != nil {
+		return res, fmt.Errorf("%s was not removed: its git dir cannot be read: %w", p.Path, err)
+	}
+	// Held until the checkout is gone, so no sync run starts in it after the
+	// last check.
+	defer syncrun.WatchSignals(w, nil)()
+	syncLock, lockErr := wtsync.AcquireAs(admin, time.Now(), wtsync.LockByRemoval)
+	defer syncrun.ReleaseSyncLock(w, p.Path, syncLock)
+	now, why := p.recheck(lockErr)
 	if why != nil {
 		hint := ""
 		if f := now.forceWould(); f != 0 {
@@ -1369,13 +1385,16 @@ func (p Plan) remove(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 		return res, fmt.Errorf("%s was not removed: %w%s", p.Path, why, hint)
 	}
 	res.Forced = p.forced() | now.forced()
-	if p.afterFinalCheck != nil {
-		p.afterFinalCheck()
+	if p.deps.afterFinalCheck != nil {
+		p.deps.afterFinalCheck()
 	}
 	var rec *quarantine.Record
 	if p.Quarantine != "" {
-		var err error
-		if rec, err = p.quarantine(ctx, w, &res); err != nil {
+		if rec, err = p.beginQuarantine(ctx, admin); err != nil {
+			return res, err
+		}
+		defer rec.UnlockDir()
+		if err := p.moveIntoQuarantine(ctx, w, rec, syncLock, &res); err != nil {
 			return res, err
 		}
 	} else {
@@ -1395,8 +1414,8 @@ func (p Plan) remove(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 	}
 	result, msg, err := p.branchStep(ctx)
 	res.Branch = result
-	if result == quarantine.BranchDeleted && p.pins != nil {
-		res.Pin = refpins.PinOf(p.pins.RunID, refpins.RefBranch, p.Branch)
+	if result == quarantine.BranchDeleted && p.deps.pins != nil {
+		res.Pin = refpins.PinOf(p.deps.pins.RunID, refpins.RefBranch, p.Branch)
 	}
 	if rec != nil {
 		if jerr := rec.RecordBranch(result, err); jerr != nil {
@@ -1429,7 +1448,7 @@ func (p Plan) remove(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 	fmt.Fprintf(w, "%s", restore)
 	switch l, ok := p.lost(LostBranch); {
 	case res.Pin != "":
-		fmt.Fprintf(w, "  %s puts the branch back\n", strings.Join(refpins.RestoreFromRun(p.pins.RunID, p.Branch), " "))
+		fmt.Fprintf(w, "  %s puts the branch back\n", strings.Join(refpins.RestoreFromRun(p.deps.pins.RunID, p.Branch), " "))
 	case ok && p.Outcome == BranchDeleted:
 		fmt.Fprintf(w, "  %s restores its commits\n", p.restoreHint(l))
 	}
@@ -1496,9 +1515,9 @@ func (p Plan) branchStep(ctx *kit.Context) (result, msg string, err error) {
 		// worktree is using, which update-ref would not. Without a
 		// quarantine, which pins the branch itself, it is moved into a pin
 		// under refs/wt-swept/ rather than deleted outright.
-		del := func() error { return ctx.Repo.DeleteBranchAt(p.Branch, p.Tip, p.afterRefDeleted) }
-		if p.pins != nil {
-			del = func() error { _, err := p.pins.Move(ctx.Repo, p.Branch, p.Tip); return err }
+		del := func() error { return ctx.Repo.DeleteBranchAt(p.Branch, p.Tip, p.deps.afterRefDeleted) }
+		if p.deps.pins != nil {
+			del = func() error { _, err := p.deps.pins.Move(ctx.Repo, p.Branch, p.Tip); return err }
 		}
 		if err := del(); err != nil {
 			var inUse *repo.BranchInUseError
@@ -1553,19 +1572,11 @@ func (p Plan) branchStep(ctx *kit.Context) (result, msg string, err error) {
 	return quarantine.BranchUntouched, "", nil
 }
 
-// quarantine moves the checkout and its admin dir into p.Quarantine, each
-// step written to recovery.json before and after it runs: the folder and
-// the journal first, then git's lock with the quarantine's reason, so no
-// prune takes the registration while the checkout is away, then the
-// checkout, then the admin dir, whose move is the unregistration. Nothing is
-// deleted. It returns the journal for the branch step.
-func (p Plan) quarantine(ctx *kit.Context, w io.Writer, res *RemoveResult) (*quarantine.Record, error) {
+// beginQuarantine writes the folder p.Quarantine and its journal, before
+// anything moves, and returns the journal holding the folder's lock.
+func (p Plan) beginQuarantine(ctx *kit.Context, admin string) (*quarantine.Record, error) {
 	dir := p.Quarantine
-	admin, err := repo.AdminDir(p.Path)
-	if err != nil {
-		return nil, fmt.Errorf("%s was not removed: its git dir cannot be read: %w", p.Path, err)
-	}
-	if err := quarantine.Check(dir, p.quarantineHooks, p.Path, admin); err != nil {
+	if err := quarantine.Check(dir, p.deps.quarantineHooks, p.Path, admin); err != nil {
 		return nil, fmt.Errorf("%s was not removed: %w", p.Path, err)
 	}
 	checkoutID, err := quarantine.Identify(p.Path)
@@ -1580,7 +1591,7 @@ func (p Plan) quarantine(ctx *kit.Context, w io.Writer, res *RemoveResult) (*qua
 	if err != nil {
 		return nil, fmt.Errorf("%s was not removed: %w", p.Path, err)
 	}
-	rec := quarantine.Record{Command: p.quarantineBy, Repo: ctx.Repo.MainRoot, GitFile: string(gitFile),
+	rec := quarantine.Record{Command: p.deps.quarantineBy, Repo: ctx.Repo.MainRoot, GitFile: string(gitFile),
 		CommonDir: filepath.Dir(filepath.Dir(admin)), WorktreeID: filepath.Base(admin),
 		Checkout: quarantine.Place{Path: p.Path, Quarantined: filepath.Join(dir, "checkout"),
 			Device: checkoutID.Device, Inode: checkoutID.Inode},
@@ -1597,17 +1608,27 @@ func (p Plan) quarantine(ctx *kit.Context, w io.Writer, res *RemoveResult) (*qua
 		}
 		rec.Branch = &quarantine.Branch{Name: p.Branch, Tip: p.Tip, Plan: plan, KeepAs: jsonout.Strp(p.KeepAs)}
 	}
-	r, err := quarantine.Begin(dir, rec, p.quarantineHooks)
+	r, err := quarantine.Begin(dir, rec, p.deps.quarantineHooks)
 	if err != nil {
 		return nil, fmt.Errorf("%s was not removed: %w", p.Path, err)
 	}
+	return r, nil
+}
 
+// moveIntoQuarantine moves the checkout and its admin dir into the folder r
+// is the journal of, each step written there before and after it runs: git's
+// lock with the quarantine's reason, so no prune takes the registration while
+// the checkout is away, then the checkout, then the admin dir, whose move is
+// the unregistration. Nothing is deleted. syncLock is let go once the admin
+// dir has moved with it inside.
+func (p Plan) moveIntoQuarantine(ctx *kit.Context, w io.Writer, r *quarantine.Record, syncLock *wtsync.Lock, res *RemoveResult) error {
+	dir, admin := p.Quarantine, r.Admin.Path
 	if err := r.Set(quarantine.StepLock, quarantine.Running, nil); err != nil {
-		return nil, err
+		return err
 	}
 	if err := p.releaseLock(ctx, w); err != nil {
 		_ = r.Set(quarantine.StepLock, quarantine.Failed, err)
-		return nil, err
+		return err
 	}
 	if err := ctx.Repo.LockWorktree(p.Path, quarantine.LockReason(dir)); err != nil {
 		err = fmt.Errorf("%s was not removed: git would not lock it: %s", p.Path, gitSaid(err))
@@ -1615,7 +1636,7 @@ func (p Plan) quarantine(ctx *kit.Context, w io.Writer, res *RemoveResult) (*qua
 		if back := p.relock(ctx, w); back != "" {
 			err = fmt.Errorf("%w\n  not undone: %s", err, back)
 		}
-		return nil, err
+		return err
 	}
 	// From here to the checkout's move nothing has moved: the lock and the
 	// pins are all a failure has to take back. The record stays, and a
@@ -1629,89 +1650,94 @@ func (p Plan) quarantine(ctx *kit.Context, w io.Writer, res *RemoveResult) (*qua
 	// The lock is a file in the admin dir: on disk before it is journalled.
 	if err := quarantine.SyncDir(admin); err != nil {
 		_ = r.Set(quarantine.StepLock, quarantine.Failed, err)
-		return nil, unmoved(err)
+		return unmoved(err)
 	}
 	if err := r.Set(quarantine.StepLock, quarantine.Done, nil); err != nil {
-		return nil, unmoved(err)
+		return unmoved(err)
 	}
 
 	// Once the branch is deleted and the admin dir is out of the
 	// repository, nothing else may hold its commits: gc would take them.
 	if err := r.Set(quarantine.StepPin, quarantine.Running, nil); err != nil {
-		return nil, unmoved(err)
+		return unmoved(err)
 	}
 	if err := r.Pin(ctx.Repo); err != nil {
 		_ = r.Set(quarantine.StepPin, quarantine.Failed, err)
-		return nil, unmoved(err)
+		return unmoved(err)
 	}
 	if err := r.Set(quarantine.StepPin, quarantine.Done, nil); err != nil {
-		return nil, unmoved(err)
+		return unmoved(err)
 	}
 
 	if err := r.Set(quarantine.StepMoveCheckout, quarantine.Running, nil); err != nil {
-		return nil, unmoved(err)
+		return unmoved(err)
 	}
-	if err := quarantine.Move(p.Path, r.Checkout.Quarantined, p.quarantineHooks); err != nil {
+	if err := quarantine.Move(p.Path, r.Checkout.Quarantined, p.deps.quarantineHooks); err != nil {
 		_ = r.Set(quarantine.StepMoveCheckout, quarantine.Failed, err)
 		if quarantine.Locate(r.Checkout) == quarantine.AtOriginal {
-			return nil, unmoved(err)
+			return unmoved(err)
 		}
 		// It moved and the rest failed: the lock stays, so no prune takes
 		// the registration of a checkout that is not at its path.
 		res.CheckoutMoved, res.Worktree, res.Outcome = true, WorktreePartlyMoved, RemovePartial
 		fmt.Fprintf(w, "! partly done: the checkout is in %s, its git dir is still registered\n"+
 			"  wt restore %s puts it back\n", dir, dir)
-		return nil, fmt.Errorf("%s was moved, and then: %w", p.Path, err)
+		return fmt.Errorf("%s was moved, and then: %w", p.Path, err)
 	}
 	res.CheckoutMoved, res.Worktree = true, WorktreePartlyMoved
 	if err := r.Set(quarantine.StepMoveCheckout, quarantine.Done, nil); err != nil {
 		res.Outcome = RemovePartial
-		return nil, err
+		return err
 	}
 
 	if err := r.Set(quarantine.StepMoveAdmin, quarantine.Running, nil); err != nil {
 		res.Outcome = RemovePartial
-		return nil, err
+		return err
 	}
-	if err := quarantine.Move(admin, r.Admin.Quarantined, p.quarantineHooks); err != nil {
+	err := quarantine.Move(admin, r.Admin.Quarantined, p.deps.quarantineHooks)
+	if quarantine.Locate(r.Admin) != quarantine.AtOriginal {
+		res.AdminMoved, res.Worktree = true, WorktreeQuarantined
+		// Before the folder's lock, or a restore could bring this one back.
+		syncLock.Moved(r.Admin.Quarantined)
+		syncrun.ReleaseSyncLock(w, p.Path, syncLock)
+	}
+	if err != nil {
 		_ = r.Set(quarantine.StepMoveAdmin, quarantine.Failed, err)
 		res.Outcome = RemovePartial
-		if quarantine.Locate(r.Admin) != quarantine.AtOriginal {
-			res.AdminMoved, res.Worktree = true, WorktreeQuarantined
+		if res.AdminMoved {
 			fmt.Fprintf(w, "! partly done: the worktree is in %s\n  wt restore %s puts it back\n", dir, dir)
-			return nil, fmt.Errorf("%s was moved, and then: %w", p.Path, err)
+			return fmt.Errorf("%s was moved, and then: %w", p.Path, err)
 		}
 		fmt.Fprintf(w, "! partly done: the checkout is in %s, its git dir is still registered\n"+
 			"  wt restore %s puts it back\n", dir, dir)
-		return nil, fmt.Errorf("%s was moved, but its git dir was not: %w", p.Path, err)
+		return fmt.Errorf("%s was moved, but its git dir was not: %w", p.Path, err)
 	}
-	res.AdminMoved, res.Worktree = true, WorktreeQuarantined
 	if err := r.Set(quarantine.StepMoveAdmin, quarantine.Done, nil); err != nil {
 		res.Outcome = RemovePartial
-		return nil, err
+		return err
 	}
 
 	// The id is free now, and a new worktree may take it: git in the
 	// quarantine must work on its own admin dir, never on that one's.
 	if err := r.Set(quarantine.StepRelink, quarantine.Running, nil); err != nil {
 		res.Outcome = RemovePartial
-		return nil, err
+		return err
 	}
 	if err := r.Relink(); err != nil {
 		_ = r.Set(quarantine.StepRelink, quarantine.Failed, err)
 		res.Outcome = RemovePartial
 		fmt.Fprintf(w, "! partly done: the worktree is in %s\n  wt restore %s puts it back\n", dir, dir)
-		return nil, fmt.Errorf("%s was moved, and then: %w", p.Path, err)
+		return fmt.Errorf("%s was moved, and then: %w", p.Path, err)
 	}
 	if err := r.Set(quarantine.StepRelink, quarantine.Done, nil); err != nil {
 		res.Outcome = RemovePartial
-		return nil, err
+		return err
 	}
 	if err := r.BeginBranch(ctx.Repo); err != nil {
 		res.Outcome = RemovePartial
-		return nil, err
+		return err
 	}
-	return r, nil
+	return nil
 }
 
 // takeBack undoes a quarantine that failed with nothing moved: its lock off,
@@ -1781,10 +1807,10 @@ func (p Plan) relock(ctx *kit.Context, w io.Writer) string {
 // listSessionsAgain lists the sessions once more, as the plan was given
 // to: relist, else claude's own listing.
 func (p Plan) listSessionsAgain() ([]agents.Agent, error) {
-	if p.relist == nil {
-		return p.who.ListAgents()
+	if p.deps.relist == nil {
+		return p.deps.who.ListAgents()
 	}
-	return p.relist()
+	return p.deps.relist()
 }
 
 // clearProcesses finds the processes in the checkout once more, right
@@ -1793,7 +1819,7 @@ func (p Plan) listSessionsAgain() ([]agents.Agent, error) {
 // Every process ended is reported; one that would not stop refuses it.
 func (p Plan) clearProcesses(w io.Writer) ([]agents.Reaped, error) {
 	listed, err := p.listSessionsAgain()
-	procs, err := processesIn(p.who, p.Path, nil, listed, err)
+	procs, err := processesIn(p.deps.who, p.Path, nil, listed, err)
 	switch {
 	case err != nil:
 		return nil, fmt.Errorf("cannot tell which processes run in it (%s); nothing was stopped", kit.OneLine(err.Error()))
@@ -1802,7 +1828,7 @@ func (p Plan) clearProcesses(w io.Writer) ([]agents.Reaped, error) {
 	case !p.Reap:
 		return nil, fmt.Errorf("%s running in it; --reap stops them", processesLabel(procs))
 	}
-	reaped := p.who.Reap(procs, reapGrace)
+	reaped := p.deps.who.Reap(procs, reapGrace)
 	var stuck []agents.Process
 	for _, r := range reaped {
 		mark := "-"
@@ -1824,15 +1850,16 @@ func (p Plan) clearProcesses(w io.Writer) ([]agents.Reaped, error) {
 // that turned busy or arrived one it never weighed. A session refuses unless
 // --force names its state now. The sessions are listed first, because that
 // can take seconds, and the checkout is read last, as close to the delete as
-// it gets. It returns that reading, and why is nil when it can still go.
-func (p Plan) recheck() (now Plan, why error) {
-	now = Plan{Path: p.Path, Force: p.Force, who: p.who}
+// it gets. lockErr is why the removal could not take wt sync's lock, nil when
+// it did. It returns that reading, and why is nil when it can still go.
+func (p Plan) recheck(lockErr error) (now Plan, why error) {
+	now = Plan{planFacts: planFacts{Path: p.Path, Force: p.Force}, deps: planDeps{who: p.deps.who}}
 	listed, err := p.listSessionsAgain()
 	if listed == nil {
 		listed = []agents.Agent{}
 	}
-	now.setSessions(p.who.SessionsIn(listed, err, p.Path))
-	now.readSyncRun()
+	now.setSessions(p.deps.who.SessionsIn(listed, err, p.Path))
+	now.setSyncLock(lockErr)
 	now.readCheckout()
 	if now.Head != p.Head && now.StatusError == "" {
 		return now, fmt.Errorf("its HEAD %w", ErrMovedSincePlan)

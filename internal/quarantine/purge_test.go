@@ -48,6 +48,7 @@ func quarantined(t *testing.T) (string, *Record) {
 	deleted := BranchDeleted
 	r.Branch.Result = &deleted
 	save(t, r)
+	r.UnlockDir()
 	return dir, r
 }
 

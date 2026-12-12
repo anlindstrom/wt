@@ -74,9 +74,15 @@ told not to look at (assume-unchanged, skip-worktree). The session
 running wt remove — the one a WorktreeRemove hook fires in — does not
 count, and without claude on the PATH there are none. A git lock whose
 process has exited is released; one whose holder is still running
-refuses. So does a worktree a wt sync run holds: its wt-sync.lock is
-live (younger than 30 minutes, or its process still runs) or cannot be
-read; --force=lock goes past it, and wt sweep keeps such a worktree.
+refuses. So does a worktree a wt sync run, another removal or wt migrate
+holds: its wt-sync.lock is live (younger than 30 minutes, or its process
+still runs) or cannot be read; --force=lock goes past it, and wt sweep
+keeps such a worktree. A removal takes that lock itself before its last
+check and holds it until the checkout is gone, so no run starts there in
+between. Ctrl-C releases it. One a killed removal or wt migrate left on
+this machine holds nothing: whatever wants the worktree next, a wt sync
+run included, takes it over, and wt restore takes a killed removal's off
+a worktree it puts back.
 A lock wt released is put back, with its reason, when git then
 refuses to remove the checkout. Bare --force goes past a session, a failed listing, a held lock,
 and hidden files still as committed; an edited one is uncommitted work.
@@ -116,7 +122,9 @@ which unregisters it; then the branch goes as it would, held by those
 pins rather than one under refs/wt-swept/. A file written after the
 check moves with the checkout. Each step is journalled in
 recovery.json; wt restore <dir> puts it all back and wt purge <dir>
-deletes it for good, pins included. A <dir> deleted or moved by hand
+deletes it for good, pins included. Both, --dry-run too, refuse while the
+removal is still moving the worktree in: it holds <dir>'s lock until the
+branch step is recorded. A <dir> deleted or moved by hand
 leaves its pins in the repository: nothing else drops them. A move
 that fails before the checkout moved takes its lock and pins off again
 and puts back the lock the worktree had; what it could not undo it

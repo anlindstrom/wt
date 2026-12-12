@@ -109,27 +109,33 @@ func TestTheTimeoutCapsThePollSleep(t *testing.T) {
 
 // A lock with the pointer's pid, taken after the pointer's run began, held by
 // a process that is not the pointer's: the pid was reused, so it is a newer
-// run, never the old run's end.
-func TestAReusedPidIsANewerRun(t *testing.T) {
-	log := logFile(t, "x\n")
-	if err := os.WriteFile(runlog.EndPath(log), []byte("0\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	pid := 4242
-	pointerStart := time.Now().Add(-time.Hour).Truncate(time.Second)
-	gitDir := run(t, pid, pointerStart, log)
-	lockStart := time.Now().Truncate(time.Second)
-	body := "pid=" + strconv.Itoa(pid) + "\nstart=" + strconv.FormatInt(lockStart.Unix(), 10) + "\nowner=t\n"
-	if err := os.WriteFile(filepath.Join(gitDir, "wt-sync.lock"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	opts := Options{Poll: 10 * time.Millisecond, Running: func(p int, notAfter time.Time) bool {
-		// The process now named pid started after the pointer's run did.
-		return p == pid && !notAfter.Before(lockStart)
-	}}
-	err := follows(t, 3*time.Second, gitDir, opts, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "a newer run") {
-		t.Errorf("got %v, want a newer run", err)
+// run, never the old run's end. A removal's or a migrate's is named as that.
+func TestAReusedPidIsANewerHolder(t *testing.T) {
+	for record, want := range map[string]string{
+		"":             "a newer run",
+		"by=remove\n":  "wt remove or wt sweep",
+		"by=migrate\n": "wt migrate",
+	} {
+		log := logFile(t, "x\n")
+		if err := os.WriteFile(runlog.EndPath(log), []byte("0\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		pid := 4242
+		pointerStart := time.Now().Add(-time.Hour).Truncate(time.Second)
+		gitDir := run(t, pid, pointerStart, log)
+		lockStart := time.Now().Truncate(time.Second)
+		body := "pid=" + strconv.Itoa(pid) + "\nstart=" + strconv.FormatInt(lockStart.Unix(), 10) + "\nowner=t\n" + record
+		if err := os.WriteFile(filepath.Join(gitDir, "wt-sync.lock"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		opts := Options{Poll: 10 * time.Millisecond, Running: func(p int, notAfter time.Time) bool {
+			// The process now named pid started after the pointer's run did.
+			return p == pid && !notAfter.Before(lockStart)
+		}}
+		err := follows(t, 3*time.Second, gitDir, opts, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("a lock with %q: got %v, want %s", record, err, want)
+		}
 	}
 }
 

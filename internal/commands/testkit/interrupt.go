@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
@@ -70,4 +74,40 @@ func InterruptWhileHandingOver(t *testing.T, gitDir string, briefWritten func() 
 		}
 		_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
 	}()
+}
+
+// AssertInterruptFreesSyncLock checks that a command interrupted while it
+// holds a worktree's wt-sync.lock takes the lock with it. start, called in a
+// child process, sets the worktree up and returns its path and the command,
+// which must block once it holds the lock.
+func AssertInterruptFreesSyncLock(t *testing.T, start func() (path string, command func())) {
+	t.Helper()
+	const held = "interrupted holding "
+	if os.Getenv(InterruptChild) == "" {
+		out, status := InterruptedChild(t)
+		_, after, found := strings.Cut(out, held)
+		lock, _, _ := strings.Cut(after, "\n")
+		if !found || status != kit.InterruptStatus {
+			t.Fatalf("status %d; the command was not interrupted holding the lock:\n%s", status, out)
+		}
+		if Exists(lock) {
+			t.Errorf("the interrupted command left %s\n%s", lock, out)
+		}
+		return
+	}
+	path, command := start()
+	gitDir, err := wtsync.GitDir(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(gitDir, wtsync.LockName)
+	go func() {
+		for !Exists(lock) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		fmt.Fprintln(os.Stderr, held+lock)
+		_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
+	}()
+	command()
+	t.Fatal("the command returned")
 }

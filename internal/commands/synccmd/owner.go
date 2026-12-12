@@ -303,10 +303,11 @@ func newFoldRun(ctx *kit.Context, probes map[string]func() error, wt repo.Worktr
 		if err != nil {
 			return run, err
 		}
-		if held, err := wtsync.Locked(gitDir, time.Now()); err != nil {
+		var held *wtsync.LockHeld
+		if err := wtsync.Held(gitDir, time.Now()); errors.As(err, &held) {
+			return refused(work + ": locked: " + held.Error())
+		} else if err != nil {
 			return run, err
-		} else if held != "" {
-			return refused(work + ": locked: " + held)
 		}
 	}
 	if len(line.Layers) == 0 {

@@ -283,9 +283,10 @@ func TestReleaseAfterTheGitDirIsGoneIsANoOp(t *testing.T) {
 	}
 }
 
-// A fresh lock is taken over only when a fixup on this host wrote it and its
-// process is gone: any other may be a run this process cannot see.
-func TestAcquireFixupTakesOverOnlyADeadFixupOfThisHost(t *testing.T) {
+// A fresh lock whose process is gone is taken over at once when this host
+// wrote it as a removal or a migrate, and by a fixup when a fixup did. Any
+// other may be a run this process cannot see.
+func TestAcquireAsTakesOverOnlyADeadCommandOfThisHost(t *testing.T) {
 	t.Parallel()
 	host, err := os.Hostname()
 	if err != nil {
@@ -293,15 +294,24 @@ func TestAcquireFixupTakesOverOnlyADeadFixupOfThisHost(t *testing.T) {
 	}
 	now := time.Now()
 	const dead = 999_999_999
+	here := "host=" + host + "\n"
 	for _, tc := range []struct {
-		name, record string
-		pid          int
-		taken        bool
+		name   string
+		by     LockBy
+		record string
+		pid    int
+		taken  bool
 	}{
-		{"a sync run's", "", dead, false},
-		{"a fixup's of another host", "by=fixup\nhost=elsewhere\n", dead, false},
-		{"a running fixup's", "by=fixup\nhost=" + host + "\n", os.Getpid(), false},
-		{"a dead fixup's", "by=fixup\nhost=" + host + "\n", dead, true},
+		{"a run, a dead run's", LockByRun, "", dead, false},
+		{"a run, a dead fixup's", LockByRun, "by=fixup\n" + here, dead, false},
+		{"a run, a dead removal's", LockByRun, "by=remove\n" + here, dead, true},
+		{"a run, a dead migrate's", LockByRun, "by=migrate\n" + here, dead, true},
+		{"a run, a dead removal's of another host", LockByRun, "by=remove\nhost=elsewhere\n", dead, false},
+		{"a run, a running removal's", LockByRun, "by=remove\n" + here, os.Getpid(), false},
+		{"a fixup, a dead run's", LockByFixup, "", dead, false},
+		{"a fixup, a dead fixup's", LockByFixup, "by=fixup\n" + here, dead, true},
+		{"a fixup, a dead fixup's of another host", LockByFixup, "by=fixup\nhost=elsewhere\n", dead, false},
+		{"a fixup, a running fixup's", LockByFixup, "by=fixup\n" + here, os.Getpid(), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -310,14 +320,13 @@ func TestAcquireFixupTakesOverOnlyADeadFixupOfThisHost(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, LockName), []byte(body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			look, err := LockedForFixup(dir, now)
-			if err != nil || (look == "") != tc.taken {
-				t.Errorf("the look: %q %v", look, err)
+			if look := HeldFor(dir, now, tc.by); (look == nil) != tc.taken {
+				t.Errorf("the look: %v", look)
 			}
-			lock, err := AcquireFixup(dir, now)
+			lock, err := AcquireAs(dir, now, tc.by)
 			var busy *LockHeld
 			if tc.taken != (err == nil) || !tc.taken && !errors.As(err, &busy) {
-				t.Fatalf("%v", err)
+				t.Fatalf("AcquireAs = %v, want it taken over: %v", err, tc.taken)
 			}
 			if lock != nil {
 				if err := lock.Release(); err != nil {

@@ -2,13 +2,16 @@ package testkit
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/quarantine"
+	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
 // quarantineDir is a new folder name next to the repository, on its volume.
@@ -49,4 +52,17 @@ func CrashAt(point string) *quarantine.Hooks {
 		}
 		return nil
 	}}
+}
+
+// WriteRemovalLock writes into gitDir the wt-sync.lock a removal running here
+// as pid takes; gittest.DeadPID makes it one a killed removal left.
+func WriteRemovalLock(t *testing.T, gitDir string, pid int) {
+	t.Helper()
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf("pid=%d\nstart=%d\nowner=x\nby=%s\nhost=%s\n",
+		pid, time.Now().Unix(), wtsync.LockByRemoval, host)
+	MustWrite(t, filepath.Join(gitDir, wtsync.LockName), body)
 }

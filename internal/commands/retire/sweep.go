@@ -578,7 +578,7 @@ func (p SweepPlan) keptBecause(b SweepBranch) string {
 	case slices.Contains(b.KeptCodes, KeptSubmoduleUnreachable), slices.Contains(b.KeptCodes, KeptHeadUnreachable):
 		return b.Kept + "; push or branch those commits, then sweep again"
 	case slices.Contains(b.KeptCodes, KeptSyncRun):
-		return b.Kept + "; let the run finish, then sweep again"
+		return b.Kept + "; let it finish, then sweep again"
 	case slices.ContainsFunc(b.KeptCodes, needsForce):
 		return b.Kept + "; wt remove " + target + " --force"
 	case b.Detached, slices.Contains(b.KeptCodes, KeptBranchNotDeletable):
@@ -979,13 +979,13 @@ func (p SweepPlan) apply(ctx *kit.Context, opts SweepOptions, w io.Writer) error
 		}
 		if opts.Quarantine != "" {
 			rp.Quarantine = quarantineFolder(opts.Quarantine, rp.Path, folders)
-			rp.quarantineBy, rp.quarantineHooks = "sweep", opts.QuarantineHooks
+			rp.deps.quarantineBy, rp.deps.quarantineHooks = "sweep", opts.QuarantineHooks
 			j.quarantined(key, rp.Quarantine)
 		} else {
-			rp.pins = pins
+			rp.deps.pins = pins
 		}
 		rp.KeepSuperset = opts.KeepSuperset
-		rp.relist = func() ([]agents.Agent, error) { return opts.relistAgents(ctx) }
+		rp.deps.relist = func() ([]agents.Agent, error) { return opts.relistAgents(ctx) }
 		j.start(key)
 		res, err := rp.run(ctx, w)
 		j.superset(key, res)

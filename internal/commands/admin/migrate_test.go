@@ -13,6 +13,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/provision"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
+	"github.com/anlindstrom/wt/internal/gittest"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
@@ -632,6 +633,99 @@ func TestMigrateRefusesAWorktreeASyncRunHolds(t *testing.T) {
 	}
 }
 
+// wt migrate holds the worktree's wt-sync.lock, as itself, while it renames
+// the branch and moves the checkout a run would name it by, and lets it go
+// once done. A git hook reads the lock as the branch is renamed.
+func TestMigrateHoldsTheSyncLockWhileItRenamesAndMoves(t *testing.T) {
+	t.Parallel()
+	main := testkit.CommittedRepo(t, testkit.MinimalConf)
+	ctx, _ := kit.Open(main, io.Discard)
+	from := testkit.WorktreeAt(t, main, "fix/flaky-test", filepath.Join(ctx.Repo.Parent, "elsewhere", "local-cache"))
+	gitDir, err := wtsync.GitDir(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hooks, seen := t.TempDir(), filepath.Join(t.TempDir(), "seen")
+	gittest.WriteExecutable(t, filepath.Join(hooks, "reference-transaction"),
+		"#!/bin/sh\ncat '"+filepath.Join(gitDir, wtsync.LockName)+"' >> '"+seen+"' 2>/dev/null\nexit 0\n")
+	testkit.GitIn(t, main, "config", "core.hooksPath", hooks)
+
+	var buf bytes.Buffer
+	if _, err := Migrate(ctx, from, "fix/local-cache", noSessions(), &buf); err != nil {
+		t.Fatalf("Migrate: %v\n%s", err, buf.String())
+	}
+	if got, _ := os.ReadFile(seen); !strings.Contains(string(got), "by="+string(wtsync.LockByMigrate)) {
+		t.Errorf("the branch was renamed without wt migrate's lock; the hook read %q", got)
+	}
+	if testkit.Exists(filepath.Join(gitDir, wtsync.LockName)) {
+		t.Error("wt migrate left its lock behind")
+	}
+}
+
+// Interrupted while it renames the branch, wt migrate lets the lock go.
+func TestAnInterruptedMigrateLetsTheSyncLockGo(t *testing.T) {
+	t.Parallel()
+	testkit.AssertInterruptFreesSyncLock(t, func() (string, func()) {
+		main := testkit.CommittedRepo(t, testkit.MinimalConf)
+		ctx, _ := kit.Open(main, io.Discard)
+		from := testkit.WorktreeAt(t, main, "fix/flaky-test", filepath.Join(ctx.Repo.Parent, "elsewhere", "local-cache"))
+		hooks := t.TempDir()
+		gittest.WriteExecutable(t, filepath.Join(hooks, "reference-transaction"), "#!/bin/sh\nexec sleep 60\n")
+		testkit.GitIn(t, main, "config", "core.hooksPath", hooks)
+		return from, func() { _, _ = Migrate(ctx, from, "fix/local-cache", noSessions(), os.Stderr) }
+	})
+}
+
+// onFirstWrite runs do when something is first written to it.
+type onFirstWrite struct {
+	bytes.Buffer
+	do func()
+}
+
+func (w *onFirstWrite) Write(b []byte) (int, error) {
+	if do := w.do; do != nil {
+		w.do = nil
+		do()
+	}
+	return w.Buffer.Write(b)
+}
+
+// What a migration does is decided again under the lock: a worktree that
+// changed since the plan was printed is left as it is.
+func TestMigrateRefusesAWorktreeThatChangedSinceThePlan(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		change func(t *testing.T, ctx *kit.Context, from string)
+		why    string
+	}{
+		"another branch": {func(t *testing.T, _ *kit.Context, from string) {
+			testkit.GitIn(t, from, "switch", "-q", "-c", "fix/other")
+		}, "changed"},
+		"the new branch name is taken": {func(t *testing.T, ctx *kit.Context, _ string) {
+			testkit.GitIn(t, ctx.Repo.MainRoot, "branch", "fix_wt/local-cache")
+		}, "fix_wt/local-cache"},
+		"a session started in it": {func(_ *testing.T, ctx *kit.Context, from string) {
+			ctx.Agents.List = func() ([]agents.Agent, error) { return []agents.Agent{{Name: "late", Cwd: from}}, nil }
+		}, "session"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			main := testkit.CommittedRepo(t, testkit.MinimalConf)
+			ctx, _ := kit.Open(main, io.Discard)
+			from := testkit.WorktreeAt(t, main, "fix/flaky-test", filepath.Join(ctx.Repo.Parent, "elsewhere", "local-cache"))
+			ctx.Agents = &kit.Agents{List: func() ([]agents.Agent, error) { return nil, nil }}
+			w := &onFirstWrite{do: func() { tc.change(t, ctx, from) }}
+			_, err := Migrate(ctx, from, "fix/local-cache", MigrateOptions{}, w)
+			if err == nil || !strings.Contains(err.Error(), tc.why) {
+				t.Errorf("Migrate = %v, want a refusal naming %q\n%s", err, tc.why, w.String())
+			}
+			if _, ok, _ := ctx.Repo.ResolveRef("refs/heads/fix/flaky-test"); !ok || !testkit.Exists(from) {
+				t.Errorf("the worktree was renamed or moved\n%s", w.String())
+			}
+		})
+	}
+}
+
 // A status git cannot read is said to be unknown, never shown as clean.
 func TestMigrateSaysWhenTheStatusCannotBeRead(t *testing.T) {
 	t.Parallel()
@@ -659,8 +753,8 @@ func TestMigrateSaysWhenTheStatusCannotBeRead(t *testing.T) {
 // run that does not exist.
 func TestMigrateDoesNotBlameASyncRunForAGitDirItCannotFind(t *testing.T) {
 	t.Parallel()
-	err := heldBySyncRun(filepath.Join(t.TempDir(), "gone"))
+	_, err := syncGitDir(filepath.Join(t.TempDir(), "gone"))
 	if err == nil || strings.Contains(err.Error(), "run holds") || !strings.Contains(err.Error(), "git dir") {
-		t.Errorf("heldBySyncRun = %v, want a refusal about the git dir", err)
+		t.Errorf("syncGitDir = %v, want a refusal about the git dir", err)
 	}
 }

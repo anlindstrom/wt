@@ -11,6 +11,29 @@ A resume held the worktree's lock while its push question waited for an answer, 
 before it asks, as `wt sync rebase` does. The question about a `--stack` line's push is still asked under
 the lock, by a run and a resume alike.
 
+## 2026-12-11 17:09 — wt restore and wt purge wait for a removal still moving into the folder
+
+`wt remove --move-to` and `wt sweep --move-to` now hold the folder's lock from the moment they make it until
+the branch step is recorded, the lock `wt restore` and `wt purge` take. A restore or purge started while a
+worktree is still being moved in is refused ("a removal is moving a worktree into …") instead of working from
+a half-written `recovery.json`; run it again once the removal is done. `--dry-run` refuses the same way, with
+the new problem code `busy` in `--json`.
+
+## 2026-12-11 17:03 — wt migrate holds wt sync's lock while it renames and moves
+
+`wt migrate` takes the worktree's `wt-sync.lock` for the rename of its branch and the move of its checkout,
+the two things a `wt sync` run names it by, so no run starts there halfway. A run that tries is told wt
+migrate holds it, and a migrate that meets a removal's lock names the removal. Under the lock it plans again,
+and refuses a worktree that changed since the plan was printed.
+
+## 2026-12-11 16:58 — wt remove and wt sweep hold wt sync's lock while they remove
+
+A removal now takes the worktree's `wt-sync.lock` before its last check and holds it until the checkout is
+gone or quarantined, so no `wt sync` run can start there in between; a run that tries is told a removal holds
+it. A removal that meets another removal's lock says so instead of blaming a sync run. Ctrl-C releases the
+lock. One a killed removal left is taken over at once by the next command, a `wt sync` run included, and
+`wt restore` takes it off a worktree it puts back.
+
 ## 2026-12-10 22:20 — wt sync push --stack --unrecorded pushes a line moved outside wt
 
 A stack rewritten by git itself (a rebase by hand, `git branch -f`, a script) has no push record, so

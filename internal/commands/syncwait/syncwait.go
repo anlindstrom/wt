@@ -384,9 +384,9 @@ func endedBefore(gitDir string, ptr runlog.Pointer, name string, started time.Ti
 // unlogged names the runs that hold a worktree's lock and keep no log.
 const unlogged = "wt up, wt sync undo, push and fixup, the keeper, a rebase across repositories"
 
-// newerRun is the error for a worktree that a run this wait cannot follow
-// holds now: a lock taken after the log's run began by a process other than
-// the log's writer, that still runs. A lock with the writer's pid is the
+// newerRun is the error for a worktree that a run this wait cannot follow, or
+// a command that is no run, holds now: a lock taken after the log's run began
+// by a process other than the log's writer, that still runs. A lock with the writer's pid is the
 // writer's own only while that pid still names the writer's process (started
 // when the pointer says); otherwise the pid was reused.
 func newerRun(gitDir string, ptr runlog.Pointer, name string, writerRunning func() bool, probe func(int, time.Time) bool) error {
@@ -402,6 +402,9 @@ func newerRun(gitDir string, ptr runlog.Pointer, name string, writerRunning func
 	}
 	if !probe(lock.PID, lock.Started) {
 		return nil
+	}
+	if command := lock.By.Command(); command != "" {
+		return fmt.Errorf("%s (pid %d) holds %s now, and keeps no log wt sync wait could follow", command, lock.PID, name)
 	}
 	return fmt.Errorf("a newer run (pid %d) holds %s that wt sync wait cannot follow: it keeps no log (%s), or its log could not be written", lock.PID, name, unlogged)
 }

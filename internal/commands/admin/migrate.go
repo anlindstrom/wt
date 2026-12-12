@@ -10,6 +10,7 @@ import (
 
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
+	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/naming"
 	"github.com/anlindstrom/wt/internal/repo"
 	"github.com/anlindstrom/wt/internal/wtsync"
@@ -73,16 +74,17 @@ func Migrate(ctx *kit.Context, arg, dest string, opts MigrateOptions, w io.Write
 	if err != nil {
 		return "", err
 	}
-	plan, err := planMigrate(ctx, wt, dest)
+	gitDir, err := syncGitDir(wt.Path)
 	if err != nil {
 		return "", err
 	}
-	if s, err := ctx.SessionsIn(opts.Agents, opts.AgentsErr, plan.From); err != nil {
-		plan.SessionsError = err.Error()
-	} else {
-		plan.Sessions = s
+	if err := syncLockRefusal(wt.Path, wtsync.HeldFor(gitDir, time.Now(), wtsync.LockByMigrate)); err != nil {
+		return "", err
 	}
-	plan.InCwd = kit.StandingIn(ctx.Cwd, plan.From)
+	plan, err := planMigrate(ctx, wt, dest, opts)
+	if err != nil {
+		return "", err
+	}
 
 	if plan.movesNothing() {
 		fmt.Fprintf(w, "- %s is already at the canonical path\n", plan.From)
@@ -98,11 +100,18 @@ func Migrate(ctx *kit.Context, arg, dest string, opts MigrateOptions, w io.Write
 		fmt.Fprintln(w, "  (drop --dry-run to do it)")
 		return plan.To, nil
 	}
-	if why := plan.sessionsInTheWay(); why != "" && !opts.Force {
-		return "", fmt.Errorf("%s\n"+
-			"  Moving the directory would pull the ground out from under it.\n"+
-			"  Stop the session and run this again, or pass --force to move it anyway",
-			why)
+	if err := plan.refuseSessions(opts); err != nil {
+		return "", err
+	}
+
+	defer syncrun.WatchSignals(w, nil)()
+	lock, err := wtsync.AcquireAs(gitDir, time.Now(), wtsync.LockByMigrate)
+	if err != nil {
+		return "", syncLockRefusal(plan.From, err)
+	}
+	defer syncrun.ReleaseSyncLock(w, plan.Work, lock)
+	if err := plan.recheck(ctx, dest, opts); err != nil {
+		return "", err
 	}
 	return plan.apply(ctx, w)
 }
@@ -116,7 +125,7 @@ func relocateWorktree(ctx *kit.Context, path string, w io.Writer) (string, error
 
 // planMigrate reads every fact the migration depends on and refuses here,
 // before anything has moved, when one of them makes it impossible.
-func planMigrate(ctx *kit.Context, wt repo.Worktree, dest string) (MigratePlan, error) {
+func planMigrate(ctx *kit.Context, wt repo.Worktree, dest string, opts MigrateOptions) (MigratePlan, error) {
 	sch := ctx.Scheme()
 	if wt.Branch == "" {
 		return MigratePlan{}, fmt.Errorf(
@@ -130,9 +139,6 @@ func planMigrate(ctx *kit.Context, wt repo.Worktree, dest string) (MigratePlan, 
 	if err != nil {
 		return MigratePlan{}, err
 	}
-	if err := heldBySyncRun(wt.Path); err != nil {
-		return MigratePlan{}, err
-	}
 
 	p := MigratePlan{
 		From:      wt.Path,
@@ -142,6 +148,7 @@ func planMigrate(ctx *kit.Context, wt repo.Worktree, dest string) (MigratePlan, 
 		Work:      work,
 		Superset:  naming.UnderSuperset(wt.Path, sch.Parent, sch.Repo, ctx.Config.TypeSuffix),
 		T3:        sch.UnderT3(wt.Path),
+		InCwd:     kit.StandingIn(ctx.Cwd, wt.Path),
 	}
 	if dirty, err := repo.Dirty(p.From, false); err != nil {
 		p.StatusError = kit.OneLine(err.Error())
@@ -154,21 +161,48 @@ func planMigrate(ctx *kit.Context, wt repo.Worktree, dest string) (MigratePlan, 
 	if err := p.checkPathIsFree(ctx); err != nil {
 		return MigratePlan{}, err
 	}
+	if s, err := ctx.SessionsIn(opts.Agents, opts.AgentsErr, p.From); err != nil {
+		p.SessionsError = err.Error()
+	} else {
+		p.Sessions = s
+	}
 	return p, nil
 }
 
-// heldBySyncRun refuses a worktree whose wt sync lock is live or cannot be
-// read: a run names it by the path and the branch a migration changes. A
-// git dir that cannot be found is refused as that: no run is known.
-func heldBySyncRun(path string) error {
+// recheck plans again under the lock and refuses what differs from p: the
+// plan was made before the lock was held.
+func (p MigratePlan) recheck(ctx *kit.Context, dest string, opts MigrateOptions) error {
+	wt, err := kit.Locate(ctx, p.From)
+	if err != nil {
+		return err
+	}
+	now, err := planMigrate(ctx, wt, dest, opts)
+	if err != nil {
+		return err
+	}
+	if now.Branch != p.Branch {
+		return fmt.Errorf("%s changed since the plan was made: it was on %s and is on %s; run this again",
+			p.From, p.Branch, now.Branch)
+	}
+	return now.refuseSessions(opts)
+}
+
+func syncGitDir(path string) (string, error) {
 	gitDir, err := wtsync.GitDir(path)
 	if err != nil {
-		return fmt.Errorf("cannot tell whether a wt sync run is working in %s: its git dir cannot be found: %w", path, err)
+		return "", fmt.Errorf("cannot tell whether a wt sync run is working in %s: its git dir cannot be found: %w", path, err)
 	}
-	if err := wtsync.Held(gitDir, time.Now()); err != nil {
-		return fmt.Errorf("a wt sync run holds %s: %w\n  let the run finish, then run this again", path, err)
+	return gitDir, nil
+}
+
+// syncLockRefusal refuses a migration of path for err, why wt sync's lock
+// holds it: a run names the worktree by the path and the branch a migration
+// changes.
+func syncLockRefusal(path string, err error) error {
+	if err == nil {
+		return nil
 	}
-	return nil
+	return fmt.Errorf("%s\n  let it finish, then run this again", syncrun.SyncLockRefusal(path, err))
 }
 
 // migrateTarget works out the type and name the worktree ends up under: what
@@ -419,6 +453,18 @@ func (p MigratePlan) sessionsInTheWay() string {
 		return "an agent session is working in it: " + p.Sessions.Label(kit.SessionLabel)
 	}
 	return ""
+}
+
+// refuseSessions refuses for sessionsInTheWay, unless --force was given.
+func (p MigratePlan) refuseSessions(opts MigrateOptions) error {
+	why := p.sessionsInTheWay()
+	if why == "" || opts.Force {
+		return nil
+	}
+	return fmt.Errorf("%s\n"+
+		"  Moving the directory would pull the ground out from under it.\n"+
+		"  Stop the session and run this again, or pass --force to move it anyway",
+		why)
 }
 
 func worktreePathFor(ctx *kit.Context, branch string) (string, error) {

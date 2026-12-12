@@ -492,9 +492,8 @@ func readLockHeld(gitDir string) (*Lock, bool, error) {
 }
 
 // locksCheck flags every wt-sync.lock found in any worktree's git dir: an
-// expired one (older than LockExpiry, its process gone) gets a Fix that
-// removes it; a live one, young or whose process still runs, is only named,
-// since it belongs to a run still in progress.
+// expired one (not LockLive) gets a Fix that removes it; a live one is only
+// named, since what took it may still be at work.
 func locksCheck(worktrees []repo.Worktree, gitDirs map[string]string, now time.Time) (Check, error) {
 	type held struct {
 		label   string
