@@ -199,13 +199,13 @@ type KeptRef struct{ Ref, Tip string }
 // what it emptied are read against. The replay report is made as for a
 // rebase wt did not drive to its end: what cannot be matched is said.
 func Adopt(mainRoot string, cfg *Config, req Request, old string, safety Safety, proved Adoption, log io.Writer) (Result, error) {
-	mode, err := EachCommitMode(req.EachCommit)
+	d := newDriver(mainRoot, cfg, req, log)
+	d.old, d.keep = old, true
+	d.res.OldTip, d.res.Safety = old, safety
+	err := req.validate()
 	if err != nil {
-		return Result{Branch: req.Branch}, err
+		return d.res, err
 	}
-	req.EachCommit = mode
-	d := &driver{mainRoot: mainRoot, cfg: cfg, req: req, log: log, old: old, keep: true,
-		res: Result{Branch: req.Branch, OldTip: old, Safety: safety, EachCommit: mode, Timings: req.timings(), Layered: req.Stack != nil || req.ReportLine != nil}, stepFailed: map[string]int{}, made: map[string]bool{}}
 	if err := d.resumeLayersAfterRebase(); err != nil {
 		return d.res, err
 	}

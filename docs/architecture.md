@@ -237,8 +237,10 @@ leaves out.
    `OfferPush` pushes the commit the finish left (`PushTarget.Tip`) and
    refuses a branch that moved since.
 
-`wtsync.Rebase` (`internal/wtsync/rebase.go`) refuses a worktree that is no
-longer on the branch at the tip it read (`driver.checkedOut`), writes the
+`wtsync.Rebase` (`internal/wtsync/rebase.go`) refuses a request that cannot
+start a rebase (`Request.validateStart`; `Resume` and `Adopt` ask
+`Request.validate`) and a worktree that is no longer on the branch at the tip
+it read (`driver.checkedOut`), writes the
 safety ref (`WriteSafety`), plans version lifts and checks, writes the rebase's todo with
 its own marks, runs `git rebase --interactive --empty=drop --no-update-refs
 --no-gpg-sign`, and `driver.drive` loops: at each stop the strategies resolve

@@ -9,61 +9,50 @@ import (
 	"strings"
 )
 
-// todoPlan is what the run does to the sequencer's list: the lift's marks
-// and drops (liftPlan), and checks, the picks after which it stops to run
-// the each_commit steps.
+// todoPlan is what the run does to the sequencer's list. Commits are named by
+// their full ids. "The open group" is one whose pick ran before the list
+// starts, as in a resume's list: the list's first fixups and squashes are its.
 type todoPlan struct {
 	liftPlan
+	// checks is the commits that call for a check, picks or folds. The group
+	// of each gets a break after it; with tips, the end of its layer gets one
+	// instead.
 	checks []string
 	stack  stackMarks
-	// stops puts a break at the end of every layer, where the per-layer
-	// steps run: before each layer's update-ref line, and, with tail, at
-	// the end of the list for the commits above the top layer (or, for a
-	// rebase of one branch, the whole of it).
+	// stops puts a break at the end of every layer, where the per-layer steps
+	// run, and, with tail, at the end of the list.
 	stops, tail bool
-	// open says the list starts inside a group whose pick was already run,
-	// as a resume's does: the stopped command is the pick or a fixup or
-	// squash folded into it, and any fixup or squash the list goes on with
-	// belongs to it. due says the group is to be checked, so the break that
-	// ends it is written even where no line of the list asks for one.
-	open, due bool
-	// tips puts a break at the end of every layer (the end of the list, for
-	// a branch with none) whose commits include one of checks, in place of a
-	// break after each of those commits. carry says the first layer of the
-	// list already holds such a commit: a resume's list starts inside it.
+	// open says the list starts inside the open group, due that the group is
+	// to be checked, and folded that it already took a fixup or squash.
+	open, due, folded bool
+	// tips moves the breaks of checks to the ends of their layers; carry says
+	// the layer the list starts in has already run such a pick.
 	tips, carry bool
-	// targets, with tips, also puts a break after every group a fixup or
-	// squash folded into, when the group or one of those called for a check:
-	// the fold target, as it stays. A target that ends a layer shares the
-	// layer's break.
+	// targets, with tips, also puts a break after each group a fixup or squash
+	// folds into, when the group calls for a check.
 	targets bool
-	// folded says the open group already took a fixup or squash.
-	folded bool
-	// edit is the full id of the commit a --stack --edit run stops at for a
-	// person; final ends the list in a break, where the run checks the
-	// line's content before git finishes. Empty and false for any other.
+	// edit is the commit an edit run stops at for a person, "" once it went
+	// on from there; final ends the list in the break where the run checks the
+	// line's content.
 	edit  string
 	final bool
-	// moves is the move! commits a fold folds: the pick of each is taken
-	// out, and its part and then the move! commit itself are folded in as
-	// fixups at the end of its target's group, after the fixups git put
-	// there. Only a run's first list has them.
+	// moves is the move! commits to fold: the pick of each is taken out, and
+	// its part and then the commit itself go in as the last fixups of its
+	// target's group. Only a run's first list has them.
 	moves []PartMove
-	// sources is the commits a move's part comes from that are checked
-	// for it: under targets each gets a break of its own after its group,
-	// as a fold target does, so it is checked where it stands and not only
-	// at its layer's tip. Full ids.
+	// sources is the commits that, with targets, get a break after their group
+	// although no fixup folds into them (see checkCalls.sources).
 	sources []string
-	// order is the picks of a reorder run in their new order, and markers
-	// the order! commits, whose picks are taken out. Only a run's first list
-	// has them.
+	// order is the picks of a reorder in their new order, and markers the
+	// order! commits, whose picks are taken out. Only a run's first list has
+	// them.
 	order, markers []string
-	// folds is the order of an autosquash run's folds, which git's list is
-	// held to; nil holds it to nothing.
+	// folds is the order of the folds that git's list must have, or the editor
+	// refuses it; nil takes any.
 	folds *foldList
 	// foldEnd is the commit listed as one more fixup after a group of two or
-	// more folds (see foldEnd), "" for a run that folds nothing; openFolds is
-	// how many of those folds the list starts after.
+	// more folds (see foldEnd), and openFolds how many folds of the open group
+	// have run.
 	foldEnd   string
 	openFolds int
 }
@@ -107,27 +96,14 @@ func (p todoPlan) edits() bool {
 	return len(p.order) > 0 || p.folds != nil || p.liftPlan.edits() || len(p.checks) > 0 || p.stack.top > 0 || p.stops || p.edit != "" || p.final || len(p.moves) > 0 || len(p.sources) > 0 || p.foldEnd != ""
 }
 
-// todoEditor writes the script a run hands git as its sequence editor:
-// every pick of a commit in marks is preceded by a break and made an edit,
-// so the run sees HEAD before the pick is applied and stops after it; every
-// pick of a commit in drops is taken out, which is what git itself does
-// with a commit trunk already carries when the list is not asked to keep
-// them, with the fixup and squash lines listed behind it; and every pick of a
-// commit in checks is followed by a break, after the edit when it has one and
-// after the fixup and squash lines folded into it, where the run checks the commit as it stays; its break comes before a
-// layer marker already in the list, and a group is checked when its pick or
-// any fixup or squash folded into it is to be checked. With stack marks, each
-// layer's update-ref line goes after the last group of the layers up to it,
-// that group's check break included, and before the next group's own lines.
-// With stops, every update-ref line follows a break, the check break where
-// there is one, and with tail the list ends in one.
-// The break before a pick is what tells a pick git dropped as already
-// upstream from one it committed: at the edit stop HEAD either moved or did
-// not. The list names each commit by the abbreviation the repository is
-// configured for, so a pick is matched by its id being a prefix of the full
-// one; the abbreviations of a list are unique in the repository, and so is
-// the match. Every other line is left as git wrote it. POSIX sh only, since
-// git runs it through the shell wherever the run is.
+// todoEditor writes the script a run hands git as its sequence editor, which
+// changes the list as p says and leaves every other line as git wrote it.
+//
+// A pick to lift gets a break before it and becomes an edit: at the edit stop
+// HEAD has moved past the break only if git committed the pick, and did not
+// drop it as already upstream. The list abbreviates ids, so a pick is matched
+// by its id being a prefix of the full one. POSIX sh only: git runs the script
+// through the shell wherever the run is.
 func todoEditor(w io.Writer, p todoPlan) {
 	var layers []string
 	for sha, n := range p.stack.layerOf {

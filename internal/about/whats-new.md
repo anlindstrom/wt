@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-12 12:30 — A rebase that never started no longer asks for recovery
+
+When a worktree was switched to a branch at another commit just before its rebase, wt rebased nothing, but
+`--json` said `needsRecovery` and named a `wt sync undo` that had nothing to undo. The row now says `restored`,
+with no recovery.
+
 ## 2026-12-12 10:30 — wt sync steps --all says why it does not use the recorded base
 
 When the run that left the steps owed could not read the branch it left, no range is recorded.

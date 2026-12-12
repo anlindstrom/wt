@@ -254,7 +254,7 @@ func (d *driver) todoLeft() (bool, error) {
 // whose content is refused is kept under EditKeptRef and the rebase put
 // back: nothing moved, nothing is lost.
 func (d *driver) atFinal() (refused bool, res Result, err error) {
-	if d.req.Edit == nil || d.req.Content == nil {
+	if d.req.Edit == nil {
 		return false, d.res, nil
 	}
 	left, err := d.todoLeft()
