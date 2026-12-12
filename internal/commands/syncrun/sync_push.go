@@ -82,7 +82,8 @@ type EndPush struct {
 	Options PushOptions
 	// Release lets go of the lock the stack's push and its record are
 	// settled under. OfferPush's question may wait for a person, so it is
-	// put after.
+	// put after; a stack's own question is put under the lock, since its push
+	// must go out at the tips it read.
 	Release func()
 }
 
