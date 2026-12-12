@@ -128,6 +128,10 @@ added to the output therefore needs its schema property, the docs/json.md
 row and an x-version minor in the same commit. The shipped schemas stay
 open; only the test closes them.
 
+Each command package's `json_lists_test.go` names its output objects and the
+list fields a schema lets be null. Every other list in them is a
+`jsonout.List`, which prints `[]` when nil. Add a new output object there.
+
 The wt mod's tests (mods/wt/tests) answer it with wt output kept in
 `mods/wt/tests/fixtures/<schema>.ts`, each `export default` and the JSON,
 because a mod can import only code. `TestTheModsFixturesMatchTheirSchemas`
