@@ -46,7 +46,7 @@ func TestResumeOfARunWithoutAutosquashLeavesTheFoldsOfItsListAlone(t *testing.T)
 	}
 	before := todo()
 	d := &driver{req: Request{Path: dir, Branch: "line", Onto: gittest.Git(t, dir, "rev-parse", "main")}, cfg: &Config{}}
-	if err := d.markTodo(); err != nil {
+	if err := d.editRestOfTodo(); err != nil {
 		t.Fatal(err)
 	}
 	if got := todo(); got != before {

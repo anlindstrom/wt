@@ -597,8 +597,8 @@ func (d *driver) fail(err error) (Result, error) {
 		// the list is a person's from here, so the run's own stops come out
 		// of it; a list that cannot be edited now is said so.
 		err = fmt.Errorf("%w; the rebase is left where it stopped: %s", err, WayOut(Way{Work: d.work(), Plan: true, Rebasing: true}))
-		if serr := StripMarks(d.req.Path); serr != nil {
-			err = fmt.Errorf("%w; %s", err, MarksLeft(serr))
+		if serr := StripStops(d.req.Path); serr != nil {
+			err = fmt.Errorf("%w; %s", err, StopsLeft(serr))
 		}
 		return d.res, err
 	}
@@ -671,67 +671,11 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 			}
 		}
 	}
-	// The picks that may need a version lift are the ones changing a file a
-	// lifting rule claims. Around each the sequencer's list gets a break
-	// before and an edit in place of the pick, so the run sees HEAD before
-	// the pick is applied and stops after it. The list is git's own, edited:
-	// --interactive is what has git ask for that. --empty=drop keeps what a
-	// plain rebase does with a pick that becomes empty, which --interactive
-	// alone would stop at.
-	// A commit trunk already carries patch for patch is left out of the
-	// list, as a plain rebase leaves it out — unless it changes a lifted
-	// file, when the whole list is asked for (--reapply-cherry-picks), that
-	// commit is replayed and lifted rather than dropped before anything sees
-	// it, and the editor takes out the other such commits itself. A branch
-	// with nothing to lift gets the same list a plain rebase would,
-	// untouched.
-	lift, err := planLift(req.Path, cfg, req.target(), req.Branch)
+	plan, err := d.planFirstTodo()
 	if err != nil {
 		return early(err)
 	}
-	// The commits to check get a break after their pick, whether or not
-	// anything is lifted: the editor goes in for either.
-	if err := d.planChecks(); err != nil {
-		return early(err)
-	}
-	d.liftMarks = lift.marks
-	plan := todoPlan{liftPlan: lift, checks: d.calls.commits, tips: atTips(req.EachCommit), targets: req.EachCommit == EachTargets}
-	if req.Stack != nil && req.Stack.Autosquash {
-		if plan.foldEnd, err = foldEnd(req.Path); err != nil {
-			return early(err)
-		}
-	}
-	plan.stops, plan.tail = d.layerStops()
-	plan.edit, plan.final = d.editMarks()
-	plan.moves, plan.sources = d.moves, d.calls.sources
-	if req.Stack != nil {
-		plan.stack = stackMarksFor(req)
-		if o := req.Stack.Reorder; o != nil {
-			plan.order, plan.markers = o.Line.Commits, o.Markers
-		}
-		if req.Stack.Autosquash && req.Stack.Folds != nil {
-			skip := req.Stack.LeftOut
-			if skip == nil {
-				if skip, err = LeftOut(cfg, req); err != nil {
-					return early(err)
-				}
-			}
-			plan.folds = &foldList{after: req.Stack.Folds.listedAfter(req.Stack.Line.Commits, skip), skip: skip}
-		}
-	}
-	args := []string{"--interactive", "--empty=drop"}
-	if plan.reapply {
-		args = append(args, "--reapply-cherry-picks")
-	}
-	if req.Stack != nil && req.Stack.Autosquash {
-		args = append(args, "--autosquash")
-	}
-	args = append(args, "--no-update-refs", "--no-gpg-sign")
-	if req.Upstream != "" {
-		args = append(args, "--onto", req.Onto, req.Upstream)
-	} else {
-		args = append(args, req.Onto)
-	}
+	args := d.startArgs(plan)
 	if req.Stack == nil {
 		// No fold is planned in a rebase that is not of a stack.
 		d.res.Replay = &ReplayPlan{Folds: []string{}}
@@ -777,6 +721,28 @@ func (d *driver) neverBegan(err error) (Result, error) {
 	}
 	d.res.Safety = Safety{}
 	return d.res, refusal
+}
+
+// startArgs is what git rebase is started with for p. Its list is git's own,
+// edited: --interactive is what has git ask for that. --empty=drop keeps what
+// a plain rebase does with a pick that becomes empty, which --interactive
+// alone would stop at. --reapply-cherry-picks keeps in the list the picks trunk
+// already carries patch for patch, which p then takes out itself but for those
+// it lifts.
+func (d *driver) startArgs(p todoPlan) []string {
+	req := d.req
+	args := []string{"--interactive", "--empty=drop"}
+	if p.reapply {
+		args = append(args, "--reapply-cherry-picks")
+	}
+	if req.Stack != nil && req.Stack.Autosquash {
+		args = append(args, "--autosquash")
+	}
+	args = append(args, "--no-update-refs", "--no-gpg-sign")
+	if req.Upstream != "" {
+		return append(args, "--onto", req.Onto, req.Upstream)
+	}
+	return append(args, req.Onto)
 }
 
 // planStackResult reads from todo, the list the rebase of a stack goes by, what
@@ -850,48 +816,6 @@ func (d *driver) checkedOut() error {
 		return fmt.Errorf("%s; nothing is rebased: run it again; the tip before the fast-forward is %s", why, d.req.Safety.Ref)
 	}
 	return fmt.Errorf("%s; nothing is rebased: run it again", why)
-}
-
-// foldRefusal puts the refusal of todoPlan.applyTo in words.
-func foldRefusal(dir, refusal string) error {
-	f := strings.Fields(refusal)
-	if len(f) == 1 && f[0] == "order" {
-		return errors.New("git's list is not the list the reorder planned: the line changed; run the look again")
-	}
-	named := func(id string) string {
-		if id == "-" {
-			return "no commit"
-		}
-		return git.ShortID(id, 7)
-	}
-	subject, _ := gitEnv(dir, nil, nil, "log", "-1", "--format=%s", f[0]) // only names it
-	return fmt.Errorf("git would fold %s %q behind %s, which the run analysed behind %s: what a fixup names changed; run the look again",
-		named(f[0]), oneLinePlan(subject), named(f[2]), named(f[1]))
-}
-
-// stackMarksFor is the markers a rebase of a stack held on the line puts in
-// its list.
-func stackMarksFor(req Request) stackMarks {
-	line := req.Stack.Line
-	marks := stackMarks{prefix: StackMapPrefix + strconv.FormatInt(req.Epoch, 10) + "/", top: len(line.Layers),
-		layerOf: line.layerOf()}
-	if forks := req.Stack.Forks; len(forks) > 0 {
-		pos := map[string]int{}
-		for i, c := range line.Commits {
-			pos[c] = i + 1
-		}
-		marks.forkPrefix = ForkMapPrefix + strconv.FormatInt(req.Epoch, 10) + "/"
-		marks.forks = len(forks)
-		marks.forksBelow = map[string]int{}
-		for i, c := range line.Commits {
-			for _, f := range forks {
-				if pos[f] < i+1 {
-					marks.forksBelow[c]++
-				}
-			}
-		}
-	}
-	return marks
 }
 
 // liftPlan is what the run does to the sequencer's list: marks is the picks
@@ -1066,7 +990,7 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 		// pick, or a check stop, whose checks run again at HEAD — a check
 		// that failed and was handed over, which a person has amended or
 		// added to since, or one an interrupt cut short.
-		if err := d.markTodo(); err != nil {
+		if err := d.editRestOfTodo(); err != nil {
 			return d.fail(err)
 		}
 		if err := d.refreshAmend(); err != nil {
@@ -1099,7 +1023,7 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 	}
 	// The handover left the list without the run's own stops; the picks
 	// still to come that may need a version lift get them back.
-	if err := d.markTodo(); err != nil {
+	if err := d.editRestOfTodo(); err != nil {
 		return d.fail(err)
 	}
 	if atEdit {
@@ -1646,7 +1570,7 @@ func (d *driver) drive(err error) (Result, error) {
 			// run put in it for itself would only stop them too: their own
 			// git rebase --continue sees the list a plain rebase would.
 			// Resume puts the stops back before it continues.
-			if err := StripMarks(d.req.Path); err != nil {
+			if err := StripStops(d.req.Path); err != nil {
 				return d.fail(err)
 			}
 			if !d.req.Closes {

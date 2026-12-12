@@ -254,7 +254,7 @@ first list, so `driver.startEdited` starts the rebase twice. The first start
 copies the list out and fails, which leaves nothing behind. The editor of the
 second takes the edited list if git's is still the same, and notes the commit of
 an `--edit` in `wt-sync-edit`. The list of a stopped rebase is on disk and is
-copied back through `--edit-todo`: `driver.markTodo` in a resume, `StripMarks`
+copied back through `--edit-todo`: `driver.editRestOfTodo` in a resume, `StripStops`
 where the run lets go.
 
 Which commits are checked and which layer steps run is decided by `check_calls.go`

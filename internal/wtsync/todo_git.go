@@ -44,9 +44,9 @@ func (d *driver) startEdited(p todoPlan, args []string) (todo string, gitErr, er
 	if list == nil {
 		return "", gitErr, nil
 	}
-	lines, refusal := p.applyTo(parseCommands(list))
-	if refusal != "" {
-		return "", nil, foldRefusal(d.req.Path, refusal)
+	lines, err := p.applyTo(parseCommands(list))
+	if err != nil {
+		return "", nil, err
 	}
 	return d.startWithList(args, list, lines, p.edit)
 }
@@ -120,33 +120,11 @@ func (d *driver) startWithList(args []string, list []byte, lines []string, edit 
 	return strings.Join(lines, "\n"), gitErr, nil
 }
 
-// markTodo rewrites the rest of the sequencer's list through git's own
-// --edit-todo: a break before and an edit in place of every pick that may
-// need a version lift, the picks trunk already carries taken out, and a
-// break after every pick to check. A list with nothing to mark, drop or
-// check is left alone.
-func (d *driver) markTodo() error {
-	lift, err := planLift(d.req.Path, d.cfg, d.req.target(), d.req.Branch)
+// editRestOfTodo has git take the rest of the list as planRestOfTodo has it.
+func (d *driver) editRestOfTodo() error {
+	plan, err := d.planRestOfTodo()
 	if err != nil {
 		return err
-	}
-	if err := d.planChecks(); err != nil {
-		return err
-	}
-	d.liftMarks = lift.marks
-	plan := todoPlan{liftPlan: lift, checks: d.calls.commits, tips: atTips(d.req.EachCommit), targets: d.req.EachCommit == EachTargets, sources: d.calls.sources}
-	plan.stops, plan.tail = d.layerStops()
-	plan.edit, plan.final = d.editMarks()
-	if plan.open, plan.due, plan.folded, err = d.stoppedGroup(); err != nil {
-		return err
-	}
-	if plan.carry, err = d.tipCarry(); err != nil {
-		return err
-	}
-	if d.req.Stack != nil && d.req.Stack.Autosquash {
-		if plan.foldEnd, plan.openFolds, err = d.foldsLeft(); err != nil {
-			return err
-		}
 	}
 	if !plan.edits() {
 		return nil
@@ -159,46 +137,21 @@ func (d *driver) markTodo() error {
 	if err != nil {
 		return err
 	}
-	lines, refusal := plan.applyTo(list)
-	if refusal != "" {
-		return foldRefusal(d.req.Path, refusal)
+	lines, err := plan.applyTo(list)
+	if err != nil {
+		return err
 	}
 	return byRun.editTodo(d.req.Path, lines)
 }
 
-// foldsLeft is, for a list with a fold still to run, the commit that closes a
-// group and the folds of the open group already run; "" for a list with none.
-func (d *driver) foldsLeft() (end string, open int, err error) {
-	dir, err := rebaseDir(d.req.Path)
-	if err != nil {
-		return "", 0, err
-	}
-	// The closing line says the group is closed, and one left to run is written
-	// again.
-	todo, err := readCommandsWithFoldEnd(dir, todoList)
-	if err != nil || !slices.ContainsFunc(todo, seqCommand.isFold) {
-		return "", 0, err
-	}
-	done, err := readCommandsWithFoldEnd(dir, doneList)
-	if err != nil {
-		return "", 0, err
-	}
-	if end, err = foldEnd(d.req.Path); err != nil {
-		return "", 0, err
-	}
-	return end, openFolds(done), nil
-}
+// StripStops takes the run's own stops out of the rest of a rebase's list (see
+// withoutStops). It runs wherever the run lets go of a rebase mid-way, a
+// handover, a resume that fails, an interrupt, so that a person's own git
+// rebase --continue does not stop where the run would have.
+func StripStops(wtPath string) error { return byRun.stripStops(wtPath) }
 
-// StripMarks takes the run's own stops out of the rest of a rebase's list:
-// every break dropped, every edit a pick, the list a plain rebase would
-// have, so that a person's own git rebase --continue does not stop where
-// the run would have. A list with no such line, or no rebase in progress,
-// is left alone. It runs wherever the run lets go of a rebase mid-way: a
-// handover, a resume that fails, an interrupt.
-func StripMarks(wtPath string) error { return byRun.stripMarks(wtPath) }
-
-// StripMarksOnExit is StripMarks for the handler of a signal.
-func StripMarksOnExit(wtPath string) error { return byHandler.stripMarks(wtPath) }
+// StripStopsOnExit is StripStops for the handler of a signal.
+func StripStopsOnExit(wtPath string) error { return byHandler.stripStops(wtPath) }
 
 // listEditor is who edits a rebase's list: the run, or the handler of the
 // signal that stopped it. The handler is given no temporary directory after
@@ -214,7 +167,7 @@ var (
 	byHandler = listEditor{tempDir: handlerTempDir, afterInterrupt: true}
 )
 
-func (e listEditor) stripMarks(wtPath string) error {
+func (e listEditor) stripStops(wtPath string) error {
 	dir, err := rebaseDir(wtPath)
 	if err != nil {
 		return err
@@ -237,9 +190,9 @@ func (e listEditor) stripMarks(wtPath string) error {
 	return e.editTodo(wtPath, withoutStops(todo, keep))
 }
 
-// MarksLeft is what a person is told when the run's stops could not be taken
+// StopsLeft is what a person is told when the run's stops could not be taken
 // out of a list it is leaving to them.
-func MarksLeft(err error) string {
+func StopsLeft(err error) string {
 	return fmt.Sprintf("the rebase's list still carries the run's own break and edit lines (%v): take them out with git rebase --edit-todo before continuing by hand, or wt sync resume handles them", err)
 }
 

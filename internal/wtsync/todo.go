@@ -1,27 +1,29 @@
 package wtsync
 
+import (
+	"slices"
+	"strconv"
+)
+
 // todoPlan is what the run does to the sequencer's list. Commits are named by
-// their full ids. "The open group" is one whose pick ran before the list
-// starts, as in a resume's list: the list's first fixups and squashes are its.
+// their full ids.
 type todoPlan struct {
 	liftPlan
-	// checks is the commits that call for a check, picks or folds. The group
-	// of each gets a break after it; with tips, the end of its layer gets one
-	// instead.
-	checks []string
-	stack  stackMarks
+	// calls is the checks of the run: a break follows each group and each
+	// layer that one runs at the end of.
+	calls checkCalls
+	stack stackMarks
 	// stops puts a break at the end of every layer, where the per-layer steps
 	// run, and, with tail, at the end of the list.
 	stops, tail bool
-	// open says the list starts inside the open group, due that the group is
-	// to be checked, and folded that it already took a fixup or squash.
-	open, due, folded bool
-	// tips moves the breaks of checks to the ends of their layers; carry says
-	// the layer the list starts in has already run such a pick.
-	tips, carry bool
-	// targets, with tips, also puts a break after each group a fixup or squash
-	// folds into, when the group calls for a check.
-	targets bool
+	// startsIn is the group whose pick ran before the list starts, as in a
+	// resume's list: the list's first folds are its. startsInFolds is how many
+	// folds of it have run.
+	startsIn      foldGroup
+	startsInFolds int
+	// carry says a commit that calls for a check at the end of the layer the
+	// list starts in has already run.
+	carry bool
 	// edit is the commit an edit run stops at for a person, "" once it went
 	// on from there; final ends the list in the break where the run checks the
 	// line's content.
@@ -31,9 +33,6 @@ type todoPlan struct {
 	// its part and then the commit itself go in as the last fixups of its
 	// target's group. Only a run's first list has them.
 	moves []PartMove
-	// sources is the commits that, with targets, get a break after their group
-	// although no fixup folds into them (see checkCalls.sources).
-	sources []string
 	// order is the picks of a reorder in their new order, and markers the
 	// order! commits, whose picks are taken out. Only a run's first list has
 	// them.
@@ -42,10 +41,8 @@ type todoPlan struct {
 	// refused; nil takes any.
 	folds *foldList
 	// foldEnd is the commit listed as one more fixup after a group of two or
-	// more folds (see foldEnd), and openFolds how many folds of the open group
-	// have run.
-	foldEnd   string
-	openFolds int
+	// more folds (see foldEnd).
+	foldEnd string
 }
 
 // stackMarks is where a run rebasing a stack held on one line puts each
@@ -76,5 +73,127 @@ type foldList struct {
 }
 
 func (p todoPlan) edits() bool {
-	return len(p.order) > 0 || p.folds != nil || p.liftPlan.edits() || len(p.checks) > 0 || p.stack.top > 0 || p.stops || p.edit != "" || p.final || len(p.moves) > 0 || len(p.sources) > 0 || p.foldEnd != ""
+	return len(p.order) > 0 || p.folds != nil || p.liftPlan.edits() || len(p.calls.commits) > 0 || p.stack.top > 0 || p.stops || p.edit != "" || p.final || len(p.moves) > 0 || p.foldEnd != ""
+}
+
+// planTodo is what any list of the run gets: the lifts and the checks, which
+// the driver keeps too, the stops at the layers' ends and the edit.
+func (d *driver) planTodo() (todoPlan, error) {
+	lift, err := planLift(d.req.Path, d.cfg, d.req.target(), d.req.Branch)
+	if err != nil {
+		return todoPlan{}, err
+	}
+	if err := d.planChecks(); err != nil {
+		return todoPlan{}, err
+	}
+	d.liftMarks = lift.marks
+	p := todoPlan{liftPlan: lift, calls: d.calls}
+	p.stops, p.tail = d.layerStops()
+	p.edit, p.final = d.editMarks()
+	return p, nil
+}
+
+// planFirstTodo is planTodo for the list git makes, which also gets the stack's
+// markers, its moves and its order.
+func (d *driver) planFirstTodo() (todoPlan, error) {
+	p, err := d.planTodo()
+	stack := d.req.Stack
+	if err != nil || stack == nil {
+		return p, err
+	}
+	p.stack, p.moves = stackMarksFor(d.req), d.moves
+	if o := stack.Reorder; o != nil {
+		p.order, p.markers = o.Line.Commits, o.Markers
+	}
+	if !stack.Autosquash {
+		return p, nil
+	}
+	if p.foldEnd, err = foldEnd(d.req.Path); err != nil {
+		return p, err
+	}
+	p.folds, err = d.plannedFolds()
+	return p, err
+}
+
+// plannedFolds is the folds as the run analysed them, nil where it did not.
+func (d *driver) plannedFolds() (*foldList, error) {
+	stack := d.req.Stack
+	if stack.Folds == nil {
+		return nil, nil
+	}
+	skip := stack.LeftOut
+	if skip == nil {
+		var err error
+		if skip, err = LeftOut(d.cfg, d.req); err != nil {
+			return nil, err
+		}
+	}
+	return &foldList{after: stack.Folds.listedAfter(stack.Line.Commits, skip), skip: skip}, nil
+}
+
+// planRestOfTodo is planTodo for the list of a stopped rebase, which has the
+// markers and the moves already.
+func (d *driver) planRestOfTodo() (todoPlan, error) {
+	p, err := d.planTodo()
+	if err != nil {
+		return p, err
+	}
+	if p.startsIn, err = d.stoppedGroup(); err != nil {
+		return p, err
+	}
+	if p.carry, err = d.tipCarry(); err != nil {
+		return p, err
+	}
+	if d.req.Stack != nil && d.req.Stack.Autosquash {
+		p.foldEnd, p.startsInFolds, err = d.foldsLeft()
+	}
+	return p, err
+}
+
+// foldsLeft is, for a list with a fold still to run, the commit that closes a
+// group and how many folds of the open group ran; "" for a list with none.
+func (d *driver) foldsLeft() (end string, ran int, err error) {
+	dir, err := rebaseDir(d.req.Path)
+	if err != nil {
+		return "", 0, err
+	}
+	// The closing line says the group is closed, and one left to run is written
+	// again.
+	todo, err := readCommandsWithFoldEnd(dir, todoList)
+	if err != nil || !slices.ContainsFunc(todo, seqCommand.isFold) {
+		return "", 0, err
+	}
+	done, err := readCommandsWithFoldEnd(dir, doneList)
+	if err != nil {
+		return "", 0, err
+	}
+	if end, err = foldEnd(d.req.Path); err != nil {
+		return "", 0, err
+	}
+	return end, openFolds(done), nil
+}
+
+// stackMarksFor is the markers a rebase of a stack held on the line puts in
+// its list.
+func stackMarksFor(req Request) stackMarks {
+	line := req.Stack.Line
+	marks := stackMarks{prefix: StackMapPrefix + strconv.FormatInt(req.Epoch, 10) + "/", top: len(line.Layers),
+		layerOf: line.layerOf()}
+	if forks := req.Stack.Forks; len(forks) > 0 {
+		pos := map[string]int{}
+		for i, c := range line.Commits {
+			pos[c] = i + 1
+		}
+		marks.forkPrefix = ForkMapPrefix + strconv.FormatInt(req.Epoch, 10) + "/"
+		marks.forks = len(forks)
+		marks.forksBelow = map[string]int{}
+		for i, c := range line.Commits {
+			for _, f := range forks {
+				if pos[f] < i+1 {
+					marks.forksBelow[c]++
+				}
+			}
+		}
+	}
+	return marks
 }

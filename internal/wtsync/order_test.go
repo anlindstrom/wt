@@ -369,7 +369,7 @@ func TestVerifyOrderHoldsTheRebasedLineToThePlan(t *testing.T) {
 // The order stage permutes git's own picks, drops the order! picks and lets
 // the layer markers fall at the new boundaries; a list with any other pick,
 // or without one it moves, is refused.
-func TestTodoEditorReordersPicksAndDropsOrderCommits(t *testing.T) {
+func TestTodoPlanReordersPicksAndDropsOrderCommits(t *testing.T) {
 	t.Parallel()
 	list := "pick aaa1111 one\npick bbb2222 bump\npick ccc3333 feature\npick ddd4444 order! x # empty\n# Rebase\n"
 	plan := todoPlan{order: []string{fullA, fullC, fullB}, markers: []string{fullD},
@@ -383,9 +383,9 @@ func TestTodoEditorReordersPicksAndDropsOrderCommits(t *testing.T) {
 		"a pick of its own": list + "pick eee5555 more\n",
 		"a pick gone":       "pick aaa1111 one\npick bbb2222 bump\n",
 	} {
-		_, refusal := editList(plan, other)
-		if err := foldRefusal(t.TempDir(), refusal); !strings.Contains(err.Error(), "list the reorder planned") {
-			t.Errorf("%s: %v", name, err)
+		_, err := editList(plan, other)
+		if err == nil || !strings.Contains(err.Error(), "list the reorder planned") {
+			t.Errorf("%s: err %v", name, err)
 		}
 	}
 }

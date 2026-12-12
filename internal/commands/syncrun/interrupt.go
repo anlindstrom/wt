@@ -121,20 +121,20 @@ func OnInterrupt(w io.Writer, locks []*wtsync.Lock, at *RebaseInFlight) {
 		// undo puts the branch back and takes that word away with it.
 		fmt.Fprintf(w, "\ninterrupted while fast-forwarding %s to its own remote: %s\n", at.Work, wtsync.WayOut(wtsync.Way{Work: at.Work, Result: true}))
 	case at.Resuming:
-		fmt.Fprintf(w, "\ninterrupted while resuming %s: the rebase and its plan are left as they are; %s%s\n", at.Work, wtsync.WayOut(wtsync.Way{Work: at.Work, Plan: true, Rebasing: true}), marksLeftNote(at.Path))
+		fmt.Fprintf(w, "\ninterrupted while resuming %s: the rebase and its plan are left as they are; %s%s\n", at.Work, wtsync.WayOut(wtsync.Way{Work: at.Work, Plan: true, Rebasing: true}), stopsLeftNote(at.Path))
 	default:
-		fmt.Fprintf(w, "\ninterrupted while rebasing %s: %s%s\n", at.Work, wtsync.WayOut(wtsync.Way{Work: at.Work, Path: at.Path, Rebasing: true, Safety: at.Safety}), marksLeftNote(at.Path))
+		fmt.Fprintf(w, "\ninterrupted while rebasing %s: %s%s\n", at.Work, wtsync.WayOut(wtsync.Way{Work: at.Work, Path: at.Path, Rebasing: true, Safety: at.Safety}), stopsLeftNote(at.Path))
 	}
 }
 
-// marksLeftNote takes the run's own stops out of the list of a rebase an
+// stopsLeftNote takes the run's own stops out of the list of a rebase an
 // interrupt is leaving to a person, so that continuing it by hand does not
 // stop where the run would have, and lands on trunk's version in silence
 // where the run would have lifted it. A list that cannot be edited at this
 // moment is said so, in the same breath as the way out.
-func marksLeftNote(path string) string {
-	if err := wtsync.StripMarksOnExit(path); err != nil {
-		return "; " + wtsync.MarksLeft(err)
+func stopsLeftNote(path string) string {
+	if err := wtsync.StripStopsOnExit(path); err != nil {
+		return "; " + wtsync.StopsLeft(err)
 	}
 	return ""
 }

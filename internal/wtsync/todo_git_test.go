@@ -152,7 +152,7 @@ func listLeft(t *testing.T, wt string) string {
 
 // What git wrote to disk goes back through --edit-todo, with full ids and the
 // letters of a person's own edit.
-func TestStripMarksLeavesTheListOfAPlainRebase(t *testing.T) {
+func TestStripStopsLeavesTheListOfAPlainRebase(t *testing.T) {
 	t.Parallel()
 	_, wt, _, _ := checkedRepo(t)
 	one, two := gitIn(t, wt, "rev-parse", "HEAD~1"), gitIn(t, wt, "rev-parse", "HEAD")
@@ -178,7 +178,7 @@ func TestStripMarksLeavesTheListOfAPlainRebase(t *testing.T) {
 	if got := string(letters); !strings.HasPrefix(got, "e "+one) || !strings.HasSuffix(got, "\nb\n") {
 		t.Fatalf("the list to strip is\n%s", got)
 	}
-	if err := StripMarks(wt); err != nil {
+	if err := StripStops(wt); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := listLeft(t, wt), "pick "+one+"\nfixup "+two+"\nfixup "+closing; got != want {

@@ -70,8 +70,8 @@
 //   - todo.go: todoPlan, what the run does to the sequencer's list.
 //     todo_edit.go does it (todoPlan.applyTo), and takes the run's stops out
 //     again (withoutStops). todo_git.go has git take the list: at the start
-//     (startEdited), in a resume (markTodo) and where the run lets go of the
-//     rebase (StripMarks).
+//     (startEdited), in a resume (editRestOfTodo) and where the run lets go of the
+//     rebase (StripStops).
 //   - each_commit.go: the each_commit checks, planned onto commits, run at
 //     them, and what a failed or missing one leaves unchecked.
 //   - check_calls.go: which commits call for a check and what is checked at a
@@ -103,7 +103,7 @@
 //     temporary directories a simulation or run opens.
 //
 // Used from outside: Preflight, Verdict, Request, Handover, Result, Rebase,
-// Resume, StripMarks, MarksLeft, VerifyFinished, VerifyLeft, StopPaths,
+// Resume, StripStops, StopsLeft, VerifyFinished, VerifyLeft, StopPaths,
 // AtHandoverStop, TodoHash, Recheck, RunAfterSteps, ChangedPaths,
 // DeferredResult, StepsDue, RewriteDue, LookAtChecks, Folds, FoldStop, DueAtStop, Due, ProbeNeedsWith, Adopt, ProveAdoption,
 // EachCommitMode, CheckStopOf, Unchecked, CheckFailure, LayerStep,

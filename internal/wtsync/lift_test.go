@@ -606,7 +606,7 @@ func TestResumeRecoversFromAnInterruptAtTheRunsOwnStops(t *testing.T) {
 		// break taken as the run takes it, so the pick is applied and the
 		// sequencer stopped after it.
 		d := &driver{mainRoot: dir, cfg: cfg, req: trunkReq(wt, 1), keep: true}
-		if err := d.markTodo(); err != nil {
+		if err := d.editRestOfTodo(); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := d.git("rebase", "--continue"); err != nil {
@@ -623,7 +623,7 @@ func TestResumeRecoversFromAnInterruptAtTheRunsOwnStops(t *testing.T) {
 				t.Fatalf("not after the pick: %+v", p)
 			}
 		}
-		if err := StripMarks(wt); err != nil {
+		if err := StripStops(wt); err != nil {
 			t.Fatal(err)
 		}
 		out, err := Resume(dir, cfg, trunkReq(wt, 1), res.OldTip, res.Safety, nil)

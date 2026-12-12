@@ -235,48 +235,32 @@ func (d *driver) checkAt() (sha string, edited bool, err error) {
 	if n := len(folds); n > 0 {
 		d.checkTail = folds[n-1].id
 	}
-	if !d.calls.atGroup(pick.id, idsOf(folds)) {
+	if !d.calls.atEndOf(d.calls.group(pick.id, idsOf(folds))) {
 		return "", false, nil
 	}
 	sha, err = d.git("rev-parse", "--verify", pick.id+"^{commit}")
 	return sha, pick.name == "edit", err
 }
 
-// stoppedGroup says whether the sequencer sits inside a group, the last
-// command it ran being a pick, edit, or a fixup or squash folded into one,
-// and whether that group is to be checked. A stop the run handed over is
-// such a place: the break that would have followed the group was taken out
-// with the rest of the run's own stops, and the list that is left has the
-// pick behind it. A list that already goes on with a break needs nothing.
-func (d *driver) stoppedGroup() (open, due, folded bool, err error) {
+// stoppedGroup is the group the sequencer sits inside, whose break a handover
+// took out of the list with the run's other stops. The zero group where the
+// list still goes on with a break, and where nothing is to be checked.
+func (d *driver) stoppedGroup() (foldGroup, error) {
 	if len(d.calls.commits) == 0 {
-		return false, false, false, nil
+		return foldGroup{}, nil
 	}
-	dir, err := rebaseDir(d.req.Path)
+	cmds, dir, err := d.doneCommands()
 	if err != nil {
-		return false, false, false, err
-	}
-	cmds, err := readCommands(dir, doneList)
-	if err != nil {
-		return false, false, false, err
+		return foldGroup{}, err
 	}
 	if next, err := readCommands(dir, todoList); err == nil && len(next) > 0 && next[0].name == "break" {
-		return false, false, false, nil
+		return foldGroup{}, nil
 	}
 	pick, folds, ok := lastGroup(cmds)
 	if !ok {
-		return false, false, false, nil
+		return foldGroup{}, nil
 	}
-	if d.req.EachCommit == EachTips {
-		// No break closes a group under tips: a layer's end does.
-		return true, false, false, nil
-	}
-	// Under targets the break that closes the group is written when a fixup
-	// or squash has been folded into it, now or by the rest of the list.
-	// A source is checked after its group as a fold target is, with a fixup or
-	// not: the break the handover took out is written again.
-	folded = len(folds) > 0 || d.calls.isSource(pick.id)
-	return true, d.calls.hasAny(pick.id, idsOf(folds)), folded, nil
+	return d.calls.group(pick.id, idsOf(folds)), nil
 }
 
 // doneCommands is the sequencer's done list, and the directory it is in.
@@ -856,7 +840,7 @@ func (d *driver) failCheck(f *CheckFailure) (Result, error) {
 	}
 	h := &Handover{Index: f.Index, Total: f.Total, Commit: f.Commit, Subject: f.Subject, Staged: map[string]string{}, Check: f}
 	d.res.LayerState = d.layerState()
-	if err := StripMarks(d.req.Path); err != nil {
+	if err := StripStops(d.req.Path); err != nil {
 		return d.fail(err)
 	}
 	d.res.Left = h

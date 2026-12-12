@@ -153,8 +153,8 @@ func EditKeptRef(branch string, epoch int64) string {
 }
 
 // editMarker is the file beside git's list that names the commit of the edit
-// (startWithList): StripMarks keeps that one edit in the list. git's abort or finish removes it
-// with the rest of the sequencer's directory.
+// (startWithList): StripStops keeps that one edit in the list. git's abort or
+// finish removes it with the rest of the sequencer's directory.
 const editMarker = "wt-sync-edit"
 
 func readEditMarker(wtPath string) (string, error) {
@@ -223,7 +223,7 @@ func (d *driver) editStop(p Progress) (Result, error) {
 	h := &Handover{Index: p.Index, Total: p.Total, Commit: d.req.Edit.Commit, Subject: d.req.Edit.Subject,
 		Staged: map[string]string{}, Edit: true}
 	d.res.LayerState = d.layerState()
-	if err := StripMarks(d.req.Path); err != nil {
+	if err := StripStops(d.req.Path); err != nil {
 		return d.fail(err)
 	}
 	d.res.Left = h
