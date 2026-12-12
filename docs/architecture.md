@@ -121,7 +121,7 @@ None: `kit`.
 |---|---|
 | `wtsync` | the sync engine: parsing `.wt-sync.yaml` (`Parse`, `LoadFromRef`), the simulation (`SimulateRebase`, `Assess`), the strategies, the rebase driver (`Rebase`, `Resume`), stacks (`ReadLine`, `ReadHolder`), steps (`RunDeferred`, `each_commit.go`), safety refs, the lock, the handover, `Undo`, `Doctor` |
 | `repo` | discovers a repository and its worktrees; every fact comes from git, never from a path's shape |
-| `git` | a thin wrapper over the git CLI, typed answers to a few of its questions (`ask.go`, `remote.go`), and the reaper that stops what wt started when wt is killed |
+| `git` | a thin wrapper over the git CLI, typed answers to a few of its questions (`ask.go`, `remote.go`), the stop a signal makes (`interrupt.go`: `Interrupt`, and `UnlessInterrupted` for a change wt makes without a command), what counts as a writing command (`writes.go`), and the reaper that stops what wt started when wt is killed |
 | `giturl` | git remote URLs read as text: which carry a secret (`HasCredentials`), how one is printed (`Redacted`), whether two name one repository (`SameRepository`), the host and path of one (`HostAndPath`) and whether one is a path on this machine (`IsLocalPath`) |
 | `config` | `bin/worktree/worktree.conf` (or `worktree.toml`) and the user's `~/.config/wt/config.toml` |
 | `naming` | work name ↔ branch ↔ path (`Scheme.Branch`, `Scheme.Dir`); by default the path tail is the branch name, but a branch suffix or type names of its own (`WORKTREE_BRANCH_SUFFIX`, `type_names`) make them differ: `feature/login` can live at `feat_wt/login` |
@@ -560,6 +560,20 @@ wt's job is to move branches without losing anything. Every change keeps these:
   throw away: every checkout involved must be clean, not mid-rebase (but for
   the run's own handover) and free of busy sessions, and a branch that moved
   since the run is refused.
+- **A signal stops the whole run.** `git.Interrupt` kills the commands under way,
+  and no command that writes (`git.Writes`) starts after it. A change wt makes
+  itself, a move, a record, a lock or a file copied into a new worktree, is
+  inside `git.UnlessInterrupted`: the handler waits for one under way, and none
+  starts after. So what the handler then reports is what is on disk. The
+  brackets are short and hold no lock the handler takes. The handler's own git
+  that writes sets `Opts.AfterInterrupt`; its record of how the run ended goes
+  through `atomicfile.WriteUnsynced`. Two long operations are outside the
+  brackets, not waited for, and may go on until wt exits: the deletion of a
+  purged folder's tree, and the clone of a cache directory (`cloneDir`), with
+  the removal of what an earlier clone left. Clearing the lock of a process that
+  is gone (`breakLock`) is outside too, as it holds a flock the handler takes.
+  A signal may also leave a scratch file, or an empty parent directory made for
+  a file that was then not written.
 - **The declaration comes from trunk.** `.wt-sync.yaml`, and the strategy
   scripts it names, are read from origin/<trunk>, so a feature branch cannot
   change which strategies resolve its conflicts or which steps are declared.

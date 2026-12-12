@@ -62,8 +62,18 @@ Every git, script and build wt runs gets a process group of its own. Its
 deadline and a handled SIGINT or SIGTERM to wt stop that whole group, however
 many processes it forked, before wt writes its object and exits 130 for SIGINT
 or 143 for SIGTERM. Each verb's section below says what that object holds.
+
+After the signal wt starts no command that changes something, and writes, moves
+or deletes no file, link, record or lock but in its own clean-up, so the object
+says what is on disk. Two long operations are not waited for and may go on until
+wt exits: deleting the files inside a folder that is being purged, and cloning a
+cache directory (`WORKTREE_CACHE_DIRS`) into a new worktree, which can leave that
+clone there, whole or as a temporary directory beside its place. An empty parent
+directory or a temporary file may be left too, and the lock of a process that is
+gone may still be cleared.
+
 A hangup (SIGHUP: a closed terminal, a dropped connection) is handled the same
-way wherever those two are, and exits 129, unless wt was started with it
+way wherever SIGINT and SIGTERM are, and exits 129, unless wt was started with it
 ignored, as `nohup` starts it: then it stays ignored.
 
 SIGKILL, or a crash, leaves wt no chance to do that. So a command that can write

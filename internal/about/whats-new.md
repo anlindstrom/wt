@@ -10,6 +10,15 @@ When the run that left the steps owed could not read the branch it left, no rang
 `wt sync steps` refused that and said so, but with `--all` it went on from another base without a reason.
 It now gives the same reason there.
 
+## 2026-12-12 10:19 — Ctrl-C stops the whole run
+
+After Ctrl-C, wt could still go on for a moment: move a worktree's directories, write a record, copy a file
+into a new worktree or take a lock, after it had said what was done. Now it makes no new change once the
+signal is in, so what an interrupted `wt remove`, `wt purge`, `wt restore`, `wt new --json` or sync run
+reports is what is on disk. Only a purge's file deletion and a cache clone already under way may go on until
+wt exits. A clean-up that is stuck ends by itself after a minute, and a second Ctrl-C ends
+`wt sync fixup --by-owner` as it ends the rest.
+
 ## 2026-12-12 10:01 — wt sync --onto stops when git cannot check the target
 
 `--onto` refuses a branch that is a layer of the stack being rebased. When git failed on that question, wt
