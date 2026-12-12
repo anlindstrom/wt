@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/anlindstrom/wt/internal/git"
 )
 
 // cloneOneFile clones one regular file. A variable so tests can run the walk
@@ -77,7 +79,7 @@ func cloneTreeCOW(from, to string) (err error) {
 	if err := os.Chmod(tmp, st.Mode().Perm()); err != nil {
 		return err
 	}
-	return os.Rename(tmp, to)
+	return git.UnlessInterrupted(func() error { return os.Rename(tmp, to) })
 }
 
 func clonePrefix(base string) string { return "." + base + ".wt-clone-" }

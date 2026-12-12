@@ -170,7 +170,7 @@ func copyConfigFiles(ctx *kit.Context, src, target string, w io.Writer) (failed 
 			fmt.Fprintf(w, " - %s already exists, skipping\n", f)
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		if err := git.UnlessInterrupted(func() error { return os.MkdirAll(filepath.Dir(to), 0o755) }); err != nil {
 			fmt.Fprintf(w, " ! failed to create %s: %v\n", filepath.Dir(to), err)
 			failed = append(failed, fmt.Sprintf("%s: %v", f, err))
 			continue
@@ -291,7 +291,7 @@ func copyFile(from, to string) error {
 	// it inside the worktree being provisioned. gosec's taint analysis cannot
 	// see that guard across the call. Covered by
 	// TestSetupRefusesConfigEntriesThatEscapeTheWorktree.
-	return os.WriteFile(to, b, st.Mode().Perm())
+	return git.UnlessInterrupted(func() error { return os.WriteFile(to, b, st.Mode().Perm()) })
 }
 
 func copyTree(from, to string) error {
@@ -305,14 +305,14 @@ func copyTree(from, to string) error {
 		}
 		dst := filepath.Join(to, rel)
 		if info.IsDir() {
-			return os.MkdirAll(dst, 0o755)
+			return git.UnlessInterrupted(func() error { return os.MkdirAll(dst, 0o755) })
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			target, err := os.Readlink(path)
 			if err != nil {
 				return err
 			}
-			return os.Symlink(target, dst)
+			return git.UnlessInterrupted(func() error { return os.Symlink(target, dst) })
 		}
 		return copyFile(path, dst)
 	})
