@@ -95,7 +95,7 @@ func (f *Findings) Add(id, status, detail string) *CheckRecord {
 // Problems is how many "!" lines there were.
 func (f *Findings) Problems() int { return f.problems }
 
-// Records is every record, never nil.
+// Records is every record, in the order they were added.
 func (f *Findings) Records() []CheckRecord {
 	out := make([]CheckRecord, 0, len(f.records))
 	for _, r := range f.records {
@@ -141,18 +141,18 @@ func ConfigProblems(c *Context, f *Findings) {
 
 // DoctorRepo is one repository's records in `wt doctor --all --json`.
 type DoctorRepo struct {
-	Name   string        `json:"name"`
-	Path   string        `json:"path"`
-	Checks []CheckRecord `json:"checks"`
+	Name   string                    `json:"name"`
+	Path   string                    `json:"path"`
+	Checks jsonout.List[CheckRecord] `json:"checks"`
 }
 
 // doctorDocument is the object schema/doctor.v1.json describes.
 type doctorDocument struct {
-	Schema        int           `json:"schema"`
-	SchemaVersion string        `json:"schemaVersion"`
-	Command       string        `json:"command"`
-	Checks        []CheckRecord `json:"checks"`
-	Repos         []DoctorRepo  `json:"repos"`
+	Schema        int                       `json:"schema"`
+	SchemaVersion string                    `json:"schemaVersion"`
+	Command       string                    `json:"command"`
+	Checks        jsonout.List[CheckRecord] `json:"checks"`
+	Repos         []DoctorRepo              `json:"repos"`
 }
 
 // WriteDoctorJSON prints command's one object and ends it: exit 1 when a
