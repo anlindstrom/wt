@@ -122,7 +122,7 @@ None: `kit`.
 | `wtsync` | the sync engine: parsing `.wt-sync.yaml` (`Parse`, `LoadFromRef`), the simulation (`SimulateRebase`, `Assess`), the strategies, the rebase driver (`Rebase`, `Resume`), stacks (`ReadLine`, `ReadHolder`), steps (`RunDeferred`, `each_commit.go`), safety refs, the lock, the handover, `Undo`, `Doctor` |
 | `repo` | discovers a repository and its worktrees; every fact comes from git, never from a path's shape |
 | `git` | a thin wrapper over the git CLI, and the reaper that stops what wt started when wt is killed |
-| `giturl` | git remote URLs read as text: which carry a secret (`HasCredentials`), how one is printed (`Redacted`), whether two name one repository (`SameRepository`) and whether one is a path on this machine (`IsLocalPath`) |
+| `giturl` | git remote URLs read as text: which carry a secret (`HasCredentials`), how one is printed (`Redacted`), whether two name one repository (`SameRepository`), the host and path of one (`HostAndPath`) and whether one is a path on this machine (`IsLocalPath`) |
 | `config` | `bin/worktree/worktree.conf` (or `worktree.toml`) and the user's `~/.config/wt/config.toml` |
 | `naming` | work name ↔ branch ↔ path (`Scheme.Branch`, `Scheme.Dir`); by default the path tail is the branch name, but a branch suffix or type names of its own (`WORKTREE_BRANCH_SUFFIX`, `type_names`) make them differ: `feature/login` can live at `feat_wt/login` |
 | `agents` | the Claude and Codex sessions and other processes in a worktree, and stopping them |
@@ -146,7 +146,7 @@ for `RenameKeepingPush`:
 | `about` | `textwrap` |
 | `agents` | `git`, `repo` |
 | `config` | `naming` |
-| `github` | `git` |
+| `github` | `git`, `giturl` |
 | `quarantine` | `git`, `repo`, `wtsync`, `schema` |
 | `refpins` | `git`, `giturl`, `repo` |
 | `repo` | `config`, `git` |

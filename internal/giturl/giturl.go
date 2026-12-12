@@ -130,6 +130,18 @@ func repositoryKey(url string) string {
 	return host + "/" + path
 }
 
+// HostAndPath is the host, lowercased, and the path of a URL that names a
+// host; ok is false when it has no path. It is no test for one repository,
+// which is SameRepository's: the two read a malformed URL differently.
+func HostAndPath(url string) (host, path string, ok bool) {
+	url = strings.TrimSpace(url)
+	authority, path, ok := cutSCPLike(url)
+	if _, rest, isURL := strings.Cut(url, "://"); isURL {
+		authority, path, ok = strings.Cut(strings.TrimPrefix(rest, "//"), "/")
+	}
+	return hostPastFirstAt(authority), path, ok
+}
+
 // IsLocalPath reports a URL git reads as a path on this machine.
 func IsLocalPath(url string) bool {
 	_, _, scpLike := cutSCPLike(url)
@@ -150,5 +162,15 @@ func hostPastLastAt(authority string) string {
 	if port := strings.LastIndex(host, ":"); port >= 0 && !strings.Contains(host[port:], "]") {
 		host = host[:port]
 	}
+	return strings.ToLower(host)
+}
+
+// hostPastFirstAt is the host of [user@]host[:port], lowercased: what follows
+// the first @, up to the first colon, so it cannot read an IPv6 address.
+func hostPastFirstAt(authority string) string {
+	if _, afterUser, hasUser := strings.Cut(authority, "@"); hasUser {
+		authority = afterUser
+	}
+	host, _, _ := strings.Cut(authority, ":")
 	return strings.ToLower(host)
 }
