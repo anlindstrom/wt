@@ -87,6 +87,15 @@ func (c checkCalls) hasAny(pick string, folds []string) bool {
 	return c.has(pick) || slices.ContainsFunc(folds, c.has)
 }
 
+// calledAtSource is the steps a source calls for, checked there though it no
+// longer changes the paths moved out of it; none where pick is no source.
+func (c checkCalls) calledAtSource(pick string) []int {
+	if !c.isSource(pick) {
+		return nil
+	}
+	return c.steps[pick]
+}
+
 // ofLayer is the steps the commits ids of a layer call for, in the order
 // declared: what its end is checked with.
 func (c checkCalls) ofLayer(ids []string) []int {

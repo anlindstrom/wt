@@ -522,28 +522,11 @@ func (d *driver) dueAt(sha string, forced bool) ([]int, error) {
 		}
 		changed = append(changed, own...)
 	}
-	// decls is which each_commit declarations are due.
-	decls := d.cfg.checksCalledBy(changed)
-	// At a layer's end the steps due are those any commit of it called for,
-	// and at a move's source, which no longer changes the paths it moved,
-	// those it called for as planned. HEAD's own paths count too, as under
-	// all: a fix a person amended in may touch what another check lists.
-	var called []int
-	switch {
-	case d.tipStop:
+	called := d.calls.calledAtSource(sha)
+	if d.tipStop {
 		called = d.calls.ofLayer(d.layerIDs)
-	case d.calls.isSource(sha):
-		called = d.calls.steps[sha]
 	}
-	if len(called) > 0 {
-		decls = nil
-		for j, s := range d.cfg.EachCommit {
-			if slices.Contains(called, j) || s.matches(changed) {
-				decls = append(decls, j)
-			}
-		}
-	}
-	return decls, nil
+	return unionOf(d.cfg.checksCalledBy(changed), called), nil
 }
 
 // atCheck runs the each_commit steps at the check stop for sha, up to the

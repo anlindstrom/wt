@@ -312,36 +312,16 @@ func (w *rewrite) relayered(branch string, end int) bool {
 // each_commit steps run at one it makes.
 func (w *rewrite) checkStops() ([]FoldStop, map[int]bool, error) {
 	steps := map[int]bool{}
-	mode := w.req.EachCommit
-	if mode == EachOff || len(w.cfg.EachCommit) == 0 {
+	if w.req.EachCommit == EachOff || len(w.cfg.EachCommit) == 0 {
 		return nil, steps, nil
 	}
 	var stops []FoldStop
-	var layer []string // what the list has of the layer so far
 	for i, g := range w.groups {
 		pick := w.commits[g.at]
 		branch, end := w.layer(g.at)
-		layer = append(layer, g.members...)
-		layerEnds := i == len(w.groups)-1 || w.groups[i+1].at >= end
-		var run []int
-		tipStop := false
-		if layerEnds {
-			if atTips(mode) || w.owes(branch) {
-				run = w.calls.ofLayer(layer)
-				tipStop = len(run) > 0
-			}
-			layer = nil
-		}
-		if !tipStop && w.calls.atGroup(pick, g.members[1:]) {
-			changed, err := w.netPaths(g)
-			if err != nil {
-				return nil, nil, err
-			}
-			for j, s := range w.cfg.EachCommit {
-				if s.matches(changed) || w.calls.isSource(pick) && slices.Contains(w.calls.steps[pick], j) {
-					run = append(run, j)
-				}
-			}
+		run, tipStop, err := w.predictStop(i)
+		if err != nil {
+			return nil, nil, err
 		}
 		if len(run) == 0 {
 			continue
@@ -385,6 +365,35 @@ func (w *rewrite) checkStops() ([]FoldStop, map[int]bool, error) {
 		stops = append(stops, stop)
 	}
 	return stops, steps, nil
+}
+
+// predictStop foresees the driver's stop at group i: the each_commit steps it
+// checks with, none where it does not, and whether it checks the group's layer
+// as a whole, at its end.
+func (w *rewrite) predictStop(i int) (steps []int, tipStop bool, err error) {
+	g := w.groups[i]
+	pick := w.commits[g.at]
+	branch, end := w.layer(g.at)
+	layerEnds := i == len(w.groups)-1 || w.groups[i+1].at >= end
+	if layerEnds && (atTips(w.req.EachCommit) || w.owes(branch)) {
+		var members []string
+		for _, below := range w.groups[:i+1] {
+			if b, _ := w.layer(below.at); b == branch {
+				members = append(members, below.members...)
+			}
+		}
+		if steps = w.calls.ofLayer(members); len(steps) > 0 {
+			return steps, true, nil
+		}
+	}
+	if !w.calls.atGroup(pick, g.members[1:]) {
+		return nil, false, nil
+	}
+	changed, err := w.netPaths(g)
+	if err != nil {
+		return nil, false, err
+	}
+	return unionOf(w.cfg.checksCalledBy(changed), w.calls.calledAtSource(pick)), false, nil
 }
 
 // mayFoldInto is whether a step may fold its output into the commit at place at
