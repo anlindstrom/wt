@@ -768,22 +768,23 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 	if err != nil {
 		return nil, err
 	}
-	var visit *LookVisit
-	if l := d.req.look; l != nil {
-		if visit, err = l.visit(d, LookStop, sha, "", steps); err != nil {
-			return nil, err
-		}
+	visit, err := d.req.look.visit(d, LookStop, sha, "", steps)
+	if err != nil {
+		return nil, err
 	}
 	note := func(i int, result, why string) error {
 		return d.noteCheck(FoldCheck{At: head, Decl: decls[i], Step: steps[i].Run, Result: result, Why: why, Tip: d.tipStop})
+	}
+	owe := func(i int, why string) error {
+		d.uncheck(steps[i].Run, why)
+		d.req.look.owed(visit, i, why)
+		return note(i, CheckOwed, why)
 	}
 	var run []EachCommit
 	var at []int // run's places in steps
 	for i, s := range steps {
 		if why := d.unavailable(s.Needs); why != "" {
-			d.uncheck(s.Run, why)
-			d.lookOwed(visit, i, why)
-			if err := note(i, CheckOwed, why); err != nil {
+			if err := owe(i, why); err != nil {
 				return nil, err
 			}
 			continue
@@ -805,9 +806,7 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 			return nil, err
 		}
 		if why != "" {
-			d.uncheck(s.Run, why)
-			d.lookOwed(visit, at[j], why)
-			if err := note(at[j], CheckOwed, why); err != nil {
+			if err := owe(at[j], why); err != nil {
 				return nil, err
 			}
 			continue
@@ -823,23 +822,9 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 				fmt.Fprintf(d.log, "  ▸ check %d/%d %s %s\n", at, max(len(d.checks), at), git.ShortID(head, 7), subject)
 			}
 		}
-		var full bytes.Buffer
-		var snap *snapshot
-		if l := d.req.look; l != nil {
-			snap = l.before(d)
-			s.full = &full
-		}
-		why, output, retried, took := runTimed(d.res.Timings, git.ShortID(head, 7)+" "+subject, d.req.Path, s, EachCommitTimeout)
-		logCheck(d.log, d.cfg, s, why, retried, took)
-		if l := d.req.look; l != nil {
-			l.ran(visit, at[j], why, full.Bytes())
-			if why != "" {
-				// The stop's other steps are not run, as in a run.
-				l.restore(d, snap, head, s.Run)
-				return nil, nil
-			}
-			l.drop(snap)
-			continue
+		why, output, retried := d.runCheckStep(visit, at[j], s, head, subject)
+		if why != "" && d.req.look != nil {
+			return nil, nil
 		}
 		if why == "" {
 			if err := note(at[j], CheckPassed, ""); err != nil {
@@ -863,11 +848,21 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 	return nil, nil
 }
 
-// lookOwed records on a look's visit that its step i is owed.
-func (d *driver) lookOwed(v *LookVisit, i int, why string) {
-	if d.req.look != nil {
-		d.req.look.owed(v, i, why)
+// runCheckStep runs s, step i of visit, at HEAD, the commit head; what names
+// the commit in the timings. A look puts the checkout back after a failure.
+func (d *driver) runCheckStep(visit *LookVisit, i int, s EachCommit, head, what string) (why, output string, retried bool) {
+	look := d.req.look
+	snap := look.snapshotCheckout(d, head, s.Run)
+	s.full = look.checkOutput()
+	why, output, retried, took := runTimed(d.res.Timings, git.ShortID(head, 7)+" "+what, d.req.Path, s, EachCommitTimeout)
+	logCheck(d.log, d.cfg, s, why, retried, took)
+	look.stepRan(visit, i, why)
+	if why != "" {
+		look.putBackCheckout(d, snap)
+	} else {
+		look.dropSnapshot(snap)
 	}
+	return why, output, retried
 }
 
 // unavailable is why a step with needs cannot run in this run: the probe

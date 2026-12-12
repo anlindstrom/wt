@@ -1,7 +1,6 @@
 package wtsync
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -210,9 +209,6 @@ func (d *driver) atLayerEnd(n int) error {
 			continue
 		}
 		r := LayerStep{Layer: n, Layers: total, Branch: branch, Step: step}
-		// For a look, the checkout and HEAD ahead of a step that runs.
-		var snap *snapshot
-		var before string
 		switch below, failed := d.stepFailed[step.Run]; {
 		case sameTip:
 			r.Result, r.Why = LayerUntouched, "the run left this layer's tip as it was; the step did not run"
@@ -228,13 +224,12 @@ func (d *driver) atLayerEnd(n int) error {
 			if err != nil {
 				return err
 			}
-			if l := d.req.look; l != nil {
-				if before, err = d.git("rev-parse", "HEAD"); err != nil {
-					return err
-				}
-				snap = l.before(d)
+			stepHead, err := d.git("rev-parse", "HEAD")
+			if err != nil {
+				return err
 			}
-			if err := d.runLayerStep(&r, now, touched); err != nil {
+			d.req.look.startLayerStep(d, stepHead, step.Run)
+			if err := d.runLayerStep(&r, stepHead, now, touched); err != nil {
 				if errors.Is(err, errUnsaved) {
 					// The steps of this layer, and their checks, are run
 					// again from where it started.
@@ -257,16 +252,8 @@ func (d *driver) atLayerEnd(n int) error {
 		}
 		d.logLayerStep(r)
 		d.res.LayerSteps = append(d.res.LayerSteps, r)
-		if l := d.req.look; l != nil {
-			l.layerStep(r)
-			switch {
-			case before == "":
-			case r.Result == LayerFailed:
-				l.restore(d, snap, before, step.Run)
-			default:
-				l.drop(snap)
-			}
-		}
+		d.req.look.recordLayerStep(r)
+		d.req.look.endLayerStep(d, r)
 	}
 	if skippedHere {
 		d.noteUntouched(n)
@@ -376,24 +363,17 @@ func (d *driver) layerName(n int) string {
 	return b
 }
 
-// runLayerStep runs step r.Step at HEAD, the end of a layer whose replayed
-// commits are commits, and keeps its output: folded into the owner, or
-// committed, or refused. Anything not kept is taken out of the worktree, so
-// the rebase goes on from HEAD as it was. The error return is for git
-// failing; a step's own failure is in r.
-func (d *driver) runLayerStep(r *LayerStep, commits []string, touched map[string][]string) error {
+// runLayerStep runs step r.Step at HEAD head, the end of a layer whose
+// replayed commits are commits, and keeps its output: folded into the owner,
+// or committed, or refused. Anything not kept is taken out of the worktree, so
+// the rebase goes on from head. The error return is for git failing; a step's
+// own failure is in r.
+func (d *driver) runLayerStep(r *LayerStep, head string, commits []string, touched map[string][]string) error {
 	step := r.Step
-	head, err := d.git("rev-parse", "HEAD")
-	if err != nil {
-		return err
-	}
 	if d.log != nil {
 		fmt.Fprintf(d.log, "  ▸ step %s layer %d/%d %s\n", step.Run, r.Layer, r.Layers, r.Branch)
 	}
 	r.Ran = true
-	if d.req.look != nil {
-		d.req.look.step = step.Run
-	}
 	r.Why = "a listed path changed in this layer"
 	if d.req.ForceSteps {
 		r.Why = "asked for"
@@ -450,9 +430,7 @@ func (d *driver) commitStep(r *LayerStep, head string, files []string) error {
 	if _, err := d.git(append([]string{"--literal-pathspecs", "add", "-A", "--"}, files...)...); err != nil {
 		return err
 	}
-	if d.req.look != nil {
-		d.req.look.committed = true
-	}
+	d.req.look.committing()
 	if err := d.noteCommitting(head, r.Step.Commit); err != nil {
 		return err
 	}
@@ -653,10 +631,8 @@ func (d *driver) foldInto(r *LayerStep, run, files []string, head string) error 
 			return err
 		}
 	}
-	if d.req.look != nil {
-		if err := d.req.look.recommitted(d, rewritten, run); err != nil {
-			return err
-		}
+	if err := d.req.look.recommitted(d, rewritten, run); err != nil {
+		return err
 	}
 	ran, f, err := d.recheckFold(rewritten, files, own)
 	if err != nil {
@@ -770,13 +746,9 @@ func (d *driver) recheckFold(rewritten, files []string, own map[string][]int) (r
 		if _, err := d.git("reset", "-q", "--hard", c); err != nil {
 			return nil, nil, err
 		}
-		var visit *LookVisit
-		if l := d.req.look; l != nil {
-			v, err := l.rechecked(d, c, steps)
-			if err != nil {
-				return nil, nil, err
-			}
-			visit = v
+		visit, err := d.req.look.visitRecheck(d, c, steps)
+		if err != nil {
+			return nil, nil, err
 		}
 		announced := false
 		for i, s := range steps {
@@ -792,7 +764,7 @@ func (d *driver) recheckFold(rewritten, files []string, own map[string][]int) (r
 				}
 			}
 			if why != "" {
-				d.lookOwed(visit, i, why)
+				d.req.look.owed(visit, i, why)
 				note.Result, note.Why = CheckOwed, why
 				ran = append(ran, note)
 				continue
@@ -801,22 +773,7 @@ func (d *driver) recheckFold(rewritten, files []string, own map[string][]int) (r
 				announced = true
 				fmt.Fprintf(d.log, "  ▸ recheck %s\n", git.ShortID(c, 7))
 			}
-			var full bytes.Buffer
-			var snap *snapshot
-			if l := d.req.look; l != nil {
-				snap = l.before(d)
-				s.full = &full
-			}
-			why, output, retried, took := runTimed(d.res.Timings, git.ShortID(c, 7)+" (recheck)", d.req.Path, s, EachCommitTimeout)
-			logCheck(d.log, d.cfg, s, why, retried, took)
-			if l := d.req.look; l != nil {
-				l.ran(visit, i, why, full.Bytes())
-				if why != "" {
-					l.restore(d, snap, c, s.Run)
-				} else {
-					l.drop(snap)
-				}
-			}
+			why, output, retried := d.runCheckStep(visit, i, s, c, "(recheck)")
 			if why != "" {
 				if d.log != nil {
 					for _, line := range lastOutputLines(output, 5) {

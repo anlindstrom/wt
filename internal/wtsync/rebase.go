@@ -232,8 +232,7 @@ type Request struct {
 	// Closes says the run closes fixups with what its checks came to: they
 	// are then recorded, and a record that cannot be saved stops it.
 	Closes bool
-	// look records the checks instead of stopping at one that fails; set only
-	// by LookAtChecks.
+	// look is set only by LookAtChecks: nil for a run.
 	look *checkLook
 	// planReplay replaces replayPlanOf in a test.
 	planReplay func(dir string, line Line, todo string) (*ReplayPlan, error)

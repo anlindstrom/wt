@@ -1,6 +1,7 @@
 package wtsync
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -83,9 +84,10 @@ type LookRequest struct {
 	Logs func(dir string)
 }
 
-// checkLook is what a driver records instead of stopping at a failed check.
+// checkLook is what a look does differently from a run. The driver calls its
+// methods where the two differ; on a nil one, a run's, they do nothing.
 type checkLook struct {
-	look   *LineLook
+	report *LineLook
 	fixups map[string][]string
 	// folded is the commits of the line a fold takes into another.
 	folded map[string]bool
@@ -98,8 +100,10 @@ type checkLook struct {
 	// committed is whether a per-layer step came to commit, which would run
 	// the hooks of a commit.
 	committed bool
-	// step is the per-layer step running.
-	step   string
+	// layerStep is the checkout as it was before the per-layer step running.
+	layerStep *snapshot
+	// output is what the check running has printed.
+	output bytes.Buffer
 	logs   string
 	logged int
 	onLogs func(string)
@@ -146,7 +150,7 @@ func LookAtChecks(cfg *Config, req LookRequest, progress io.Writer) (res *LineLo
 	if refusal, err = sameFolds(cfg, repo, r, req.Folds); err != nil || refusal != "" {
 		return res, refusal, err
 	}
-	l := &checkLook{look: res, fixups: map[string][]string{}, folded: map[string]bool{}, root: root, made: made, origins: map[string]string{}, onLogs: req.Logs}
+	l := &checkLook{report: res, fixups: map[string][]string{}, folded: map[string]bool{}, root: root, made: made, origins: map[string]string{}, onLogs: req.Logs}
 	l.readFolds(req.Folds)
 	r.Path, r.look = repo, l
 	if r.Epoch == 0 {
@@ -445,7 +449,7 @@ func (l *checkLook) readFolds(f Folds) {
 // visit records a visit for the commit of the line target, every step of
 // steps not run yet; nil with no step.
 func (l *checkLook) visit(d *driver, kind, target, layer string, steps []EachCommit) (*LookVisit, error) {
-	if len(steps) == 0 {
+	if l == nil || len(steps) == 0 {
 		return nil, nil
 	}
 	v := &LookVisit{Kind: kind, Target: target, Layer: layer}
@@ -462,13 +466,13 @@ func (l *checkLook) visit(d *driver, kind, target, layer string, steps []EachCom
 	for _, s := range steps {
 		v.Steps = append(v.Steps, LookStep{Run: s.Run, Result: LookNotRun})
 	}
-	l.look.Visits = append(l.look.Visits, v)
+	l.report.Visits = append(l.report.Visits, v)
 	return v, nil
 }
 
 // owed records that step i of v is owed for why.
 func (l *checkLook) owed(v *LookVisit, i int, why string) {
-	if v != nil {
+	if l != nil {
 		l.result(&v.Steps[i], LookOwed, why)
 	}
 }
@@ -481,9 +485,21 @@ func (l *checkLook) result(s *LookStep, result, why string) {
 	s.Result, s.Why = result, why
 }
 
-// ran records what step i of v came to, with output the whole of what it
-// printed.
-func (l *checkLook) ran(v *LookVisit, i int, why string, output []byte) {
+// checkOutput is where the check about to run writes the whole of what it
+// prints; nil for a run.
+func (l *checkLook) checkOutput() io.Writer {
+	if l == nil {
+		return nil
+	}
+	l.output.Reset()
+	return &l.output
+}
+
+// stepRan records what step i of v came to, which wrote to checkOutput.
+func (l *checkLook) stepRan(v *LookVisit, i int, why string) {
+	if l == nil {
+		return
+	}
 	s := &v.Steps[i]
 	result := LookPass
 	if why != "" {
@@ -491,7 +507,7 @@ func (l *checkLook) ran(v *LookVisit, i int, why string, output []byte) {
 	}
 	l.result(s, result, why)
 	if s.Result == LookFail {
-		s.Log = l.log(v.Target, s.Run, output)
+		s.Log = l.log(v.Target, s.Run, l.output.Bytes())
 	}
 }
 
@@ -500,7 +516,7 @@ func (l *checkLook) ran(v *LookVisit, i int, why string, output []byte) {
 func (l *checkLook) log(target, run string, output []byte) string {
 	path, err := l.writeLog(target, run, output)
 	if err != nil {
-		l.look.Unlogged = append(l.look.Unlogged, fmt.Sprintf("the output of %q could not be kept: %v", run, err))
+		l.report.Unlogged = append(l.report.Unlogged, fmt.Sprintf("the output of %q could not be kept: %v", run, err))
 		return ""
 	}
 	return path
@@ -535,9 +551,12 @@ func (l *checkLook) writeLog(target, run string, output []byte) (string, error) 
 	return path, os.WriteFile(path, output, 0o644)
 }
 
-// rechecked is visit for the replayed commit c, checked again after the
+// visitRecheck is visit for the replayed commit c, checked again after the
 // running per-layer step folded.
-func (l *checkLook) rechecked(d *driver, c string, steps []EachCommit) (*LookVisit, error) {
+func (l *checkLook) visitRecheck(d *driver, c string, steps []EachCommit) (*LookVisit, error) {
+	if l == nil {
+		return nil, nil
+	}
 	target, err := l.original(d, c)
 	if err != nil {
 		return nil, err
@@ -550,16 +569,36 @@ func (l *checkLook) rechecked(d *driver, c string, steps []EachCommit) (*LookVis
 	if err != nil || v == nil {
 		return v, err
 	}
-	v.AfterStep = l.step
+	v.AfterStep = l.layerStep.run
 	if target == "" {
 		v.TargetSubject, err = d.git("log", "-1", "--format=%s", c)
 	}
 	return v, err
 }
 
-// layerStep records a per-layer step that failed or is owed.
-func (l *checkLook) layerStep(r LayerStep) {
-	if !r.Owed() {
+// startLayerStep snapshots the checkout ahead of the per-layer step run, which
+// a recheck then names as the step it follows.
+func (l *checkLook) startLayerStep(d *driver, head, run string) {
+	if l != nil {
+		l.layerStep = l.snapshotCheckout(d, head, run)
+	}
+}
+
+// endLayerStep puts the checkout back as it was before the per-layer step r
+// where r failed, and drops the snapshot of one that did not.
+func (l *checkLook) endLayerStep(d *driver, r LayerStep) {
+	switch {
+	case l == nil || !r.Ran:
+	case r.Result == LayerFailed:
+		l.putBackCheckout(d, l.layerStep)
+	default:
+		l.dropSnapshot(l.layerStep)
+	}
+}
+
+// recordLayerStep records a per-layer step that failed or is owed.
+func (l *checkLook) recordLayerStep(r LayerStep) {
+	if l == nil || !r.Owed() {
 		return
 	}
 	result := LookOwed
@@ -569,14 +608,24 @@ func (l *checkLook) layerStep(r LayerStep) {
 	s := LookStep{Run: r.Step.Run}
 	l.result(&s, result, r.Why)
 	v := &LookVisit{Kind: LookLayerStep, Layer: r.Branch, Steps: []LookStep{s}}
-	l.look.Visits = append(l.look.Visits, v)
+	l.report.Visits = append(l.report.Visits, v)
 	if s.Result == LookFail {
 		v.Steps[0].Log = l.log("", r.Step.Run, []byte(strings.TrimSpace(r.Output+"\n"+r.Why)+"\n"))
 	}
 }
 
+// committing notes that a per-layer step came to commit.
+func (l *checkLook) committing() {
+	if l != nil {
+		l.committed = true
+	}
+}
+
 // recommitted notes that each of now is the commit of the same place in was.
 func (l *checkLook) recommitted(d *driver, now, was []string) error {
+	if l == nil {
+		return nil
+	}
 	origins := make([]string, len(was))
 	for i, c := range was {
 		var err error
@@ -627,37 +676,66 @@ type snapped struct {
 	sameAs string
 }
 
-// snapshot is what git does not track in the checkout as it was before a
-// step, kept under dir; err is why it could not be taken.
+// snapshot is the checkout as it was before the step run: HEAD at head, and
+// what git does not track kept under dir.
 type snapshot struct {
-	dir     string
-	entries []snapped
-	err     error
+	head, run string
+	// headOnly says the checkout said nothing already, so only head was kept.
+	headOnly bool
+	dir      string
+	entries  []snapped
+	// err is why what git does not track could not be kept.
+	err error
 }
 
-// before snapshots the checkout ahead of a step, so that it can be put back
-// should the step fail; nil once the checkout says nothing anyway. A snapshot
-// that cannot be taken matters only on a failure.
-func (l *checkLook) before(d *driver) *snapshot {
-	if l.dirty != "" {
+// snapshotCheckout keeps the checkout, with HEAD at head, ahead of the step
+// run, for putBackCheckout should the step fail. A snapshot that cannot be
+// taken matters only then.
+func (l *checkLook) snapshotCheckout(d *driver, head, run string) *snapshot {
+	if l == nil {
 		return nil
 	}
+	s := &snapshot{head: head, run: run, headOnly: l.dirty != ""}
+	if s.headOnly {
+		return s
+	}
 	l.snapshots++
-	s := &snapshot{dir: filepath.Join(l.root, fmt.Sprintf("snapshot-%d", l.snapshots))}
-	s.err = l.take(s, d.req.Path)
+	s.dir = filepath.Join(l.root, fmt.Sprintf("snapshot-%d", l.snapshots))
+	s.err = l.copyUntracked(s, d.req.Path)
 	// An interrupt that removed the scratch under it stops here.
 	_ = whileTempDir(l.made, func() error { return nil })
 	return s
 }
 
-// drop forgets a snapshot nothing is put back from.
-func (l *checkLook) drop(s *snapshot) {
-	if s != nil {
+// dropSnapshot forgets a snapshot nothing more is put back from.
+func (l *checkLook) dropSnapshot(s *snapshot) {
+	if l != nil && !s.headOnly {
 		_ = removeTree(s.dir)
 	}
 }
 
-func (l *checkLook) take(s *snapshot, checkout string) error {
+// putBackCheckout puts the checkout back as s has it, and drops s. Where it
+// cannot, every later result is indeterminate.
+func (l *checkLook) putBackCheckout(d *driver, s *snapshot) {
+	if l == nil {
+		return
+	}
+	if s.headOnly {
+		_, _ = d.git("reset", "-q", "--hard", s.head)
+		return
+	}
+	defer l.dropSnapshot(s)
+	why := s.err
+	if err := l.restoreFrom(d, s); err != nil && why == nil {
+		why = err
+	}
+	if why != nil {
+		l.dirty = fmt.Sprintf("the checkout could not be put back after %q failed: %s", s.run, kitOneLine(why.Error()))
+	}
+}
+
+// copyUntracked keeps in s what git does not track in checkout.
+func (l *checkLook) copyUntracked(s *snapshot, checkout string) error {
 	out, err := gitEnv(checkout, nil, nil, "ls-files", "-z")
 	if err != nil {
 		return err
@@ -746,29 +824,11 @@ func copyFile(from, to string, mode fs.FileMode) (err error) {
 	return err
 }
 
-// restore puts the scratch checkout back as it was before the step run, which
-// failed: HEAD at head and what git does not track as s has it. Where it
-// cannot, every later result is indeterminate.
-func (l *checkLook) restore(d *driver, s *snapshot, head, run string) {
-	if s == nil {
-		_, _ = d.git("reset", "-q", "--hard", head)
-		return
-	}
-	defer l.drop(s)
-	why := s.err
-	if err := l.putBack(d, s, head); err != nil && why == nil {
-		why = err
-	}
-	if why != nil {
-		l.dirty = fmt.Sprintf("the checkout could not be put back after %q failed: %s", run, kitOneLine(why.Error()))
-	}
-}
-
-func (l *checkLook) putBack(d *driver, s *snapshot, head string) error {
+func (l *checkLook) restoreFrom(d *driver, s *snapshot) error {
 	if err := whileTempDir(l.made, func() error { makeWritable(d.req.Path); return nil }); err != nil {
 		return err
 	}
-	for _, args := range [][]string{{"update-ref", "--no-deref", "HEAD", head}, {"reset", "-q", "--hard", head}} {
+	for _, args := range [][]string{{"update-ref", "--no-deref", "HEAD", s.head}, {"reset", "-q", "--hard", s.head}} {
 		if _, err := d.git(args...); err != nil {
 			return err
 		}
