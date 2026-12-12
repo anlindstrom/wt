@@ -11,6 +11,14 @@ A resume held the worktree's lock while its push question waited for an answer, 
 before it asks, as `wt sync rebase` does. The question about a `--stack` line's push is still asked under
 the lock, by a run and a resume alike.
 
+## 2026-12-11 17:13 — wt sync resume picks up a run cut short at a layer's end
+
+A resume interrupted while a per-layer step committed, or after a layer end and before the next
+stop, left the next resume one commit short: it could say the step changed nothing, leave the layer
+behind the step's commit, or end "not completed". Each layer end and each step's commit is now
+recorded before the run goes on, so the next resume carries on from it. A commit you make or amend
+there yourself is left alone: the resume refuses, and says how to keep it and go on.
+
 ## 2026-12-11 17:09 — wt restore and wt purge wait for a removal still moving into the folder
 
 `wt remove --move-to` and `wt sweep --move-to` now hold the folder's lock from the moment they make it until
@@ -33,6 +41,12 @@ gone or quarantined, so no `wt sync` run can start there in between; a run that 
 it. A removal that meets another removal's lock says so instead of blaming a sync run. Ctrl-C releases the
 lock. One a killed removal left is taken over at once by the next command, a `wt sync` run included, and
 `wt restore` takes it off a worktree it puts back.
+
+## 2026-12-11 16:47 — wt sync leaves a run's records alone when a newer wt wrote them
+
+The handover, a stack run's record, a line's push record and what a run left owed now say which
+format wrote them. A wt that meets a record from a newer wt refuses it by name instead of reading
+it in part, and never writes it back in its own older shape: finish that run with the newer wt.
 
 ## 2026-12-10 22:20 — wt sync push --stack --unrecorded pushes a line moved outside wt
 

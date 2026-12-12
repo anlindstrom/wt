@@ -206,7 +206,9 @@ func Adopt(mainRoot string, cfg *Config, req Request, old string, safety Safety,
 	req.EachCommit = mode
 	d := &driver{mainRoot: mainRoot, cfg: cfg, req: req, log: log, old: old, keep: true,
 		res: Result{Branch: req.Branch, OldTip: old, Safety: safety, EachCommit: mode, Timings: req.timings(), Layered: req.Stack != nil || req.ReportLine != nil}, stepFailed: map[string]int{}, made: map[string]bool{}}
-	d.restoreLayers(req.Resumed)
+	if err := d.resumeLayersAfterRebase(); err != nil {
+		return d.res, err
+	}
 	d.res.Unchecked = slices.Clone(req.UncheckedBefore)
 	if d.res.SignaturesDropped, err = signedCount(req.Path, req.base(), old); err != nil {
 		return d.res, err

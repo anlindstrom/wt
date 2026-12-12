@@ -210,6 +210,7 @@ type LayerMove struct {
 // list, and each layer move, recorded before it is made and again once it
 // is.
 type StackRecord struct {
+	Format Format `json:"format"`
 	Epoch  int64  `json:"epoch"`
 	Work   string `json:"work"`
 	Branch string `json:"branch"`
@@ -266,6 +267,9 @@ type StackRecord struct {
 	// PassedOver is the commits the run's checks passed over as unchanged, each
 	// with what it counts as, kept past the rebase's end.
 	PassedOver []string `json:"passedOver,omitempty"`
+	// Layers is the layer state a resume's last layer end left, kept past the
+	// rebase's end.
+	Layers *LayerState `json:"layers,omitempty"`
 	// Pushes is where each layer and the line's own branch push and the
 	// commit each push is leased on, as read before anything moved.
 	Pushes []BranchPush `json:"pushes,omitempty"`
@@ -294,6 +298,7 @@ func WriteStackRecord(mainRoot string, rec *StackRecord) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
+	rec.Format = stackFormat
 	b, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return err
@@ -318,6 +323,9 @@ func ReadStackRecord(mainRoot string, epoch int64) (*StackRecord, bool, error) {
 	var rec StackRecord
 	if err := json.Unmarshal(b, &rec); err != nil {
 		return nil, false, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := refuseNewer(path, rec.Format, stackFormat); err != nil {
+		return nil, false, err
 	}
 	return &rec, true, nil
 }

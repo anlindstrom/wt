@@ -16,6 +16,7 @@ import (
 // common git dir, one file per branch, written by every run that finishes
 // the branch's rebase and removed once nothing is owed.
 type Owed struct {
+	Format Format     `json:"format"`
 	Branch string     `json:"branch"`
 	Epoch  int64      `json:"epoch"`
 	Steps  []OwedStep `json:"steps"`
@@ -77,6 +78,7 @@ func WriteOwed(mainRoot string, o *Owed) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
+	o.Format = owedFormat
 	b, err := json.MarshalIndent(o, "", "  ")
 	if err != nil {
 		return err
@@ -99,6 +101,9 @@ func ReadOwed(mainRoot, branch string) (*Owed, error) {
 	}
 	var o Owed
 	if err := json.Unmarshal(b, &o); err != nil {
+		return nil, err
+	}
+	if err := refuseNewer(path, o.Format, owedFormat); err != nil {
 		return nil, err
 	}
 	return &o, nil

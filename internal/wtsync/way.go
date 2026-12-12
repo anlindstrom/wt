@@ -33,7 +33,7 @@ type Way struct {
 // HandoverWay reads where a worktree's handover stands, touching nothing:
 // its rebase still in progress and waiting at the stop, or gone, in which
 // case the branch back at the tip the run started from means it was
-// aborted by hand, a branch VerifyFinished certifies means it was finished
+// aborted by hand, a branch VerifyHandedOver certifies means it was finished
 // by hand and resume runs what is left, and anything else (a commit made
 // inside, HEAD reset elsewhere, a reflog that shows another move) is a
 // branch that moved, which only the forced undo puts back. Work and Path
@@ -60,7 +60,7 @@ func HandoverWay(wtPath string, st State) (Way, error) {
 	switch {
 	case head == st.OldTip:
 		w.Aborted = true
-	case VerifyFinished(wtPath, st.Branch, st.Work, st.Onto, st.OldTip, st.Total, st.Edit, st.Again) == nil:
+	case VerifyHandedOver(wtPath, st.Work, st) == nil:
 		w.Finished = true
 	default:
 		w.Moved = true

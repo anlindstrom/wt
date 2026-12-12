@@ -402,16 +402,7 @@ func (d *driver) savePassedOver() error {
 	if err := atomicfile.WriteDurable(path, []byte(strings.Join(lines, "\n")+"\n")); err != nil {
 		return err
 	}
-	if !d.keep || d.req.Epoch == 0 {
-		// The first run's record is its caller's to write.
-		return nil
-	}
-	rec, ok, err := ReadStackRecord(d.mainRoot, d.req.Epoch)
-	if err != nil || !ok {
-		return err
-	}
-	rec.PassedOver = lines
-	return WriteStackRecord(d.mainRoot, rec)
+	return d.updateStackRecord(func(rec *StackRecord) { rec.PassedOver = lines })
 }
 
 // UncheckedLine is the look's and the run's line for n commits that would have

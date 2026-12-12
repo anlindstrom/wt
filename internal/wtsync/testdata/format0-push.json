@@ -1,0 +1,39 @@
+{
+  "branch": "tmp/line",
+  "work": "line",
+  "path": "/work/line",
+  "epoch": 1700000000,
+  "written": "2026-11-20T10:00:00Z",
+  "head": "dddddddddddddddddddddddddddddddddddddddd",
+  "base": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "commits": 2,
+  "subject": "feat: top",
+  "items": [
+    {
+      "branch": "layer-a",
+      "remote": "origin",
+      "remoteBranch": "layer-a",
+      "lease": "1111111111111111111111111111111111111111",
+      "endpoint": "https://git.example/acme/server.git",
+      "new": "3333333333333333333333333333333333333333"
+    },
+    {
+      "branch": "tmp/line",
+      "remote": "origin",
+      "remoteBranch": "tmp/line",
+      "lease": "dddddddddddddddddddddddddddddddddddddddd",
+      "endpoint": "https://git.example/acme/server.git",
+      "new": "4444444444444444444444444444444444444444",
+      "top": true
+    }
+  ],
+  "layers": [
+    {
+      "branch": "layer-a",
+      "result": "moved",
+      "tip": "3333333333333333333333333333333333333333"
+    }
+  ],
+  "layersRead": true,
+  "rev": "1296f6bd5a5932f3"
+}

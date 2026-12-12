@@ -395,16 +395,7 @@ func TestAResumeRunsNoCheckAtAnUnchangedStopNoCheckStartedAt(t *testing.T) {
 	}
 	ctx, log := editLine(t, "")
 	fmt.Printf("MAIN=%s\nLOG=%s\n", ctx.Repo.MainRoot, log)
-	// A git that interrupts the run as it reads what feat: c changes.
-	bin, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	shim := t.TempDir()
-	gittest.WriteExecutable(t, filepath.Join(shim, "git"), "#!/bin/sh\n"+
-		"case \" $* \" in *' diff-tree '*) if [ \"$('"+bin+"' log -1 --format=%s 2>/dev/null)\" = 'feat: c' ] && [ ! -f '"+shim+"/done' ]; then touch '"+shim+"/done'; kill -INT $PPID; sleep 30; fi ;; esac\n"+
-		"exec '"+bin+"' \"$@\"\n")
-	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	shimGit(t, "*' diff-tree '*", headIs("feat: c"), interruptRun)
 	t.Fatalf("the resume returned instead of being interrupted:\n%s", resume(t, ctx))
 }
 
@@ -519,19 +510,25 @@ func TestSyncStepsUnderAllChecksTheFirstCommit(t *testing.T) {
 	}
 }
 
-// shimGit puts in front of PATH a git that runs the real one, after running
-// when at the first call whose arguments match the shell pattern args, once.
-func shimGit(t *testing.T, args, when string) {
+// shimGit puts in front of PATH a git that runs the real one, after running do
+// once, at the first call whose arguments match the shell pattern args while
+// the shell condition only holds. Both may call the real one as "$git".
+func shimGit(t *testing.T, args, only, do string) {
 	t.Helper()
 	bin, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
 	}
 	shim := t.TempDir()
-	gittest.WriteExecutable(t, filepath.Join(shim, "git"), "#!/bin/sh\n"+
-		"case \" $* \" in "+args+") if [ ! -f '"+shim+"/done' ]; then touch '"+shim+"/done'; "+when+"; fi ;; esac\n"+
-		"exec '"+bin+"' \"$@\"\n")
+	gittest.WriteExecutable(t, filepath.Join(shim, "git"), "#!/bin/sh\ngit='"+bin+"'\n"+
+		"case \" $* \" in "+args+") if [ ! -f '"+shim+"/done' ] && "+only+"; then touch '"+shim+"/done'; "+do+"; fi ;; esac\n"+
+		"exec \"$git\" \"$@\"\n")
 	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// headIs is shimGit's condition that HEAD's subject is subject.
+func headIs(subject string) string {
+	return "[ \"$(\"$git\" log -1 --format=%s 2>/dev/null)\" = '" + subject + "' ]"
 }
 
 // An interrupt at the recheck of an owner fold leaves the next resume to fold
@@ -686,7 +683,7 @@ func TestAnInterruptAtAnUnamendedEditKeepsItsCheck(t *testing.T) {
 	ctx, log := editLine(t, "")
 	fmt.Printf("MAIN=%s\nLOG=%s\n", ctx.Repo.MainRoot, log)
 	// The first edit of the list is the resume putting its stops back.
-	shimGit(t, "*' --edit-todo '*", "kill -INT $PPID; sleep 30")
+	shimGit(t, "*' --edit-todo '*", "true", interruptRun)
 	t.Fatalf("the resume returned instead of being interrupted:\n%s", resume(t, ctx))
 }
 

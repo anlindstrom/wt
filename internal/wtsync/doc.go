@@ -71,6 +71,9 @@
 //     them, and what a failed or missing one leaves unchecked.
 //   - fold.go: the per-layer steps and the fold in place of a stack held on
 //     one line (layerSteps, foldInto, restoreLayers).
+//   - layer_end.go, layer_steps_pending.go: what a layer end and a layer's steps
+//     record before the rebase goes on, and what a resume reads back
+//     (noteLayerEnd, resumeLayersInRebase, undoLayerSteps).
 //   - edit.go, edit_conflicts.go, edit_replay.go: the stop of a --stack
 //     --edit run and the plumbing that reads and replays across it.
 //   - stage.go: StagedConflicts and RebaseProgress, read from the index and
@@ -129,6 +132,8 @@
 //   - plan.go: the plan file and the State handed over at a stop
 //     (WritePlanFile, WriteState, ReadState) and the one-line wordings of the
 //     verbs' outcomes.
+//   - format.go: the format each durable record carries, and the refusal of
+//     one a newer wt wrote (Format, NewerError).
 //   - owed.go: the deferred steps a run left owed.
 //   - undo.go: Undo and UndoBranches, putting a line back.
 //   - put_back.go: PutBackLine, an edit run's line put back at the tip the run
