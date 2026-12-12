@@ -3,11 +3,12 @@ package retire_test
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"os"
 	"slices"
 	"testing"
 
 	"github.com/anlindstrom/wt/internal/agents"
-	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/provision/provisiontest"
 	"github.com/anlindstrom/wt/internal/commands/retire"
 	"github.com/anlindstrom/wt/internal/commands/retire/retiretest"
@@ -77,26 +78,26 @@ func TestSweepQuarantineDoesNotPinABranchTwice(t *testing.T) {
 	}
 }
 
-// A signal right after a branch is moved still writes the one object, with
-// the run and the pin read back.
+// A signal right after a branch is moved ends the sweep there, and still writes
+// the one object, with the run and the pin read back.
 func TestSweepInterruptedAfterAMoveNamesThePin(t *testing.T) {
-	// Not parallel: marks the process-wide interrupt journal interrupted.
-	ctx, main, _ := testkit.SweepRepo(t)
-	for _, b := range []string{"one", "two"} {
-		testkit.BranchWithWork(t, main, b, 1)
-		testkit.LandOnMain(t, main, b)
-	}
-	oneTip := testkit.GitOut(t, main, "rev-parse", "one")
-	moved := func(name string) error {
-		if name == "one" {
-			// What kit.WatchSignals does, but for the exit.
-			kit.CurrentInterruptJournal().Interrupted("", "interrupted")
+	t.Parallel()
+	if os.Getenv(testkit.InterruptChild) != "" {
+		ctx, main, _ := testkit.SweepRepo(t)
+		for _, b := range []string{"one", "two"} {
+			testkit.BranchWithWork(t, main, b, 1)
+			testkit.LandOnMain(t, main, b)
 		}
-		return nil
+		out := testkit.NewInterruptedObject()
+		moved := func(string) error { out.Interrupt(); return nil }
+		err := retire.Sweep(ctx, retire.SweepOptions{NoFetch: true, Yes: true, Agents: []agents.Agent{}, PRs: map[string]github.PR{},
+			AfterRefDeleted: moved, Journal: retire.NewSweepJournal(out)}, io.Discard)
+		t.Fatalf("the sweep returned (%v) instead of being interrupted", err)
 	}
-	r, human, _ := retiretest.SweepJSON(t, ctx, retire.SweepOptions{NoFetch: true, Agents: []agents.Agent{}, PRs: map[string]github.PR{}, AfterRefDeleted: moved})
+	var r retire.SweepResult
+	testkit.InterruptedResult(t, "sweep", &r)
 	if r.Outcome != jsonout.OutcomeInterrupted || r.RunID == nil || r.Recovery == nil {
-		t.Fatalf("%+v\n%s", r, human)
+		t.Fatalf("%+v", r)
 	}
 	it := retiretest.ResultItem(t, r, "one")
 	pin := refpins.PinOf(*r.RunID, refpins.RefBranch, "one")
@@ -104,11 +105,14 @@ func TestSweepInterruptedAfterAMoveNamesThePin(t *testing.T) {
 		!slices.Equal(it.RestoreCommand, refpins.RestoreFromRun(*r.RunID, "one")) {
 		t.Errorf("one = %+v", it)
 	}
-	if testkit.GitOut(t, main, "rev-parse", pin) != oneTip {
+	if testkit.GitOut(t, *r.Repo, "rev-parse", pin) != jsonout.Deref(it.Tip) {
 		t.Error("the pin must hold the branch's tip")
 	}
 	if it := retiretest.ResultItem(t, r, "two"); it.Result != retire.SweepNotRun {
 		t.Errorf("two = %+v", it)
+	}
+	if left := testkit.GitOut(t, *r.Repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/one", "refs/heads/two"); left != "two" {
+		t.Errorf("branches left: %q, want two", left)
 	}
 }
 
