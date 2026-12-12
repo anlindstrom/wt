@@ -280,6 +280,23 @@ func TestMigrateRefusesWhenTheTargetBranchIsTaken(t *testing.T) {
 	}
 }
 
+func TestMigrateRefusesWhenTheTargetBranchIsBroken(t *testing.T) {
+	t.Parallel()
+	main := testkit.CommittedRepo(t, testkit.MinimalConf)
+	ctx, _ := kit.Open(main, io.Discard)
+	from := testkit.WorktreeAt(t, main, "feat_wt/login", filepath.Join(ctx.Repo.Parent, "demo-login"))
+	testkit.MustWrite(t, filepath.Join(main, ".git", "refs", "heads", "fix_wt", "login"), "not an id\n")
+
+	var buf bytes.Buffer
+	_, err := Migrate(ctx, "feat/login", "fix/login", noSessions(), &buf)
+	if err == nil || !strings.Contains(err.Error(), "refs/heads/fix_wt/login is broken") {
+		t.Errorf("err %v, want the broken ref named", err)
+	}
+	if branch := ctx.Repo.BranchAt(from); branch != "feat_wt/login" {
+		t.Errorf("the branch was renamed anyway: %q", branch)
+	}
+}
+
 func TestMigrateRefusesWhenAnotherWorktreeIsAtTheTarget(t *testing.T) {
 	t.Parallel()
 	main := testkit.CommittedRepo(t, testkit.MinimalConf)

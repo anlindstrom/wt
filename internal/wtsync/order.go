@@ -102,15 +102,15 @@ func (o *Reordered) Repoints(branch string) bool {
 
 // HasReorders is whether any of commits, a line's, is an order! commit.
 func HasReorders(dir string, commits []string) (bool, error) {
-	all, err := readMoveCommits(dir, commits)
-	return slices.ContainsFunc(all, func(c moveCommit) bool { return isOrder(c.subject) }), err
+	all, err := readLineCommits(dir, commits)
+	return slices.ContainsFunc(all, func(c lineCommit) bool { return isOrder(c.subject) }), err
 }
 
 // OrderName is the commit of commits, a line's, that name names as an order!
 // commit would: a full id or a whole subject. why says what it names
 // otherwise.
 func OrderName(dir string, commits []string, name string) (sha, subject, why string, err error) {
-	all, err := readMoveCommits(dir, commits)
+	all, err := readLineCommits(dir, commits)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -149,7 +149,7 @@ func KeepOrderCommit(dir, branch, commit, over string) error {
 // line by full id or whole subject. why is set, and none returned, when one
 // does not. No name is read as a git revision.
 func ReadReorders(dir string, line Line) ([]Reorder, string, error) {
-	all, err := readMoveCommits(dir, line.Commits)
+	all, err := readLineCommits(dir, line.Commits)
 	if err != nil {
 		return nil, "", err
 	}
@@ -215,9 +215,9 @@ func ReadReorders(dir string, line Line) ([]Reorder, string, error) {
 // resolveOperand is the commit of earlier that name names: a full id,
 // whatever follows it (a subject kept for people to read), or the whole
 // subject of exactly one. why says what it names otherwise.
-func resolveOperand(earlier []moveCommit, name string) (int, string) {
+func resolveOperand(earlier []lineCommit, name string) (int, string) {
 	first, _, _ := strings.Cut(name, " ")
-	if j := slices.IndexFunc(earlier, func(c moveCommit) bool { return c.sha == first }); j >= 0 {
+	if j := slices.IndexFunc(earlier, func(c lineCommit) bool { return c.sha == first }); j >= 0 {
 		return j, ""
 	}
 	var found []int
@@ -252,7 +252,7 @@ func CheckReorders(dir string, line Line, rs []Reorder, ctx ReorderContext) (*Re
 	case ctx.Edit:
 		return refuse("a reorder cannot be made by an edit run: run --autosquash without --edit")
 	}
-	all, err := readMoveCommits(dir, line.Commits)
+	all, err := readLineCommits(dir, line.Commits)
 	if err != nil {
 		return nil, "", err
 	}
@@ -415,9 +415,9 @@ func proveOrder(dir string, line Line, got *Reordered, subjects map[string]strin
 		return "", err
 	}
 	named := func(sha string) string { return git.ShortID(sha, 7) + " " + oneLinePlan(subjects[sha]) }
-	all := make([]moveCommit, len(got.Line.Commits))
+	all := make([]lineCommit, len(got.Line.Commits))
 	for i, c := range got.Line.Commits {
-		all[i] = moveCommit{sha: c, subject: subjects[c]}
+		all[i] = lineCommit{sha: c, subject: subjects[c]}
 	}
 	what := "the reorder"
 	if len(got.Moves) == 1 {

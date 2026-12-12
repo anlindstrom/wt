@@ -195,7 +195,10 @@ func PlanNew(ctx *kit.Context, spec string, opts NewOptions) NewPlan {
 			p.Branch, p.Path = jsonout.Strp(branch), jsonout.Strp(path)
 			if _, err := git.Run(ctx.Repo.MainRoot, "check-ref-format", "refs/heads/"+branch); err != nil {
 				p.problem(jsonout.ProblemInvalidName, "%s is not a name git takes for a branch", branch)
-			} else if ctx.Repo.BranchExists(branch) {
+			} else if taken, err := ctx.Repo.LookupBranch(branch); err != nil {
+				// No code says "git failed"; the message says why.
+				p.problem(jsonout.ProblemBranchExists, "cannot tell whether branch %s exists: %s", branch, git.Reason(err))
+			} else if taken {
 				p.problem(jsonout.ProblemBranchExists, "branch %s already exists", branch)
 			}
 			if _, err := os.Stat(path); err == nil {

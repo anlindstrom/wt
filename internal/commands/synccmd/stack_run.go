@@ -42,8 +42,8 @@ func (r *RunPlan) readStack() error {
 		return err
 	}
 	if r.target != nil {
-		if why := r.target.onLine(r.ctx, line, r.trunkSHA, r.parts[b].work); why != "" {
-			return errors.New(why + "; nothing is rebased")
+		if err := r.target.refuseOnLine(r.ctx, line, r.trunkSHA, r.parts[b].work); err != nil {
+			return fmt.Errorf("%w; nothing is rebased", err)
 		}
 	}
 	switch {

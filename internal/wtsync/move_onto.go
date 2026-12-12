@@ -38,7 +38,7 @@ func PlanMovesOnto(dir string, cfg *Config, commits []string, onto, upstream str
 	}
 	short := git.ShortID(onto, 7)
 	first := fmt.Sprintf("rebase the line onto %s without the move! commit first, then write the move again", short)
-	all, err := readMoveCommits(dir, commits)
+	all, err := readLineCommits(dir, commits)
 	if err != nil {
 		return nil, "", err
 	}
@@ -117,7 +117,7 @@ func PlanMovesOnto(dir string, cfg *Config, commits []string, onto, upstream str
 }
 
 // ontoReplay is a replay of all onto the commit onto, leaving out skip.
-func ontoReplay(dir string, all []moveCommit, onto string, skip map[string]bool) (replayFrom, error) {
+func ontoReplay(dir string, all []lineCommit, onto string, skip map[string]bool) (replayFrom, error) {
 	tree, err := gitEnv(dir, nil, nil, "rev-parse", onto+"^{tree}")
 	return replayFrom{tree: tree, skip: skip,
 		conflict: func(i int, conflicts []Conflict) string {
@@ -133,7 +133,7 @@ func ontoReplay(dir string, all []moveCommit, onto string, skip map[string]bool)
 }
 
 // replayWithout replays all onto onto with no move made.
-func replayWithout(dir string, all []moveCommit, onto string, skip map[string]bool) (replayedLine, string, error) {
+func replayWithout(dir string, all []lineCommit, onto string, skip map[string]bool) (replayedLine, string, error) {
 	from, err := ontoReplay(dir, all, onto, skip)
 	if err != nil {
 		return replayedLine{}, "", err
@@ -165,8 +165,7 @@ func carriedPatches(dir, onto, upstream, head string) (map[string]bool, error) {
 // onto has: by id, or by whole subject.
 func namedOn(dir, onto, name string) (bool, error) {
 	if sha, err := gitEnv(dir, nil, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", name+"^{commit}"); err == nil {
-		_, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", sha, onto)
-		return err == nil && code == 0, err
+		return isAncestor(dir, sha, onto)
 	}
 	out, err := gitEnv(dir, nil, nil, "log", "--format=%s", onto, "--")
 	if err != nil {
@@ -206,8 +205,8 @@ func movedLineTree(dir, base, onto, upstream, oldTip string) (tree string, moved
 	if err != nil {
 		return "", false, "", err
 	}
-	all, err := readMoveCommits(dir, strings.Fields(out))
-	if err != nil || !slices.ContainsFunc(all, func(c moveCommit) bool { return isMove(c.subject) }) {
+	all, err := readLineCommits(dir, strings.Fields(out))
+	if err != nil || !slices.ContainsFunc(all, func(c lineCommit) bool { return isMove(c.subject) }) {
 		return "", false, "", err
 	}
 	skip, err := carriedPatches(dir, onto, upstream, oldTip)

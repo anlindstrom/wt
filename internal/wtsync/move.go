@@ -110,13 +110,8 @@ func MoveRunRefusal(edit bool, eachCommit string) string {
 
 // HasMoves is whether any of commits, a line's, is a move! commit.
 func HasMoves(dir string, commits []string) (bool, error) {
-	all, err := readMoveCommits(dir, commits)
-	return slices.ContainsFunc(all, func(c moveCommit) bool { return isMove(c.subject) }), err
-}
-
-// moveCommit is a commit of the line read for PlanMoves.
-type moveCommit struct {
-	sha, subject, body string
+	all, err := readLineCommits(dir, commits)
+	return slices.ContainsFunc(all, func(c lineCommit) bool { return isMove(c.subject) }), err
 }
 
 // PlanMoves is every move! commit among commits, the line oldest first, with
@@ -132,7 +127,7 @@ type moveCommit struct {
 // other than what no move takes or ends in another tree than the line's tip.
 // Nothing but objects in the store is written.
 func PlanMoves(dir string, commits []string) ([]PartMove, string, error) {
-	all, err := readMoveCommits(dir, commits)
+	all, err := readLineCommits(dir, commits)
 	if err != nil {
 		return nil, "", err
 	}
@@ -165,7 +160,7 @@ func PlanMoves(dir string, commits []string) ([]PartMove, string, error) {
 // readMoves is every move! commit of all, each resolved and checked on its
 // own and against the others. unnamed, when not nil, says why a name that
 // finds no commit of the line does not, "" to keep the general reason.
-func readMoves(dir string, all []moveCommit, unnamed func(name string) (string, error)) ([]PartMove, string, error) {
+func readMoves(dir string, all []lineCommit, unnamed func(name string) (string, error)) ([]PartMove, string, error) {
 	var moves []PartMove
 	for i, c := range all {
 		if !isMove(c.subject) {
@@ -180,28 +175,9 @@ func readMoves(dir string, all []moveCommit, unnamed func(name string) (string, 
 	return moves, sharedParts(moves), nil
 }
 
-// readMoveCommits is commits with their subjects and bodies, in order.
-func readMoveCommits(dir string, commits []string) ([]moveCommit, error) {
-	if len(commits) == 0 {
-		return nil, nil
-	}
-	out, err := gitEnv(dir, nil, nil, append([]string{"log", "--no-walk=unsorted", "--format=%H%x00%s%x00%b%x1e"}, commits...)...)
-	if err != nil {
-		return nil, err
-	}
-	var all []moveCommit
-	for _, rec := range strings.Split(out, "\x1e") {
-		f := strings.SplitN(strings.TrimLeft(rec, "\n"), "\x00", 3)
-		if len(f) == 3 {
-			all = append(all, moveCommit{f[0], f[1], f[2]})
-		}
-	}
-	return all, nil
-}
-
 // planMove reads, resolves and checks the move! commit all[i], and builds
 // its part.
-func planMove(dir string, all []moveCommit, i int, unnamed func(string) (string, error)) (PartMove, string, error) {
+func planMove(dir string, all []lineCommit, i int, unnamed func(string) (string, error)) (PartMove, string, error) {
 	c := all[i]
 	m := PartMove{Commit: c.sha, Subject: c.subject}
 	refuse := func(format string, a ...any) (PartMove, string, error) {
@@ -374,7 +350,7 @@ func sharedParts(moves []PartMove) string {
 // resolveOnLine is the commit of earlier name names: the one commit its id
 // names, else the one commit with that subject. why says what it names
 // otherwise, the candidates when there are several.
-func resolveOnLine(dir string, earlier []moveCommit, name string) (int, string, error) {
+func resolveOnLine(dir string, earlier []lineCommit, name string) (int, string, error) {
 	if sha, err := gitEnv(dir, nil, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", name+"^{commit}"); err == nil {
 		sha = strings.TrimSpace(sha)
 		for j, c := range earlier {
@@ -461,32 +437,11 @@ type replayedLine struct {
 // moved whole, or when a path moved by lines does not have its hunks where
 // the source has them or the replay adds other than the rest. Each move's
 // Part is built there (buildPart).
-func replayLine(dir string, all []moveCommit, moves []PartMove, from replayFrom) (replayedLine, string, error) {
+func replayLine(dir string, all []lineCommit, moves []PartMove, from replayFrom) (replayedLine, string, error) {
 	res := replayedLine{after: map[string]string{}, emptied: map[string]bool{}}
-	lc := make([]lineCommit, len(all))
-	index := map[string]int{}
-	for i, c := range all {
-		lc[i] = lineCommit{c.sha, c.subject}
-		index[c.sha] = i
-	}
-	folds := map[int][]int{} // a commit's folds, line order
-	isFoldOf := map[int]bool{}
-	for i, c := range all {
-		if !isFold(c.subject) {
-			continue
-		}
-		var j int
-		var ok bool
-		if from.targets == nil {
-			j, ok = foldTarget(dir, lc[:i], c.subject, index)
-		} else {
-			j, ok = index[from.targets[c.sha]]
-		}
-		if ok {
-			folds[j] = append(folds[j], i)
-			isFoldOf[i] = true
-		}
-	}
+	index := placesOf(all)
+	targetOf := foldTargetsOf(dir, all, from.targets)
+	folds := foldsByTarget(targetOf)
 	parts := map[string][]int{}
 	sources := map[string][]PartMove{}
 	for n, m := range moves {
@@ -494,25 +449,6 @@ func replayLine(dir string, all []moveCommit, moves []PartMove, from replayFrom)
 		sources[m.Source] = append(sources[m.Source], m)
 	}
 	cur := from.tree
-	step := func(rev string) ([]Conflict, bool, error) {
-		parent, err := gitEnv(dir, nil, nil, "rev-parse", rev+"^^{tree}")
-		if err != nil {
-			return nil, false, err
-		}
-		tree, clean, conflicts, _, err := mergeTree(dir, parent, cur, rev)
-		if err != nil || !clean {
-			return conflicts, false, err
-		}
-		if tree == cur {
-			own, err := gitEnv(dir, nil, nil, "rev-parse", rev+"^{tree}")
-			if err != nil {
-				return nil, false, err
-			}
-			res.emptied[rev] = own != parent
-		}
-		cur = tree
-		return nil, true, nil
-	}
 	var group func(i int) (string, error)
 	group = func(i int) (string, error) {
 		c := all[i]
@@ -538,12 +474,15 @@ func replayLine(dir string, all []moveCommit, moves []PartMove, from replayFrom)
 			before = append(before, e)
 		}
 		below := cur
-		if conflicts, ok, err := step(c.sha); err != nil {
+		tree, outcome, conflicts, err := replayStep(dir, cur, c.sha)
+		if err != nil {
 			return "", err
-		} else if !ok {
+		}
+		if outcome == replayConflicted {
 			return from.conflict(i, conflicts), nil
 		}
-		res.after[c.sha] = cur
+		cur = tree
+		res.after[c.sha], res.emptied[c.sha] = cur, outcome == replayEmptied
 		for k, p := range whole {
 			got, err := entryAt(dir, cur, p)
 			if err != nil {
@@ -577,7 +516,7 @@ func replayLine(dir string, all []moveCommit, moves []PartMove, from replayFrom)
 		return "", nil
 	}
 	for i, c := range all {
-		if isFoldOf[i] || isMove(c.subject) {
+		if _, folded := targetOf[i]; folded || isMove(c.subject) {
 			continue
 		}
 		if why, err := group(i); err != nil || why != "" {
@@ -595,7 +534,7 @@ func replayLine(dir string, all []moveCommit, moves []PartMove, from replayFrom)
 // tree, so the fold's fixup of it brings exactly the part. why is set when
 // it does not apply, naming the first commit between target and source
 // whose tree, as between gives it, carries its context.
-func buildPart(dir string, all []moveCommit, index map[string]int, m *PartMove, folded string, between func(string) string) (string, error) {
+func buildPart(dir string, all []lineCommit, index map[string]int, m *PartMove, folded string, between func(string) string) (string, error) {
 	patch, err := m.patchOnto(dir, folded)
 	if err != nil {
 		return "", err
@@ -643,11 +582,8 @@ func buildPart(dir string, all []moveCommit, index map[string]int, m *PartMove, 
 // moveConflict is why the fold refuses a conflict at all[i]: a commit
 // between a move's target and its source conflicts with the part; any other
 // commit is a fold that does not merge clean, which a move cannot prove.
-func moveConflict(all []moveCommit, moves []PartMove, i int) string {
-	pos := map[string]int{}
-	for k, c := range all {
-		pos[c.sha] = k
-	}
+func moveConflict(all []lineCommit, moves []PartMove, i int) string {
+	pos := placesOf(all)
 	for _, m := range moves {
 		if pos[m.Target] < i && i <= pos[m.Source] {
 			return fmt.Sprintf("%s: %s %q conflicts with the part moved below it", m.Line(), git.ShortID(all[i].sha, 7), oneLinePlan(all[i].subject))
@@ -738,7 +674,7 @@ func KeptMoves(mainRoot, branch string, epoch int64) ([]PartMove, error) {
 // has that subject, which outlives a fold below rewriting its id, else its
 // full id. why says what it names otherwise.
 func MoveName(dir string, commits []string, name string) (sha, write, why string, err error) {
-	all, err := readMoveCommits(dir, commits)
+	all, err := readLineCommits(dir, commits)
 	if err != nil {
 		return "", "", "", err
 	}

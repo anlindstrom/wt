@@ -85,7 +85,10 @@ func ResolveCheckout(ctx *kit.Context, arg string) (CheckoutTarget, *Problem) {
 		return CheckoutTarget{Branch: branch, Source: SourceRemote, Commit: oid, Remote: remote, RemoteRef: ref}, true
 	}
 	found := func(c CheckoutTarget) (CheckoutTarget, *Problem) {
-		if ctx.Repo.BranchExists(c.Branch) {
+		if taken, err := ctx.Repo.LookupBranch(c.Branch); err != nil {
+			return c, &Problem{Code: jsonout.ProblemBranchExists, Message: fmt.Sprintf(
+				"cannot tell whether branch %s exists: %s", c.Branch, git.Reason(err))}
+		} else if taken {
 			return c, &Problem{Code: jsonout.ProblemBranchExists, Message: fmt.Sprintf(
 				"branch %s already exists here; `wt checkout %s` puts a worktree on it", c.Branch, c.Branch)}
 		}

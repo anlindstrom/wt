@@ -506,8 +506,8 @@ func SurveyOnto(ctx *kit.Context, work string, target OntoTarget, trunkSHA strin
 	if err != nil {
 		return Survey{}, err
 	}
-	if why := target.refuseFor(ctx, kit.WorktreeName(ctx, wt.Branch, wt.Path), wt.Branch); why != "" {
-		return Survey{}, errors.New(why)
+	if err := target.refuseFor(ctx, kit.WorktreeName(ctx, wt.Branch, wt.Path), wt.Branch); err != nil {
+		return Survey{}, err
 	}
 	return survey(ctx, target.Target(trunkSHA), &target, &wt, cfg, listed, own)
 }

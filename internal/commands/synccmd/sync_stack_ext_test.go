@@ -447,3 +447,22 @@ func TestSyncRebaseStackReportsALayerWhosePutBackFailed(t *testing.T) {
 		t.Error("the layer lost its pin")
 	}
 }
+
+// Where git cannot say whether the line's tip still carries what the rebase
+// made, a side branch above the top is held for that, not for a tip that
+// moved on.
+func TestStackHoldsASideBranchWhereGitCannotCheckTheLinesTip(t *testing.T) {
+	skipShort(t)
+	ctx := builtLine(t, "conflicts: []\n", twoLayers, nil)
+	main := ctx.Repo.MainRoot
+	testkit.GitIn(t, main, "worktree", "remove", "--force", sideAt(t, main, "side", "tmp/low"))
+	before := testkit.GitOut(t, main, "rev-parse", "side")
+	fakeGit(t, `[ "$1 $2 $3" = "merge-base --is-ancestor $4" ] && { echo 'fatal: unable to read the commit' >&2; exit 128; }`)
+	_, human, err := synccmdtest.StackRun(t, ctx, "tmp/low", foldRun())
+	if err == nil || !strings.Contains(err.Error(), "1 side branch held") || !strings.Contains(human, "side held: the line's tip could not be checked: fatal: unable to read the commit") {
+		t.Errorf("err %v\n%s", err, human)
+	}
+	if now := testkit.GitOut(t, main, "rev-parse", "side"); now != before {
+		t.Errorf("side moved to %s", now)
+	}
+}

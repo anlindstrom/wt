@@ -220,7 +220,7 @@ type SubmoduleLoss struct {
 // and the main checkout's own copy of the submodule. Each submodule's HEAD
 // and local branches are counted against those.
 func SubmoduleLosses(path string) ([]SubmoduleLoss, error) {
-	common, err := git.Run(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := git.CommonDir(path)
 	if err != nil {
 		return nil, err
 	}

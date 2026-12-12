@@ -27,17 +27,7 @@ func (f *stackFinisher) carrySides(leave string) (sideCount, error) {
 		return n, nil
 	}
 	opts := wtsync.CarryOptions{Head: in.NewTip, Onto: in.Onto, Forks: f.forks, ForksWhy: f.forksWhy, Leave: leave}
-	// A branch above the top goes onto the line's tip as it is now, after
-	// any deferred step, which must still carry what the rebase made.
-	top, err := git.Run(main, "rev-parse", "--verify", "refs/heads/"+rec.Branch)
-	switch {
-	case err != nil:
-		opts.TopWhy = "the line's tip could not be read: " + err.Error()
-	case !isAncestor(main, in.NewTip, top):
-		opts.TopWhy = fmt.Sprintf("the line's tip %s no longer carries what the rebase made (%s)", git.ShortID(top, 7), git.ShortID(in.NewTip, 7))
-	default:
-		opts.Top = top
-	}
+	opts.Top, opts.TopWhy = topForSides(main, rec.Branch, in.NewTip)
 	scan, scanErr := agents.ScanHolders(in.Listed)
 	if in.ListErr != nil {
 		scanErr = in.ListErr
@@ -69,6 +59,25 @@ func (f *stackFinisher) carrySides(leave string) (sideCount, error) {
 		}
 	}
 	return n, cerr
+}
+
+// topForSides is where a side branch above the top goes: the tip of the
+// line's branch as it is now, after any deferred step, which must still carry
+// made, the tip the rebase left. why is set, and tip empty, when it cannot go
+// there.
+func topForSides(main, branch, made string) (tip, why string) {
+	tip, err := git.Run(main, "rev-parse", "--verify", "refs/heads/"+branch)
+	if err != nil {
+		return "", "the line's tip could not be read: " + err.Error()
+	}
+	carries, err := git.IsAncestor(git.Opts{Dir: main}, made, tip)
+	switch {
+	case err != nil:
+		return "", "the line's tip could not be checked: " + err.Error()
+	case !carries:
+		return "", fmt.Sprintf("the line's tip %s no longer carries what the rebase made (%s)", git.ShortID(tip, 7), git.ShortID(made, 7))
+	}
+	return tip, ""
 }
 
 // saySide prints what came of one side branch.
@@ -147,9 +156,4 @@ func countSides(n int) string {
 		return "1 side branch"
 	}
 	return fmt.Sprintf("%d side branches", n)
-}
-
-func isAncestor(main, a, b string) bool {
-	_, err := git.Run(main, "merge-base", "--is-ancestor", a, b)
-	return err == nil
 }

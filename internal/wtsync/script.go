@@ -282,6 +282,15 @@ func (e gitError) Error() string {
 
 func (e gitError) Unwrap() error { return e.err }
 
+// worded is err as a gitError when git's failure is in it, and err otherwise.
+func worded(err error) error {
+	var gerr *git.Error
+	if errors.As(err, &gerr) {
+		return gitError{gerr}
+	}
+	return err
+}
+
 // runGit runs git in dir through git.Exec under gitDeadline, with extra
 // environment and optional stdin, and returns stdout untrimmed: a blob's
 // trailing newline is content. A failure keeps the stdout git wrote before
@@ -293,11 +302,13 @@ func runGit(dir string, env []string, stdin io.Reader, args ...string) ([]byte, 
 		args = append([]string{"-c", "core.hooksPath=" + os.DevNull}, args...)
 	}
 	out, err := git.Exec(git.Opts{Dir: dir, Env: env, Stdin: stdin, Timeout: gitDeadline}, args...)
-	var gerr *git.Error
-	if errors.As(err, &gerr) {
-		return out, gitError{gerr}
-	}
-	return out, err
+	return out, worded(err)
+}
+
+// isAncestor is git.IsAncestor with runGit's deadline and wording.
+func isAncestor(dir, ancestor, descendant string) (bool, error) {
+	yes, err := git.IsAncestor(git.Opts{Dir: dir, Timeout: gitDeadline}, ancestor, descendant)
+	return yes, worded(err)
 }
 
 // gitEnvAllow runs git in dir with extra environment and optional stdin,

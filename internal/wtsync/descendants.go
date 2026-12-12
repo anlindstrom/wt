@@ -135,11 +135,9 @@ func ReadSides(dir string, line Line, backups []string, guard SideGuard) ([]Side
 			if i == j || sides[i].Tip == sides[j].Tip {
 				continue
 			}
-			_, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", sides[i].Tip, sides[j].Tip)
-			if err != nil {
+			if below[[2]int{i, j}], err = isAncestor(dir, sides[i].Tip, sides[j].Tip); err != nil {
 				return nil, err
 			}
-			below[[2]int{i, j}] = code == 0
 		}
 	}
 	for j := range sides {
@@ -227,12 +225,8 @@ func inHistory(dir, commit string, history []string) (bool, error) {
 		if _, err := gitEnv(dir, nil, nil, "rev-parse", "--verify", "--quiet", h+"^{commit}"); err != nil {
 			continue
 		}
-		_, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", commit, h)
-		if err != nil {
-			return false, err
-		}
-		if code == 0 {
-			return true, nil
+		if in, err := isAncestor(dir, commit, h); err != nil || in {
+			return in, err
 		}
 	}
 	return false, nil
@@ -431,14 +425,14 @@ func CheckMarker(dir, head, onto string, p LayerPlan) (tip, why string, err erro
 	if !ok {
 		return "", "the rebase did not write its marker " + p.Ref, nil
 	}
-	if _, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", tip, head); err != nil {
+	if onLine, err := isAncestor(dir, tip, head); err != nil {
 		return "", "", err
-	} else if code == 1 {
+	} else if !onLine {
 		return "", fmt.Sprintf("its marker %s is not on the rebased line", git.ShortID(tip, 7)), nil
 	}
-	if _, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", onto, tip); err != nil {
+	if descends, err := isAncestor(dir, onto, tip); err != nil {
 		return "", "", err
-	} else if code == 1 {
+	} else if !descends {
 		return "", fmt.Sprintf("its new tip %s does not descend from %s, where the line was put", git.ShortID(tip, 7), onto), nil
 	}
 	out, err := gitEnv(dir, nil, nil, "rev-list", "--count", onto+".."+tip)
@@ -472,36 +466,29 @@ func ReplaySide(dir, base, tip, onto string) (newTip, conflict string, err error
 		return "", "", err
 	}
 	parent := onto
+	parentTree, err := gitEnv(dir, nil, nil, "rev-parse", onto+"^{tree}")
+	if err != nil {
+		return "", "", err
+	}
 	for _, c := range strings.Fields(out) {
-		was, err := gitEnv(dir, nil, nil, "rev-parse", c+"^", c+"^{tree}", c+"^^{tree}")
+		tree, outcome, conflicts, err := replayStep(dir, parentTree, c)
 		if err != nil {
 			return "", "", err
 		}
-		f := strings.Fields(was)
-		if len(f) != 3 {
-			return "", "", fmt.Errorf("%s: its parent could not be read", git.ShortID(c, 7))
-		}
-		tree, clean, conflicts, _, err := mergeTree(dir, f[0], parent, c)
-		if err != nil {
-			return "", "", err
-		}
-		if !clean {
+		switch outcome {
+		case replayClean:
+			if parent, err = recommit(dir, c, tree, parent, false); err != nil {
+				return "", "", err
+			}
+			parentTree = tree
+		case replayEmptied: // its change is on the new parent already
+		case replayConflicted:
 			var paths []string
 			for _, x := range conflicts {
 				paths = append(paths, x.Path)
 			}
 			subject, _ := gitEnv(dir, nil, nil, "log", "-1", "--format=%s", c)
 			return "", fmt.Sprintf("%s %q conflicts in %s", git.ShortID(c, 7), subject, strings.Join(paths, ", ")), nil
-		}
-		parentTree, err := gitEnv(dir, nil, nil, "rev-parse", parent+"^{tree}")
-		if err != nil {
-			return "", "", err
-		}
-		if tree == parentTree && f[1] != f[2] {
-			continue // its change is on the new parent already
-		}
-		if parent, err = recommit(dir, c, tree, parent, false); err != nil {
-			return "", "", err
 		}
 	}
 	return parent, "", nil

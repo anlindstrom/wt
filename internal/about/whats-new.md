@@ -10,6 +10,18 @@ When the run that left the steps owed could not read the branch it left, no rang
 `wt sync steps` refused that and said so, but with `--all` it went on from another base without a reason.
 It now gives the same reason there.
 
+## 2026-12-12 10:01 — wt sync --onto stops when git cannot check the target
+
+`--onto` refuses a branch that is a layer of the stack being rebased. When git failed on that question, wt
+took it for "not a layer" and went on. It now stops before anything moves, with what git said; so it does for
+`--upstream`, and a side branch held because the line's tip could not be checked says that is why.
+
+## 2026-12-12 09:58 — A branch git calls broken is no longer taken for one that is not there
+
+When git cannot read what a branch points at, as after a disk filled up, wt took the branch for missing and
+went on as if its name were free. `wt new`, `wt checkout` and `wt migrate` now stop and say that the ref
+is broken.
+
 ## 2026-12-12 09:20 — A GitHub remote whose user name is an email address is read right
 
 With a remote such as `https://me@example.com@github.com/acme/server`, wt took `example.com@github.com` for

@@ -1,7 +1,6 @@
 package synccmd
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -57,8 +56,8 @@ func readLookLine(ctx *kit.Context, base, trunkSHA string, target *OntoTarget, l
 		return wtsync.Line{}, "", err
 	}
 	if target != nil {
-		if why := target.onLine(ctx, line, trunkSHA, kit.WorktreeName(ctx, wt.Branch, wt.Path)); why != "" {
-			return wtsync.Line{}, "", errors.New(why)
+		if err := target.refuseOnLine(ctx, line, trunkSHA, kit.WorktreeName(ctx, wt.Branch, wt.Path)); err != nil {
+			return wtsync.Line{}, "", err
 		}
 	}
 	return line, wt.Path, nil

@@ -314,6 +314,38 @@ func mergeTree(mainRoot, mergeBase, onto, commit string) (tree string, clean boo
 	return tree, false, conflicts, messages, nil
 }
 
+// replayOutcome is what a commit replayed onto a tree comes to.
+type replayOutcome int
+
+const (
+	replayClean replayOutcome = iota
+	replayConflicted
+	// replayEmptied is a commit that changes something the tree has already:
+	// a rebase drops it. One that was empty to begin with is replayClean.
+	replayEmptied
+)
+
+// replayStep merges the change of commit onto the tree cur, a full id, and
+// returns the tree that makes. On a conflict that tree has the conflict
+// markers in it, and conflicts is the files that have them.
+func replayStep(dir, cur, commit string) (tree string, outcome replayOutcome, conflicts []Conflict, err error) {
+	trees, err := gitEnv(dir, nil, nil, "rev-parse", commit+"^^{tree}", commit+"^{tree}")
+	if err != nil {
+		return "", 0, nil, err
+	}
+	parent, own, _ := strings.Cut(trees, "\n")
+	tree, clean, conflicts, _, err := mergeTree(dir, parent, cur, commit)
+	switch {
+	case err != nil:
+		return "", 0, nil, err
+	case !clean:
+		return tree, replayConflicted, conflicts, nil
+	case tree == cur && own != parent:
+		return tree, replayEmptied, nil, nil
+	}
+	return tree, replayClean, nil, nil
+}
+
 // parseMessages extracts the human-readable text from merge-tree's
 // informational section: NUL-separated groups of a path count, that many
 // paths, a conflict-type label, and the message itself

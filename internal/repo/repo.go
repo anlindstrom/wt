@@ -342,11 +342,15 @@ func (r *Repo) BranchExists(name string) bool {
 }
 
 // LookupBranch is BranchExists keeping apart a branch that is not there from
-// a git that could not say, which is the error.
+// a broken one and a git that could not say, which are the error.
 func (r *Repo) LookupBranch(name string) (bool, error) {
-	_, err := git.Run(r.MainRoot, "show-ref", "--verify", "--quiet", "refs/heads/"+name)
-	// Exit 1 is show-ref's "no such ref".
+	ref := "refs/heads/" + name
+	_, err := git.Run(r.MainRoot, "show-ref", "--verify", "--quiet", ref)
 	code, err := git.Answer(err, 1)
+	if err == nil && code == 1 {
+		// show-ref exits 1 for a broken ref too, and says nothing.
+		_, _, err = git.Resolve(r.MainRoot, ref)
+	}
 	return err == nil && code == 0, err
 }
 
@@ -508,17 +512,10 @@ func (r *Repo) MergedInto(commit string) ([]string, error) {
 		"--format=%(refname:lstrip=2)", "refs/heads")
 }
 
-// ResolveRef returns the commit a ref names, and false when it names none.
-// Only git's own "no such commit", exit 1, reads as false: a git that failed
-// or did not answer is an error, since not knowing is not the same as absent.
+// ResolveRef returns the commit a ref names, and false when it names none. A
+// git that could not say, or a broken ref, is an error.
 func (r *Repo) ResolveRef(ref string) (sha string, ok bool, err error) {
-	out, err := git.Run(r.MainRoot, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
-	if code, err := git.Answer(err, 1); err != nil {
-		return "", false, err
-	} else if code == 1 || out == "" {
-		return "", false, nil
-	}
-	return out, true, nil
+	return git.Resolve(r.MainRoot, ref+"^{commit}")
 }
 
 // HasRemote reports whether a remote of that name is configured.

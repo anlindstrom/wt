@@ -88,6 +88,25 @@ func TestNewPlanNamesItsProblems(t *testing.T) {
 	}
 }
 
+// A branch git cannot read is in the way of one of that name: wt new, its
+// plan and the plan of a checkout from a remote say so.
+func TestABrokenBranchIsNoFreeName(t *testing.T) {
+	t.Parallel()
+	ctx := provision.RemoteFixture(t, []string{"origin"}, "origin/topic")
+	for _, b := range []string{"fix_wt/broken", "topic"} {
+		gittest.WriteFile(t, filepath.Join(ctx.Repo.MainRoot, ".git", "refs", "heads", b), "not an id\n")
+	}
+	if _, err := provision.New(ctx, "fix/broken", provision.NewOptions{NoSetup: true}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "refs/heads/fix_wt/broken is broken") {
+		t.Errorf("wt new: err %v, want the broken ref named", err)
+	}
+	if p := provisiontest.NewPlanOf(t, ctx, "fix/broken", provision.NewOptions{}); provisiontest.Codes(p.Problems) != jsonout.ProblemBranchExists || p.Token != nil {
+		t.Errorf("the plan of wt new: problems %+v", p.Problems)
+	}
+	if p := provisiontest.CheckoutPlanOf(t, ctx, "origin/topic", ""); provisiontest.Codes(p.Problems) != jsonout.ProblemBranchExists || p.Token != nil {
+		t.Errorf("the plan of wt checkout: problems %+v", p.Problems)
+	}
+}
+
 // The checkout plan pins the branch's commit, and names a branch that is
 // missing or already checked out.
 func TestCheckoutPlanPinsTheBranch(t *testing.T) {
