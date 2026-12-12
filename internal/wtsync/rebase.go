@@ -232,8 +232,7 @@ type Request struct {
 	// Closes says the run closes fixups with what its checks came to: they
 	// are then recorded, and a record that cannot be saved stops it.
 	Closes bool
-	// look records the checks instead of stopping at one that fails; set only
-	// by LookAtChecks.
+	// look is set only by LookAtChecks: nil for a run.
 	look *checkLook
 	// planReplay replaces replayPlanOf in a test.
 	planReplay func(dir string, line Line, todo string) (*ReplayPlan, error)
@@ -1713,11 +1712,7 @@ func (d *driver) drive(err error) (Result, error) {
 		if cerr != nil {
 			return d.fail(cerr)
 		}
-		if l := d.req.look; l != nil {
-			for i := range conflicts {
-				conflicts[i].helpers = l.root
-			}
-		}
+		d.req.look.keepMergesInScratch(conflicts)
 		unmerged := pathsOf(conflicts)
 		if p.Index == lastIndex && (len(conflicts) == 0 || unmerged == lastUnmerged) {
 			return d.fail(fmt.Errorf("rebase did not advance at %d/%d: %w", p.Index, p.Total, err))
