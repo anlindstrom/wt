@@ -77,7 +77,7 @@ pull request number is resolved by `kit.Find` through `findPR`
 
 | Package | Owns |
 |---|---|
-| `kit` | what every command shares: `Context` (repo, config, user config, warnings), finding worktrees from `<work>` and `<pattern>`, the GitHub client and its cache, tables, signal handling, `NoteLock` for the run log |
+| `kit` | what every command shares: `Context` (repo, config, user config, warnings), finding worktrees from `<work>` and `<pattern>`, the GitHub client and its cache, tables, signal handling, `NotePending` and `NoteLock` for the run log |
 | `provision` | `wt new`, `checkout`, `setup`, `init`, `config`, `port`, and the provisioning a new worktree gets |
 | `retire` | `wt remove` and `wt sweep`: take a worktree away, or quarantine it, once nothing in it would be lost |
 | `quarantinecmd` | `wt restore` and `wt purge`, which end a quarantine |
@@ -137,7 +137,7 @@ None: `kit`.
 | `find`, `textwrap`, `colour`, `about` | fuzzy matching, wrapping, colour, `wt about` and the embedded what's-new |
 
 What each imports, from `go list` (`make arch-docs` writes this table);
-`runlog` imports `wtsync` for `ProcessRunning`, and `quarantine` imports it
+`runlog` imports `wtsync` for `ProcessRunning` and the locks, and `quarantine` imports it
 for `RenameKeepingPush`:
 
 <!-- imports:begin domain -->
@@ -582,6 +582,7 @@ In each worktree's own git dir (`.git/worktrees/<name>/`):
 |---|---|---|
 | `wt-sync.lock` | a run, a removal, `wt migrate` (`wtsync.AcquireAs`) | every other run, removal and migrate, `wt sync wait`, doctor |
 | `wt-sync-run.json` | `runlog`, on each lock taken | `wt sync wait` |
+| `wt-sync-run-pending.json` | `runlog`, for a run about to work there that holds no lock yet; removed when it takes the lock, left by one that never does, replaced once that run is over | `wt sync wait` |
 | `wt-sync-plan.md`, `wt-sync-state.json` | a handover | the person; resume and undo |
 | `wt-sync-stack-todo`, `wt-sync-fold-index` | a stack run, while it runs | the run itself |
 

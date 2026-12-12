@@ -13,6 +13,7 @@ import (
 	"github.com/creack/pty"
 
 	"github.com/anlindstrom/wt/internal/colour"
+	"github.com/anlindstrom/wt/internal/gittest"
 )
 
 func newLog(t *testing.T) (*Log, *bytes.Buffer, string, string) {
@@ -55,8 +56,8 @@ func TestLogHoldsEverythingFromBeforeTheFirstLock(t *testing.T) {
 	}
 }
 
-// A run that takes no lock writes no log, and no end file.
-func TestNoLockNoLog(t *testing.T) {
+// A run that names no worktree it will work in writes no log, and no end file.
+func TestNoWorktreeNoLog(t *testing.T) {
 	l, _, common, _ := newLog(t)
 	var out bytes.Buffer
 	_, _ = l.Wrap(&out).Write([]byte("a look\n"))
@@ -377,5 +378,82 @@ func TestNothingIsShownAfterTheEndOfAnInterruptedRun(t *testing.T) {
 	}
 	if code, ok, _ := ReadEnd(p.Log); !ok || code != 130 {
 		t.Errorf("end %d %v", code, ok)
+	}
+}
+
+// pendingLog is the log that gitDir's pending file names, "" for no file.
+func pendingLog(t *testing.T, gitDir string) string {
+	t.Helper()
+	p, _, err := ReadPending(gitDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p.Log
+}
+
+// A run says where it is about to work before it holds a lock: the log is
+// there from then on, under the same name once the run has the lock, and the
+// pending file goes when the pointer names it.
+func TestAPendingFileNamesTheLogUntilTheRunHasTheLock(t *testing.T) {
+	l, _, common, gitDir := newLog(t)
+	var out bytes.Buffer
+	_, _ = l.Wrap(&out).Write([]byte("fetching\n"))
+	l.Pending(common, gitDir)
+	log := pendingLog(t, gitDir)
+	if b, err := os.ReadFile(log); err != nil || string(b) != "fetching\n" {
+		t.Fatalf("log %q, %v", b, err)
+	}
+	if _, ok, _ := ReadPointer(gitDir); ok {
+		t.Error("a pointer was written without the lock")
+	}
+	holds(t, gitDir)
+	l.Locked(common, gitDir)
+	if p, _, _ := ReadPointer(gitDir); p.Log != log {
+		t.Errorf("the pointer names %q, the pending file named %q", p.Log, log)
+	}
+	if got := pendingLog(t, gitDir); got != "" {
+		t.Errorf("the pending file still names %s", got)
+	}
+}
+
+// A run that ends without a lock leaves its pending file, so its log and its
+// end can still be found.
+func TestARunThatEndsWithoutALockLeavesItsPendingFile(t *testing.T) {
+	l, _, common, gitDir := newLog(t)
+	l.Pending(common, gitDir)
+	l.End(1)
+	if code, ok, err := ReadEnd(pendingLog(t, gitDir)); err != nil || !ok || code != 1 {
+		t.Errorf("end %d %v %v", code, ok, err)
+	}
+}
+
+// Of two runs about to work in a worktree the first keeps its pending file,
+// whatever the second does there, until it has ended or its process is gone.
+func TestAPendingFileIsReplacedOnlyOnceItsRunIsOver(t *testing.T) {
+	first, _, common, gitDir := newLog(t)
+	first.Pending(common, gitDir)
+	log := pendingLog(t, gitDir)
+
+	second := &Log{warn: &bytes.Buffer{}, start: first.start.Add(time.Second), pid: first.pid}
+	second.Pending(common, gitDir)
+	holds(t, gitDir)
+	second.Locked(common, gitDir)
+	if got := pendingLog(t, gitDir); got != log {
+		t.Fatalf("the pending file names %q, want the first run's %q", got, log)
+	}
+
+	first.End(1)
+	second.Pending(common, gitDir)
+	if got := pendingLog(t, gitDir); got == log || got == "" {
+		t.Errorf("the pending file of an ended run was kept: %q", got)
+	}
+
+	gone := `{"log":"` + log + `.gone","pid":` + strconv.Itoa(gittest.DeadPID(t)) + `,"start":1}`
+	if err := os.WriteFile(filepath.Join(gitDir, PendingName), []byte(gone), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	second.Pending(common, gitDir)
+	if got := pendingLog(t, gitDir); got == log+".gone" {
+		t.Error("the pending file of a process that is gone was kept")
 	}
 }

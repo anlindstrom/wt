@@ -480,7 +480,7 @@ func safetyCheck(mainRoot string, opts DoctorOptions) (Check, error) {
 // removal of a lock takes: what doctor reports is a lock as it stood, not
 // one half-way through being broken. A git dir that is gone has no lock.
 func readLockHeld(gitDir string) (*Lock, bool, error) {
-	unlock, err := lockGitDir(gitDir)
+	unlock, err := LockGitDir(gitDir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, false, nil
 	}

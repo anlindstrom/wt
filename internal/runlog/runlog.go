@@ -2,11 +2,12 @@
 // wt sync wait can follow a run it did not start.
 //
 // The log is anchored to the invocation, not to a worktree's lock: one file
-// per invocation, written from the first lock it takes to the end of the
-// command, with the exit code in a separate end file beside it. Each worktree
-// whose lock the invocation takes gets a pointer to the log. The log is a
-// copy: nothing it does may change what the run prints, decides or leaves
-// behind, so every failure to write it is one warning and no more.
+// per invocation, written from when it knows a worktree it will work in to the
+// end of the command, with the exit code in a separate end file beside it.
+// Such a worktree gets a pending file that names the log, and one whose lock
+// the invocation takes a pointer. The log is a copy: nothing it does may
+// change what the run prints, decides or leaves behind, so every failure to
+// write it is one warning and no more.
 package runlog
 
 import (
@@ -74,7 +75,12 @@ func EndPath(log string) string { return log + ".end" }
 // ReadPointer reads the pointer in a worktree's own git dir; ok is false when
 // there is none.
 func ReadPointer(gitDir string) (p Pointer, ok bool, err error) {
-	data, err := os.ReadFile(filepath.Join(gitDir, PointerName)) //nolint:gosec // G304: a file wt wrote in the worktree's own git dir
+	return readRunFile(filepath.Join(gitDir, PointerName))
+}
+
+// readRunFile reads a pointer or a pending file; ok is false for none.
+func readRunFile(path string) (p Pointer, ok bool, err error) {
+	data, err := os.ReadFile(path) //nolint:gosec // G304: a file wt wrote in the worktree's own git dir
 	if errors.Is(err, os.ErrNotExist) {
 		return p, false, nil
 	}
@@ -82,7 +88,7 @@ func ReadPointer(gitDir string) (p Pointer, ok bool, err error) {
 		return p, false, err
 	}
 	if err := json.Unmarshal(data, &p); err != nil || p.Log == "" {
-		return Pointer{}, false, fmt.Errorf("%s is not a run pointer", filepath.Join(gitDir, PointerName))
+		return Pointer{}, false, fmt.Errorf("%s is not a run pointer", path)
 	}
 	return p, true, nil
 }
@@ -112,22 +118,26 @@ type Log struct {
 	mu sync.Mutex
 	// ptrMu serialises pointer writes with Quiesce; frozen, guarded by it,
 	// says the signal path has begun releasing locks. A pointer is written
-	// or removed only under ptrMu, while this process holds the lock.
+	// or removed only under ptrMu, while this process holds the lock. A
+	// pending file needs neither: pending.go writes and removes it under the
+	// git dir's flock.
 	ptrMu  sync.Mutex
 	frozen bool
 	warn   io.Writer
 	start  time.Time
 	pid    int
 
-	buf     []byte // what was printed before the first lock
+	buf     []byte // what was printed before the file was opened
 	f       *os.File
 	path    string
 	logOff  bool // the log cannot be written; stop trying
 	logWarn bool
-	ptrOff  bool
-	ended   bool
-	exiting bool // the process exits once it has ended: no write proceeds after
-	opened  bool
+	// fileWarn is whether a pointer or pending file that could not be
+	// written has been said.
+	fileWarn bool
+	ended    bool
+	exiting  bool // the process exits once it has ended: no write proceeds after
+	opened   bool
 }
 
 var (
@@ -196,8 +206,7 @@ type fdTee struct {
 // Fd is the wrapped terminal's descriptor.
 func (t *fdTee) Fd() uintptr { return t.fd() }
 
-// Copy appends p to the log: held in memory until the first lock opens the
-// file.
+// Copy appends p to the log: held in memory until the file is opened.
 func (l *Log) Copy(p []byte) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -241,59 +250,72 @@ func (l *Log) warnOnce(flag *bool, err error) {
 }
 
 // Locked records that this invocation has taken the lock of the worktree whose
-// own git dir is gitDir: the log is opened if this is the first lock, and the
-// worktree's pointer names it. commonDir is the repository's common git dir.
-// Housekeeping runs last, with no lock of the log held: it asks the process
-// table, which a signal must not be kept waiting for.
+// own git dir is gitDir: the worktree's pointer names the log, and the pending
+// file goes. commonDir is the repository's common git dir.
 func (l *Log) Locked(commonDir, gitDir string) {
-	if dir := l.locked(commonDir, gitDir); dir != "" {
-		prune(dir, l.start)
+	defer l.openOnce(commonDir)()
+	if l.point(gitDir) {
+		l.removePending(gitDir)
 	}
 }
 
-// locked is Locked without the housekeeping; it returns the directory to
-// prune when this call created the log.
-func (l *Log) locked(commonDir, gitDir string) (pruneDir string) {
+// openOnce opens the log file at the first call, and returns the housekeeping
+// due then. That runs last, with no lock of the log held: it asks the process
+// table, which a signal must not be kept waiting for.
+func (l *Log) openOnce(commonDir string) (housekeep func()) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.opened || l.ended {
+		return func() {}
+	}
+	l.opened = true
+	l.open(commonDir)
+	return func() { prune(filepath.Join(commonDir, LogsDir), l.start) }
+}
+
+// writtenTo is the log's path, "" while there is none or when it cannot be
+// written.
+func (l *Log) writtenTo() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.logOff {
+		return ""
+	}
+	return l.path
+}
+
+// point writes the worktree's pointer and reports whether it names this log.
+// A pointer is only ever written, or removed, while the worktree's lock is
+// this process's: after that the worktree is another run's.
+func (l *Log) point(gitDir string) bool {
 	l.ptrMu.Lock()
 	defer l.ptrMu.Unlock()
-	if l.frozen {
-		return ""
+	if l.frozen || l.hasEnded() || !l.holds(gitDir) {
+		return false
 	}
-	l.mu.Lock()
-	if l.ended {
-		l.mu.Unlock()
-		return ""
-	}
-	if !l.opened {
-		l.opened = true
-		l.open(commonDir)
-		if l.path != "" {
-			pruneDir = filepath.Dir(l.path)
-		}
-	}
-	path, off := l.path, l.logOff
-	l.mu.Unlock()
-	// A pointer is only ever written, or removed, while the worktree's lock
-	// is this process's: after that the worktree is another run's.
-	if !l.holds(gitDir) {
-		return pruneDir
-	}
-	if path == "" || off {
+	pointer := filepath.Join(gitDir, PointerName)
+	path := l.writtenTo()
+	if path == "" {
 		// No log to point at: an older pointer would send a wait to an older
 		// run, so it goes.
-		_ = os.Remove(filepath.Join(gitDir, PointerName))
-		return pruneDir
+		_ = os.Remove(pointer)
+		return false
 	}
 	if afterLockCheck != nil {
 		afterLockCheck()
 	}
-	if err := l.writePointer(gitDir); err != nil {
-		_ = os.Remove(filepath.Join(gitDir, PointerName))
-		l.mu.Lock()
-		l.warnOnce(&l.ptrOff, err)
-		l.mu.Unlock()
+	if err := l.writeRunFile(pointer, path); err != nil {
+		_ = os.Remove(pointer)
+		l.runFileFailed(err)
+		return false
 	}
-	return pruneDir
+	return true
+}
+
+func (l *Log) hasEnded() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.ended
 }
 
 // holds reports whether the lock file of the worktree is this process's.
@@ -323,17 +345,23 @@ func (l *Log) open(commonDir string) {
 	l.buf = nil
 }
 
-func (l *Log) writePointer(gitDir string) error {
-	b, err := json.Marshal(Pointer{Log: l.path, PID: l.pid, Start: l.start.Unix()})
+// writeRunFile makes file, a pointer or a pending file, name this run's log.
+func (l *Log) writeRunFile(file, log string) error {
+	b, err := json.Marshal(Pointer{Log: log, PID: l.pid, Start: l.start.Unix()})
 	if err != nil {
 		return err
 	}
-	return atomicfile.WriteUnsynced(filepath.Join(gitDir, PointerName), append(b, '\n'))
+	return atomicfile.WriteUnsynced(file, append(b, '\n'))
+}
+
+func (l *Log) runFileFailed(err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.warnOnce(&l.fileWarn, err)
 }
 
 // End records how the command ended: the exit code, in the end file beside
-// the log. Only the first call counts. With no log (no lock was taken) it
-// writes nothing.
+// the log. Only the first call counts. With no log it writes nothing.
 func (l *Log) End(code int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -392,13 +420,6 @@ func parseName(name string) (start time.Time, pid int, ok bool) {
 	}
 	pid, err = strconv.Atoi(p)
 	return start, pid, err == nil
-}
-
-// Locked is Log.Locked on the active log, and nothing without one.
-func Locked(commonDir, gitDir string) {
-	if l := Active(); l != nil {
-		l.Locked(commonDir, gitDir)
-	}
 }
 
 // QuiesceActive is Log.Quiesce on the active log, and nothing without one.
