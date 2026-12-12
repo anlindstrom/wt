@@ -265,6 +265,16 @@ func openLenient(w io.Writer) (*kit.Context, error) {
 	return ctx, nil
 }
 
+// openLenientRepo is openLenient inside a repository: outside one it is
+// kit.ErrNotInRepo.
+func openLenientRepo(w io.Writer) (*kit.Context, error) {
+	ctx, err := openLenient(w)
+	if err == nil && ctx == nil {
+		return nil, kit.ErrNotInRepo
+	}
+	return ctx, err
+}
+
 // printLine ends a command whose whole output is one path or name, printed
 // alone on stdout so a shell can capture it. An error prints nothing.
 func printLine(cmd *cobra.Command, s string, err error) error {

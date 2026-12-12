@@ -49,7 +49,7 @@ func newSyncUndoCmd() *cobra.Command {
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeWork,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withVerbContext(cmd, args, "sync undo", form, func(ctx *kit.Context, j *syncrun.RunJournal) error {
+			return withVerbContext(cmd, args, undoVerb, form, func(ctx *kit.Context, j *syncrun.RunJournal) error {
 				return syncUndo(cmd, args[0], ctx, force, yes, j)
 			})
 		},

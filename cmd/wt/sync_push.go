@@ -120,7 +120,7 @@ func newSyncPushCmd() *cobra.Command {
 			if forget && unrecorded {
 				return usagef("--forget drops a push record and --unrecorded pushes a line that has none: pass one of them")
 			}
-			return withVerbContext(cmd, args, "sync push", form, func(ctx *kit.Context, j *syncrun.RunJournal) error {
+			return withVerbContext(cmd, args, pushVerb, form, func(ctx *kit.Context, j *syncrun.RunJournal) error {
 				opts := syncfix.PushLaterOptions{DryRun: dryRun, Forget: forget, Unrecorded: unrecorded, Journal: j}
 				opts.Push = syncrun.PushAsk
 				opts.PushLine = pushLine

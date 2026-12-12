@@ -55,18 +55,13 @@ func newSyncStepsCmd() *cobra.Command {
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeWork,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if eachCommit != "" && !validEachCommit(eachCommit) {
-				return usagef("--each-commit takes all, tips, targets or off, not %q", eachCommit)
-			}
 			f := runFlags{yes: yes, noFetch: true, allowOwed: allowOwed, push: push(), json: form.on,
-				stack: stack, layers: layers}
+				stack: stack, layers: layers, steps: &synccmd.StepsOptions{All: all, EachCommit: eachCommit}}
 			if err := f.check(false); err != nil {
 				return err
 			}
-			return withVerbContext(cmd, args, "sync steps", form, func(ctx *kit.Context, j *syncrun.RunJournal) error {
-				opts, _ := runOptions(cmd, f, false)
-				opts.Journal, opts.Stack = j, f.stackOptions()
-				opts.Steps = &synccmd.StepsOptions{All: all, EachCommit: eachCommit}
+			return withVerbContext(cmd, args, stepsVerb, form, func(ctx *kit.Context, j *syncrun.RunJournal) error {
+				opts, _ := f.options(cmd, false, j)
 				return synccmd.SyncRebase(ctx, args, opts, cmd.OutOrStdout())
 			})
 		},

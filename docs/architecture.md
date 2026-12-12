@@ -442,7 +442,7 @@ passed.
 
 ### `wt sync wait`
 
-A verb that logs (`runLogged` in `cmd/wt/sync.go`: rebase, steps, resume)
+A verb that logs (`verb.logged` in `cmd/wt/sync.go`: rebase, steps, resume)
 starts `runlog.Begin` in `withVerbContext`; what it prints for a person (stderr,
 and stdout unless `--json`) is copied into `.git/wt-sync-logs/`. Each lock the run takes calls `kit.Context.NoteLock`,
 which writes `wt-sync-run.json` in that worktree's git dir, pointing at the log.

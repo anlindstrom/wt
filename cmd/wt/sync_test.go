@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
+	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
@@ -258,25 +260,81 @@ func TestRunOptionsAskNobodyAndRefuseBulkWithoutATerminal(t *testing.T) {
 	cmd.SetIn(strings.NewReader(""))
 	cmd.SetOut(&out)
 
-	bulk, _ := runOptions(cmd, runFlags{}, true)
+	bulk, _ := runFlags{}.options(cmd, true, nil)
 	if bulk.Confirm == nil {
 		t.Fatal("a bulk run with no terminal must not go ahead unasked")
 	}
 	if ok := bulk.Confirm([]string{"bump"}); ok || !strings.Contains(out.String(), "Pass --yes to rebase bump.") {
 		t.Errorf("want a no that says how to say yes: %v %q", ok, out.String())
 	}
-	if named, _ := runOptions(cmd, runFlags{}, false); named.Confirm != nil {
+	if named, _ := (runFlags{}).options(cmd, false, nil); named.Confirm != nil {
 		t.Error("a named worktree with no terminal goes ahead")
 	}
-	yes, p := runOptions(cmd, runFlags{yes: true}, true)
+	yes, p := runFlags{yes: true}.options(cmd, true, nil)
 	if yes.Confirm != nil || yes.ConfirmPush != nil || p != nil {
 		t.Error("--yes asks nothing")
 	}
 	if yes.Push != syncrun.PushAlways {
 		t.Error("--yes is yes to the push too")
 	}
-	if held, _ := runOptions(cmd, runFlags{yes: true, push: syncrun.PushNever}, false); held.Push != syncrun.PushNever {
+	if held, _ := (runFlags{yes: true, push: syncrun.PushNever}).options(cmd, false, nil); held.Push != syncrun.PushNever {
 		t.Error("--no-push keeps the push out, --yes or not")
+	}
+}
+
+// Every flag a run takes reaches its options: each runFlags field names how
+// to set it, and setting it changes what options returns, or says why it is
+// not an option. A field added to runFlags and never handed on fails here.
+func TestEveryRunFlagReachesTheRunOptions(t *testing.T) {
+	stack := runFlags{stack: true}
+	table := map[string]struct {
+		base        runFlags
+		set         func(*runFlags)
+		notAnOption string
+	}{
+		"yes":           {set: func(f *runFlags) { f.yes = true }},
+		"force":         {set: func(f *runFlags) { f.force = true }},
+		"noFetch":       {set: func(f *runFlags) { f.noFetch = true }},
+		"ifReady":       {set: func(f *runFlags) { f.ifReady = true }},
+		"noFFTrunk":     {set: func(f *runFlags) { f.noFFTrunk = true }},
+		"allowDiverged": {set: func(f *runFlags) { f.allowDiverged = true }},
+		"allowOwed":     {set: func(f *runFlags) { f.allowOwed = true }},
+		"alone":         {set: func(f *runFlags) { f.alone = true }},
+		"push":          {set: func(f *runFlags) { f.push = syncrun.PushNever }},
+		"pushLine":      {set: func(f *runFlags) { f.pushLine = true }},
+		"json":          {set: func(f *runFlags) { f.json = true }, notAnOption: "--json reaches the run as the journal j handed to options"},
+		"expect":        {set: func(f *runFlags) { f.expect = "1:0123abcd" }},
+		"stack":         {set: func(f *runFlags) { f.stack = true }},
+		"layers":        {base: stack, set: func(f *runFlags) { f.layers = []string{"layer-a"} }},
+		"autosquash":    {base: stack, set: func(f *runFlags) { f.autosquash = true }},
+		"noSides":       {base: stack, set: func(f *runFlags) { f.noSides = true }},
+		"edit":          {base: stack, set: func(f *runFlags) { f.edit = "a1b2c3d" }},
+		"eachCommit":    {set: func(f *runFlags) { f.eachCommit = wtsync.EachTips }},
+		"onto":          {set: func(f *runFlags) { f.onto = "main" }},
+		"upstream":      {set: func(f *runFlags) { f.upstream = "feature-a" }},
+		"steps":         {set: func(f *runFlags) { f.steps = &synccmd.StepsOptions{} }},
+	}
+	for field := range reflect.TypeFor[runFlags]().Fields() {
+		if _, ok := table[field.Name]; !ok {
+			t.Errorf("runFlags.%s has no entry: say how to set it, or why it is not an option", field.Name)
+		}
+	}
+	for name, tc := range table {
+		if _, ok := reflect.TypeFor[runFlags]().FieldByName(name); !ok {
+			t.Errorf("%s: runFlags has no such field", name)
+		}
+		cmd := &cobra.Command{}
+		cmd.SetIn(strings.NewReader(""))
+		before, _ := tc.base.options(cmd, false, nil)
+		f := tc.base
+		tc.set(&f)
+		after, _ := f.options(cmd, false, nil)
+		switch changed := !reflect.DeepEqual(before, after); {
+		case tc.notAnOption == "" && !changed:
+			t.Errorf("%s: setting it changes nothing in the run's options", name)
+		case tc.notAnOption != "" && changed:
+			t.Errorf("%s is listed as not an option (%s), but it changes the run's options", name, tc.notAnOption)
+		}
 	}
 }
 
