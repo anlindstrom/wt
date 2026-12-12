@@ -77,10 +77,11 @@ func TestTreeGuardReportsAMergeItCannotMakeAsAnError(t *testing.T) {
 }
 
 // A rebase takes --each-commit=targets onto another commit only for a line
-// with a move! commit: any other is refused before anything is read or written.
+// with a move! commit: any other is refused before anything is written.
 func TestRebaseRefusesTargetsOntoAnotherCommitWithoutAMove(t *testing.T) {
 	t.Parallel()
 	g := newGuardRepo(t, false)
+	gittest.Git(t, g.dir, "checkout", "-q", "line")
 	line := Line{Branch: "line", Base: g.base, Head: g.oldTip, Commits: []string{g.oldTip}}
 	_, err := Rebase(g.dir, &Config{}, Request{Path: g.dir, Branch: "line", Onto: g.onto, EachCommit: EachTargets,
 		Stack: &StackRequest{Line: line, Autosquash: true}}, nil)
