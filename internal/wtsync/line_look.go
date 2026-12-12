@@ -84,8 +84,8 @@ type LookRequest struct {
 	Logs func(dir string)
 }
 
-// checkLook is what a look does differently from a run. The driver calls its
-// methods where the two differ; on a nil one, a run's, they do nothing.
+// checkLook is what a look does differently from a run. The methods the driver
+// calls are safe on a nil one, a run's: they do nothing and decide as a run.
 type checkLook struct {
 	report *LineLook
 	fixups map[string][]string
@@ -109,6 +109,26 @@ type checkLook struct {
 	onLogs func(string)
 	// dirty is why a later step runs on a checkout that was not put back.
 	dirty string
+}
+
+// stopsAtFailedCheck is whether the rebase ends at a check that failed. A look
+// goes on, to find the stops after it.
+func (l *checkLook) stopsAtFailedCheck() bool { return l == nil }
+
+// stopsAtFailedCleanup is whether the rebase ends where a failed step's output
+// could not be taken out of the worktree. A look goes on: it puts the checkout
+// back from its snapshot.
+func (l *checkLook) stopsAtFailedCleanup() bool { return l == nil }
+
+// keepMergesInScratch has the merges of conflicts make their directories under
+// the scratch root.
+func (l *checkLook) keepMergesInScratch(conflicts []Conflict) {
+	if l == nil {
+		return
+	}
+	for i := range conflicts {
+		conflicts[i].helpers = l.root
+	}
 }
 
 // LookAtChecks replays req on a scratch repository that reads the source's

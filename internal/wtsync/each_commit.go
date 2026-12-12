@@ -736,8 +736,9 @@ func (d *driver) dueAt(sha string, forced bool) ([]int, error) {
 	return decls, nil
 }
 
-// atCheck runs the each_commit steps at the check stop for sha. failed is
-// the first step that failed, nil when every one passed or none was due.
+// atCheck runs the each_commit steps at the check stop for sha, up to the
+// first that fails, and returns that one; nil when every one passed or none
+// was due, and for a look, whose visit has the failure.
 func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*CheckFailure, error) {
 	head, err := d.git("rev-parse", "HEAD")
 	if err != nil {
@@ -823,9 +824,6 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 			}
 		}
 		why, output, retried := d.runCheckStep(visit, at[j], s, head, subject)
-		if why != "" && d.req.look != nil {
-			return nil, nil
-		}
 		if why == "" {
 			if err := note(at[j], CheckPassed, ""); err != nil {
 				return nil, err
@@ -834,6 +832,9 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 		}
 		if err := note(at[j], CheckFailed, why); err != nil {
 			return nil, err
+		}
+		if !d.req.look.stopsAtFailedCheck() {
+			return nil, nil
 		}
 		f := &CheckFailure{Step: s.Run, Commit: head, Subject: subject, Index: p.Index, Total: p.Total, Err: why, Output: output, Retried: retried}
 		if d.log != nil {

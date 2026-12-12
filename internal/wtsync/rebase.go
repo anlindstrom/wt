@@ -1712,11 +1712,7 @@ func (d *driver) drive(err error) (Result, error) {
 		if cerr != nil {
 			return d.fail(cerr)
 		}
-		if l := d.req.look; l != nil {
-			for i := range conflicts {
-				conflicts[i].helpers = l.root
-			}
-		}
+		d.req.look.keepMergesInScratch(conflicts)
 		unmerged := pathsOf(conflicts)
 		if p.Index == lastIndex && (len(conflicts) == 0 || unmerged == lastUnmerged) {
 			return d.fail(fmt.Errorf("rebase did not advance at %d/%d: %w", p.Index, p.Total, err))

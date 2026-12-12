@@ -237,9 +237,7 @@ func (d *driver) atLayerEnd(n int) error {
 					_, rerr := d.git("reset", "-q", "--hard", head)
 					return errors.Join(err, uerr, rerr)
 				}
-				// A look records a step that failed whatever cleaning
-				// up after it came to, and puts the checkout back itself.
-				if d.req.look == nil || r.Result != LayerFailed {
+				if r.Result != LayerFailed || d.req.look.stopsAtFailedCleanup() {
 					return err
 				}
 			}
