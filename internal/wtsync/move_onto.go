@@ -165,8 +165,7 @@ func carriedPatches(dir, onto, upstream, head string) (map[string]bool, error) {
 // onto has: by id, or by whole subject.
 func namedOn(dir, onto, name string) (bool, error) {
 	if sha, err := gitEnv(dir, nil, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", name+"^{commit}"); err == nil {
-		_, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", sha, onto)
-		return err == nil && code == 0, err
+		return isAncestor(dir, sha, onto)
 	}
 	out, err := gitEnv(dir, nil, nil, "log", "--format=%s", onto, "--")
 	if err != nil {

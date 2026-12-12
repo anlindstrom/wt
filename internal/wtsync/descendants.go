@@ -135,11 +135,9 @@ func ReadSides(dir string, line Line, backups []string, guard SideGuard) ([]Side
 			if i == j || sides[i].Tip == sides[j].Tip {
 				continue
 			}
-			_, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", sides[i].Tip, sides[j].Tip)
-			if err != nil {
+			if below[[2]int{i, j}], err = isAncestor(dir, sides[i].Tip, sides[j].Tip); err != nil {
 				return nil, err
 			}
-			below[[2]int{i, j}] = code == 0
 		}
 	}
 	for j := range sides {
@@ -227,12 +225,8 @@ func inHistory(dir, commit string, history []string) (bool, error) {
 		if _, err := gitEnv(dir, nil, nil, "rev-parse", "--verify", "--quiet", h+"^{commit}"); err != nil {
 			continue
 		}
-		_, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", commit, h)
-		if err != nil {
-			return false, err
-		}
-		if code == 0 {
-			return true, nil
+		if in, err := isAncestor(dir, commit, h); err != nil || in {
+			return in, err
 		}
 	}
 	return false, nil
@@ -431,14 +425,14 @@ func CheckMarker(dir, head, onto string, p LayerPlan) (tip, why string, err erro
 	if !ok {
 		return "", "the rebase did not write its marker " + p.Ref, nil
 	}
-	if _, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", tip, head); err != nil {
+	if onLine, err := isAncestor(dir, tip, head); err != nil {
 		return "", "", err
-	} else if code == 1 {
+	} else if !onLine {
 		return "", fmt.Sprintf("its marker %s is not on the rebased line", git.ShortID(tip, 7)), nil
 	}
-	if _, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", onto, tip); err != nil {
+	if descends, err := isAncestor(dir, onto, tip); err != nil {
 		return "", "", err
-	} else if code == 1 {
+	} else if !descends {
 		return "", fmt.Sprintf("its new tip %s does not descend from %s, where the line was put", git.ShortID(tip, 7), onto), nil
 	}
 	out, err := gitEnv(dir, nil, nil, "rev-list", "--count", onto+".."+tip)

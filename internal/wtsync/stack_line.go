@@ -878,10 +878,6 @@ func FixupOfCarried(dir, onto, upstream, branch string, commits []string) (strin
 			all = append(all, lineCommit{sha, subject})
 		}
 	}
-	ancestor := func(a, of string) (bool, error) {
-		_, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", a, of)
-		return code == 0, err
-	}
 	// carriedOrOutside is why a commit of the line is not replayed, "" when it is.
 	status := map[string]string{}
 	notReplayed := func(sha string) (string, error) {
@@ -893,12 +889,12 @@ func FixupOfCarried(dir, onto, upstream, branch string, commits []string) (strin
 		case carried[sha]:
 			why = onto + " already carries"
 		default:
-			if reach, err := ancestor(sha, onto); err != nil {
+			if reach, err := isAncestor(dir, sha, onto); err != nil {
 				return "", err
 			} else if reach {
 				why = onto + " already carries"
 			} else if upstream != "" {
-				if below, err := ancestor(sha, upstream); err != nil {
+				if below, err := isAncestor(dir, sha, upstream); err != nil {
 					return "", err
 				} else if below {
 					why = "lies below the replayed range"
@@ -1170,9 +1166,9 @@ func ApplyAdded(dir, onto, tip string, plans []LayerPlan, fixes []CheckFix) ([]L
 			continue
 		}
 		for _, c := range on {
-			if _, code, err := gitEnvAllow(dir, nil, nil, 1, "merge-base", "--is-ancestor", c, marker); err != nil {
+			if below, err := isAncestor(dir, c, marker); err != nil {
 				return nil, err
-			} else if code != 0 {
+			} else if !below {
 				continue
 			}
 			got[i].Expect++
