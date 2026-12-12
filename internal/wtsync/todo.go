@@ -238,8 +238,3 @@ func verifyFolds(w io.Writer, list foldList) {
 	fmt.Fprintf(w, "%s\n", `  prev=$id`)
 	fmt.Fprintf(w, "%s\n", `done < "$1"`)
 }
-
-// sequenceEditor is todoEditor for a list with nothing to check.
-func sequenceEditor(w io.Writer, marks, drops []string) {
-	todoEditor(w, todoPlan{liftPlan: liftPlan{marks: marks, drops: drops}})
-}

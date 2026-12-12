@@ -205,35 +205,6 @@ func TestCountPicksCountsCommitsNotLines(t *testing.T) {
 	}
 }
 
-// The editors are run as git runs them, over a list git would write: ids
-// abbreviated, matched as prefixes of the full ones; a marked pick gets a
-// break and becomes an edit, a dropped pick goes, everything else is left,
-// and the plain editor undoes exactly the marks.
-func TestSequenceEditorMarksAndDropsTheGivenPicks(t *testing.T) {
-	t.Parallel()
-	const full1, full2, full3 = "aaa1111111111111111111111111111111111111", "bbb2222222222222222222222222222222222222", "ccc3333333333333333333333333333333333333"
-	list := "pick aaa1111 one\npick bbb2222 two\npick ccc3333 three\n# a comment\n\nexec true\n"
-	var b strings.Builder
-	sequenceEditor(&b, []string{full1, full3}, []string{full2})
-	got := runEditor(t, b.String(), list)
-	want := "break\nedit aaa1111 one\nbreak\nedit ccc3333 three\n# a comment\n\nexec true\n"
-	if got != want {
-		t.Errorf("marked list:\n%s\nwant:\n%s", got, want)
-	}
-	b.Reset()
-	plainEditor(&b)
-	if got := runEditor(t, b.String(), got); got != "pick aaa1111 one\npick ccc3333 three\n# a comment\n\nexec true\n" {
-		t.Errorf("plain list:\n%s", got)
-	}
-	// A pick with no subject after its id, and an id that is a prefix of
-	// another's full id but of a commit not in the list.
-	b.Reset()
-	sequenceEditor(&b, []string{full1}, nil)
-	if got := runEditor(t, b.String(), "pick aaa1111\npick aaa2222 other\n"); got != "break\nedit aaa1111\npick aaa2222 other\n" {
-		t.Errorf("bare and near ids:\n%s", got)
-	}
-}
-
 func TestLiftNoteNamesEveryLine(t *testing.T) {
 	t.Parallel()
 	if got := (Lift{From: []string{"1.2.3"}, To: []string{"1.2.4"}}).note(); got != "lifted the version to 1.2.4: trunk took 1.2.3" {
