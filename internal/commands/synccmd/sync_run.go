@@ -1656,7 +1656,6 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		line += fmt.Sprintf(", %s dropped", kit.Count(res.SignaturesDropped, "signature"))
 	}
 	var after string
-	var finishErr error
 	var owing syncrun.Owing
 	if r.opts.Stack != nil && r.opts.Steps != nil {
 		owing = syncrun.ReadOwing(ctx, w, p.work, b, p.foundTip(res))
@@ -1681,9 +1680,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 			}
 		},
 		Layers: func(head string) (bool, string) {
-			restored, err := r.finishStack(b, p, res, head)
-			finishErr = err
-			return restored, ""
+			return r.finishStack(b, p, res, head), ""
 		},
 		Settle: func(head string, _ error, _ bool) []string {
 			p.head = head
@@ -1716,7 +1713,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 	r.Rebased = append(r.Rebased, p.work)
 	if len(owed) > 0 {
 		next := "run it by hand, then push"
-		if r.opts.Stack != nil && r.stack.Pushable(finishErr) && r.stack.KeepsOwed(ctx, owed) {
+		if r.opts.Stack != nil && r.stack.Pushable() && r.stack.KeepsOwed(ctx, owed) {
 			// Kept with its leases all the same; what is owed blocks the push.
 			pushable, tip = []syncrun.PushTarget{{Work: p.work, Branch: b, Path: p.wt.Path}}, after
 			next = "wt sync steps " + syncrun.ShellArg(p.work) + " --stack runs it"
@@ -1729,7 +1726,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		return
 	}
 	r.settle("rebased", "", "")
-	if r.opts.Stack != nil && !r.stack.Pushable(finishErr) {
+	if r.opts.Stack != nil && !r.stack.Pushable() {
 		why := syncrun.Unverified(p.work)
 		if r.reorder != nil {
 			why = syncrun.UnprovedReorder(p.work)

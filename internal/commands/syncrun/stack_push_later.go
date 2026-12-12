@@ -32,7 +32,7 @@ import (
 // pushed, so keeping it longer is safe and deleting it early is what costs.
 // A record that cannot be written is said; it never fails the run.
 func KeepStackPush(ctx *kit.Context, w io.Writer, run *StackRun, targets []PushTarget, head string) {
-	if run == nil || run.Report.Restored || run.Report.Refusal != nil {
+	if run == nil || run.Refused() {
 		return
 	}
 	main := ctx.Repo.MainRoot

@@ -495,8 +495,8 @@ func (r *RunPlan) stackRecord(b string, p *participant, req wtsync.Request) (*wt
 
 // finishStack checks and moves the layers once the line's rebase has
 // finished, and records what came of them. restored says an edit run's line
-// was put back at the tip the run found; ferr is the finish's own error.
-func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result, head string) (restored bool, ferr error) {
+// was put back at the tip the run found.
+func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result, head string) (restored bool) {
 	if r.opts.Stack == nil {
 		return
 	}
@@ -527,7 +527,7 @@ func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result, head 
 	if out.Failure != "" {
 		r.failures = append(r.failures, p.work+" ("+out.Failure+")")
 	}
-	return out.Run != nil && out.Run.Report.Restored, out.Err
+	return out.Run.Restored()
 }
 
 // dropBrokenStack moves no layer of a stack that broke before its finish,

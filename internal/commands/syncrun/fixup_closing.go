@@ -35,9 +35,9 @@ func CloseFold(w io.Writer, c Closing) {
 	why := c.Unverified
 	switch {
 	case why != "":
-	case c.Run != nil && c.Run.Report.Restored:
+	case c.Run.Restored():
 		why = "the line was put back"
-	case c.Run == nil || c.Run.Report.Refusal != nil:
+	case c.Run == nil || c.Run.Refused():
 		why = "no layer moved"
 	}
 	if why != "" {

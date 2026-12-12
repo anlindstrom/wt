@@ -154,12 +154,6 @@ type Stack struct {
 	// over a fixup that does not fold clean, or the whole analysis failing.
 	// Empty when every fixup was analysed.
 	ContextUnchecked []string `json:"contextUnchecked"`
-	// Restored says an edit run's line was put back at the tip the run
-	// found, its layers refused: the participant is restored, not rebased.
-	Restored bool `json:"-"`
-	// Unkept says what a refused edit run's line came to is not all kept, so
-	// the run is left for a resume to keep it.
-	Unkept bool `json:"-"`
 	// Push is what a run that pushed the line's moved layers did: one atomic
 	// push per remote, each branch with its lease and the commit pushed. Null
 	// in the look, and for a run that pushed nothing.
@@ -655,12 +649,12 @@ func checkAndMoveInputFor(rec *wtsync.StackRecord, res wtsync.Result, cfg *wtsyn
 		Listed: listed, ListErr: listErr, Force: rec.Force, Now: now, Folds: FoldPaths(cfg), Dropped: res.Emptied}
 }
 
-// checkAndMoveLayers checks every layer's new tip and moves the layers, once the
-// rebase of the line has finished: in a run, and in the resume of one that
-// was handed over. It prints a line per layer and returns the report and
-// the failure the run ends with, empty when every layer moved. err is a
-// move that could not be recorded, or moves stopped part way; the record on
-// disk then says what moved.
+// checkAndMoveLayers checks every layer's new tip and moves the layers, once
+// the rebase of the line has finished: in a run, and in the resume of one that
+// was handed over. It prints a line per layer and returns what the run knows
+// of the stack and the failure it ends with, empty when every layer moved. err
+// is a move that could not be recorded, or moves stopped part way; the record
+// on disk then says what moved.
 func checkAndMoveLayers(ctx *kit.Context, w io.Writer, in checkAndMoveInput) (run *StackRun, failure string, err error) {
 	rec, main := in.Record, ctx.Repo.MainRoot
 	holders := make([]wtsync.LayerHolder, len(rec.Line.Layers))
@@ -671,7 +665,7 @@ func checkAndMoveLayers(ctx *kit.Context, w io.Writer, in checkAndMoveInput) (ru
 	SetSides(s, rec.Sides, nil, "")
 	s.ContextGaps = GapsJSON(in.Gaps)
 	s.ContextUnchecked = append(s.ContextUnchecked, in.Unchecked...)
-	run = &StackRun{Report: s, work: rec.Work, epoch: rec.Epoch, linePush: pushOf(rec, rec.Line.Branch),
+	run = &StackRun{Report: s, outcome: stackUnfinished, work: rec.Work, epoch: rec.Epoch, linePush: pushOf(rec, rec.Line.Branch),
 		movedLayers: map[string]movedLayer{}}
 	if len(rec.Pushes) == 0 {
 		run.declined = "the run's record has no leases (an older wt wrote it), and a lease read now would be on whatever was fetched since"
@@ -761,16 +755,23 @@ type stackFinisher struct {
 // found it.
 func (f *stackFinisher) refuse(why string) (*StackRun, string, error) {
 	w, run, rec, main := f.w, f.run, f.rec, f.main
+	run.outcome = stackRefused
 	if rec.Edit != nil {
-		why, run.Report.Restored, run.Report.Unkept = wtsync.PutBackLine(main, rec, f.in.Head, why)
+		var restored, unkept bool
+		switch why, restored, unkept = wtsync.PutBackLine(main, rec, f.in.Head, why); {
+		case restored:
+			run.outcome = stackRestored
+		case unkept:
+			run.outcome = stackUnkept
+		}
 	}
-	if run.Report.Unkept {
+	if run.Unkept() {
 		why += "; the run's record and marks stay, and wt sync resume " + rec.Work + " keeps it again"
 	}
 	fmt.Fprintf(w, "  ✗ no layer moved: %s\n", why)
 	run.Report.Refusal = jsonout.Strp(why)
 	sidesNotMoved(w, run.Report, "no layer moved, and no side branch")
-	if !run.Report.Unkept {
+	if !run.Unkept() {
 		if ferr := wtsync.ForgetStack(main, rec.Epoch); ferr != nil {
 			fmt.Fprintf(w, "  ✗ the stack's record could not be removed (%v): wt sync undo %s removes it\n", ferr, rec.Work)
 		}
@@ -933,6 +934,7 @@ func (f *stackFinisher) alone() (*StackRun, string, error) {
 		fmt.Fprintf(w, "  ✗ the stack's record could not be removed (%v): wt sync undo %s removes it\n", ferr, rec.Work)
 	}
 	fmt.Fprintf(w, "  no layer moved: --alone leaves every layer on the old commits; wt sync undo %s puts the line back\n", rec.Work)
+	run.outcome = stackVerified
 	return run, "", nil
 }
 
@@ -1008,6 +1010,7 @@ func (f *stackFinisher) finishMoved(held, moved int) (*StackRun, string, error) 
 	if sides.held > 0 {
 		failures = append(failures, countSides(sides.held)+" held")
 	}
+	run.outcome = stackVerified
 	return run, strings.Join(failures, ", "), nil
 }
 

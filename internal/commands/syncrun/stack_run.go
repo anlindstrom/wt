@@ -6,12 +6,28 @@ import (
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
+// stackOutcome is what the finish of a stack came to.
+type stackOutcome int
+
+const (
+	// stackUnfinished is a finish an error ended, or that has not ended.
+	stackUnfinished stackOutcome = iota
+	// stackVerified is a line and layers that passed every check, the layers
+	// moved, held or left by --alone.
+	stackVerified
+	// The rest are a finish that refused and moved no layer.
+	stackRefused
+	stackRestored // an edit run's line was put back at the tip the run found
+	stackUnkept   // an edit run's result could not all be kept: a resume keeps it
+)
+
 // StackRun is what a run or a resume knows of the stack whose rebase it
 // finished: what its push, and the record kept for a later one, are decided
 // from. A look has none.
 type StackRun struct {
 	// Report is what --json prints of it.
-	Report *Stack
+	Report  *Stack
+	outcome stackOutcome
 	// work is the worktree the line is held on.
 	work  string
 	epoch int64
@@ -84,11 +100,23 @@ type laterPush struct {
 	blocked bool
 }
 
-// Pushable is whether the finish that returned run and finishErr verified the
-// stack, which alone lets its line be pushed, now or later.
-func (run *StackRun) Pushable(finishErr error) bool {
-	return run != nil && finishErr == nil && run.Report.Refusal == nil && !run.Report.Restored
+// Pushable is whether the finish verified the stack, which alone lets its line
+// be pushed, now or later.
+func (run *StackRun) Pushable() bool { return run != nil && run.outcome == stackVerified }
+
+// Refused is whether the finish refused the stack. One an error ended is
+// neither refused nor pushable.
+func (run *StackRun) Refused() bool {
+	return run != nil && (run.outcome == stackRefused || run.outcome == stackRestored || run.outcome == stackUnkept)
 }
+
+// Restored is whether the refused line of an edit run was put back at the tip
+// the run found: its participant is restored, not rebased.
+func (run *StackRun) Restored() bool { return run != nil && run.outcome == stackRestored }
+
+// Unkept is whether what a refused edit run's line came to is not all kept, so
+// that the run is left for a resume to keep it.
+func (run *StackRun) Unkept() bool { return run != nil && run.outcome == stackUnkept }
 
 // OfferJSON is PushJSON of t, read now, for a run or resume whose stack is run,
 // nil for none. A stack's line has no git push of its own to offer: only
