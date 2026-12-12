@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-restore-plan.v1.json",
-  "x-version": "1.1.0",
+  "x-version": "1.2.0",
   "title": "wt refs restore <runId> --dry-run --json",
   "description": "What `wt refs restore <runId>` would put back. Printed by `wt refs restore <runId> --json` without --yes as the only thing on stdout; it changes nothing. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
@@ -101,9 +101,10 @@
               "remoteOccupied",
               "pinGone",
               "endpointChanged",
-              "endpointUnknown"
+              "endpointUnknown",
+              "broken"
             ],
-            "description": "create: the name is free; it is made at object. none: it is already there at object; it is not made, and the pin goes. occupied: the name holds another object here. remoteOccupied: origin has something there. endpointChanged: a remote ref, and origin no longer resolves to the URLs the run recorded in its meta. endpointUnknown: a remote ref, and the run has no meta. pinGone: the pin is not there any more; a pin that goes between the plan and the run is reported as kept, its reason starting pinGone."
+            "description": "create: the name is free; it is made at object. none: it is already there at object; it is not made, and the pin goes. occupied: the name holds another object here. remoteOccupied: origin has something there. endpointChanged: a remote ref, and origin no longer resolves to the URLs the run recorded in its meta. endpointUnknown: a remote ref, and the run has no meta. broken: the ref at the name here is broken, so nothing can be made there. pinGone: the pin is not there any more; a pin that goes between the plan and the run is reported as kept, its reason starting pinGone."
           },
           "selected": {
             "type": "boolean",

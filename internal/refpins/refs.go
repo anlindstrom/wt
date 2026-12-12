@@ -319,19 +319,6 @@ func RunTaken(mainRoot, runID string) (bool, error) {
 	return out != "", nil
 }
 
-// RefValue is what a ref holds now, unpeeled: the tag object of an
-// annotated tag. ok is false when there is no such ref.
-func RefValue(mainRoot, ref string) (string, bool, error) {
-	out, err := git.Exec(git.Opts{Dir: mainRoot}, "rev-parse", "--verify", "--quiet", ref)
-	if code, aerr := git.Answer(err, 1); aerr != nil {
-		return "", false, aerr
-	} else if code == 1 {
-		return "", false, nil
-	}
-	v := strings.TrimSpace(string(out))
-	return v, v != "", nil
-}
-
 // UpdateRefs runs one update-ref transaction: every line goes, or none does.
 func UpdateRefs(mainRoot, message string, lines ...string) error {
 	in := "start\n" + strings.Join(lines, "\n") + "\nprepare\ncommit\n"
@@ -714,7 +701,7 @@ func PinHolding(mainRoot, runID, name, tip string) string {
 		return ""
 	}
 	pin := PinOf(runID, RefBranch, name)
-	if v, ok, err := RefValue(mainRoot, pin); err != nil || !ok || v != tip {
+	if v, ok, err := git.Resolve(mainRoot, pin); err != nil || !ok || v != tip {
 		return ""
 	}
 	return pin

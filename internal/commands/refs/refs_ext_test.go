@@ -15,6 +15,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/refs"
 	"github.com/anlindstrom/wt/internal/commands/refs/refstest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
+	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/gittest"
 	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/refpins"
@@ -168,6 +169,33 @@ func TestRefsRestorePutsBack(t *testing.T) {
 	}
 }
 
+// A name whose ref is broken is left as a taken one is: the plan does not
+// select it, and the run puts the others back.
+func TestRefsRestoreGoesPastABrokenBranch(t *testing.T) {
+	t.Parallel()
+	ctx, main := testkit.BackupsRepo(t)
+	run := *refstest.SweepAll(t, ctx, refs.Options{}).RunID
+	id := "refs/heads/safe/old"
+	testkit.MustWrite(t, filepath.Join(main, ".git", id), "garbage\n")
+	if _, err := refstest.RestorePlanJSON(t, ctx, run, []string{id}); err == nil {
+		t.Error("--only on a name whose ref is broken must refuse")
+	}
+	p, err := refstest.RestorePlanJSON(t, ctx, run, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := refstest.RestoreJSON(t, ctx, run, refs.RestoreRefsOptions{})
+	if err != nil || res.Outcome != jsonout.OutcomeDone {
+		t.Fatalf("%v %+v, want the others restored", err, res)
+	}
+	for i, it := range p.Items {
+		broken := it.ID == id
+		if it.Selected == broken || (it.Action == refs.RestoreBroken) != broken || res.Items[i].Restored != it.Selected || res.Items[i].PinDeleted != it.Selected {
+			t.Errorf("planned %+v, came to %+v", it, res.Items[i])
+		}
+	}
+}
+
 // --only takes one id per flag, and a ref name may carry a comma.
 func TestRefsOnlyTakesAnIDWithAComma(t *testing.T) {
 	t.Parallel()
@@ -307,7 +335,7 @@ func TestRefsRestoreRemoteKeepsThePinUntilOriginHasIt(t *testing.T) {
 	if err == nil || it.Result != refs.RefFailed || it.PinDeleted || it.Restored {
 		t.Fatalf("rejected push: %v %+v", err, it)
 	}
-	if _, ok, _ := refpins.RefValue(main, pin); !ok {
+	if _, ok, _ := git.Resolve(main, pin); !ok {
 		t.Fatal("a rejected push must keep the pin")
 	}
 	if err := os.Remove(hook); err != nil {
@@ -322,7 +350,7 @@ func TestRefsRestoreRemoteKeepsThePinUntilOriginHasIt(t *testing.T) {
 	if err != nil || res.Outcome != jsonout.OutcomeDone {
 		t.Fatalf("%v %+v", err, res)
 	}
-	if _, ok, _ := refpins.RefValue(main, pin); ok {
+	if _, ok, _ := git.Resolve(main, pin); ok {
 		t.Error("the pin must go once origin has the ref")
 	}
 }
@@ -345,7 +373,7 @@ func TestRefsRestoreNoneKeepsThePinOfARefThatWent(t *testing.T) {
 	if st.Kept == "" || st.PinDeleted {
 		t.Errorf("state = %+v", st)
 	}
-	if _, ok, _ := refpins.RefValue(main, plan.Rows[0].Pin); !ok {
+	if _, ok, _ := git.Resolve(main, plan.Rows[0].Pin); !ok {
 		t.Error("the pin must stay while the ref is gone")
 	}
 	if _, err := refstest.RestorePlanJSON(t, ctx, "not-a-run", nil); err == nil {

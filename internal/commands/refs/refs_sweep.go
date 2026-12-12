@@ -971,7 +971,7 @@ type refState struct {
 // the object the plan read. A branch's config is pinned with it.
 func sweepLocalRef(ctx *kit.Context, r RefRow, runID string) refState {
 	root, pin := ctx.Repo.MainRoot, refpins.PinOf(runID, r.Kind, r.Name)
-	now, ok, err := refpins.RefValue(root, r.Ref)
+	now, ok, err := git.Resolve(root, r.Ref)
 	switch {
 	case err != nil:
 		return refState{err: err}
@@ -1000,10 +1000,10 @@ func sweepLocalRef(ctx *kit.Context, r RefRow, runID string) refState {
 // readLocalState reads back a local row's pin and ref.
 func readLocalState(root string, r RefRow, pin string) refState {
 	var st refState
-	if v, ok, err := refpins.RefValue(root, pin); err == nil && ok && v == r.Object {
+	if v, ok, err := git.Resolve(root, pin); err == nil && ok && v == r.Object {
 		st.pinned = true
 	}
-	if _, ok, err := refpins.RefValue(root, r.Ref); err == nil && !ok {
+	if _, ok, err := git.Resolve(root, r.Ref); err == nil && !ok {
 		st.deleted = true
 	}
 	return st
@@ -1019,7 +1019,7 @@ func sweepRemoteRef(root, url string, r RefRow, pin string) refState {
 		"--no-recurse-submodules", url, "+"+r.Ref+":"+pin); err != nil {
 		return refState{err: fmt.Errorf("could not pin it: %s", git.Reason(err))}
 	}
-	got, ok, err := refpins.RefValue(root, pin)
+	got, ok, err := git.Resolve(root, pin)
 	if err != nil {
 		return refState{err: err}
 	}

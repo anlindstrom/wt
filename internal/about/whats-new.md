@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-12 12:34 — wt refs restore leaves a name whose ref is broken
+
+The plan of `wt refs restore` took a name whose ref is broken for a free one, and the run then failed on it and
+exited 1. The plan now says the ref is broken, and the run leaves that row as it leaves a name that is taken: it
+puts the others back and exits 0. `--json` has it as the action `broken`.
+
 ## 2026-12-12 12:30 — A rebase that never started no longer asks for recovery
 
 When a worktree was switched to a branch at another commit just before its rebase, wt rebased nothing, but

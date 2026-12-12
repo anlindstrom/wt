@@ -28,6 +28,9 @@ const (
 	RestoreOccupied = "occupied"
 	// RestoreRemoteOccupied: origin has something at the name.
 	RestoreRemoteOccupied = "remoteOccupied"
+	// RestoreBroken: the ref at the name here is broken, so nothing can be
+	// made there.
+	RestoreBroken = "broken"
 	// RestorePinGone: the pin is not there any more.
 	RestorePinGone = "pinGone"
 	// RestoreEndpointChanged: a remote ref, and origin now resolves to other
@@ -145,7 +148,9 @@ func PlanRefsRestore(ctx *kit.Context, runID string) (RestoreRefsPlan, error) {
 				row.Action = RestoreRemoteOccupied
 			}
 		} else {
-			switch now, ok, err := refpins.RefValue(p.Repo, s.Ref()); {
+			switch now, ok, err := git.Resolve(p.Repo, s.Ref()); {
+			case errors.Is(err, git.ErrBrokenRef):
+				row.Action = RestoreBroken
 			case err != nil:
 				return p, err
 			case !ok:
@@ -363,7 +368,7 @@ type RestoreState struct {
 // RestoreRef puts one ref back, and then its pin goes.
 func RestoreRef(rp *repo.Repo, url string, r restoreRow) RestoreState {
 	root := rp.MainRoot
-	now, ok, err := refpins.RefValue(root, r.Pin)
+	now, ok, err := git.Resolve(root, r.Pin)
 	switch {
 	case err != nil:
 		return RestoreState{err: err}
@@ -471,7 +476,11 @@ func restoreBranch(rp *repo.Repo, r restoreRow) RestoreState {
 // unclaimed is a ref a transaction did not find as the plan had it: kept
 // when somebody changed it since, else failed with err.
 func unclaimed(root string, r restoreRow, err error) RestoreState {
-	switch v, there, _ := refpins.RefValue(root, r.Ref()); {
+	v, there, rerr := git.Resolve(root, r.Ref())
+	if rerr != nil {
+		return RestoreState{err: err}
+	}
+	switch {
 	case r.Action == RestoreCreate && there && v != r.Object:
 		return RestoreState{Kept: "its name was taken after the plan was made"}
 	case r.Action == RestoreNone && (!there || v != r.Object):
@@ -495,10 +504,10 @@ func readRestoreState(root, url string, r restoreRow, timeout time.Duration) Res
 		if v, ok, err := refpins.RemoteValue(root, url, r.Ref(), timeout); err == nil && ok && v == r.Object {
 			st.restored = true
 		}
-	} else if v, ok, err := refpins.RefValue(root, r.Ref()); err == nil && ok && v == r.Object {
+	} else if v, ok, err := git.Resolve(root, r.Ref()); err == nil && ok && v == r.Object {
 		st.restored = true
 	}
-	if _, ok, err := refpins.RefValue(root, r.Pin); err == nil && !ok {
+	if _, ok, err := git.Resolve(root, r.Pin); err == nil && !ok {
 		st.PinDeleted = true
 	}
 	return st
@@ -510,6 +519,7 @@ func (p RestoreRefsPlan) Render(w io.Writer) {
 	for _, r := range p.Rows {
 		what := map[string]string{RestoreCreate: "goes back", RestoreNone: "is back already; the pin goes",
 			RestoreOccupied:        "kept: its name holds another commit here",
+			RestoreBroken:          "kept: the ref at its name here is broken",
 			RestoreRemoteOccupied:  "kept: origin has something at its name",
 			RestoreEndpointChanged: "kept: origin is not the one it was swept from",
 			RestoreEndpointUnknown: "kept: the run does not say which origin it came from"}[r.Action]

@@ -174,15 +174,15 @@ func newRefsRestoreCmd() *cobra.Command {
 		Long: "Put back the refs one run of wt refs sweep moved: each is made again at\n" +
 			"the object its pin holds, a branch with the config it had (upstream,\n" +
 			"push destination), and then the pin goes. Config set for the branch\n" +
-			"since the sweep stays. A name that holds something else now is left\n" +
-			"alone and the plan says so; one already back at that object loses its\n" +
-			"pin. origin's refs are pushed back, leased on the name being free\n" +
-			"there, and the pin goes only once origin is read back holding it; a\n" +
-			"remote ref goes back only while origin resolves to the URL the run\n" +
-			"recorded. Once every pin of a run is restored, nothing of it is left\n" +
-			"under refs/wt-swept/.\n\n" +
+			"since the sweep stays. A name that holds something else now, or whose\n" +
+			"ref is broken, is left alone and the plan says so; one already back at\n" +
+			"that object loses its pin. origin's refs are pushed back, leased on\n" +
+			"the name being free there, and the pin goes only once origin is read\n" +
+			"back holding it; a remote ref goes back only while origin resolves to\n" +
+			"the URL the run recorded. Once every pin of a run is restored, nothing\n" +
+			"of it is left under refs/wt-swept/.\n\n" +
 			"--only <id> restores just the rows named, one id per flag; an id the\n" +
-			"run does not have, or one whose name is taken, refuses the lot. In a\n" +
+			"run does not have, or one the plan leaves alone, refuses the lot. In a\n" +
 			"terminal it asks once; --yes skips the question.\n\n" +
 			"--json is for a tool: without --yes it prints the plan and a token,\n" +
 			"with --yes the result, one object on stdout; --expect <token> refuses\n" +
