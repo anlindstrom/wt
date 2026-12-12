@@ -75,7 +75,9 @@
 //     record before the rebase goes on, and what a resume reads back
 //     (noteLayerEnd, resumeLayersInRebase, undoLayerSteps).
 //   - line_look.go: LookAtChecks, the run replayed in a scratch repository to
-//     report every stop, and what it does differently from a run (checkLook).
+//     report every stop, and what it does differently from a run (checkLook);
+//     look_scratch.go makes the repository, look_snapshot.go keeps the checkout
+//     a failed step is undone from.
 //   - edit.go, edit_conflicts.go, edit_replay.go: the stop of a --stack
 //     --edit run and the plumbing that reads and replays across it.
 //   - stage.go: StagedConflicts and RebaseProgress, read from the index and
