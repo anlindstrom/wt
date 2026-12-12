@@ -592,6 +592,7 @@ func TestResumeReadsAGapSavedWithoutAChangeAsUnsure(t *testing.T) {
 			t.Fatalf("%s saved no change:\n%s", path, saved)
 		}
 		gittest.WriteFile(t, path, string(change.ReplaceAll(saved, nil)))
+		asAnOlderWtWroteIt(t, path)
 	}
 	res := resumeSignature(t, ctx, tmp, noResumeAgents())
 	st := synccmdtest.Participant(t, res, gittest.SigTmp).Stack

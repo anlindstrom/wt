@@ -589,7 +589,7 @@ func olderSidecar(t *testing.T, gitDir string) {
 	if err != nil || !ok {
 		t.Fatalf("ReadState = %v, %v", ok, err)
 	}
-	st.Head = ""
+	st.Format, st.Head = 0, ""
 	if err := WriteState(gitDir, st); err != nil {
 		t.Fatal(err)
 	}

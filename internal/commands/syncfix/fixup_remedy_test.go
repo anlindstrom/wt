@@ -328,6 +328,7 @@ func dropByGit(t *testing.T, path string) {
 		t.Fatalf("%s holds no git command to take out", path)
 	}
 	gittest.WriteFile(t, path, string(without))
+	asAnOlderWtWroteIt(t, path)
 }
 
 func openLineAt(t *testing.T, dir string) *kit.Context {

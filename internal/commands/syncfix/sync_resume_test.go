@@ -407,6 +407,7 @@ func TestSyncResumeFinishesARebaseFinishedByHandAndRunsTheDeferredSteps(t *testi
 	if err := json.Unmarshal(raw, &sidecar); err != nil {
 		t.Fatal(err)
 	}
+	delete(sidecar, "format")
 	delete(sidecar, "head")
 	sidecar["resolved"], sidecar["strategy"], sidecar["deleted"] = map[string]any{}, map[string]any{}, nil
 	sidecar["left"], sidecar["stopped"] = []string{"a.txt", "v.txt"}, []string{"a.txt", "v.txt"}

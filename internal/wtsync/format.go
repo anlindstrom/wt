@@ -6,11 +6,17 @@ import "fmt"
 // were kept.
 type Format int
 
+// The formats of the records a resume rewrites: State.Format and
+// StackRecord.Format say who sets them.
 const (
-	stateFormat Format = 1 // wt-sync-state.json
-	stackFormat Format = 1 // wt-sync-stack/<epoch>.json
-	pushFormat  Format = 1 // wt-sync-push/<branch>.json
-	owedFormat  Format = 1 // wt-sync-owed/<branch>.json
+	StateFormat Format = 1 // wt-sync-state.json
+	StackFormat Format = 1 // wt-sync-stack/<epoch>.json
+)
+
+// The formats of the other records, set by their writers.
+const (
+	pushFormat Format = 1 // wt-sync-push/<branch>.json
+	owedFormat Format = 1 // wt-sync-owed/<branch>.json
 	// wt-sync-layer-end, in the rebase's own directory
 	layerEndFormat Format = 1
 )

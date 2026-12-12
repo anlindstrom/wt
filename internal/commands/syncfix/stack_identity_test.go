@@ -96,7 +96,7 @@ func TestResumeOfAnOlderEditHandoverNeedsTheRecord(t *testing.T) {
 		t.Fatalf("want the edit stop\n%s", human)
 	}
 	st := c.state(t)
-	st.Stack = false
+	st.Format, st.Stack = 0, false
 	if err := wtsync.WriteState(c.gitDir, st); err != nil {
 		t.Fatal(err)
 	}
