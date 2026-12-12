@@ -90,7 +90,7 @@ func runDeferred(wtPath string, steps []Deferred, oldTip, newTip string, log io.
 		// The gate first: a step that is not due is skipped, and only one
 		// that is due is owed behind an earlier failure.
 		switch {
-		case !force && len(step.Paths) > 0 && !anyMatches(step.Paths, changed):
+		case !step.isDue(changed, force, false):
 			r.Why = "no listed path changed"
 			results = append(results, r)
 			continue
@@ -203,15 +203,6 @@ func commitStat(wtPath string, r *DeferredResult) error {
 		r.Deletions, _ = strconv.Atoi(m[3])
 	}
 	return nil
-}
-
-func anyMatches(patterns, paths []string) bool {
-	for _, p := range paths {
-		if matchesAny(patterns, p) {
-			return true
-		}
-	}
-	return false
 }
 
 // RunDeferredWith is RunDeferred in a run where the needs unavailable names

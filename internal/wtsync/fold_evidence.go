@@ -44,85 +44,6 @@ type foldWatch struct {
 	parted []string
 }
 
-// seqCommand is one command of a sequencer list that names a commit.
-type seqCommand struct {
-	name, sha string
-}
-
-func (c seqCommand) isFold() bool {
-	return c.name == "fixup" || c.name == "f" || c.name == "squash" || c.name == "s"
-}
-
-func (c seqCommand) isPick() bool {
-	switch c.name {
-	case "pick", "p", "edit", "e", "reword", "r":
-		return true
-	}
-	return false
-}
-
-// readSequencerList is the commands of a sequencer list that name a commit,
-// as full ids, in order; other commands (break, exec) are left out.
-func readSequencerList(wtPath, file string) ([]seqCommand, error) {
-	dir, err := rebaseDir(wtPath)
-	if err != nil {
-		return nil, err
-	}
-	data, err := readList(dir, file)
-	if err != nil {
-		return nil, err
-	}
-	var out []seqCommand
-	var ids []string
-	for _, l := range strings.Split(string(data), "\n") {
-		f := strings.Fields(l)
-		if len(f) < 2 || strings.HasPrefix(f[0], "#") {
-			continue
-		}
-		c := seqCommand{name: f[0]}
-		if !c.isFold() && !c.isPick() {
-			continue
-		}
-		id := f[1:]
-		if len(id) > 1 && strings.HasPrefix(id[0], "-") { // fixup -C <id>
-			id = id[1:]
-		}
-		out, ids = append(out, c), append(ids, id[0])
-	}
-	shas, err := commitIDs(wtPath, ids)
-	if err != nil {
-		return nil, err
-	}
-	for i := range out {
-		out[i].sha = shas[i]
-	}
-	// A command whose id names no commit is left out.
-	return slices.DeleteFunc(out, func(c seqCommand) bool { return c.sha == "" }), nil
-}
-
-// commitIDs is the full id of the commit each of ids names, "" where it names
-// none, read with one git call: a list is read at every stop.
-func commitIDs(wtPath string, ids []string) ([]string, error) {
-	out := make([]string, len(ids))
-	if len(ids) == 0 {
-		return out, nil
-	}
-	var in strings.Builder
-	for _, id := range ids {
-		in.WriteString(id + "^{commit}\n")
-	}
-	answers, err := gitEnv(wtPath, nil, strings.NewReader(in.String()), "cat-file", "--batch-check=%(objectname) %(objecttype)")
-	if err != nil {
-		return nil, err
-	}
-	for i, line := range strings.Split(answers, "\n") {
-		if sha, kind, _ := strings.Cut(line, " "); i < len(out) && kind == "commit" {
-			out[i] = sha
-		}
-	}
-	return out, nil
-}
-
 // partedFolds is the folds of the lists done and todo that a command other
 // than a fold sits ahead of, behind the pick they follow: an exec, a break, a
 // reset or anything else that can leave HEAD elsewhere. wt puts none there.
@@ -133,29 +54,20 @@ func partedFolds(wtPath string) []string {
 	}
 	var ids []string
 	parted := false
-	for _, file := range []string{"done", "git-rebase-todo"} {
-		data, err := readList(dir, file)
+	for _, name := range []string{doneList, todoList} {
+		cmds, err := readCommands(dir, name)
 		if err != nil {
 			continue
 		}
-		for _, l := range strings.Split(string(data), "\n") {
-			f := strings.Fields(l)
-			if len(f) == 0 || strings.HasPrefix(f[0], "#") {
-				continue
-			}
-			c := seqCommand{name: f[0]}
+		for _, c := range cmds {
 			switch {
 			case c.isPick():
 				parted = false
-			case c.isFold() && len(f) > 1:
-				id := f[1]
-				if len(f) > 2 && strings.HasPrefix(id, "-") {
-					id = f[2]
-				}
+			case c.isFold():
 				if parted {
-					ids = append(ids, id)
+					ids = append(ids, c.id)
 				}
-			case !slices.Contains([]string{"update-ref", "u", "label", "l", "drop", "d", "noop"}, c.name):
+			case !slices.Contains([]string{"update-ref", "label", "drop", "noop"}, c.name):
 				parted = true
 			}
 		}
@@ -210,7 +122,7 @@ func rawDone(wtPath string) (int, string) {
 	if err != nil {
 		return 0, ""
 	}
-	data, err := readList(dir, "done")
+	data, err := readList(dir, doneList)
 	if err != nil {
 		return 0, ""
 	}
@@ -254,11 +166,11 @@ func (w *foldWatch) confirmedAt(list []seqCommand, i int) bool {
 // is not there counts nothing: the rebase has gone on to its end. One that
 // cannot be read is an error.
 func (w *foldWatch) look(wtPath string) error {
-	done, err := readSequencerList(wtPath, "done")
+	done, err := readPicksAndFolds(wtPath, doneList)
 	if err != nil {
 		return listGone(err)
 	}
-	todo, err := readSequencerList(wtPath, "git-rebase-todo")
+	todo, err := readPicksAndFolds(wtPath, todoList)
 	if err != nil {
 		return listGone(err)
 	}
@@ -312,7 +224,7 @@ func startAt(wtPath string, plan *ReplayPlan) (*foldWatch, error) {
 	w := newFoldWatch(plan)
 	w.executed = slices.Clone(plan.Folded)
 	w.floor, w.parted = plan.Floor, slices.Clone(plan.Parted)
-	done, err := readSequencerList(wtPath, "done")
+	done, err := readPicksAndFolds(wtPath, doneList)
 	if err != nil {
 		return w, listGone(err)
 	}

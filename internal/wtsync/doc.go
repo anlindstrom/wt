@@ -16,8 +16,9 @@
 // What .wt-sync.yaml says and how each named strategy resolves a conflict.
 //
 //   - config.go: Config, Rule, Deferred, Parse, LoadFromTrunk, LoadFromRef,
-//     MatchGlob; the declaration read from trunk and its steps. (--layer
-//     patterns are not declared: ReadLine and CheckLayerPatterns in
+//     MatchGlob; the declaration read from trunk, its steps, and when a
+//     deferred one is due (Deferred.isDue) for the run and for RewriteDue.
+//     (--layer patterns are not declared: ReadLine and CheckLayerPatterns in
 //     stack_line.go take them.)
 //   - strategy.go: the Strategy interface and kinds, the one table of the
 //     strategies a rule may name (what it must say, how to build it).
@@ -69,6 +70,8 @@
 //   - todo.go: todoPlan, what the run does to the sequencer's list.
 //   - each_commit.go: the each_commit checks, planned onto commits, run at
 //     them, and what a failed or missing one leaves unchecked.
+//   - check_calls.go: which commits call for a check and what is checked at a
+//     fold target, a source and a layer's end, for the driver and RewriteDue.
 //   - fold.go: the per-layer steps and the fold in place of a stack held on
 //     one line (layerSteps, foldInto, restoreLayers).
 //   - layer_end.go, layer_steps_pending.go: what a layer end and a layer's steps
@@ -80,8 +83,10 @@
 //     a failed step is undone from.
 //   - edit.go, edit_conflicts.go, edit_replay.go: the stop of a --stack
 //     --edit run and the plumbing that reads and replays across it.
-//   - stage.go: StagedConflicts and RebaseProgress, read from the index and
-//     the rebase's own state.
+//   - sequencer.go: what git's own files in the worktree say of a rebase in
+//     progress: its lists, what it rewrote, where it is (RebaseProgress) and
+//     what it was started with (ReadRebaseTarget).
+//   - stage.go: StagedConflicts, read from the index, and Apply.
 //   - defer.go, needs.go: the deferred steps (RunDeferred, RunAfterSteps) and
 //     the needs that can make one unavailable.
 //   - rewrite_due.go: RewriteDue, the checks and steps a fold, edit or steps

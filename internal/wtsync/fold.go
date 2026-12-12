@@ -68,15 +68,13 @@ func (d *driver) layerStops() (stops, tail bool) {
 }
 
 // layerSteps is the per-layer steps this rebase runs.
-func (d *driver) layerSteps() []Deferred {
-	var out []Deferred
-	for _, s := range d.cfg.LayerSteps() {
-		if d.req.Steps == nil || d.req.Steps[s.Run] {
-			out = append(out, s)
-		}
-	}
-	return out
+func (d *driver) layerSteps() []Deferred { return d.req.layerSteps(d.cfg) }
+
+func (r Request) layerSteps(cfg *Config) []Deferred {
+	return slices.DeleteFunc(cfg.LayerSteps(), func(s Deferred) bool { return !r.selects(s) })
 }
+
+func (r Request) selects(step Deferred) bool { return r.Steps == nil || r.Steps[step.Run] }
 
 // segments is how many layers the stops cover: the stack's layers and the
 // line's own commits above them, or the one branch.
@@ -116,20 +114,19 @@ func (d *driver) layerAt() (int, bool, error) {
 	if err != nil {
 		return 0, false, err
 	}
-	todo, err := readList(dir, "git-rebase-todo")
+	todo, err := readCommands(dir, todoList)
 	if err != nil && !os.IsNotExist(err) {
 		return 0, false, err
 	}
-	for _, line := range strings.Split(string(todo), "\n") {
-		f := strings.Fields(line)
-		if len(f) == 0 || strings.HasPrefix(f[0], "#") || isForkMark(f) {
+	for _, next := range todo {
+		if next.isForkMark() {
 			continue
 		}
-		if f[0] != "update-ref" || len(f) < 2 || d.req.Stack == nil {
+		if !next.isLayerEnd() || d.req.Stack == nil {
 			return 0, false, nil
 		}
 		prefix := StackMapPrefix + strconv.FormatInt(d.req.Epoch, 10) + "/"
-		n, ok := layerNumber(f[1], prefix)
+		n, ok := layerNumber(next.id, prefix)
 		return n, ok, nil
 	}
 	if !tail {
@@ -202,10 +199,10 @@ func (d *driver) atLayerEnd(n int) error {
 		return err
 	}
 	final := n == total
-	sameTip := n <= d.unchangedLayers() && head == old && !d.layerDebt(n)
+	sameTip := n <= d.layersKeptByList() && head == old && !d.layerDebt(n)
 	skippedHere := false
 	for _, step := range d.layerSteps() {
-		if step.Each != EachLayer && !final {
+		if !step.runsAtLayer(final) {
 			continue
 		}
 		r := LayerStep{Layer: n, Layers: total, Branch: branch, Step: step}
@@ -215,7 +212,7 @@ func (d *driver) atLayerEnd(n int) error {
 			skippedHere = true
 		case failed:
 			r.Result, r.Why = LayerOwed, fmt.Sprintf("not run: it failed at layer %d (%s)", below, d.layerName(below))
-		case !d.req.ForceSteps && len(step.Paths) > 0 && !anyMatches(step.Paths, changed) && !d.owedBefore(step.Run, branch):
+		case !step.isDue(changed, d.req.ForceSteps, d.lastOwed().holds(step.Run, branch)):
 			r.Result, r.Why = LayerSkipped, "no listed path changed in this layer"
 		case d.unavailable(step.Needs) != "":
 			r.Result, r.Why = LayerOwed, "not run: "+d.unavailable(step.Needs)
@@ -399,7 +396,7 @@ func (d *driver) runLayerStep(r *LayerStep, head string, commits []string, touch
 	}
 	owner := -1
 	for i, c := range commits {
-		if len(step.Paths) > 0 && anyMatches(step.Paths, touched[c]) {
+		if touchesAny(step.Paths, touched[c]) {
 			owner = i
 		}
 	}
@@ -713,7 +710,7 @@ func recommit(dir, c, tree, parent string, keepCommitter bool) (string, error) {
 // and after. ran is what passed or is owed, for the caller to record once it
 // keeps the rewrite.
 func (d *driver) recheckFold(rewritten, files []string, own map[string][]int) (ran []FoldCheck, failed *CheckFailure, err error) {
-	changed := d.cfg.calledBy(files)
+	changed := d.cfg.checksCalledBy(files)
 	if len(changed) == 0 && len(own) == 0 || d.req.EachCommit == EachOff {
 		return nil, nil, nil
 	}

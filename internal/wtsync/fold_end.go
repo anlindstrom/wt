@@ -21,9 +21,6 @@ func releaseFoldEnd(wtPath string) {
 	}
 }
 
-// isFoldEnd says a list command, as fields, is the fixup of that commit.
-func isFoldEnd(f []string) bool { return strings.HasSuffix(strings.Join(f, " "), " "+foldEndSubject) }
-
 // foldEnd writes the commit a run lists as one more fixup after a group of two
 // or more folds, and returns its id. git makes a group's message only at its
 // last command, which --empty=drop can drop, leaving the message of the fold
@@ -55,27 +52,16 @@ func foldEnd(dir string) (string, error) {
 // openFolds is how many fixup and squash lines of a group still open the
 // sequencer has run: those done ends in, none once the one closing the group
 // is among them.
-func openFolds(done [][]string) int {
+func openFolds(done []seqCommand) int {
 	n := 0
 	for _, c := range slices.Backward(done) {
-		if !isFoldCommand(c) {
+		if !c.isFold() {
 			break
 		}
-		if isFoldEnd(c) {
+		if isFoldEnd(c.line) {
 			return 0
 		}
 		n++
 	}
 	return n
-}
-
-// isFoldCommand says a list command, as fields, folds a commit into the one before.
-func isFoldCommand(f []string) bool { return f[0] == "fixup" || f[0] == "squash" }
-
-// foldID is the id a fold command names, past its -C or -c.
-func foldID(f []string) string {
-	if len(f) >= 3 && strings.HasPrefix(f[1], "-") {
-		return f[2]
-	}
-	return f[1]
 }

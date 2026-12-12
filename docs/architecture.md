@@ -242,7 +242,10 @@ safety ref (`WriteSafety`), plans version lifts and checks, writes the rebase's 
 its own marks, runs `git rebase --interactive --empty=drop --no-update-refs
 --no-gpg-sign`, and `driver.drive` loops: at each stop the strategies resolve
 what they own; a stop nobody owns becomes a handover (`driver.handover`);
-`driver.finish` ends it. The tail after a finished rebase (deferred steps
+`driver.finish` ends it. Git's own files for a rebase are read in `sequencer.go`.
+Which commits are checked and which layer steps run is decided by `check_calls.go`
+and `Deferred.isDue`, for the driver and for `wtsync.RewriteDue`, which predicts
+a run's checks and steps before it starts. The tail after a finished rebase (deferred steps
 through `wtsync.RunAfterSteps`, the result ref, owed steps) is
 `syncrun.Finish` (its `CompleteRun` plus the stack's layers through
 `FinishLayers`, what is owed and the journal's record), shared with resume, as

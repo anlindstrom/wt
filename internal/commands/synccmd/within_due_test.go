@@ -25,9 +25,11 @@ var beyondDue struct {
 // fold, an edit, wt sync steps), read first by wtsync.RewriteDue: every
 // per-layer step and check the run runs, and every commit it checks, must be
 // among what that listed. The look, wt sync steps and the needs probe before
-// a run all read RewriteDue, which holds its own copy of the driver's
-// decisions. A request RewriteDue cannot read lists nothing: only a rebase
-// that fails too, having run nothing, is within it.
+// a run all read RewriteDue. It asks the driver's own functions what a stop
+// and a layer's end run, but predicts what those are asked with: the groups the
+// list will have, what each changes in the end, the commits left as they were
+// and where a layer ends. A request RewriteDue cannot read lists nothing: only
+// a rebase that fails too, having run nothing, is within it.
 func rebaseWithinDue(mainRoot string, cfg *wtsync.Config, req wtsync.Request, log io.Writer) (wtsync.Result, error) {
 	if !req.ForceSteps && (req.Stack == nil || !req.Stack.Autosquash && req.Edit == nil) {
 		return wtsync.Rebase(mainRoot, cfg, req, log)

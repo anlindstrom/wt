@@ -139,27 +139,15 @@ func checksDue(wtPath string, cfg *Config, t Target, branch string) ([]Commit, [
 	if err != nil {
 		return nil, nil, err
 	}
-	ran := make([]bool, len(cfg.EachCommit))
 	var out []Commit
-	for i := len(commits) - 1; i >= 0; i-- {
-		c := commits[i]
-		checked := false
-		for j, s := range cfg.EachCommit {
-			if len(s.Paths) == 0 || touchesAny(s.Paths, c.Paths) {
-				ran[j], checked = true, true
-			}
-		}
-		if checked {
+	var called []int
+	for _, c := range slices.Backward(commits) {
+		if steps := cfg.checksCalledBy(c.Paths); len(steps) > 0 {
 			out = append(out, Commit{SHA: c.SHA, Subject: c.Subject})
+			called = append(called, steps...)
 		}
 	}
-	var steps []EachCommit
-	for j, s := range cfg.EachCommit {
-		if ran[j] {
-			steps = append(steps, s)
-		}
-	}
-	return out, steps, nil
+	return out, cfg.declared(unionOf(called)), nil
 }
 
 // declared is the each_commit steps decls names, in that order.
@@ -172,92 +160,27 @@ func (c *Config) declared(decls []int) []EachCommit {
 }
 
 // checksFor is the each_commit steps a commit changing paths runs.
-func (c *Config) checksFor(paths []string) []EachCommit { return c.declared(c.calledBy(paths)) }
+func (c *Config) checksFor(paths []string) []EachCommit { return c.declared(c.checksCalledBy(paths)) }
 
-// planChecks fills in the driver's list of commits to check, and under
-// --each-commit=tips or targets the steps due at each of them.
+// planChecks works out which commits call for a check. Under tips and targets
+// the break that runs a layer's checks is at the layer's end, which the list
+// git writes decides, not this plan: a fixup folded into an earlier commit, or
+// a pick git drops as empty, moves where a layer ends.
 func (d *driver) planChecks() error {
-	d.checks, d.callSteps = nil, nil
-	if d.req.EachCommit == EachOff {
-		return nil
-	}
-	if err := d.planCalls(); err != nil {
-		return err
-	}
-	if atTips(d.req.EachCommit) {
-		return nil
-	}
-	var err error
-	d.checks, err = d.editChecks(d.checks)
-	return err
-}
-
-// planCalls lists the commits that call for a check, each with the steps it
-// calls for. Under tips and targets the break that runs them is the end of the
-// layer they land in, which the list git writes decides, not this plan: a fixup
-// folded into an earlier commit, or a pick git drops as empty, moves where a
-// layer ends. Under targets the group a fixup folded into gets a break of its
-// own as well.
-func (d *driver) planCalls() error {
-	cfg := d.cfg
-	if cfg == nil || len(cfg.EachCommit) == 0 {
+	d.calls = checkCalls{mode: d.req.EachCommit}
+	if d.cfg == nil || len(d.cfg.EachCommit) == 0 || d.req.EachCommit == EachOff {
 		return nil
 	}
 	if atTips(d.req.EachCommit) && d.req.Edit != nil {
 		return errors.New("--each-commit=tips cannot be combined with --edit: the checks of an edit run sit at the commits above the edit")
 	}
-	commits, err := d.req.target().replayed(d.req.Path, d.req.Branch, cfg, "--right-only", "--no-merges")
+	replayed, err := d.req.target().replayed(d.req.Path, d.req.Branch, d.cfg, "--right-only", "--no-merges")
 	if err != nil {
 		return err
 	}
-	d.callSteps = map[string][]int{}
-	for i := len(commits) - 1; i >= 0; i-- {
-		c := commits[i]
-		var called []int
-		for j, s := range cfg.EachCommit {
-			if len(s.Paths) == 0 || touchesAny(s.Paths, c.Paths) {
-				called = append(called, j)
-			}
-		}
-		if len(called) > 0 {
-			d.checks = append(d.checks, c.SHA)
-			d.callSteps[c.SHA] = called
-		}
-	}
-	// A move's part, folded into its target, calls for what its paths do:
-	// the target is then checked with the part, as with any fixup.
-	d.moveSources = nil
-	for _, m := range d.moves {
-		if called := cfg.calledBy(m.touched()); len(called) > 0 {
-			d.checks = append(d.checks, m.Part)
-			d.callSteps[m.Part] = called
-			if d.req.EachCommit == EachTargets && !slices.Contains(d.moveSources, m.Source) {
-				d.moveSources = append(d.moveSources, m.Source)
-			}
-		}
-	}
-	// A reordered commit stands on other commits than it was written on: it
-	// is checked where it lands, as a move's source is.
-	if o := d.req.reorder(); o != nil && d.req.EachCommit == EachTargets {
-		for _, c := range o.Span {
-			if len(d.callSteps[c]) > 0 {
-				d.moveSources = append(d.moveSources, c)
-			}
-		}
-	}
-	return nil
-}
-
-// calledBy is the indexes of the each_commit steps a change to paths calls
-// for, in the order declared.
-func (c *Config) calledBy(paths []string) []int {
-	var called []int
-	for j, s := range c.EachCommit {
-		if len(s.Paths) == 0 || touchesAny(s.Paths, paths) {
-			called = append(called, j)
-		}
-	}
-	return called
+	slices.Reverse(replayed)
+	d.calls, err = d.req.checkCalls(d.cfg, replayed, d.moves)
+	return err
 }
 
 // checkAt reports whether the break the sequencer stopped at is a check
@@ -266,7 +189,7 @@ func (c *Config) calledBy(paths []string) []int {
 // before a pick, never directly after a checked one, since the check's
 // break is written first.
 func (d *driver) checkAt() (sha string, edited bool, err error) {
-	if len(d.checks) == 0 {
+	if len(d.calls.commits) == 0 {
 		return "", false, nil
 	}
 	d.tipStop = false
@@ -284,54 +207,29 @@ func (d *driver) checkAt() (sha string, edited bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	cmds, err := sequencerList(dir, "done")
+	cmds, err := readCommands(dir, doneList)
 	if err != nil {
 		return "", false, err
 	}
-	if len(cmds) < 2 || cmds[len(cmds)-1][0] != "break" {
+	if len(cmds) < 2 || cmds[len(cmds)-1].name != "break" {
 		return "", false, nil
 	}
 	// In a fold the break follows the group's fixup and squash lines: the
 	// commit checked is the pick they were folded into, and git's record of
 	// what it rewrote ends at the last of them.
-	i := len(cmds) - 2
+	pick, folds, ok := lastGroup(cmds[:len(cmds)-1])
 	d.checkTail = ""
-	var members []string
-	for ; i > 0 && isFoldCommand(cmds[i]); i-- {
-		id := foldID(cmds[i])
-		if d.checkTail == "" {
-			d.checkTail = id
-		}
-		members = append(members, id)
-	}
-	prev := cmds[i]
-	if (prev[0] != "pick" && prev[0] != "edit") || len(prev) < 2 {
+	if !ok {
 		return "", false, nil
 	}
-	if d.req.EachCommit == EachTargets && len(members) == 0 && !slices.ContainsFunc(d.moveSources, func(s string) bool { return strings.HasPrefix(s, prev[1]) }) {
-		// A break after a pick nothing was folded into is not a target's,
-		// unless the pick is a move's source.
+	if n := len(folds); n > 0 {
+		d.checkTail = folds[n-1].id
+	}
+	if !d.calls.atGroup(pick.id, idsOf(folds)) {
 		return "", false, nil
 	}
-	for _, c := range d.checks {
-		if strings.HasPrefix(c, prev[1]) {
-			return c, prev[0] == "edit", nil
-		}
-	}
-	// A group is checked when a fixup or squash folded into its pick is to
-	// be checked: the commit checked is still the pick, with them folded in.
-	for _, m := range members {
-		for _, c := range d.checks {
-			if strings.HasPrefix(c, m) {
-				sha, err := d.git("rev-parse", "--verify", prev[1]+"^{commit}")
-				if err != nil {
-					return "", false, err
-				}
-				return sha, prev[0] == "edit", nil
-			}
-		}
-	}
-	return "", false, nil
+	sha, err = d.git("rev-parse", "--verify", pick.id+"^{commit}")
+	return sha, pick.name == "edit", err
 }
 
 // stoppedGroup says whether the sequencer sits inside a group, the last
@@ -341,101 +239,56 @@ func (d *driver) checkAt() (sha string, edited bool, err error) {
 // with the rest of the run's own stops, and the list that is left has the
 // pick behind it. A list that already goes on with a break needs nothing.
 func (d *driver) stoppedGroup() (open, due, folded bool, err error) {
-	if len(d.checks) == 0 {
+	if len(d.calls.commits) == 0 {
 		return false, false, false, nil
 	}
 	dir, err := rebaseDir(d.req.Path)
 	if err != nil {
 		return false, false, false, err
 	}
-	cmds, err := sequencerList(dir, "done")
+	cmds, err := readCommands(dir, doneList)
 	if err != nil {
 		return false, false, false, err
 	}
-	if next, err := sequencerList(dir, "git-rebase-todo"); err == nil && len(next) > 0 && next[0][0] == "break" {
+	if next, err := readCommands(dir, todoList); err == nil && len(next) > 0 && next[0].name == "break" {
 		return false, false, false, nil
 	}
-	i := len(cmds) - 1
-	var ids []string
-	for ; i >= 0 && isFoldCommand(cmds[i]); i-- {
-		ids = append(ids, foldID(cmds[i]))
-	}
-	if i < 0 || (cmds[i][0] != "pick" && cmds[i][0] != "edit") || len(cmds[i]) < 2 {
+	pick, folds, ok := lastGroup(cmds)
+	if !ok {
 		return false, false, false, nil
 	}
-	ids = append(ids, cmds[i][1])
 	if d.req.EachCommit == EachTips {
 		// No break closes a group under tips: a layer's end does.
 		return true, false, false, nil
 	}
 	// Under targets the break that closes the group is written when a fixup
 	// or squash has been folded into it, now or by the rest of the list.
-	folded = slices.ContainsFunc(cmds[i+1:], func(c []string) bool { return c[0] == "fixup" || c[0] == "squash" })
-	// A move's source is checked after its group as a fold target is, with
-	// a fixup or not: the break the handover took out is written again.
-	if slices.ContainsFunc(d.moveSources, func(s string) bool { return strings.HasPrefix(s, cmds[i][1]) }) {
-		folded = true
-	}
-	for _, id := range ids {
-		for _, c := range d.checks {
-			if strings.HasPrefix(c, id) {
-				return true, true, folded, nil
-			}
-		}
-	}
-	return true, false, false, nil
+	// A source is checked after its group as a fold target is, with a fixup or
+	// not: the break the handover took out is written again.
+	folded = len(folds) > 0 || d.calls.isSource(pick.id)
+	return true, d.calls.hasAny(pick.id, idsOf(folds)), folded, nil
 }
 
 // doneCommands is the sequencer's done list, and the directory it is in.
-func (d *driver) doneCommands() ([][]string, string, error) {
+func (d *driver) doneCommands() ([]seqCommand, string, error) {
 	dir, err := rebaseDir(d.req.Path)
 	if err != nil {
 		return nil, "", err
 	}
-	cmds, err := sequencerList(dir, "done")
+	cmds, err := readCommands(dir, doneList)
 	return cmds, dir, err
-}
-
-// readList is the sequencer's list name in dir, done or git-rebase-todo, less
-// the fixups of foldEnd's commit, which are no command of the line's. Every
-// reader of a list takes it from here, but foldsLeft.
-func readList(dir, name string) ([]byte, error) {
-	data, err := os.ReadFile(filepath.Join(dir, name))
-	if err != nil {
-		return nil, err
-	}
-	lines := strings.Split(string(data), "\n")
-	return []byte(strings.Join(slices.DeleteFunc(lines, func(l string) bool { return isFoldEnd(strings.Fields(l)) }), "\n")), nil
-}
-
-// sequencerList is the commands of readList, each as its fields, comments left
-// out.
-func sequencerList(dir, name string) ([][]string, error) {
-	data, err := readList(dir, name)
-	return listCommands(data), err
-}
-
-// listCommands is a list's lines as fields, comments and blank lines left out.
-func listCommands(data []byte) [][]string {
-	var cmds [][]string
-	for _, line := range strings.Split(string(data), "\n") {
-		if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") {
-			cmds = append(cmds, f)
-		}
-	}
-	return cmds
 }
 
 // layerEndsNext says the next command of the list is a layer's marker, or
 // there is none: the place a layer's end break sits before.
 func layerEndsNext(dir string) (bool, error) {
-	next, err := readList(dir, "git-rebase-todo")
+	todo, err := readCommands(dir, todoList)
 	if err != nil && !os.IsNotExist(err) {
 		return false, err
 	}
-	for _, line := range strings.Split(string(next), "\n") {
-		if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") && !isForkMark(f) {
-			return f[0] == "update-ref", nil
+	for _, next := range todo {
+		if !next.isForkMark() {
+			return next.isLayerEnd(), nil
 		}
 	}
 	return true, nil
@@ -444,51 +297,22 @@ func layerEndsNext(dir string) (bool, error) {
 // layerSegment is the commands of done, backwards from the end, that make
 // up the layer now ending: every pick, edit, fixup and squash since the last
 // marker, with their ids as the list names them, and the last pick's id.
-func layerSegment(cmds [][]string) (ids []string, pick string, edit bool) {
-	for i := len(cmds) - 1; i >= 0; i-- {
-		c := cmds[i]
-		switch c[0] {
-		case "update-ref":
-			if isForkMark(c) {
-				continue
-			}
+func layerSegment(cmds []seqCommand) (ids []string, pick string, edit bool) {
+	for _, c := range slices.Backward(cmds) {
+		switch {
+		case c.isLayerEnd():
 			return ids, pick, edit
-		case "pick", "edit":
-			if len(c) < 2 {
-				continue
-			}
-			ids = append(ids, c[1])
+		case c.takesCheck():
+			ids = append(ids, c.id)
 			if pick == "" {
-				pick = c[1]
+				pick = c.id
 			}
-			edit = edit || c[0] == "edit"
-		case "fixup", "squash":
-			if len(c) < 2 {
-				continue
-			}
-			id := c[1]
-			if len(c) >= 3 && strings.HasPrefix(id, "-") {
-				id = c[2]
-			}
-			ids = append(ids, id)
+			edit = edit || c.name == "edit"
+		case c.isFold():
+			ids = append(ids, c.id)
 		}
 	}
 	return ids, pick, edit
-}
-
-// calledFor is the indexes of the each_commit steps some commit among ids
-// called for, in the order declared.
-func (d *driver) calledFor(ids []string) []int {
-	var out []int
-	for j := range d.cfg.EachCommit {
-		for sha, called := range d.callSteps {
-			if slices.Contains(called, j) && slices.ContainsFunc(ids, func(id string) bool { return strings.HasPrefix(sha, id) }) {
-				out = append(out, j)
-				break
-			}
-		}
-	}
-	return out
 }
 
 // tipAt is checkAt for --each-commit=tips: whether the break the sequencer
@@ -500,7 +324,7 @@ func (d *driver) tipAt() (sha string, edited bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	if len(cmds) < 2 || cmds[len(cmds)-1][0] != "break" {
+	if len(cmds) < 2 || cmds[len(cmds)-1].name != "break" {
 		return "", false, nil
 	}
 	if ends, err := layerEndsNext(dir); err != nil || !ends {
@@ -508,7 +332,7 @@ func (d *driver) tipAt() (sha string, edited bool, err error) {
 	}
 	ids, pick, edit := layerSegment(cmds)
 	d.layerIDs, d.layerEdit = ids, edit
-	if pick == "" || len(d.calledFor(ids)) == 0 {
+	if pick == "" || len(d.calls.ofLayer(ids)) == 0 {
 		return "", false, nil
 	}
 	sha, err = d.git("rev-parse", "--verify", pick+"^{commit}")
@@ -519,7 +343,7 @@ func (d *driver) tipAt() (sha string, edited bool, err error) {
 // only at its end where a step owed there is about to run over it, whether the
 // run rewrote the tip or left it.
 func (d *driver) owedTipAt() (sha string, edited bool, err error) {
-	if d.req.Stack == nil || !d.anyOwed() {
+	if d.req.Stack == nil || d.lastOwed().empty() {
 		return "", false, nil
 	}
 	sha, edited, err = d.tipAt()
@@ -542,22 +366,17 @@ func (d *driver) targetsAmong(run []string) ([]bool, error) {
 	var taken []string
 	pick := ""
 	for _, c := range cmds {
-		switch c[0] {
-		case "update-ref":
-			if !isForkMark(c) {
-				pick, taken = "", nil
+		switch {
+		case c.isLayerEnd():
+			pick, taken = "", nil
+		case c.takesCheck():
+			pick = c.id
+			// A reordered commit stays a place to check, as a fold
+			// target does.
+			if d.req.reorderedSpan(pick) {
+				taken = append(taken, pick)
 			}
-		case "pick", "edit":
-			pick = ""
-			if len(c) >= 2 {
-				pick = c[1]
-				// A reordered commit stays a place to check, as a fold
-				// target does.
-				if d.req.reorderedSpan(pick) {
-					taken = append(taken, pick)
-				}
-			}
-		case "fixup", "squash":
+		case c.isFold():
 			if pick != "" && !slices.Contains(taken, pick) {
 				taken = append(taken, pick)
 			}
@@ -602,20 +421,20 @@ func (d *driver) targetsOf(rewritten []string) []string {
 // from. A stop at a layer's end break is not such a place: that break runs
 // the layer's check itself.
 func (d *driver) tipCarry() (bool, error) {
-	if !atTips(d.req.EachCommit) || len(d.checks) == 0 {
+	if !atTips(d.req.EachCommit) || len(d.calls.commits) == 0 {
 		return false, nil
 	}
 	cmds, dir, err := d.doneCommands()
 	if err != nil {
 		return false, err
 	}
-	if n := len(cmds); n > 0 && cmds[n-1][0] == "break" {
+	if n := len(cmds); n > 0 && cmds[n-1].name == "break" {
 		if ends, err := layerEndsNext(dir); err != nil || ends {
 			return false, err
 		}
 	}
 	ids, _, _ := layerSegment(cmds)
-	return len(d.calledFor(ids)) > 0, nil
+	return len(d.calls.ofLayer(ids)) > 0, nil
 }
 
 // layerSurvived says some commit of the layer now ending is still in the
@@ -703,28 +522,11 @@ func (d *driver) dueAt(sha string, forced bool) ([]int, error) {
 		}
 		changed = append(changed, own...)
 	}
-	// decls is which each_commit declarations are due.
-	decls := d.cfg.calledBy(changed)
-	// At a layer's end the steps due are those any commit of it called for,
-	// and at a move's source, which no longer changes the paths it moved,
-	// those it called for as planned. HEAD's own paths count too, as under
-	// all: a fix a person amended in may touch what another check lists.
-	var called []int
-	switch {
-	case d.tipStop:
-		called = d.calledFor(d.layerIDs)
-	case slices.Contains(d.moveSources, sha):
-		called = d.callSteps[sha]
+	called := d.calls.calledAtSource(sha)
+	if d.tipStop {
+		called = d.calls.ofLayer(d.layerIDs)
 	}
-	if len(called) > 0 {
-		decls = nil
-		for j, s := range d.cfg.EachCommit {
-			if slices.Contains(called, j) || len(s.Paths) == 0 || touchesAny(s.Paths, changed) {
-				decls = append(decls, j)
-			}
-		}
-	}
-	return decls, nil
+	return unionOf(d.cfg.checksCalledBy(changed), called), nil
 }
 
 // atCheck runs the each_commit steps at the check stop for sha, up to the
@@ -807,11 +609,11 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 			started = true
 			d.res.Checked++
 			if d.log != nil {
-				at := slices.Index(d.checks, sha) + 1
+				at := slices.Index(d.calls.commits, sha) + 1
 				if at == 0 {
 					at = d.res.Checked
 				}
-				fmt.Fprintf(d.log, "  ▸ check %d/%d %s %s\n", at, max(len(d.checks), at), git.ShortID(head, 7), subject)
+				fmt.Fprintf(d.log, "  ▸ check %d/%d %s %s\n", at, max(len(d.calls.commits), at), git.ShortID(head, 7), subject)
 			}
 		}
 		why, output, retried := d.runCheckStep(visit, at[j], s, head, subject)
@@ -863,28 +665,31 @@ func (d *driver) unavailable(needs []string) string {
 	return unavailableWhy(needs, d.req.Unavailable)
 }
 
-// scriptMissing is why a step whose command starts with a repository path
-// (bin/x.sh, ./gradlew) cannot run at the commit head: the script is not in
-// its tree. A tree that predates a script trunk declares is the usual
-// reason, and the step is owed, not failed with exit 127. A script trunk
-// does not have either is a declaration error. A file the worktree has is
-// there, tracked or not. "" when the command does not
-// start with a repository path, or the script is there.
-func (d *driver) scriptMissing(run, head string) (string, error) {
+// scriptAbsent is whether run names a repository script (bin/x.sh, ./gradlew)
+// that neither the commit at sha nor the worktree has. A tool the worktree has
+// untracked (.venv/bin/pytest, node_modules/.bin/tsc) is there.
+func scriptAbsent(wtPath, sha, run string) (bool, error) {
 	script := repoScript(run)
 	if script == "" {
-		return "", nil
+		return false, nil
 	}
-	if has, err := gitHas(d.req.Path, head, script); err != nil || has {
+	if has, err := gitHas(wtPath, sha, script); err != nil || has {
+		return false, err
+	}
+	_, err := os.Stat(filepath.Join(wtPath, script))
+	return err != nil, nil
+}
+
+// scriptMissing is why the step run is owed at the commit head, "" when its
+// script is there: the commit predates a script trunk has, or the declaration
+// names one that is nowhere.
+func (d *driver) scriptMissing(run, head string) (string, error) {
+	absent, err := scriptAbsent(d.req.Path, head, run)
+	if err != nil || !absent {
 		return "", err
 	}
-	// A tool the worktree has but git does not track (.venv/bin/pytest,
-	// node_modules/.bin/tsc) is there.
-	if _, err := os.Stat(filepath.Join(d.req.Path, script)); err == nil {
-		return "", nil
-	}
-	trunk := cmp.Or(d.req.Trunk, d.req.Onto)
-	onTrunk, err := gitHas(d.req.Path, trunk, script)
+	script := repoScript(run)
+	onTrunk, err := gitHas(d.req.Path, cmp.Or(d.req.Trunk, d.req.Onto), script)
 	if err != nil {
 		return "", err
 	}

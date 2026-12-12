@@ -75,11 +75,25 @@ const (
 // without each: layer takes everything the rebase replayed as one layer.
 func (d Deferred) PerLayer() bool { return d.Each == EachLayer || d.Fold == FoldOwner }
 
+func (d Deferred) matches(paths []string) bool {
+	return len(d.Paths) == 0 || touchesAny(d.Paths, paths)
+}
+
+// isDue is whether the step runs over a change to changed: a wt sync steps run
+// forces it, the last run left it owed there, or one of its paths changed.
+func (d Deferred) isDue(changed []string, forced, owed bool) bool {
+	return forced || owed || d.matches(changed)
+}
+
+// runsAtLayer is whether a per-layer step runs at the end of a layer, top
+// being the last one.
+func (d Deferred) runsAtLayer(top bool) bool { return d.Each == EachLayer || top }
+
 // mayCommit is whether a per-layer step that runs over a layer changing paths
 // can leave it ending on another commit than the rebase put there.
 func (c *Config) mayCommit(paths []string) bool {
 	return slices.ContainsFunc(c.LayerSteps(), func(d Deferred) bool {
-		return (d.Commit != "" || d.Fold != "") && (len(d.Paths) == 0 || anyMatches(d.Paths, paths))
+		return (d.Commit != "" || d.Fold != "") && d.matches(paths)
 	})
 }
 
@@ -142,6 +156,10 @@ type EachCommit struct {
 	Retry string `yaml:"retry"`
 	// full takes all a run of it prints, not only the tail.
 	full io.Writer
+}
+
+func (s EachCommit) matches(paths []string) bool {
+	return len(s.Paths) == 0 || touchesAny(s.Paths, paths)
 }
 
 // Config is one repository's .wt-sync.yaml.

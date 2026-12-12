@@ -1,8 +1,6 @@
 package wtsync
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -38,13 +36,10 @@ type rewrite struct {
 	// subjects and paths are each commit's and each move part's.
 	subjects map[string]string
 	paths    map[string][]string
-	// called is the each_commit steps each commit to check calls for.
-	called  map[string][]int
-	sources []string
+	calls    checkCalls
 	// kept is how many commits from the bottom the rebase leaves as they are.
-	kept     int
-	owed     map[string]bool
-	owedLost bool
+	kept int
+	owed owedRecord
 	// onBase says the rebase goes onto the line's own base.
 	onBase bool
 	// unsure says a listed stop may turn out to run no check.
@@ -53,7 +48,7 @@ type rewrite struct {
 
 // inPlace is whether the rebase replays the line onto its own base.
 func (w *rewrite) inPlace() bool {
-	return w.req.Stack != nil && w.req.Upstream == "" && w.onBase
+	return w.req.Upstream == "" && w.onBase
 }
 
 // Folds is the fold commits of a line as a caller already resolved them.
@@ -101,7 +96,7 @@ func RewriteDue(mainRoot string, cfg *Config, req Request, known *Folds) (Due, [
 			due.CheckCommits = append(due.CheckCommits, s.Commit)
 		}
 	}
-	due.AtMost = len(due.CheckCommits) > 0 && (w.unsure || perLayer || req.Edit != nil || !w.inPlace() || len(w.owed) > 0 || w.owedLost)
+	due.AtMost = len(due.CheckCommits) > 0 && (w.unsure || perLayer || req.Edit != nil || !w.inPlace() || !w.owed.empty())
 	return due, stops, nil
 }
 
@@ -111,49 +106,73 @@ func readRewrite(mainRoot string, cfg *Config, req Request, known *Folds) (*rewr
 		return nil, "", err
 	}
 	slices.Reverse(listed)
-	w := &rewrite{cfg: cfg, req: req, subjects: map[string]string{}, paths: map[string][]string{}, called: map[string][]int{}, owed: map[string]bool{}}
+	w := &rewrite{cfg: cfg, req: req, subjects: map[string]string{}, paths: map[string][]string{}, owed: readOwedRecord(mainRoot, req.Branch)}
 	lift := cfg.liftPatterns()
-	replayed := map[string]bool{}
+	var replayed []commitPaths
 	for _, c := range listed {
 		w.subjects[c.SHA], w.paths[c.SHA] = c.Subject, c.Paths
-		if c.carried(lift) {
-			continue
+		if !c.carried(lift) {
+			replayed = append(replayed, c)
+			w.commits = append(w.commits, c.SHA)
 		}
-		replayed[c.SHA] = true
-		w.commits = append(w.commits, c.SHA)
 	}
 	if req.Stack != nil {
 		w.commits = req.Stack.Line.Commits
 	}
-
-	folds := Folds{}
-	if req.Stack != nil && req.Stack.Autosquash {
-		if known == nil {
-			var why string
-			if folds.Moves, why, err = PlanMovesOnto(req.Path, cfg, w.commits, req.Onto, req.Upstream); err != nil || why != "" {
-				return nil, why, err
-			}
-			if folds.Pairs, err = FoldPairs(req.Path, w.commits); err != nil {
-				return nil, "", err
-			}
-		} else {
-			folds = *known
-		}
+	folds, why, err := foldsOfLine(cfg, req, w.commits, known)
+	if err != nil || why != "" {
+		return nil, why, err
 	}
-	into, moves := map[string]string{}, folds.Moves
+	for _, m := range folds.Moves {
+		w.paths[m.Part] = m.touched()
+	}
+	w.groups = groupPicks(w.commits, replayed, folds)
+	if w.calls, err = req.checkCalls(cfg, replayed, folds.Moves); err != nil {
+		return nil, "", err
+	}
+	if err := w.predictKept(); err != nil {
+		return nil, "", err
+	}
+	return w, "", nil
+}
+
+// foldsOfLine is the folds a run of req makes of the line's commits, known where
+// the caller has read them, or why the run refuses them.
+func foldsOfLine(cfg *Config, req Request, commits []string, known *Folds) (Folds, string, error) {
+	if req.Stack == nil || !req.Stack.Autosquash {
+		return Folds{}, "", nil
+	}
+	if known != nil {
+		return *known, "", nil
+	}
+	moves, why, err := PlanMovesOnto(req.Path, cfg, commits, req.Onto, req.Upstream)
+	if err != nil || why != "" {
+		return Folds{}, why, err
+	}
+	pairs, err := FoldPairs(req.Path, commits)
+	return Folds{Pairs: pairs, Moves: moves}, "", err
+}
+
+// groupPicks is the picks of the list a rebase of commits starts with, each with
+// what folds into it. A commit git leaves out of the list is no pick; its place
+// on the line still counts.
+func groupPicks(commits []string, replayed []commitPaths, folds Folds) []rewriteGroup {
+	into, moved, picked := map[string]string{}, map[string]bool{}, map[string]bool{}
 	for _, p := range folds.Pairs {
 		into[p.Fixup] = p.Target
 	}
-	moved := map[string]bool{}
-	for _, m := range moves {
+	for _, m := range folds.Moves {
 		moved[m.Commit] = true
 	}
+	for _, c := range replayed {
+		picked[c.SHA] = true
+	}
+	var groups []rewriteGroup
 	groupOf := map[string]int{}
-	for at, c := range w.commits {
-		// A pick git drops is no stop; its place on the line still counts.
-		if into[c] == "" && !moved[c] && replayed[c] {
-			groupOf[c] = len(w.groups)
-			w.groups = append(w.groups, rewriteGroup{at: at, members: []string{c}})
+	for at, c := range commits {
+		if into[c] == "" && !moved[c] && picked[c] {
+			groupOf[c] = len(groups)
+			groups = append(groups, rewriteGroup{at: at, members: []string{c}})
 		}
 	}
 	join := func(target, member string) {
@@ -161,78 +180,32 @@ func readRewrite(mainRoot string, cfg *Config, req Request, known *Folds) (*rewr
 			target = into[target]
 		}
 		if i, ok := groupOf[target]; ok {
-			w.groups[i].members = append(w.groups[i].members, member)
+			groups[i].members = append(groups[i].members, member)
 		}
 	}
-	for _, c := range w.commits {
+	for _, c := range commits {
 		if into[c] != "" {
 			join(into[c], c)
 		}
 	}
-	for _, c := range w.commits {
-		if replayed[c] {
-			if called := cfg.calledBy(w.paths[c]); len(called) > 0 {
-				w.called[c] = called
-			}
-		}
-	}
-	for _, m := range moves {
+	for _, m := range folds.Moves {
 		join(m.Target, m.Part)
 		join(m.Target, m.Commit)
-		w.paths[m.Part] = m.touched()
-		if called := cfg.calledBy(m.touched()); len(called) > 0 {
-			w.called[m.Part] = called
-			w.sources = append(w.sources, m.Source)
-		}
 	}
-	if e := req.Edit; e != nil {
-		out, err := gitEnv(req.Path, nil, nil, "rev-list", e.Commit+"^.."+req.Branch)
-		if err != nil {
-			return nil, "", err
-		}
-		from := strings.Fields(out)
-		for c := range w.called {
-			if !slices.Contains(from, c) {
-				delete(w.called, c)
-			}
-		}
-	}
-	if o := req.reorder(); o != nil {
-		w.sources = append(w.sources, o.Span...)
-	}
-	o, err := ReadOwed(mainRoot, req.Branch)
-	switch {
-	case err != nil:
-		w.owedLost = true
-	case o != nil:
-		for _, s := range o.Steps {
-			w.owed[s.Step+"\x00"+s.Layer] = true
-		}
-	}
-	if err := w.readKept(); err != nil {
-		return nil, "", err
-	}
-	return w, "", nil
+	return groups
 }
 
-// readKept counts the commits from the bottom the rebase surely leaves as they
+// predictKept counts the commits from the bottom the rebase surely leaves as they
 // are: onto the line's own base, picked in order with nothing folded in, none a
 // lift edits, and no layer below owing a step, which may commit there. A lift
 // that turns out to change nothing leaves its commit too, so the count of
 // checks is then an upper bound.
-func (w *rewrite) readKept() error {
-	s := w.req.Stack
-	if s == nil || s.Line.Base == "" {
-		return nil
-	}
-	onto, err := gitEnv(w.req.Path, nil, nil, "rev-parse", "--verify", w.req.Onto+"^{commit}")
-	if err != nil {
+func (w *rewrite) predictKept() error {
+	var err error
+	if w.onBase, err = w.req.ontoOwnBase(); err != nil || !w.onBase || !w.req.mayLeaveCommits() {
 		return err
 	}
-	w.onBase = onto == s.Line.Base
-	if !w.onBase || w.req.ForceSteps || w.req.Edit != nil {
-		return nil
-	}
+	s := w.req.Stack
 	lift := w.cfg.liftPatterns()
 	for _, g := range w.groups {
 		owedBelow := slices.ContainsFunc(s.Line.Layers, func(l LineLayer) bool { return l.Count <= g.at && w.owes(l.Branch) })
@@ -308,18 +281,7 @@ func MayCommitAt(dir string, cfg *Config, o *Reordered, branch string) (bool, er
 
 // owes is whether a per-layer step is owed at the layer of branch.
 func (w *rewrite) owes(branch string) bool {
-	return slices.ContainsFunc(w.layerSteps(), func(d Deferred) bool { return w.owedAt(d.Run, branch) })
-}
-
-// layerSteps is the per-layer steps the rebase runs.
-func (w *rewrite) layerSteps() []Deferred {
-	return slices.DeleteFunc(w.cfg.LayerSteps(), func(d Deferred) bool { return !w.selected(d) })
-}
-
-func (w *rewrite) selected(d Deferred) bool { return w.req.Steps == nil || w.req.Steps[d.Run] }
-
-func (w *rewrite) owedAt(step, branch string) bool {
-	return w.owedLost || w.owed[step+"\x00"+branch]
+	return w.owed.holdsAny(w.req.layerSteps(w.cfg), branch)
 }
 
 // layer is the branch of the layer the commit at place at is in, and how many
@@ -365,47 +327,16 @@ func (w *rewrite) relayered(branch string, end int) bool {
 // each_commit steps run at one it makes.
 func (w *rewrite) checkStops() ([]FoldStop, map[int]bool, error) {
 	steps := map[int]bool{}
-	mode := w.req.EachCommit
-	if mode == EachOff || len(w.cfg.EachCommit) == 0 {
+	if w.req.EachCommit == EachOff || len(w.cfg.EachCommit) == 0 {
 		return nil, steps, nil
 	}
 	var stops []FoldStop
-	var layerCalls []int
 	for i, g := range w.groups {
 		pick := w.commits[g.at]
 		branch, end := w.layer(g.at)
-		var calls []int
-		for _, m := range g.members {
-			calls = append(calls, w.called[m]...)
-		}
-		layerCalls = append(layerCalls, calls...)
-		layerEnds := i == len(w.groups)-1 || w.groups[i+1].at >= end
-		var run []int
-		tipStop := false
-		switch {
-		case (atTips(mode) || w.owes(branch)) && layerEnds && len(layerCalls) > 0:
-			run, tipStop = layerCalls, true
-		case mode == EachTips:
-		default:
-			source := mode == EachTargets && slices.Contains(w.sources, pick)
-			if len(calls) == 0 && !source {
-				break
-			}
-			if mode == EachTargets && len(g.members) == 1 && !source {
-				break
-			}
-			changed, err := w.netPaths(g)
-			if err != nil {
-				return nil, nil, err
-			}
-			for j, s := range w.cfg.EachCommit {
-				if len(s.Paths) == 0 || touchesAny(s.Paths, changed) || source && slices.Contains(w.called[pick], j) {
-					run = append(run, j)
-				}
-			}
-		}
-		if layerEnds {
-			layerCalls = nil
+		run, tipStop, err := w.predictStop(i)
+		if err != nil {
+			return nil, nil, err
 		}
 		if len(run) == 0 {
 			continue
@@ -415,7 +346,7 @@ func (w *rewrite) checkStops() ([]FoldStop, map[int]bool, error) {
 		// where a step is owed.
 		var absent []int
 		for _, j := range run {
-			gone, err := w.absent(pick, w.cfg.EachCommit[j].Run)
+			gone, err := w.goneAtReplay(pick, w.cfg.EachCommit[j].Run)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -451,6 +382,35 @@ func (w *rewrite) checkStops() ([]FoldStop, map[int]bool, error) {
 	return stops, steps, nil
 }
 
+// predictStop foresees the driver's stop at group i: the each_commit steps it
+// checks with, none where it does not, and whether it checks the group's layer
+// as a whole, at its end.
+func (w *rewrite) predictStop(i int) (steps []int, tipStop bool, err error) {
+	g := w.groups[i]
+	pick := w.commits[g.at]
+	branch, end := w.layer(g.at)
+	layerEnds := i == len(w.groups)-1 || w.groups[i+1].at >= end
+	if layerEnds && (atTips(w.req.EachCommit) || w.owes(branch)) {
+		var members []string
+		for _, below := range w.groups[:i+1] {
+			if b, _ := w.layer(below.at); b == branch {
+				members = append(members, below.members...)
+			}
+		}
+		if steps = w.calls.ofLayer(members); len(steps) > 0 {
+			return steps, true, nil
+		}
+	}
+	if !w.calls.atGroup(pick, g.members[1:]) {
+		return nil, false, nil
+	}
+	changed, err := w.netPaths(g)
+	if err != nil {
+		return nil, false, err
+	}
+	return unionOf(w.cfg.checksCalledBy(changed), w.calls.calledAtSource(pick)), false, nil
+}
+
 // mayFoldInto is whether a step may fold its output into the commit at place at
 // or one below it in its layer, which rewrites it. Which commit will own the
 // output is known only as the step runs, a fixup may take a change of its paths
@@ -460,20 +420,20 @@ func (w *rewrite) mayFoldInto(at int) bool {
 	if w.untouched(branch, end) {
 		return false
 	}
-	return slices.ContainsFunc(w.layerSteps(), func(d Deferred) bool {
-		if d.Fold != FoldOwner || len(d.Paths) == 0 || d.Each != EachLayer && end != len(w.commits) {
+	return slices.ContainsFunc(w.req.layerSteps(w.cfg), func(d Deferred) bool {
+		if d.Fold != FoldOwner || !d.runsAtLayer(end == len(w.commits)) {
 			return false
 		}
 		return slices.ContainsFunc(w.groups, func(g rewriteGroup) bool {
 			b, _ := w.layer(g.at)
-			return b == branch && g.at <= at && slices.ContainsFunc(g.members, func(m string) bool { return anyMatches(d.Paths, w.paths[m]) })
+			return b == branch && g.at <= at && slices.ContainsFunc(g.members, func(m string) bool { return touchesAny(d.Paths, w.paths[m]) })
 		})
 	})
 }
 
-// absent is scriptAbsent as the run will find it at sha: a script the worktree
-// tracks is gone from it at a commit that does not hold it.
-func (w *rewrite) absent(sha, run string) (bool, error) {
+// goneAtReplay predicts scriptAbsent for the run's checkout of sha: a script
+// the worktree tracks now is gone from it at a commit that does not hold it.
+func (w *rewrite) goneAtReplay(sha, run string) (bool, error) {
 	if absent, err := scriptAbsent(w.req.Path, sha, run); err != nil || absent {
 		return absent, err
 	}
@@ -513,21 +473,6 @@ func (w *rewrite) netPaths(g rewriteGroup) ([]string, error) {
 		tree = next
 	}
 	return ChangedPaths(w.req.Path, pick+"^", tree)
-}
-
-// scriptAbsent is whether run names a repository script that the commit at sha
-// does not hold, nor the worktree beside git: the driver skips it where it is
-// still missing.
-func scriptAbsent(wtPath, sha, run string) (bool, error) {
-	script := repoScript(run)
-	if script == "" {
-		return false, nil
-	}
-	if has, err := gitHas(wtPath, sha, script); err != nil || has {
-		return false, err
-	}
-	_, err := os.Stat(filepath.Join(wtPath, script))
-	return err != nil, nil
 }
 
 // deferredDue is the deferred steps that may run: a per-layer step at a layer
@@ -584,27 +529,24 @@ func (w *rewrite) deferredDue() ([]Deferred, error) {
 	}
 	var out []Deferred
 	for _, d := range w.cfg.Defer {
-		if !w.selected(d) {
+		if !w.req.selects(d) {
 			continue
 		}
-		matches := func(paths []string) bool {
-			return w.req.ForceSteps || len(d.Paths) == 0 || anyMatches(d.Paths, paths)
-		}
 		if !d.PerLayer() {
-			if matches(changed) {
+			if d.isDue(changed, w.req.ForceSteps, false) {
 				out = append(out, d)
 			}
 			continue
 		}
 		for n, s := range segments {
-			if d.Each != EachLayer && n != len(segments)-1 || w.untouched(s.branch, s.end) {
+			if !d.runsAtLayer(n == len(segments)-1) || w.untouched(s.branch, s.end) {
 				continue
 			}
 			paths := s.paths
 			if !w.inPlace() {
 				paths = changed
 			}
-			if matches(paths) || w.owedAt(d.Run, s.branch) {
+			if d.isDue(paths, w.req.ForceSteps, w.owed.holds(d.Run, s.branch)) {
 				out = append(out, d)
 				break
 			}
@@ -614,19 +556,11 @@ func (w *rewrite) deferredDue() ([]Deferred, error) {
 }
 
 // WithOwed is d with every per-layer step the last run of branch left owed,
-// which runs whatever its paths. A record that cannot be read is not known
-// to be empty: every per-layer step then counts, as the run runs every one.
+// which runs whatever its paths.
 func (d Due) WithOwed(mainRoot string, cfg *Config, branch string) Due {
-	o, err := ReadOwed(mainRoot, branch)
-	if err == nil && o == nil {
-		return d
-	}
-	var set map[string]bool
-	if err == nil {
-		set = o.StepSet()
-	}
+	owed := readOwedRecord(mainRoot, branch)
 	for _, s := range cfg.LayerSteps() {
-		if (err != nil || set[s.Run]) && !slices.ContainsFunc(d.Deferred, func(have Deferred) bool { return have.Run == s.Run }) {
+		if owed.holdsStep(s.Run) && !slices.ContainsFunc(d.Deferred, func(have Deferred) bool { return have.Run == s.Run }) {
 			d.Deferred = append(d.Deferred, s)
 		}
 	}
@@ -642,50 +576,26 @@ func DueAtStop(wtPath string, cfg *Config, due Due) Due {
 	if err != nil || len(cfg.LayerSteps()) > 0 {
 		return due
 	}
-	done, derr := readList(dir, "done")
-	todo, terr := readList(dir, "git-rebase-todo")
+	done, derr := readCommands(dir, doneList)
+	todo, terr := readCommands(dir, todoList)
 	if derr != nil || terr != nil {
 		return due
 	}
-	var ids []string
-	// take adds the commit a line of the list names, and says it is a pick.
-	take := func(line string) (pick bool) {
-		f := strings.Fields(line)
-		if len(f) < 2 {
-			return false
-		}
-		switch f[0] {
-		case "pick", "edit", "fixup", "squash":
-		default:
-			return false
-		}
-		id := f[1]
-		if len(f) > 2 && strings.HasPrefix(id, "-") {
-			id = f[2]
-		}
-		ids = append(ids, id)
-		return f[0] == "pick" || f[0] == "edit"
-	}
-	passed := strings.Split(string(done), "\n")
-	// Back to the pick the stop's group began at.
-	for i := len(passed) - 1; i >= 0; i-- {
-		if take(passed[i]) {
-			break
-		}
-	}
-	for _, line := range strings.Split(string(todo), "\n") {
-		take(line)
+	done = picksAndFolds(done)
+	group := len(done) - 1 // the pick of the group it stopped in
+	for group > 0 && !done[group].isPick() {
+		group--
 	}
 	var paths [][]string
-	for _, id := range ids {
-		p, err := pathsOfCommit(wtPath, id)
+	for _, c := range append(done[max(group, 0):], picksAndFolds(todo)...) {
+		p, err := pathsOfCommit(wtPath, c.id)
 		if err != nil {
 			return due
 		}
 		paths = append(paths, p)
 	}
 	due.Checks = slices.DeleteFunc(slices.Clone(due.Checks), func(s EachCommit) bool {
-		return !slices.ContainsFunc(paths, func(p []string) bool { return len(s.Paths) == 0 || touchesAny(s.Paths, p) })
+		return !slices.ContainsFunc(paths, func(p []string) bool { return s.matches(p) })
 	})
 	return due
 }

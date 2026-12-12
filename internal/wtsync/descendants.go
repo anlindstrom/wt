@@ -400,13 +400,6 @@ func ForkMapRef(epoch int64, n int) string {
 	return ForkMapPrefix + strconv.FormatInt(epoch, 10) + "/" + strconv.Itoa(n)
 }
 
-// isForkMark is whether the fields of a list command are a fork's marker,
-// which nothing but the run's read of its forks looks at: it is no layer's
-// end, and the stops of the layers and the checks pass over it.
-func isForkMark(f []string) bool {
-	return len(f) >= 2 && f[0] == "update-ref" && strings.HasPrefix(f[1], ForkMapPrefix)
-}
-
 // planForks reads, from the list a rebase of the line started with, where
 // each fork commit's marker lands, as planLayers reads a layer's: after the
 // last commit at or below the fork that the list keeps, counted and with

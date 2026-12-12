@@ -278,25 +278,15 @@ func TipsDue(dir string, cfg *Config, tips []Tip) ([]EachCommit, error) {
 	if cfg == nil {
 		return nil, nil
 	}
-	due := make([]bool, len(cfg.EachCommit))
+	var called []int
 	for _, tip := range tips {
 		paths, err := rangePaths(dir, tip.Base, tip.Commit)
 		if err != nil {
 			return nil, err
 		}
-		for j, s := range cfg.EachCommit {
-			if len(s.Paths) == 0 || touchesAny(s.Paths, paths) {
-				due[j] = true
-			}
-		}
+		called = append(called, cfg.checksCalledBy(paths)...)
 	}
-	var out []EachCommit
-	for j, s := range cfg.EachCommit {
-		if due[j] {
-			out = append(out, s)
-		}
-	}
-	return out, nil
+	return cfg.declared(unionOf(called)), nil
 }
 
 // AdoptDue is what an adopt may run, for its needs to be probed before
@@ -322,7 +312,7 @@ func AdoptDue(dir string, cfg *Config, tips []Tip, old, head string) (Due, error
 		return due, err
 	}
 	for _, s := range after {
-		if len(s.Paths) == 0 || anyMatches(s.Paths, paths) {
+		if s.matches(paths) {
 			due.Deferred = append(due.Deferred, s)
 		}
 	}
@@ -398,16 +388,14 @@ func CheckTips(wtPath string, cfg *Config, tips []Tip, unavailable map[string]st
 				uncheck(s.Run, why)
 				continue
 			}
-			if script := repoScript(s.Run); script != "" {
-				has, err := gitHas(wtPath, tip.Commit, script)
-				if err != nil {
-					uncheck(s.Run, fmt.Sprintf("%s could not be looked for in the tree at %s: %v", script, git.ShortID(tip.Commit, 7), err))
-					continue
-				}
-				if _, err := os.Stat(filepath.Join(dir, script)); !has && err != nil {
-					uncheck(s.Run, fmt.Sprintf("%s is not in the tree at %s", script, git.ShortID(tip.Commit, 7)))
-					continue
-				}
+			absent, err := scriptAbsent(dir, tip.Commit, s.Run)
+			if err != nil {
+				uncheck(s.Run, fmt.Sprintf("%s could not be looked for in the tree at %s: %v", repoScript(s.Run), git.ShortID(tip.Commit, 7), err))
+				continue
+			}
+			if absent {
+				uncheck(s.Run, fmt.Sprintf("%s is not in the tree at %s", repoScript(s.Run), git.ShortID(tip.Commit, 7)))
+				continue
 			}
 			if !started {
 				started = true
@@ -497,7 +485,7 @@ func AdoptedLayerSteps(dir string, cfg *Config, done []LayerStep, tips []Tip) ([
 						return nil, err
 					}
 				}
-				if !anyMatches(s.Paths, paths) {
+				if !touchesAny(s.Paths, paths) {
 					continue
 				}
 			}

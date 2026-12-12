@@ -242,19 +242,11 @@ func (d *driver) todoLeft() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	b, err := readList(dir, "git-rebase-todo")
+	todo, err := readCommands(dir, todoList)
 	if os.IsNotExist(err) {
 		return false, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	for _, line := range strings.Split(string(b), "\n") {
-		if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") {
-			return true, nil
-		}
-	}
-	return false, nil
+	return len(todo) > 0, err
 }
 
 // atFinal is the content check of a --stack --edit run at the break that
@@ -353,30 +345,6 @@ func (d *driver) keepPendingLayers(ref, head string) (*keptMap, error) {
 	}
 	m, err := keepLayerMap(d.mainRoot, ref, head, rec, plans, d.req.Edit, func(p LayerPlan) (string, error) { return marks[p.Ref], nil })
 	return &m, err
-}
-
-// editChecks keeps, of the commits to check, the edit's commit and those
-// above it: nothing below the edit is replayed.
-func (d *driver) editChecks(commits []string) ([]string, error) {
-	e := d.req.Edit
-	if e == nil || len(commits) == 0 {
-		return commits, nil
-	}
-	out, err := d.git("rev-list", e.Commit+"^.."+d.req.Branch)
-	if err != nil {
-		return nil, err
-	}
-	from := map[string]bool{}
-	for _, c := range strings.Fields(out) {
-		from[c] = true
-	}
-	var kept []string
-	for _, c := range commits {
-		if from[c] {
-			kept = append(kept, c)
-		}
-	}
-	return kept, nil
 }
 
 // editMarks is what an edit run puts in the list: the edit of its commit,

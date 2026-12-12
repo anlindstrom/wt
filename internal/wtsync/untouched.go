@@ -15,46 +15,53 @@ import (
 // A commit the run leaves as the very commit it was needs no check: its
 // content, and everything below it, is what the last run, or the person, left.
 // A layer left that way as a whole needs no per-layer step either.
-// unchangedLayers says from the plan which layers those are.
+// layersKeptByList reads which layers those are from the list of the rebase
+// under way; rewrite.predictKept says it before there is one.
 
-// unchangedLayers is how many layers, from the bottom, the rest of this
-// rebase leaves as they are: the rebase goes onto the line's own base, and
-// the sequencer's list (what it has done and what it has left) picks the
-// line's commits one by one in their own order, each with nothing folded
-// into it. Zero when that cannot be told.
-func (d *driver) unchangedLayers() int {
-	if d.req.Stack == nil || d.req.ForceSteps || d.req.Edit != nil {
+// mayLeaveCommits is whether a run can leave a commit as it was: a forced one
+// replays the line to check it, and an edit changes what follows.
+func (r Request) mayLeaveCommits() bool { return !r.ForceSteps && r.Edit == nil }
+
+// ontoOwnBase is whether the rebase replays a stack's line onto the line's own
+// base.
+func (r Request) ontoOwnBase() (bool, error) {
+	if r.Stack == nil || r.Stack.Line.Base == "" {
+		return false, nil
+	}
+	onto, err := gitEnv(r.Path, nil, nil, "rev-parse", "--verify", r.Onto+"^{commit}")
+	return onto == r.Stack.Line.Base, err
+}
+
+// layersKeptByList is how many layers, from the bottom, the rest of this
+// rebase leaves as they are: the sequencer's list (what it has done and what
+// it has left) picks the line's commits one by one in their own order, each
+// with nothing folded into it. Zero when that cannot be told.
+func (d *driver) layersKeptByList() int {
+	if !d.req.mayLeaveCommits() {
+		return 0
+	}
+	if onBase, err := d.req.ontoOwnBase(); err != nil || !onBase {
 		return 0
 	}
 	l := d.req.Stack.Line
-	if len(l.Commits) == 0 || l.Base == "" {
-		return 0
-	}
-	// Whatever cannot be read leaves every layer as one to check.
-	onto, err := d.git("rev-parse", "--verify", d.req.Onto+"^{commit}")
-	if err != nil || onto != l.Base {
+	if len(l.Commits) == 0 {
 		return 0
 	}
 	dir, err := rebaseDir(d.req.Path)
 	if err != nil {
 		return 0
 	}
-	var cmds [][]string
-	for _, name := range []string{"done", "git-rebase-todo"} {
-		b, err := readList(dir, name)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return 0 // unreadable: not known
+	var cmds []seqCommand
+	for _, name := range []string{doneList, todoList} {
+		list, err := readCommands(dir, name)
+		if err != nil && !os.IsNotExist(err) {
+			return 0
 		}
-		for _, line := range strings.Split(string(b), "\n") {
-			if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") {
-				cmds = append(cmds, f)
-			}
-		}
+		cmds = append(cmds, list...)
 	}
-	transparent := func(c string) bool { return c == "update-ref" || c == "break" || c == "exec" }
+	cmds = slices.DeleteFunc(cmds, func(c seqCommand) bool {
+		return c.name == "update-ref" || c.name == "break" || c.name == "exec"
+	})
 	// The line of a reorder is in its new order: what it picks below the
 	// first commit that moved is all that stays.
 	most := len(l.Commits)
@@ -62,24 +69,14 @@ func (d *driver) unchangedLayers() int {
 		most = o.Prefix
 	}
 	kept := 0
-scan:
 	for i, c := range cmds {
-		switch {
-		case transparent(c[0]):
-		case c[0] == "pick" && len(c) >= 2 && kept < most && strings.HasPrefix(l.Commits[kept], c[1]):
-			for _, next := range cmds[i+1:] {
-				if transparent(next[0]) {
-					continue
-				}
-				if next[0] == "fixup" || next[0] == "squash" {
-					break scan
-				}
-				break
-			}
-			kept++
-		default:
-			break scan
+		if c.name != "pick" || kept == most || !strings.HasPrefix(l.Commits[kept], c.id) {
+			break
 		}
+		if i+1 < len(cmds) && cmds[i+1].isFold() {
+			break
+		}
+		kept++
 	}
 	n := 0
 	for _, ly := range l.Layers {
@@ -138,7 +135,7 @@ func (d *driver) skipUnchanged(sha string) (bool, error) {
 	if d.recheck && (head == d.req.HandedCheck || d.startedAt(sha)) {
 		return false, nil
 	}
-	if n > 0 && n <= d.unchangedLayers() && !d.layerDebt(n) {
+	if n > 0 && n <= d.layersKeptByList() && !d.layerDebt(n) {
 		if _, old := d.segment(n); !d.tipStop || head == old {
 			d.noteUntouched(n)
 		}
@@ -212,20 +209,14 @@ func (d *driver) owedRunsAt(n int) bool {
 	}
 	branch, _ := d.segment(n)
 	for _, s := range d.layerSteps() {
-		if s.Each != EachLayer && n != d.segments() {
+		if !s.runsAtLayer(n == d.segments()) {
 			continue
 		}
-		if _, failed := d.stepFailed[s.Run]; !failed && d.owedBefore(s.Run, branch) && d.unavailable(s.Needs) == "" {
+		if _, failed := d.stepFailed[s.Run]; !failed && d.lastOwed().holds(s.Run, branch) && d.unavailable(s.Needs) == "" {
 			return true
 		}
 	}
 	return false
-}
-
-// anyOwed says the last run left a step owed, or what it left cannot be read.
-func (d *driver) anyOwed() bool {
-	d.owedBefore("", "")
-	return d.owedUnknown || len(d.owedSet) > 0
 }
 
 // startedPath names the last stop a check started at, in the sequencer's own
@@ -477,24 +468,15 @@ func (d *driver) sayUntouched() {
 	fmt.Fprintf(d.log, "  ⏭ %s %s unchanged: %s checks and steps skipped\n", what, strings.Join(runs, ", "), its)
 }
 
-// owedBefore says the step was left owed at the layer's branch by the last
-// run of this branch: it runs there whether or not the layer changed, so the
-// record is settled by this run and not dropped by it.
-func (d *driver) owedBefore(step, branch string) bool {
-	if !d.owedRead {
-		d.owedRead = true
-		d.owedSet = map[string]bool{}
-		if o, err := ReadOwed(d.mainRoot, d.req.Branch); err == nil && o != nil {
-			for _, s := range o.Steps {
-				d.owedSet[s.Step+"\x00"+s.Layer] = true
-			}
-		} else if err != nil {
-			// A record that cannot be read is not known to be empty: every
-			// step runs.
-			d.owedUnknown = true
-		}
+// lastOwed is what the last run of this branch left owed: a step runs where it
+// is owed whether or not the layer changed, so the record is settled by this
+// run and not dropped by it.
+func (d *driver) lastOwed() owedRecord {
+	if d.owed == nil {
+		owed := readOwedRecord(d.mainRoot, d.req.Branch)
+		d.owed = &owed
 	}
-	return d.owedUnknown || d.owedSet[step+"\x00"+branch]
+	return *d.owed
 }
 
 // layerDebt says layer n has work owed: a step the last run left owed at its
@@ -506,10 +488,5 @@ func (d *driver) layerDebt(n int) bool {
 		return true
 	}
 	branch, _ := d.segment(n)
-	for _, s := range d.layerSteps() {
-		if d.owedBefore(s.Run, branch) {
-			return true
-		}
-	}
-	return false
+	return d.lastOwed().holdsAny(d.layerSteps(), branch)
 }
