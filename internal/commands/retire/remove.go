@@ -813,12 +813,13 @@ func quarantineOutside(ctx *kit.Context, dir string) error {
 	if err != nil {
 		return fmt.Errorf("cannot list the worktrees to check where %s is: %w", dir, err)
 	}
-	roots := []string{}
+	common, err := git.CommonDir(ctx.Repo.MainRoot)
+	if err != nil {
+		return fmt.Errorf("cannot read where the git dir is to check where %s is: %w", dir, err)
+	}
+	roots := []string{common}
 	for _, wt := range worktrees {
 		roots = append(roots, wt.Path)
-	}
-	if common, err := git.Run(ctx.Repo.MainRoot, "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil {
-		roots = append(roots, common)
 	}
 	// dir does not exist yet: its parent, symlinks resolved, says where it is.
 	where := dir

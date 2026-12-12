@@ -10,6 +10,11 @@ When a worktree was switched to a branch at another commit just before its rebas
 `--json` said `needsRecovery` and named a `wt sync undo` that had nothing to undo. The row now says `restored`,
 with no recovery.
 
+## 2026-12-12 12:27 — wt sweep --move-to stops when the git dir cannot be read
+
+The folder `--move-to` names may not lie inside the git dir. When git could not say where that is, the check was
+skipped. Now nothing is moved or deleted, and wt says what git said.
+
 ## 2026-12-12 10:30 — wt sync steps --all says why it does not use the recorded base
 
 When the run that left the steps owed could not read the branch it left, no range is recorded.
