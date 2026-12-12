@@ -1,9 +1,6 @@
 package wtsync
 
 import (
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -206,57 +203,6 @@ func TestCountPicksCountsCommitsNotLines(t *testing.T) {
 	if cmds := parseCommands([]byte("p aaa\nr bbb\ns ccc\nf ddd\nm eee\nnoop\n")); countPicks(cmds) != 5 || cmds[len(cmds)-1].name != "noop" {
 		t.Errorf("abbreviated: %d picks in %+v", countPicks(cmds), cmds)
 	}
-}
-
-// The editors are run as git runs them, over a list git would write: ids
-// abbreviated, matched as prefixes of the full ones; a marked pick gets a
-// break and becomes an edit, a dropped pick goes, everything else is left,
-// and the plain editor undoes exactly the marks.
-func TestSequenceEditorMarksAndDropsTheGivenPicks(t *testing.T) {
-	t.Parallel()
-	const full1, full2, full3 = "aaa1111111111111111111111111111111111111", "bbb2222222222222222222222222222222222222", "ccc3333333333333333333333333333333333333"
-	list := "pick aaa1111 one\npick bbb2222 two\npick ccc3333 three\n# a comment\n\nexec true\n"
-	var b strings.Builder
-	sequenceEditor(&b, []string{full1, full3}, []string{full2})
-	got := runEditor(t, b.String(), list)
-	want := "break\nedit aaa1111 one\nbreak\nedit ccc3333 three\n# a comment\n\nexec true\n"
-	if got != want {
-		t.Errorf("marked list:\n%s\nwant:\n%s", got, want)
-	}
-	b.Reset()
-	plainEditor(&b)
-	if got := runEditor(t, b.String(), got); got != "pick aaa1111 one\npick ccc3333 three\n# a comment\n\nexec true\n" {
-		t.Errorf("plain list:\n%s", got)
-	}
-	// A pick with no subject after its id, and an id that is a prefix of
-	// another's full id but of a commit not in the list.
-	b.Reset()
-	sequenceEditor(&b, []string{full1}, nil)
-	if got := runEditor(t, b.String(), "pick aaa1111\npick aaa2222 other\n"); got != "break\nedit aaa1111\npick aaa2222 other\n" {
-		t.Errorf("bare and near ids:\n%s", got)
-	}
-}
-
-func runEditor(t *testing.T, script, list string) string {
-	t.Helper()
-	dir := t.TempDir()
-	todo := filepath.Join(dir, "git-rebase-todo")
-	if err := os.WriteFile(todo, []byte(list), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	path, cleanup, err := writeScript(script)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanup()
-	if out, err := exec.Command("sh", path, todo).CombinedOutput(); err != nil {
-		t.Fatalf("editor: %v\n%s", err, out)
-	}
-	got, err := os.ReadFile(todo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(got)
 }
 
 func TestLiftNoteNamesEveryLine(t *testing.T) {

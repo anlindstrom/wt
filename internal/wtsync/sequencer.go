@@ -139,10 +139,26 @@ func (c seqCommand) isFold() bool {
 	return c.name == "fixup" || c.name == "squash"
 }
 
-// takesCheck is whether the run can stop to check the command's commit:
-// todoEditor writes its breaks behind a pick and an edit only, so not at one a
-// person made a reword.
-func (c seqCommand) takesCheck() bool { return c.name == "pick" || c.name == "edit" }
+// startsGroup is whether the list's editor takes the command for a pick, which
+// a reword is not: only a person writes one.
+func (c seqCommand) startsGroup() bool { return c.name == "pick" || c.name == "edit" }
+
+// takesCheck is whether the run can stop to check the command's commit: the
+// list's editor writes its breaks behind the picks it knows.
+func (c seqCommand) takesCheck() bool { return c.startsGroup() }
+
+// names is whether commit, a full id, is the one the command abbreviates.
+func (c seqCommand) names(commit string) bool { return strings.HasPrefix(commit, c.id) }
+
+// forCommit is what byCommit, keyed by full ids, has for the commit c names.
+func forCommit[V any](c seqCommand, byCommit map[string]V) (found V, ok bool) {
+	for commit, v := range byCommit {
+		if c.names(commit) {
+			return v, true
+		}
+	}
+	return found, false
+}
 
 // isForkMark is whether the command is a fork's marker, which nothing but the
 // run's read of its forks looks at: it is no layer's end, and the stops of the
