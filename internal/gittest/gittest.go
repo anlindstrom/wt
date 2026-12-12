@@ -208,9 +208,9 @@ func WriteExecutable(t testing.TB, path, content string) {
 	}
 }
 
-// Parked is the ids of the goroutines parked for good in git.RunBounded:
-// each the caller of a command git.Interrupt killed. Such a goroutine never
-// runs again, so its caller acts on nothing more.
+// Parked is the ids of the goroutines git.Interrupt parked for good: each the
+// caller of a command it killed, or of a change that came after it. Such a
+// goroutine never runs again, so its caller acts on nothing more.
 func Parked() map[string]bool {
 	buf := make([]byte, 1<<20)
 	for {
@@ -226,16 +226,15 @@ func Parked() map[string]bool {
 		// "goroutine 42 [select (no cases), 2 minutes]:" is the header.
 		header, stack, _ := strings.Cut(g, "\n")
 		id, state, ok := strings.Cut(strings.TrimPrefix(header, "goroutine "), " [")
-		if ok && strings.HasPrefix(state, "select (no cases)") && strings.Contains(stack, "/internal/git.RunBounded(") {
+		if ok && strings.HasPrefix(state, "select (no cases)") && strings.Contains(stack, "/internal/git.") {
 			parked[id] = true
 		}
 	}
 	return parked
 }
 
-// WaitParked waits until n goroutines that were not in before, as Parked
-// had them, are parked in git.RunBounded: once they are, the callers of the
-// commands git.Interrupt killed will never return to act on it.
+// WaitParked waits until n goroutines that were not in before, as Parked had
+// them, are parked.
 func WaitParked(t testing.TB, before map[string]bool, n int) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
@@ -249,7 +248,7 @@ func WaitParked(t testing.TB, before map[string]bool, n int) {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("%d goroutines parked in git.RunBounded, want %d: a caller went on after the interrupt", parked, n)
+			t.Fatalf("%d goroutines parked in internal/git, want %d: a caller went on after the interrupt", parked, n)
 		}
 	}
 }

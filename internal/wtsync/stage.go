@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/anlindstrom/wt/internal/git"
 )
 
 // StagedConflicts reads a stopped rebase's unmerged paths from the
@@ -30,7 +32,7 @@ func StagedConflicts(wtPath string) ([]Conflict, error) {
 func Apply(wtPath string, c Conflict, content []byte) error {
 	full := filepath.Join(wtPath, filepath.FromSlash(c.Path))
 	// WriteFile's permission argument applies only when it creates the file.
-	if err := os.WriteFile(full, content, 0o644); err != nil {
+	if err := git.UnlessInterrupted(func() error { return os.WriteFile(full, content, 0o644) }); err != nil {
 		return err
 	}
 	_, err := gitEnv(wtPath, nil, nil, "--literal-pathspecs", "add", "--", c.Path)

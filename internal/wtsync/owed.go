@@ -70,10 +70,7 @@ func WriteOwed(mainRoot string, o *Owed) error {
 		return err
 	}
 	if len(o.Steps) == 0 {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
+		return atomicfile.Remove(path)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err

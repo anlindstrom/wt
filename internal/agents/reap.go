@@ -186,34 +186,36 @@ var killWait = 2 * time.Second
 // and it is reported terminated, not gone.
 func Reap(procs []Process, grace time.Duration) []Reaped {
 	out := make([]Reaped, len(procs))
-	var pending []int
+	all := make([]int, len(procs))
 	for i, p := range procs {
-		out[i].Process = p
-		switch err := syscall.Kill(p.PID, syscall.SIGTERM); {
-		case errors.Is(err, syscall.ESRCH):
-			out[i].Result = ReapGone
-		case err != nil:
-			out[i].Result = ReapSurvived
-		default:
-			pending = append(pending, i)
-		}
+		out[i].Process, all[i] = p, i
 	}
+	pending := signalEach(out, all, syscall.SIGTERM, ReapGone)
 	pending = waitGone(out, pending, grace, ReapTerminated)
-	var killed []int
-	for _, i := range pending {
-		switch err := syscall.Kill(out[i].PID, syscall.SIGKILL); {
-		case errors.Is(err, syscall.ESRCH):
-			out[i].Result = ReapTerminated
-		case err != nil:
-			out[i].Result = ReapSurvived
-		default:
-			killed = append(killed, i)
-		}
-	}
-	for _, i := range waitGone(out, killed, killWait, ReapKilled) {
+	pending = signalEach(out, pending, syscall.SIGKILL, ReapTerminated)
+	for _, i := range waitGone(out, pending, killWait, ReapKilled) {
 		out[i].Result = ReapSurvived
 	}
 	return out
+}
+
+// signalEach sends sig to the processes at pending and returns the ones it
+// reached, marking each that was gone already with gone.
+func signalEach(out []Reaped, pending []int, sig syscall.Signal, gone string) (reached []int) {
+	_ = git.UnlessInterrupted(func() error { // never fails: each process has its own Result
+		for _, i := range pending {
+			switch err := syscall.Kill(out[i].PID, sig); {
+			case errors.Is(err, syscall.ESRCH):
+				out[i].Result = gone
+			case err != nil:
+				out[i].Result = ReapSurvived
+			default:
+				reached = append(reached, i)
+			}
+		}
+		return nil
+	})
+	return reached
 }
 
 // waitGone waits up to limit for the processes at pending to exit, marking

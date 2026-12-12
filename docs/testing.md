@@ -199,7 +199,9 @@ way the reason is one of these:
   `cloneDir` and `cloneOneFile`, `synccmd`'s `assessWorkers`,
   superset's `readDeadline`, agents' process listers and `Deadline`;
 - signals: `git.Interrupt` signals the process groups `RunBounded` is
-  waiting on, `syncrun.OnInterrupt` removes every temporary
+  waiting on and parks, for as long as the process lives, whatever would
+  change something after it, so a test that calls it runs through
+  `gittest.OwnProcess`; `syncrun.OnInterrupt` removes every temporary
   directory wtsync has open, and a few tests send a signal to the test
   process itself; a test that only re-runs itself through
   `testkit.InterruptedChild` shares nothing with that child and is parallel;

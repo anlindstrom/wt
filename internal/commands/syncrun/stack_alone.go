@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/git"
 )
 
@@ -30,7 +31,7 @@ func MarkAlone(mainRoot string, epoch int64) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, nil, 0o644)
+	return atomicfile.WriteDurable(path, nil)
 }
 
 // IsAlone is whether the stack run of epoch was marked by MarkAlone.
@@ -46,6 +47,6 @@ func IsAlone(mainRoot string, epoch int64) bool {
 // ClearAlone removes the mark once the run's layers are settled.
 func ClearAlone(mainRoot string, epoch int64) {
 	if path, err := aloneMarker(mainRoot, epoch); err == nil {
-		_ = os.Remove(path)
+		_ = atomicfile.Remove(path)
 	}
 }

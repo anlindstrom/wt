@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
+	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/jsonout"
 )
 
@@ -60,7 +61,7 @@ func makeParents(target, to string) (made string, err error) {
 		rel, _ := filepath.Rel(have, dir)
 		made = filepath.Join(have, strings.Split(rel, string(filepath.Separator))[0])
 	}
-	return made, os.MkdirAll(dir, 0o755)
+	return made, git.UnlessInterrupted(func() error { return os.MkdirAll(dir, 0o755) })
 }
 
 // sweepStaleClones removes the temporary trees a killed run left beside to,
@@ -88,7 +89,7 @@ func sweepStaleClones(target, to string) error {
 // makeParents made for a cache that did not arrive.
 func removeParents(made, dir string) {
 	for made != "" {
-		if os.Remove(dir) != nil || dir == made {
+		if git.UnlessInterrupted(func() error { return os.Remove(dir) }) != nil || dir == made {
 			return
 		}
 		dir = filepath.Dir(dir)
@@ -151,6 +152,7 @@ func cloneCacheDirs(ctx *kit.Context, src, target string, opts SetupOptions, w i
 			continue
 		}
 		if err == nil {
+			// Outside git.UnlessInterrupted: a signal would wait for the whole clone.
 			err = cloneDir(from, to)
 		}
 		if err != nil {

@@ -194,7 +194,7 @@ func killRunningTakesDown(t *testing.T, n int) {
 		}()
 	}
 	waitRegistered(t, n)
-	if killed := killRunning(false); killed < n {
+	if killed := killRunning(); killed < n {
 		t.Fatalf("killRunning signalled %d groups, want %d", killed, n)
 	}
 	for range n {
@@ -231,7 +231,10 @@ func waitRegistered(t *testing.T, n int) {
 // runs without waiting for that start, and signals the starting one as soon
 // as it is registered, parking its caller like any other.
 func TestInterruptSignalsACommandThatIsStarting(t *testing.T) {
-	// Not parallel: sets beforeTrack, and Interrupt signals every group.
+	// In its own process: an interrupt parks every later change of its process.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	held := exec.Command("sleep", "30")
 	before := gittest.Parked()
 	if n := interruptDuringStart(t, held); n != 2 {
@@ -246,7 +249,10 @@ func TestInterruptSignalsACommandThatIsStarting(t *testing.T) {
 // A start that fails under an interrupt must not hand the failure to its
 // caller, which would act on it while the handler cleans up.
 func TestInterruptParksTheCallerOfAStartThatFails(t *testing.T) {
-	// Not parallel: sets beforeTrack, and Interrupt signals every group.
+	// In its own process: an interrupt parks every later change of its process.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	before := gittest.Parked()
 	if n := interruptDuringStart(t, exec.Command("wt-no-such-command")); n != 1 {
 		t.Fatalf("Interrupt signalled %d groups, want the running one alone", n)
@@ -273,7 +279,7 @@ func interruptDuringStart(t *testing.T, held *exec.Cmd) int {
 				t.Error("Interrupt is still running")
 			}
 		}
-		killRunning(false)
+		killRunning()
 		if hooked {
 			beforeTrack = nil
 		}
@@ -340,7 +346,7 @@ func TestKillRunningLetsACommandCleanUpOnSIGTERM(t *testing.T) {
 			t.Fatal("the shell never installed its trap")
 		}
 	}
-	killRunning(false)
+	killRunning()
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
@@ -362,7 +368,7 @@ func TestKillRunningKillsWhatIgnoresSIGTERMAfterTheGrace(t *testing.T) {
 	}()
 	waitRegistered(t, 1)
 	start := time.Now()
-	killRunning(false)
+	killRunning()
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
@@ -378,6 +384,10 @@ func TestKillRunningKillsWhatIgnoresSIGTERMAfterTheGrace(t *testing.T) {
 // or start another git during the grace. Interrupt marks the groups it
 // signals, and the RunBounded waiting on each parks once it is reaped.
 func TestInterruptParksTheCallerOfAKilledCommand(t *testing.T) {
+	// In its own process: an interrupt parks every later change of its process.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	cmd := exec.Command("sleep", "30")
 	returned := make(chan struct{})
 	go func() {
@@ -414,20 +424,21 @@ func TestUnsignedConfigAppendsToTheConfigStack(t *testing.T) {
 	}
 }
 
-// A command started once a signal handler has bounded its cleanup runs under
+// A signal handler's own git starts after the interrupt, and runs under
 // CleanupTimeout, whatever deadline its caller named.
-func TestBoundCleanupCutsOffACommandStartedAfterIt(t *testing.T) {
+func TestAnInterruptCutsOffTheHandlersGitAtCleanupTimeout(t *testing.T) {
+	// In its own process: an interrupt parks every later change of its process.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	was := CleanupTimeout
 	CleanupTimeout = 100 * time.Millisecond
-	BoundCleanup()
-	t.Cleanup(func() {
-		CleanupTimeout = was
-		cleanupBound.Store(false)
-	})
-	if timedOut, _, _ := RunBounded(0, exec.Command("sleep", "30")); !timedOut {
+	t.Cleanup(func() { CleanupTimeout = was })
+	Interrupt()
+	if timedOut, _, _ := run(exec.Command("sleep", "30"), runOpts{afterInterrupt: true}); !timedOut {
 		t.Error("a command with no deadline of its own ran to its end")
 	}
-	_, err := Exec(Opts{Dir: t.TempDir()}, "-c", "alias.wait=!sleep 30", "wait")
+	_, err := Exec(Opts{Dir: t.TempDir(), AfterInterrupt: true}, "-c", "alias.wait=!sleep 30", "wait")
 	var gerr *Error
 	if !errors.As(err, &gerr) || !gerr.TimedOut || gerr.Timeout != CleanupTimeout {
 		t.Errorf("a git under GitTimeout: %v, want it cut off after %s", err, CleanupTimeout)

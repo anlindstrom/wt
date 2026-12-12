@@ -722,7 +722,7 @@ func DoPurge(plan PurgePlan, h *Hooks) (PurgeResult, error) {
 	if id, err := Identify(p.Dir); err != nil || id != p.Identity {
 		return res, fmt.Errorf("%s is no longer the folder that was purged: it was left", p.Dir)
 	}
-	if err := os.Remove(p.Dir); err != nil {
+	if err := git.UnlessInterrupted(func() error { return os.Remove(p.Dir) }); err != nil {
 		return res, fmt.Errorf("%s is empty, but: %w", p.Dir, err)
 	}
 	if err := syncDir(filepath.Dir(p.Dir)); err != nil {
@@ -826,6 +826,7 @@ func (p PurgePlan) deleteEntries(root *os.Root) error {
 				return fmt.Errorf("%s appeared in %s since the plan was read: it was not deleted", name, p.Dir)
 			}
 		}
+		// Outside git.UnlessInterrupted: a signal would wait for the whole tree.
 		if err := removeTreeIn(root, name); err != nil {
 			return err
 		}
@@ -865,7 +866,7 @@ func removeTreeIn(root *os.Root, name string) error {
 }
 
 func removeIn(root *os.Root, name string) error {
-	if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := git.UnlessInterrupted(func() error { return root.Remove(name) }); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
@@ -874,29 +875,25 @@ func removeIn(root *os.Root, name string) error {
 // writeIn writes name inside root durably: a temp file made new, fsynced,
 // renamed over name, and the folder fsynced.
 func writeIn(root *os.Root, name string, data []byte) error {
+	if err := git.UnlessInterrupted(func() error { return replaceIn(root, name, data) }); err != nil {
+		return err
+	}
+	return syncIn(root)
+}
+
+func replaceIn(root *os.Root, name string, data []byte) error {
 	tmp := name + ".tmp"
-	if err := removeIn(root, tmp); err != nil {
+	if err := root.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
+	if err := writeSynced(f, data); err != nil {
 		return err
 	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := root.Rename(tmp, name); err != nil {
-		return err
-	}
-	return syncIn(root)
+	return root.Rename(tmp, name)
 }
 
 func syncIn(root *os.Root) error {

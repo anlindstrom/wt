@@ -279,38 +279,40 @@ func indexLockedBy(lock string) string {
 }
 
 // HoldIndex takes the index lock of the worktree at wtPath. why is set when
-// someone else holds it, or there is no index. A caller that a signal may end
-// releases it then too.
-func HoldIndex(wtPath string) (held *HeldIndex, why string, err error) {
+// someone else holds it, or there is no index. taken is told of the hold as the
+// lock is made, so that a signal's handler can release it from then on.
+func HoldIndex(wtPath string, taken func(*HeldIndex)) (held *HeldIndex, why string, err error) {
 	index, lock, why, err := indexFiles(wtPath)
 	if err != nil {
 		return nil, "", err
-	}
-	h := &HeldIndex{index: index}
-	f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-	if errors.Is(err, os.ErrExist) {
-		return nil, indexLockedBy(lock), nil
-	} else if err != nil {
-		return nil, "", err
-	}
-	h.release = append(h.release, func() { _ = os.Remove(lock) })
-	defer func() {
-		if held == nil {
-			h.Release()
-		}
-	}()
-	if err := f.Close(); err != nil || why != "" {
-		return nil, why, err
 	}
 	copied, cleanup, err := scratchIndex()
 	if err != nil {
 		return nil, "", err
 	}
-	h.release = append(h.release, cleanup)
+	h := &HeldIndex{Copy: copied, index: index, release: []func(){cleanup}}
+	defer func() {
+		if held == nil {
+			h.Release()
+		}
+	}()
+	err = git.UnlessInterrupted(func() error {
+		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err != nil {
+			return err
+		}
+		h.release = append(h.release, func() { _ = os.Remove(lock) })
+		taken(h)
+		return f.Close()
+	})
+	if errors.Is(err, os.ErrExist) {
+		return nil, indexLockedBy(lock), nil
+	} else if err != nil || why != "" {
+		return nil, why, err
+	}
 	if err := copyIndex(index, copied); err != nil {
 		return nil, "", err
 	}
-	h.Copy = copied
 	return h, "", nil
 }
 

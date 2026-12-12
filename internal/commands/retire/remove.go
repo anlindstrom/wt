@@ -1694,11 +1694,10 @@ func (p Plan) moveIntoQuarantine(ctx *kit.Context, w io.Writer, r *quarantine.Re
 		res.Outcome = RemovePartial
 		return err
 	}
-	err := quarantine.Move(admin, r.Admin.Quarantined, p.deps.quarantineHooks)
+	err := quarantine.MoveThen(admin, r.Admin.Quarantined, func() { syncLock.Moved(r.Admin.Quarantined) }, p.deps.quarantineHooks)
 	if quarantine.Locate(r.Admin) != quarantine.AtOriginal {
 		res.AdminMoved, res.Worktree = true, WorktreeQuarantined
 		// Before the folder's lock, or a restore could bring this one back.
-		syncLock.Moved(r.Admin.Quarantined)
 		syncrun.ReleaseSyncLock(w, p.Path, syncLock)
 	}
 	if err != nil {

@@ -14,6 +14,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
+	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/gittest"
 )
 
@@ -22,7 +23,10 @@ import (
 // the run would have stopped, and land a bump on trunk's number in silence:
 // the interrupt takes them out.
 func TestOnInterruptTakesTheRunsMarksOutOfTheList(t *testing.T) {
-	// Not parallel: removes every temporary directory the test binary has open.
+	// In its own process: Interrupt stops every change of its process for good.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	dir := testkit.CommittedRepo(t, testkit.MinimalConf)
 	write := func(rel, content string) {
 		t.Helper()
@@ -68,6 +72,7 @@ func TestOnInterruptTakesTheRunsMarksOutOfTheList(t *testing.T) {
 		t.Fatalf("the fixture's list carries no marks:\n%s", before)
 	}
 	var out bytes.Buffer
+	git.Interrupt()
 	syncrun.OnInterrupt(&out, nil, &syncrun.RebaseInFlight{Work: "bump", Path: dir, Safety: "refs/wt-sync/feature/1"})
 	after, err := os.ReadFile(todoPath)
 	if err != nil {

@@ -81,11 +81,11 @@ func stashUses(t *testing.T, root, allowed string) []string {
 // wt never touches the stash: it is shared by every worktree of a repository
 // and a stash entry is work nothing else pins. The scenario tests check that
 // a run leaves the stash list as it was; this one catches a new git call that
-// no scenario reaches. The reaper's classifier names "stash" to tell the
+// no scenario reaches. Writes names "stash" to tell the
 // read-only list and show from the rest, and is the only place that may.
 func TestNoCodePassesStashToGit(t *testing.T) {
 	t.Parallel()
-	if got := stashUses(t, filepath.Join("..", ".."), "internal/git/reaper.go"); len(got) != 0 {
+	if got := stashUses(t, filepath.Join("..", ".."), "internal/git/writes.go"); len(got) != 0 {
 		t.Fatalf("non-test code names git's stash: %v", got)
 	}
 }
@@ -97,7 +97,7 @@ func TestTheStashScanSeesAStashCallItWasNotToldToAllow(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := stashUses(t, dir, "reaper.go"); len(got) != 1 || got[0] != "x.go:3" {
+	if got := stashUses(t, dir, "writes.go"); len(got) != 1 || got[0] != "x.go:3" {
 		t.Fatalf("got %v, want x.go:3", got)
 	}
 	if got := stashUses(t, dir, "x.go"); len(got) != 1 {
@@ -109,10 +109,10 @@ func TestTheStashScanOnlyLetsTheClassifierThrough(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	src := "package x\n\nfunc ro(sub string) bool {\n\tswitch {\n\tcase sub == \"stash\":\n\t\treturn true\n\t}\n\treturn false\n}\n\nfunc bad(run func(...string)) { run(\"stash\", \"push\") }\n"
-	if err := os.WriteFile(filepath.Join(dir, "reaper.go"), []byte(src), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "writes.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := stashUses(t, dir, "reaper.go"); len(got) != 1 || got[0] != "reaper.go:11" {
-		t.Fatalf("got %v, want only the call at reaper.go:11", got)
+	if got := stashUses(t, dir, "writes.go"); len(got) != 1 || got[0] != "writes.go:11" {
+		t.Fatalf("got %v, want only the call at writes.go:11", got)
 	}
 }

@@ -349,20 +349,18 @@ func waitForFile(t *testing.T, path string) {
 // git.Interrupt signals, which is what wt's signal handler calls, and its
 // caller does not come back to act on the failure.
 func TestInterruptTakesDownARunningScript(t *testing.T) {
-	// Not parallel: Interrupt signals every process group the test binary runs.
+	// In its own process: Interrupt stops every change of its process for good.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	started := filepath.Join(t.TempDir(), "started")
 	dir, wt := stoppedRebaseWithScript(t, "#!/bin/sh\ntouch "+started+"\nexec sleep 30\n")
 	s := Script{Root: dir, Trunk: "origin/main", Run: "bin/resolve", Timeout: time.Minute}
 	before := gittest.Parked()
 	done := make(chan error, 1)
 	go func() { done <- s.ResolveInWorktree(wt, "v.txt") }()
-	// The script, and the directory it runs from, must not stay registered
-	// for the next test: the caller is parked and removes neither, as when
-	// the handler exits the process.
-	t.Cleanup(func() {
-		git.Interrupt()
-		RemoveTempDirs()
-	})
+	// The parked caller does not remove the directory its script runs from.
+	t.Cleanup(func() { RemoveTempDirs() })
 	waitForFile(t, started)
 	if n := git.Interrupt(); n < 1 {
 		t.Fatal("Interrupt signalled nothing: the script was not registered")

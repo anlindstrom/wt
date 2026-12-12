@@ -260,7 +260,7 @@ func blobID(root string, data []byte, oid string) (string, error) {
 // a run that waits on it holds its locks the whole time.
 const GitTimeout = 10 * time.Minute
 
-// gitDeadline is the deadline runGit and materialise actually use: GitTimeout,
+// gitDeadline is the deadline execGit and materialise actually use: GitTimeout,
 // shortened only by a test proving that a git which never answers is cut off.
 var gitDeadline = GitTimeout
 
@@ -291,17 +291,23 @@ func worded(err error) error {
 	return err
 }
 
-// runGit runs git in dir through git.Exec under gitDeadline, with extra
-// environment and optional stdin, and returns stdout untrimmed: a blob's
-// trailing newline is content. A failure keeps the stdout git wrote before
-// it, for merge-file, whose exit status counts conflicts.
+// runGit runs git in dir with extra environment and optional stdin, and
+// returns stdout untrimmed: a blob's trailing newline is content.
 func runGit(dir string, env []string, stdin io.Reader, args ...string) ([]byte, error) {
 	// An index of wt's own runs no hooks: they are the repository's, and a
 	// post-index-change hook would act on the real worktree.
 	if slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "GIT_INDEX_FILE=") }) {
 		args = append([]string{"-c", "core.hooksPath=" + os.DevNull}, args...)
 	}
-	out, err := git.Exec(git.Opts{Dir: dir, Env: env, Stdin: stdin, Timeout: gitDeadline}, args...)
+	return execGit(git.Opts{Dir: dir, Env: env, Stdin: stdin}, args...)
+}
+
+// execGit is git.Exec under gitDeadline, its failure as a gitError. A failure
+// keeps the stdout git wrote before it, for merge-file, whose exit status
+// counts conflicts.
+func execGit(o git.Opts, args ...string) ([]byte, error) {
+	o.Timeout = gitDeadline
+	out, err := git.Exec(o, args...)
 	return out, worded(err)
 }
 

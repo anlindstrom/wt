@@ -29,6 +29,8 @@ const WaitDelay = 2 * time.Second
 var groups = struct {
 	sync.Mutex
 	pids map[int]bool
+	// interrupted is set by Interrupt and never cleared.
+	interrupted bool
 	// parked is the groups Interrupt signalled: the RunBounded waiting on
 	// each parks once its command is reaped, instead of returning.
 	parked map[int]bool
@@ -39,9 +41,8 @@ var groups = struct {
 
 // startingCommand is a command between its start and its registration.
 type startingCommand struct {
-	// marked is set by a signalling call that came in during the start, park
-	// when that call was an Interrupt.
-	marked, park bool
+	// marked is set by a signalling call that came in during the start.
+	marked bool
 	// registered is closed once the start is over; signalled is then the
 	// group a marked start sent SIGTERM, 0 when none was.
 	registered chan struct{}
@@ -57,65 +58,6 @@ var beforeTrack func()
 // enough for a git to remove its lock files on the way out, short enough
 // that Ctrl-C still feels immediate.
 const TermGrace = 200 * time.Millisecond
-
-// CleanupTimeout is the deadline of a command started after BoundCleanup.
-// A variable for the test that proves such a command is cut off.
-var CleanupTimeout = 30 * time.Second
-
-var cleanupBound atomic.Bool
-
-// BoundCleanup gives every command started from here on at most
-// CleanupTimeout, whatever its caller asked for. A signal handler calls it
-// before it cleans up: the process is exiting, and a git waiting on a stale
-// lock must not hold that exit for GitTimeout. Never undone.
-func BoundCleanup() { cleanupBound.Store(true) }
-
-// bounded is the deadline a command starting now runs under, given the one
-// its caller asked for; zero or less is none.
-func bounded(timeout time.Duration) time.Duration {
-	if cleanupBound.Load() && (timeout <= 0 || timeout > CleanupTimeout) {
-		return CleanupTimeout
-	}
-	return timeout
-}
-
-// Interrupt is for a signal handler about to exit the process. It sends
-// SIGTERM to the process group of every command RunBounded is waiting on,
-// waits up to TermGrace for them to go, then sends SIGKILL to whichever are
-// still running, and reports how many it signalled. A command being started
-// during the call gets the same once it is registered, and the call does
-// not return before then. Best effort: a group that has already exited is
-// not an error.
-//
-// The RunBounded waiting on each group it signals parks instead of
-// returning, so the goroutine that ran the command does not go on to report
-// a failure, drop a lock or start another git while the handler cleans up
-// during the grace. A command whose start begins after this call has listed
-// what to signal is not affected, so the handler can run git.
-func Interrupt() int { return killRunning(true) }
-
-// killRunning is Interrupt; without park the callers get their commands'
-// failures back, which is how this package's tests watch a command go.
-func killRunning(park bool) int {
-	pids, starting := listed(park)
-	late := make(chan int, len(starting))
-	for _, c := range starting {
-		go func() {
-			<-c.registered
-			if c.signalled == 0 {
-				late <- 0
-				return
-			}
-			killAfter([]int{c.signalled}, TermGrace, signalRegistered)
-			late <- 1
-		}()
-	}
-	n := stopGroups(pids, TermGrace, signalRegistered)
-	for range starting {
-		n += <-late
-	}
-	return n
-}
 
 // stopGroups ends the process groups pgids: SIGTERM to each, up to grace
 // for them to go, then SIGKILL to those still there. signal sends sig to a
@@ -167,25 +109,6 @@ func signalRegistered(pgid int, sig syscall.Signal) bool {
 	return sig == 0 || syscall.Kill(-pgid, sig) == nil
 }
 
-// listed is the process groups registered right now and the commands being
-// started, both marked to park when park is set.
-func listed(park bool) (pids []int, starting []*startingCommand) {
-	groups.Lock()
-	defer groups.Unlock()
-	for pid := range groups.pids {
-		pids = append(pids, pid)
-		if park {
-			groups.parked[pid] = true
-		}
-	}
-	for c := range groups.starting {
-		starting = append(starting, c)
-		c.marked = true
-		c.park = c.park || park
-	}
-	return pids, starting
-}
-
 // untrack removes the group once its command is reaped, and reports whether
 // Interrupt marked it to park.
 func untrack(pid int) (park bool) {
@@ -199,9 +122,11 @@ func untrack(pid int) (park bool) {
 
 // RunBounded runs cmd in its own process group, registered for Interrupt
 // while it runs, and stops the whole group once timeout has passed, SIGTERM
-// and then SIGKILL after TermGrace; zero or less means no deadline, and after BoundCleanup CleanupTimeout is the most
-// any command gets. A command that Writes is on the reaper's list too,
-// so SIGKILL to wt does not leave it running. cmd must not have been started.
+// and then SIGKILL after TermGrace; zero or less means no deadline, and after
+// Interrupt CleanupTimeout is the most any command gets. A command that Writes
+// is on the reaper's list too, so SIGKILL to wt does not leave it running, and
+// after Interrupt it does not start: its caller parks. cmd must not have been
+// started.
 //
 // timedOut reports that the deadline fired before Wait returned. It wins over
 // err: a command that exited 0 but left a child holding stdio open past
@@ -210,11 +135,23 @@ func untrack(pid int) (park bool) {
 // when there is none (killed by a signal, never started, ErrWaitDelay). err is
 // what Start or Wait returned, for the caller to judge.
 func RunBounded(timeout time.Duration, cmd *exec.Cmd) (timedOut bool, code int, err error) {
+	return run(cmd, runOpts{timeout: timeout})
+}
+
+// runOpts is how run runs a command: timeout as RunBounded's, and
+// afterInterrupt as Opts.AfterInterrupt.
+type runOpts struct {
+	timeout        time.Duration
+	afterInterrupt bool
+}
+
+func run(cmd *exec.Cmd, o runOpts) (timedOut bool, code int, err error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = WaitDelay
-	timeout = bounded(timeout)
+	timeout := bounded(o.timeout)
 	deadline := time.Now().Add(timeout)
-	pid, park, err := start(cmd)
+	writes := Writes(cmd.Args, cmd.Env)
+	pid, park, err := start(cmd, writes && !o.afterInterrupt)
 	if err != nil {
 		if park {
 			// Interrupt came in during the start: the caller must not act
@@ -223,7 +160,7 @@ func RunBounded(timeout time.Duration, cmd *exec.Cmd) (timedOut bool, code int, 
 		}
 		return false, -1, err
 	}
-	told := Writes(cmd.Args, cmd.Env) && tellReaper('+', pid)
+	told := writes && tellReaper('+', pid)
 
 	var mu sync.Mutex
 	waited, fired := false, false
@@ -291,11 +228,15 @@ func RunBounded(timeout time.Duration, cmd *exec.Cmd) (timedOut bool, code int, 
 	return timedOut, code, err
 }
 
-// start starts cmd and registers its process group. park reports that an
-// Interrupt came in during the start.
-func start(cmd *exec.Cmd) (pid int, park bool, err error) {
+// start starts cmd and registers its process group. With parkIfInterrupted it
+// parks instead once the process is interrupted. park reports that an Interrupt
+// came in during the start.
+func start(cmd *exec.Cmd, parkIfInterrupted bool) (pid int, park bool, err error) {
 	c := &startingCommand{registered: make(chan struct{})}
 	groups.Lock()
+	if parkIfInterrupted {
+		parkAfterInterrupt()
+	}
 	groups.starting[c] = true
 	groups.Unlock()
 	if err = cmd.Start(); err == nil {
@@ -314,9 +255,10 @@ func register(c *startingCommand, pid int) (park bool) {
 	groups.Lock()
 	defer groups.Unlock()
 	delete(groups.starting, c)
+	park = c.marked && groups.interrupted
 	if pid != 0 {
 		groups.pids[pid] = true
-		if c.park {
+		if park {
 			groups.parked[pid] = true
 		}
 		if c.marked && syscall.Kill(-pid, syscall.SIGTERM) == nil {
@@ -324,7 +266,7 @@ func register(c *startingCommand, pid int) (park bool) {
 		}
 	}
 	close(c.registered)
-	return c.park
+	return park
 }
 
 // unsigned is NeverSign's: set once, never cleared.
@@ -384,6 +326,9 @@ type Opts struct {
 	Stdin io.Reader
 	// Timeout is the deadline; zero means GitTimeout.
 	Timeout time.Duration
+	// AfterInterrupt lets a git that writes run after Interrupt: the signal
+	// handler's own, and no other.
+	AfterInterrupt bool
 }
 
 // Error is a git that failed or did not answer in time.
@@ -445,7 +390,7 @@ func Exec(o Opts, args ...string) ([]byte, error) {
 	cmd.Stdin = o.Stdin
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	timedOut, code, err := RunBounded(timeout, cmd)
+	timedOut, code, err := run(cmd, runOpts{timeout: timeout, afterInterrupt: o.AfterInterrupt})
 	if timedOut {
 		return nil, &Error{Args: args, Stderr: stderr.String(), Code: -1, TimedOut: true, Timeout: timeout}
 	}

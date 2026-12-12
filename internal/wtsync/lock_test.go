@@ -5,9 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/gittest"
 )
 
 func TestAcquireWritesTheLockAndReleaseRemovesIt(t *testing.T) {
@@ -398,5 +402,60 @@ func TestAnUndatedLockHeldByARunningProcessSaysSo(t *testing.T) {
 	held := &LockHeld{Lock: Lock{Path: "wt-sync.lock", PID: 7, Undated: true, Started: time.Now().Add(-2 * LockExpiry)}, Running: true}
 	if msg := held.Error(); !strings.Contains(msg, "pid 7 is still running") || strings.Contains(msg, "holds until") {
 		t.Fatalf("the refusal reads %q", msg)
+	}
+}
+
+// A run that is between two commands when the signal lands writes no record,
+// removes none and takes no lock after it.
+func TestNoRecordOrLockChangesAfterAnInterrupt(t *testing.T) {
+	// In its own process: an interrupt parks every later change of its process.
+	if gittest.OwnProcess(t) {
+		return
+	}
+	stopped, free := t.TempDir(), t.TempDir()
+	if err := WriteState(stopped, State{}); err != nil {
+		t.Fatal(err)
+	}
+	git.Interrupt()
+	before := gittest.Parked()
+	go func() { _ = RemovePlan(stopped) }()
+	go func() { _ = WriteState(free, State{}) }()
+	go func() { _, _ = Acquire(free, time.Now()) }()
+	gittest.WaitParked(t, before, 3)
+	for path, want := range map[string]bool{StatePath(stopped): true, StatePath(free): false, filepath.Join(free, LockName): false} {
+		if _, err := os.Stat(path); (err == nil) != want {
+			t.Errorf("%s is there: %v, want %v", filepath.Base(path), err == nil, want)
+		}
+	}
+}
+
+// A lock being released is one a signal's handler still finds, until its file
+// is gone: wt may exit in between.
+func TestALockBeingReleasedIsHeldUntilItsFileIsGone(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	l, err := Acquire(dir, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Release waits for the git dir's flock before it removes the file.
+	unlock, err := LockGitDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan error, 1)
+	go func() { released <- l.Release() }()
+	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if !slices.Contains(HeldLocks(), l) {
+			t.Error("the lock's file is there, and the lock is not held")
+			break
+		}
+	}
+	unlock()
+	if err := <-released; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(l.Path); err == nil || slices.Contains(HeldLocks(), l) {
+		t.Errorf("after the release: file %v, held %v", err == nil, slices.Contains(HeldLocks(), l))
 	}
 }

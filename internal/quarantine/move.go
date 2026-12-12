@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/anlindstrom/wt/internal/git"
 )
 
 // Identity is what a rename keeps of a directory: its device and inode.
@@ -86,20 +88,34 @@ func Check(dir string, h *Hooks, paths ...string) error {
 // rename(2) would replace an empty directory there. An error after the
 // rename — the fsync that makes it durable — does not undo it. h is nil but
 // in tests.
-func Move(from, to string, h *Hooks) error {
+func Move(from, to string, h *Hooks) error { return MoveThen(from, to, nil, h) }
+
+// MoveThen is Move, and calls moved, unless it is nil, once the rename is done:
+// no signal ends wt between the two.
+func MoveThen(from, to string, moved func(), h *Hooks) error {
 	if _, err := os.Lstat(to); err == nil {
 		return fmt.Errorf("%s is there already", to)
 	}
-	if err := renameNoReplace(from, to); err != nil {
+	var afterMove error // what failed once the directory had moved
+	if err := git.UnlessInterrupted(func() error {
+		if err := renameNoReplace(from, to); err != nil {
+			return err
+		}
+		afterMove = h.afterRename(to)
+		if moved != nil {
+			moved()
+		}
+		return nil
+	}); err != nil {
 		return fmt.Errorf("move %s to %s: %w", from, to, err)
 	}
 	// From here the directory has moved, whatever is returned: a caller
 	// reads where it is with Locate rather than from the error.
-	if err := h.afterRename(to); err != nil {
-		return fmt.Errorf("moved %s to %s, but: %w", from, to, err)
+	if afterMove == nil {
+		afterMove = syncDir(filepath.Dir(to))
 	}
-	if err := syncDir(filepath.Dir(to)); err != nil {
-		return fmt.Errorf("moved %s to %s, but: %w", from, to, err)
+	if afterMove != nil {
+		return fmt.Errorf("moved %s to %s, but: %w", from, to, afterMove)
 	}
 	return nil
 }

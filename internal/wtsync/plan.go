@@ -310,7 +310,7 @@ func HasPlan(gitDir string) (bool, error) {
 func RemovePlan(gitDir string) error {
 	var errs []error
 	for _, p := range []string{StatePath(gitDir), PlanPath(gitDir), StatePath(gitDir) + ".tmp", PlanPath(gitDir) + ".tmp"} {
-		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		if err := atomicfile.Remove(p); err != nil {
 			errs = append(errs, err)
 		}
 	}

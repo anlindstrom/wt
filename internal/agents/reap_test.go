@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/gittest"
 )
 
@@ -229,6 +230,26 @@ func TestReapCountsAZombieAsGone(t *testing.T) {
 	reaped := Reap([]Process{{PID: cmd.Process.Pid, Argv: []string{"sleep", "60"}}}, 5*time.Second)
 	if reaped[0].Result != ReapTerminated {
 		t.Fatalf("reaped %+v, want terminated", reaped)
+	}
+}
+
+// A removal a signal has stopped ends no process after it.
+func TestReapSignalsNothingAfterAnInterrupt(t *testing.T) {
+	// In its own process: an interrupt parks every later change of its process.
+	if gittest.OwnProcess(t) {
+		return
+	}
+	cmd := exec.Command("sleep", "60")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	git.Interrupt()
+	before := gittest.Parked()
+	go Reap([]Process{{PID: cmd.Process.Pid}}, time.Second)
+	gittest.WaitParked(t, before, 1)
+	if !running([]int{cmd.Process.Pid})[cmd.Process.Pid] {
+		t.Error("the process was ended after the interrupt")
 	}
 }
 
