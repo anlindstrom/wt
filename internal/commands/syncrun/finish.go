@@ -294,7 +294,7 @@ func owedSteps(ran []wtsync.DeferredResult) []string {
 
 // DeferredSteps is what each deferred step came to, for --json.
 func DeferredSteps(ran []wtsync.DeferredResult) []DeferredStep {
-	steps := []DeferredStep{}
+	var steps []DeferredStep
 	for _, d := range ran {
 		s := DeferredStep{Step: d.Step.Run, Result: DeferredDone}
 		switch {

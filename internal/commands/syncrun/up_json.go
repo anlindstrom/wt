@@ -69,17 +69,17 @@ const (
 
 // UpParticipant is one worktree of a run, as --json reports it.
 type UpParticipant struct {
-	Work        string   `json:"work"`
-	Branch      string   `json:"branch"`
-	Path        string   `json:"path"`
-	Result      string   `json:"result"`
-	Reason      *string  `json:"reason"`
-	Before      *string  `json:"before"`
-	After       *string  `json:"after"`
-	FailedSteps []string `json:"failedSteps"`
-	Recovery    *string  `json:"recovery"`
-	PushCommand []string `json:"pushCommand"`
-	Pushed      bool     `json:"pushed"`
+	Work        string               `json:"work"`
+	Branch      string               `json:"branch"`
+	Path        string               `json:"path"`
+	Result      string               `json:"result"`
+	Reason      *string              `json:"reason"`
+	Before      *string              `json:"before"`
+	After       *string              `json:"after"`
+	FailedSteps jsonout.List[string] `json:"failedSteps"`
+	Recovery    *string              `json:"recovery"`
+	PushCommand []string             `json:"pushCommand"`
+	Pushed      bool                 `json:"pushed"`
 	// NoPushReason is why a rebased branch has no push command, and
 	// FixCommand what settles it, when a command does.
 	NoPushReason *string  `json:"noPushReason"`
@@ -89,7 +89,7 @@ type UpParticipant struct {
 	// Layers is the branches in no worktree that sit on this worktree's
 	// commits and were moved along with it, or were left and why; empty when
 	// there are none.
-	Layers []LayerBranch `json:"layers"`
+	Layers jsonout.List[LayerBranch] `json:"layers"`
 }
 
 // The results of a layer branch.
@@ -113,10 +113,10 @@ type LayerBranch struct {
 // LayerBranchesOf reports the layers of a line that were moved or left;
 // a layer that stayed because its commits did not change is not one.
 func LayerBranchesOf(l *wtsync.LooseLine) []LayerBranch {
-	out := []LayerBranch{}
 	if l == nil {
-		return out
+		return nil
 	}
+	var out []LayerBranch
 	for _, x := range l.Layers {
 		switch {
 		case x.New != "":
@@ -140,9 +140,9 @@ type DeferredStep struct {
 // up reports of it, and the way back.
 type SyncParticipant struct {
 	UpParticipant
-	SafetyRef   *string        `json:"safetyRef"`
-	Deferred    []DeferredStep `json:"deferred"`
-	UndoCommand []string       `json:"undoCommand"`
+	SafetyRef   *string                    `json:"safetyRef"`
+	Deferred    jsonout.List[DeferredStep] `json:"deferred"`
+	UndoCommand []string                   `json:"undoCommand"`
 	// OwedStepsCommand runs the deferred steps a fold of a line with no
 	// layer left owed; null otherwise.
 	OwedStepsCommand []string `json:"owedStepsCommand"`
@@ -169,14 +169,14 @@ type SyncParticipant struct {
 	Fold *StackFold `json:"fold"`
 	// LayerSteps is what each per-layer step came to at each layer's end,
 	// bottom first; empty when none ran or was due.
-	LayerSteps []LayerStepJSON `json:"layerSteps"`
+	LayerSteps jsonout.List[LayerStepJSON] `json:"layerSteps"`
 	// Emptied is each commit the rebase set out to replay that left no
 	// commit in the result; empty when none, and after a run that did not
 	// finish.
-	Emptied []DroppedJSON `json:"emptied"`
+	Emptied jsonout.List[DroppedJSON] `json:"emptied"`
 	// TestsOnly is each commit whose replay kept only the declared
 	// test_paths; empty when none or when none are declared.
-	TestsOnly []DroppedJSON `json:"testsOnly"`
+	TestsOnly jsonout.List[DroppedJSON] `json:"testsOnly"`
 	// Adopted is the rebase finished by hand that wt sync resume --adopt
 	// took over; null for anything else.
 	Adopted *AdoptedJSON `json:"adopted"`
@@ -191,14 +191,14 @@ type SyncParticipant struct {
 // DroppedRecordJSON is the push record --forget dropped (or, with --dry-run,
 // would drop): its runs, oldest first, and the branches they held entries for.
 type DroppedRecordJSON struct {
-	Runs     []StackRunRef `json:"runs"`
-	Branches []string      `json:"branches"`
+	Runs     jsonout.List[StackRunRef] `json:"runs"`
+	Branches jsonout.List[string]      `json:"branches"`
 	// Unrecorded says the record held what an --unrecorded push wrote of
 	// itself and did not finish. No run wrote that: it is not in Runs.
 	Unrecorded bool `json:"unrecorded"`
 	// LayersToCreate is the layers the record held no push for and could
 	// still create.
-	LayersToCreate []string `json:"layersToCreate"`
+	LayersToCreate jsonout.List[string] `json:"layersToCreate"`
 	// Dropped is false for --dry-run, which drops nothing.
 	Dropped bool `json:"dropped"`
 	// Unreadable is why the record's contents could not be read, when they
@@ -210,9 +210,9 @@ type DroppedRecordJSON struct {
 // the tip it found, where the rebase itself finished, and the commits made
 // after it, which stay on the line.
 type AdoptedJSON struct {
-	KeptRef   string          `json:"keptRef"`
-	RebaseTip string          `json:"rebaseTip"`
-	Commits   []AdoptedCommit `json:"commits"`
+	KeptRef   string                      `json:"keptRef"`
+	RebaseTip string                      `json:"rebaseTip"`
+	Commits   jsonout.List[AdoptedCommit] `json:"commits"`
 }
 
 // AdoptedCommit is one commit made after the rebase.
@@ -226,7 +226,7 @@ func AdoptedOf(a *wtsync.Adoption) *AdoptedJSON {
 	if a == nil {
 		return nil
 	}
-	j := &AdoptedJSON{KeptRef: a.Kept, RebaseTip: a.Finish, Commits: []AdoptedCommit{}}
+	j := &AdoptedJSON{KeptRef: a.Kept, RebaseTip: a.Finish}
 	for _, c := range a.Commits {
 		j.Commits = append(j.Commits, AdoptedCommit{Commit: c.SHA, Subject: c.Subject})
 	}
@@ -248,24 +248,24 @@ type DroppedJSON struct {
 
 // RunResult is the one object a wt sync verb that runs prints with --json.
 type RunResult struct {
-	Schema        int                `json:"schema"`
-	SchemaVersion string             `json:"schemaVersion"`
-	Command       string             `json:"command"`
-	Repo          *string            `json:"repo"`
-	Trunk         *string            `json:"trunk"`
-	TrunkRef      *string            `json:"trunkRef"`
-	Onto          *string            `json:"onto"`
-	Target        *RunTarget         `json:"target"`
-	Fetched       bool               `json:"fetched"`
-	TrunkSync     *TrunkSync         `json:"trunkSync"`
-	Outcome       string             `json:"outcome"`
-	Error         *string            `json:"error"`
-	Worktrees     []*SyncParticipant `json:"worktrees"`
+	Schema        int                            `json:"schema"`
+	SchemaVersion string                         `json:"schemaVersion"`
+	Command       string                         `json:"command"`
+	Repo          *string                        `json:"repo"`
+	Trunk         *string                        `json:"trunk"`
+	TrunkRef      *string                        `json:"trunkRef"`
+	Onto          *string                        `json:"onto"`
+	Target        *RunTarget                     `json:"target"`
+	Fetched       bool                           `json:"fetched"`
+	TrunkSync     *TrunkSync                     `json:"trunkSync"`
+	Outcome       string                         `json:"outcome"`
+	Error         *string                        `json:"error"`
+	Worktrees     jsonout.List[*SyncParticipant] `json:"worktrees"`
 	// LeftAlone is the worktrees a run given --alone did not take along:
 	// stacked on the same history as the one it rebased, and still on the
 	// commits they were on. [] for every other run.
-	LeftAlone []LeftAlone `json:"leftAlone"`
-	Recovery  *string     `json:"recovery"`
+	LeftAlone jsonout.List[LeftAlone] `json:"leftAlone"`
+	Recovery  *string                 `json:"recovery"`
 	// Detail is which rows the object holds: DetailSummary or DetailFull.
 	Detail string `json:"detail"`
 	// TrunkSource is printed by wt up alone, not by sync-run.
@@ -283,20 +283,20 @@ type LeftAlone struct {
 
 // UpResult is the one object wt up --json prints.
 type UpResult struct {
-	Schema        int              `json:"schema"`
-	SchemaVersion string           `json:"schemaVersion"`
-	Command       string           `json:"command"`
-	Trunk         *string          `json:"trunk"`
-	TrunkSource   *string          `json:"trunkSource"`
-	TrunkRef      *string          `json:"trunkRef"`
-	Onto          *string          `json:"onto"`
-	Target        *RunTarget       `json:"target"`
-	Fetched       bool             `json:"fetched"`
-	TrunkSync     *TrunkSync       `json:"trunkSync"`
-	Outcome       string           `json:"outcome"`
-	Error         *string          `json:"error"`
-	Worktrees     []*UpParticipant `json:"worktrees"`
-	Recovery      *string          `json:"recovery"`
+	Schema        int                          `json:"schema"`
+	SchemaVersion string                       `json:"schemaVersion"`
+	Command       string                       `json:"command"`
+	Trunk         *string                      `json:"trunk"`
+	TrunkSource   *string                      `json:"trunkSource"`
+	TrunkRef      *string                      `json:"trunkRef"`
+	Onto          *string                      `json:"onto"`
+	Target        *RunTarget                   `json:"target"`
+	Fetched       bool                         `json:"fetched"`
+	TrunkSync     *TrunkSync                   `json:"trunkSync"`
+	Outcome       string                       `json:"outcome"`
+	Error         *string                      `json:"error"`
+	Worktrees     jsonout.List[*UpParticipant] `json:"worktrees"`
+	Recovery      *string                      `json:"recovery"`
 }
 
 // RunJournal collects what a run did, participant by participant, as it
@@ -341,8 +341,7 @@ func NewSyncRunJournal(out io.Writer, command string) *RunJournal {
 
 func newJournal(out io.Writer, schemaName, command string) *RunJournal {
 	j := &RunJournal{byBr: map[string]*SyncParticipant{}, eachCommit: wtsync.EachAll}
-	j.Journal = jsonout.NewJournal(out, RunResult{Schema: schema.MajorOf(schemaName), SchemaVersion: schema.VersionOf(schemaName), Command: command,
-		Worktrees: []*SyncParticipant{}, LeftAlone: []LeftAlone{}},
+	j.Journal = jsonout.NewJournal(out, RunResult{Schema: schema.MajorOf(schemaName), SchemaVersion: schema.VersionOf(schemaName), Command: command},
 		jsonout.JournalRules[RunResult]{Error: func(r *RunResult, err error) { r.Error = jsonout.Strp(err.Error()) },
 			Caught: j.caught, Close: j.close, Compact: schemaName == "sync-run"})
 	return j
@@ -456,7 +455,7 @@ func (j *RunJournal) Join(work, branch, path, before string, own *OwnRemoteSync)
 	j.Lock()
 	defer j.Unlock()
 	p := &SyncParticipant{UpParticipant: UpParticipant{Work: work, Branch: branch, Path: path, Result: ResultNotRun,
-		Before: jsonout.Strp(before), After: jsonout.Strp(before), FailedSteps: []string{}, OwnRemoteSync: own, Layers: []LayerBranch{}}, Deferred: []DeferredStep{}, LayerSteps: []LayerStepJSON{}, EachCommit: j.eachCommit, Emptied: []DroppedJSON{}, TestsOnly: []DroppedJSON{}}
+		Before: jsonout.Strp(before), After: jsonout.Strp(before), OwnRemoteSync: own}, EachCommit: j.eachCommit}
 	j.Res.Worktrees = append(j.Res.Worktrees, p)
 	j.byBr[branch] = p
 }
@@ -586,7 +585,7 @@ func (j *RunJournal) close(r *RunResult, signalled bool, recovery string) any {
 	}
 	up := UpResult{Schema: r.Schema, SchemaVersion: r.SchemaVersion, Command: r.Command,
 		Trunk: r.Trunk, TrunkSource: r.TrunkSource, TrunkRef: r.TrunkRef, Onto: r.Onto, Target: r.Target, Fetched: r.Fetched,
-		TrunkSync: r.TrunkSync, Outcome: r.Outcome, Error: r.Error, Worktrees: []*UpParticipant{}, Recovery: r.Recovery}
+		TrunkSync: r.TrunkSync, Outcome: r.Outcome, Error: r.Error, Recovery: r.Recovery}
 	for _, p := range r.Worktrees {
 		up.Worktrees = append(up.Worktrees, &p.UpParticipant)
 	}

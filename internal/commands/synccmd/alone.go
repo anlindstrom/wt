@@ -63,7 +63,7 @@ func leftAloneOf(ctx *kit.Context, worktrees []repo.Worktree, branches []string)
 	for _, wt := range worktrees {
 		paths[wt.Branch] = wt.Path
 	}
-	out := []syncrun.LeftAlone{}
+	var out []syncrun.LeftAlone
 	for _, b := range branches {
 		l := syncrun.LeftAlone{Branch: b, Path: jsonout.Strp(paths[b])}
 		if path, ok := paths[b]; ok {

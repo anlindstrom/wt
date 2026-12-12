@@ -119,7 +119,7 @@ func EditReason(h *wtsync.Handover) string {
 // EditAtStop is what --json reports of an edit at its stop, before anything
 // is amended: the commit, nothing amended yet, no paths, nothing emptied.
 func EditAtStop(e *wtsync.EditStop) *StackEdit {
-	return &StackEdit{Commit: e.Commit, Subject: e.Subject, Paths: []string{}, Emptied: []StackCommit{}}
+	return &StackEdit{Commit: e.Commit, Subject: e.Subject}
 }
 
 // stackEdit is what --json reports of an edit: the commit, what it was
@@ -127,7 +127,7 @@ func EditAtStop(e *wtsync.EditStop) *StackEdit {
 // emptied, which the rebase dropped.
 func stackEdit(main string, rec *wtsync.StackRecord, oldTip, newTip string) (*StackEdit, error) {
 	e := rec.Edit
-	out := &StackEdit{Commit: e.Commit, Subject: e.Subject, Amended: e.Amended, Paths: []string{}, Emptied: []StackCommit{}}
+	out := &StackEdit{Commit: e.Commit, Subject: e.Subject, Amended: e.Amended}
 	if e.Amended == "" {
 		return out, nil
 	}
@@ -152,8 +152,8 @@ func stackEdit(main string, rec *wtsync.StackRecord, oldTip, newTip string) (*St
 	if err != nil {
 		return out, err
 	}
-	out.Paths = append(out.Paths, paths...)
-	slices.Sort(out.Paths)
+	slices.Sort(paths)
+	out.Paths = paths
 	emptied, err := wtsync.Emptied(main, *e, oldTip, rec.Line.Base, newTip)
 	if err != nil {
 		return out, err

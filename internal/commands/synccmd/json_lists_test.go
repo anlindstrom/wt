@@ -21,42 +21,7 @@ func TestEveryJSONListPrintsAnArrayUnlessItsSchemaAllowsNull(t *testing.T) {
 		"syncrun.UpParticipant.FixCommand":         "up.v1.json#/$defs/participant/properties/fixCommand",
 		"syncrun.UpParticipant.PushCommand":        "up.v1.json#/$defs/participant/properties/pushCommand",
 	}
-	// syncrun writes an empty slice into each of these by hand.
-	notYetConverted := []string{
-		"syncrun.AdoptedJSON.Commits",
-		"syncrun.DroppedRecordJSON.Branches",
-		"syncrun.DroppedRecordJSON.LayersToCreate",
-		"syncrun.DroppedRecordJSON.Runs",
-		"syncrun.FoldGuard.ConflictAllowed",
-		"syncrun.FoldGuard.ExcludedGlobs",
-		"syncrun.FoldMove.Lines",
-		"syncrun.FoldMove.Paths",
-		"syncrun.RunResult.LeftAlone",
-		"syncrun.RunResult.Worktrees",
-		"syncrun.Stack.ContextGaps",
-		"syncrun.Stack.ContextUnchecked",
-		"syncrun.Stack.Layers",
-		"syncrun.Stack.SideBranches",
-		"syncrun.Stack.Skipped",
-		"syncrun.StackEdit.Emptied",
-		"syncrun.StackEdit.Paths",
-		"syncrun.StackFold.Moves",
-		"syncrun.StackFold.Reorders",
-		"syncrun.StackPush.Branches",
-		"syncrun.StackPush.Conflicted",
-		"syncrun.StackPush.Refused",
-		"syncrun.StackSide.SameTip",
-		"syncrun.SyncParticipant.Deferred",
-		"syncrun.SyncParticipant.Emptied",
-		"syncrun.SyncParticipant.LayerSteps",
-		"syncrun.SyncParticipant.TestsOnly",
-		"syncrun.TimingsJSON.Runs",
-		"syncrun.TimingsJSON.Slowest",
-		"syncrun.UpParticipant.FailedSteps",
-		"syncrun.UpParticipant.Layers",
-		"syncrun.UpResult.Worktrees",
-	}
-	for _, gap := range jsonouttest.ListGaps(roots, nullable, notYetConverted) {
+	for _, gap := range jsonouttest.ListGaps(roots, nullable, nil) {
 		t.Error(gap)
 	}
 }

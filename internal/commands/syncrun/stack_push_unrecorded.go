@@ -37,7 +37,7 @@ func PushUnrecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Lat
 	refuse := func(why string) (*Stack, error) {
 		s.Refusal = jsonout.Strp(why)
 		if len(read.refused) > 0 {
-			s.Push = &StackPush{Branches: []StackPushed{}, Conflicted: []StackConflicted{}, Unrecorded: true, Refused: read.refused}
+			s.Push = &StackPush{Unrecorded: true, Refused: read.refused}
 		}
 		fmt.Fprintf(w, "  ✗ not pushed: %s; nothing was pushed\n", why)
 		return s, errors.New("not pushed: " + why)
@@ -59,7 +59,7 @@ func PushUnrecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Lat
 		going, stopped, err := predictPushes(w, main, remotes)
 		printWouldPush(w, slices.DeleteFunc(slices.Clone(read.items), func(it stackItem) bool { return !going[it.Remote] }),
 			func(it stackItem) string { return "lease: " + it.leaseWhy })
-		s.Push = &StackPush{Branches: []StackPushed{}, LineLeftOut: read.lineWhy(), Conflicted: []StackConflicted{}, Unrecorded: true, Refused: []StackRefused{}}
+		s.Push = &StackPush{LineLeftOut: read.lineWhy(), Unrecorded: true}
 		for _, it := range read.items {
 			p := StackPushed{Branch: it.Branch, Remote: it.Remote, RemoteBranch: it.RemoteBranch, New: it.New, Outcome: PushedPlanned, Rule: it.Rule, LeaseWhy: jsonout.Strp(it.leaseWhy)}
 			if it.Lease != "" {
@@ -107,7 +107,7 @@ func PushUnrecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Lat
 	fmt.Fprintln(w)
 	results, allIn := pushRemotes(ctx, w, byRemote(read.items),
 		"every local branch is unchanged; git fetch, then look at what each remote branch named holds before pushing again")
-	s.Push = &StackPush{Branches: []StackPushed{}, LineLeftOut: read.lineWhy(), Conflicted: []StackConflicted{}, Unrecorded: true, Refused: []StackRefused{}}
+	s.Push = &StackPush{LineLeftOut: read.lineWhy(), Unrecorded: true}
 	settled, owed := map[string]bool{}, map[string]bool{}
 	var unknown []string
 	for _, it := range read.items {
@@ -170,7 +170,6 @@ func (p *unrecordedPush) lineWhy() *string {
 func (p *unrecordedPush) stack() *Stack {
 	l := p.line
 	s := &Stack{Branch: l.Branch, Base: l.Base, Head: l.Head,
-		Layers: []StackLayer{}, Skipped: []StackSkipped{}, SideBranches: []StackSide{}, ContextGaps: []StackContextGap{}, ContextUnchecked: []string{},
 		Top: &StackTop{Branch: l.Branch, OldTip: l.Head, Commits: len(l.Commits), Subject: l.Subject}}
 	if p.path != "" {
 		s.Top.Worktree = jsonout.Strp(p.path)

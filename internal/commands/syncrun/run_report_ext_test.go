@@ -32,15 +32,14 @@ func everyRow(p *syncrun.SyncParticipant) {
 	}
 	side := func(branch string, edit func(x *syncrun.StackSide)) syncrun.StackSide {
 		x := syncrun.StackSide{Branch: branch, Kind: syncrun.SideForked, OldTip: sha("b"), Fork: sha("c"), ForkSubject: "f", Base: sha("c"),
-			State: "none", SameTip: []string{}}
+			State: "none"}
 		edit(&x)
 		return x
 	}
 	pushed := func(branch, outcome string) syncrun.StackPushed {
 		return syncrun.StackPushed{Branch: branch, Remote: "origin", RemoteBranch: branch, New: sha("d"), Outcome: outcome}
 	}
-	p.Stack = &syncrun.Stack{Branch: "top", Base: sha("e"), Head: sha("f"), Skipped: []syncrun.StackSkipped{},
-		ContextGaps: []syncrun.StackContextGap{}, ContextUnchecked: []string{},
+	p.Stack = &syncrun.Stack{Branch: "top", Base: sha("e"), Head: sha("f"),
 		Top: &syncrun.StackTop{Branch: "top", OldTip: sha("f"), Commits: 1, Subject: "s"},
 		Layers: []syncrun.StackLayer{
 			layer("keep-held", "dirty", result("held")),
@@ -63,8 +62,7 @@ func everyRow(p *syncrun.SyncParticipant) {
 			side("drop-side-moved", func(x *syncrun.StackSide) { x.Result, x.Carry = s("moved"), true }),
 			side("drop-side-backup", func(x *syncrun.StackSide) { x.Backup, x.Result, x.Left = true, s("held"), s("a backup") }),
 		},
-		Push: &syncrun.StackPush{Conflicted: []syncrun.StackConflicted{}, Refused: []syncrun.StackRefused{},
-			Branches: []syncrun.StackPushed{pushed("drop-pushed", "pushed"), pushed("keep-lease", "leaseFailed"), pushed("keep-unsent", "notSent")}},
+		Push: &syncrun.StackPush{Branches: []syncrun.StackPushed{pushed("drop-pushed", "pushed"), pushed("keep-lease", "leaseFailed"), pushed("keep-unsent", "notSent")}},
 	}
 	step := func(branch, result string) syncrun.LayerStepJSON {
 		return syncrun.LayerStepJSON{Layer: 1, Layers: 1, Branch: branch, Step: "./gen", Result: result}

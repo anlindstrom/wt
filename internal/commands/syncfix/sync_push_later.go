@@ -159,11 +159,11 @@ func forgetPushRecord(ctx *kit.Context, target repo.Worktree, name string, opts 
 		if rec == nil && unreadable == nil {
 			return
 		}
-		d := &syncrun.DroppedRecordJSON{Runs: []syncrun.StackRunRef{}, Branches: []string{}, LayersToCreate: []string{}, Dropped: !opts.DryRun}
+		d := &syncrun.DroppedRecordJSON{Dropped: !opts.DryRun}
 		if unreadable != nil {
 			d.Unreadable = jsonout.Strp(unreadable.Error())
 		} else {
-			d.Branches, d.LayersToCreate = append(d.Branches, rec.Branches()...), layersToCreate(rec)
+			d.Branches, d.LayersToCreate = rec.Branches(), layersToCreate(rec)
 			for _, r := range rec.Runs() {
 				if r.Unrecorded {
 					d.Unrecorded = true
@@ -199,7 +199,7 @@ func recordOf(runs []wtsync.PushRun) string {
 // layersToCreate is the layers the record holds no push for and may still
 // create.
 func layersToCreate(rec *wtsync.PushRecord) []string {
-	out := []string{}
+	var out []string
 	for _, a := range rec.Awaiting() {
 		out = append(out, a.Branch)
 	}

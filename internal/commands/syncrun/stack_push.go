@@ -39,21 +39,21 @@ const (
 // with the lease the run took and the commit it pushed. One atomic push per
 // remote; null for a run that pushed nothing.
 type StackPush struct {
-	Branches []StackPushed `json:"branches"`
+	Branches jsonout.List[StackPushed] `json:"branches"`
 	// LineLeftOut is why the line's own branch is not in Branches, when it
 	// was left out; null otherwise.
 	LineLeftOut *string `json:"lineLeftOut"`
 	// Conflicted are the branches a push from a record of several runs
 	// refused for: the runs push it to different places, or took different
 	// leases and the remote is not at the newest. Empty when none did.
-	Conflicted []StackConflicted `json:"conflicted"`
+	Conflicted jsonout.List[StackConflicted] `json:"conflicted"`
 	// Unrecorded says the push is of a line no run recorded (wt sync push
 	// --stack --unrecorded): each lease is the branch's remote-tracking ref as
 	// last fetched, and LeaseWhy says why it may be pushed over.
 	Unrecorded bool `json:"unrecorded"`
 	// Refused are the branches such a push is refused for: each has no safe
 	// push and differs from its remote branch. Empty when none does.
-	Refused []StackRefused `json:"refused"`
+	Refused jsonout.List[StackRefused] `json:"refused"`
 }
 
 // StackRefused is a branch that stops the push of a line no run recorded.
@@ -356,7 +356,7 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, ru
 	}
 	results, allIn := pushRemotes(ctx, w, remotes, afterRebase(run.work))
 	// In item order, whatever the remotes: layers bottom first, then the line.
-	run.Report.Push = &StackPush{Branches: []StackPushed{}, Conflicted: []StackConflicted{}, Refused: []StackRefused{}}
+	run.Report.Push = &StackPush{}
 	if leftOut {
 		run.Report.Push.LineLeftOut = jsonout.Strp(LineLeftOutWhy(run.linePush, run.work))
 	}
