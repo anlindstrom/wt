@@ -67,3 +67,23 @@ func TestRedacted(t *testing.T) {
 		}
 	}
 }
+
+func TestSameRepository(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"https://github.com/o/r.git", "git@github.com:o/r.git", true},
+		{"https://github.com/o/r", "ssh://git@GitHub.com/o/r.git", true},
+		{"https://github.com/o/r", "ssh://git@github.com:22/o/r/", true},
+		{"https://github.com/o/r", "https://github.com/o/other", false},
+		{"https://github.com/o/r", "https://gitlab.com/o/r", false},
+		{"/srv/git/r.git", "/srv/git/r.git", true},
+		{"/srv/git/r.git", "/srv/git/r", false},
+		{"/srv/git/r.git", "git@host:srv/git/r.git", false},
+	} {
+		if got := SameRepository(c.a, c.b); got != c.want {
+			t.Errorf("SameRepository(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}

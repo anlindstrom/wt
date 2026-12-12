@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/giturl"
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
@@ -151,7 +152,7 @@ func (o *Own) BranchPush(branch string, top bool) BranchPush {
 	case len(r.pushURLs) != 1:
 		bp.Why = to.Remote + " has " + strconv.Itoa(len(r.pushURLs)) + " push URLs"
 		return bp
-	case len(r.fetchURLs) == 0 || !sameRepository(r.pushURLs[0], r.fetchURLs[0]):
+	case len(r.fetchURLs) == 0 || !giturl.SameRepository(r.pushURLs[0], r.fetchURLs[0]):
 		bp.Why = to.Remote + " pushes to another URL than it fetches from"
 		return bp
 	}
@@ -342,7 +343,7 @@ func pushAtomic(dir, target string, refs []AtomicRef, timeout time.Duration, fla
 // refused, since the push would go to the rewritten URL.
 func pushTarget(dir, endpoint string) (string, error) {
 	u := endpoint
-	if localPath(u) && !filepath.IsAbs(u) {
+	if giturl.IsLocalPath(u) && !filepath.IsAbs(u) {
 		u = filepath.Join(dir, u)
 	}
 	if remotes, err := git.Run(dir, "remote"); err == nil {
@@ -371,16 +372,6 @@ func pushTarget(dir, endpoint string) (string, error) {
 		}
 	}
 	return u, nil
-}
-
-// localPath is a URL git reads as a path on this machine: no scheme, and no
-// host: before the first slash as an scp-like address has.
-func localPath(u string) bool {
-	if strings.Contains(u, "://") {
-		return false
-	}
-	colon, slash := strings.Index(u, ":"), strings.Index(u, "/")
-	return colon < 0 || (slash >= 0 && slash < colon)
 }
 
 // SetUpstream makes branch track remote/remoteBranch, after a push gave it

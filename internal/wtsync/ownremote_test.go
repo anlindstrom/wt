@@ -382,27 +382,6 @@ func TestOwnRemoteUnknown(t *testing.T) {
 	}
 }
 
-func TestSameRepository(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		a, b string
-		want bool
-	}{
-		{"https://github.com/o/r.git", "git@github.com:o/r.git", true},
-		{"https://github.com/o/r", "ssh://git@GitHub.com/o/r.git", true},
-		{"https://github.com/o/r", "ssh://git@github.com:22/o/r/", true},
-		{"https://github.com/o/r", "https://github.com/o/other", false},
-		{"https://github.com/o/r", "https://gitlab.com/o/r", false},
-		{"/srv/git/r.git", "/srv/git/r.git", true},
-		{"/srv/git/r.git", "/srv/git/r", false},
-		{"/srv/git/r.git", "git@host:srv/git/r.git", false},
-	} {
-		if got := sameRepository(c.a, c.b); got != c.want {
-			t.Errorf("sameRepository(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
-		}
-	}
-}
-
 // A push remote of the branch's own is where it is compared, and fetched by
 // one call to that remote.
 func TestOwnRemoteFollowsThePushRemote(t *testing.T) {

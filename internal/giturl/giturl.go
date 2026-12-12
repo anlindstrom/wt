@@ -103,3 +103,52 @@ func userinfoRange(url string) (start, end int, ok bool) {
 	}
 	return 0, at + 1, true
 }
+
+// SameRepository reports two URLs that name one repository: the same text,
+// or the same host and path under two transports, which is what
+// pushInsteadOf makes of a remote fetched over https and pushed over ssh.
+func SameRepository(a, b string) bool {
+	key := repositoryKey(a)
+	return a == b || (key != "" && key == repositoryKey(b))
+}
+
+// repositoryKey is host/path of a URL that names a host, without scheme,
+// user, port, a trailing slash or .git; "" for any other URL.
+func repositoryKey(url string) string {
+	authority, path, ok := cutSCPLike(url)
+	if scheme, rest, isURL := strings.Cut(url, "://"); isURL && scheme != "" {
+		authority, path, ok = strings.Cut(rest, "/")
+	}
+	if !ok {
+		return ""
+	}
+	host := hostPastLastAt(authority)
+	path = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(path, "/"), ".git"), "/")
+	if host == "" || path == "" {
+		return ""
+	}
+	return host + "/" + path
+}
+
+// IsLocalPath reports a URL git reads as a path on this machine.
+func IsLocalPath(url string) bool {
+	_, _, scpLike := cutSCPLike(url)
+	return !scpLike && !strings.Contains(url, "://")
+}
+
+// cutSCPLike cuts [user@]host:path at its first colon. A slash before that
+// colon makes it a path on this machine, as git reads it.
+func cutSCPLike(url string) (authority, path string, ok bool) {
+	authority, path, ok = strings.Cut(url, ":")
+	return authority, strings.TrimPrefix(path, "/"), ok && !strings.Contains(authority, "/")
+}
+
+// hostPastLastAt is the host of [user@]host[:port], lowercased: what follows
+// the last @, up to a port outside an IPv6 address's brackets.
+func hostPastLastAt(authority string) string {
+	host := authority[strings.LastIndex(authority, "@")+1:]
+	if port := strings.LastIndex(host, ":"); port >= 0 && !strings.Contains(host[port:], "]") {
+		host = host[:port]
+	}
+	return strings.ToLower(host)
+}
