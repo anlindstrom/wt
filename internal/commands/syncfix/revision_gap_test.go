@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -123,14 +122,10 @@ func TestResumeChecksTheStopsOwnGapWithNoRecordedTargets(t *testing.T) {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
 	ctx, _, _ := handedAtFixup(t, 604, gittest.StateTS("size: 20,", ""))
-	records, err := filepath.Glob(filepath.Join(ctx.Repo.MainRoot, ".git", "wt-sync-stack", "*.json"))
-	if err != nil || len(records) != 1 {
-		t.Fatalf("records %v %v", records, err)
-	}
 	withoutFoldContext(t, ctx.Repo.MainRoot, 604)
 	opts := noResumeAgents()
 	opts.Push = syncrun.PushNever
-	_, err = syncResumeJSON(t, ctx, gittest.ContextTmp, opts)
+	_, err := syncResumeJSON(t, ctx, gittest.ContextTmp, opts)
 	if err == nil || !strings.Contains(err.Error(), "the resolution drops 1 line of") {
 		t.Errorf("resume: err %v, want the dropped line refused", err)
 	}
@@ -144,7 +139,7 @@ func failedAnalysis(string, []string, wtsync.FoldTargets, *wtsync.Config) (wtsyn
 // recorded neither a fold's context nor its targets did not write.
 func withoutFoldContext(t *testing.T, main string, epoch int64) {
 	t.Helper()
-	asAnOlderWtWroteIt(t, filepath.Join(main, ".git", "wt-sync-stack", strconv.FormatInt(epoch, 10)+".json"), "context", "foldTargets")
+	testkit.OlderRecord(t, testkit.StackRecordPath(main, epoch), "context", "foldTargets")
 }
 
 // A dropped hunk of a gap in doubt is refused with no commit to move it to.

@@ -95,14 +95,7 @@ func TestSyncResumeOfAnOlderStackRecordReportsFoldedFixupsAsUnmatched(t *testing
 	if err != nil || !ok {
 		t.Fatalf("state %v %v", ok, err)
 	}
-	rec, ok, err := wtsync.ReadStackRecord(ctx.Repo.MainRoot, st.Epoch)
-	if err != nil || !ok {
-		t.Fatalf("record %v %v", ok, err)
-	}
-	rec.Format, rec.Replay = 0, nil
-	if err := wtsync.WriteStackRecord(ctx.Repo.MainRoot, rec); err != nil {
-		t.Fatal(err)
-	}
+	testkit.OlderRecord(t, testkit.StackRecordPath(ctx.Repo.MainRoot, st.Epoch), "replay")
 	res, human, _ := resumeBoth(t, ctx, gittest.StackTmp)
 	p := synccmdtest.Participant(t, res, gittest.StackTmp)
 	got := strings.Join(emptiedOf(p), "\n")

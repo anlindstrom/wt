@@ -96,10 +96,7 @@ func TestResumeOfAnOlderEditHandoverNeedsTheRecord(t *testing.T) {
 		t.Fatalf("want the edit stop\n%s", human)
 	}
 	st := c.state(t)
-	st.Format, st.Stack = 0, false
-	if err := wtsync.WriteState(c.gitDir, st); err != nil {
-		t.Fatal(err)
-	}
+	testkit.OlderRecord(t, wtsync.StatePath(c.gitDir), "stack")
 	if err := wtsync.ForgetStack(c.main, st.Epoch); err != nil {
 		t.Fatal(err)
 	}

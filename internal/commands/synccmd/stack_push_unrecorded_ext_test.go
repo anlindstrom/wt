@@ -3,7 +3,6 @@ package synccmd_test
 import (
 	"bytes"
 	"encoding/json"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -197,7 +196,7 @@ func TestPushUnrecordedSendsALineRewrittenByPlainGit(t *testing.T) {
 	skipShort(t)
 	l := newUnrecordedLine(t)
 	l.rewrite(t)
-	record := filepath.Join(l.main, ".git", "wt-sync-push", url.PathEscape(unrecordedTop)+".json")
+	record := testkit.PushRecordPath(l.main, unrecordedTop)
 	recorded := filepath.Join(t.TempDir(), "recorded")
 	gittest.WriteExecutable(t, filepath.Join(l.bare, "hooks", "pre-receive"),
 		"#!/bin/sh\necho push >> '"+l.hooks+"'\nif [ -f '"+record+"' ]; then : > '"+recorded+"'; fi\n")

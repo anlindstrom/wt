@@ -78,20 +78,12 @@ func TestPushLaterRefusesARecordThatNeverKeptTheLayers(t *testing.T) {
 	if _, human, err := synccmdtest.StackRun(t, p.ctx, gittest.StackTmp, opts); err == nil || !strings.Contains(err.Error(), "2 layers held") {
 		t.Fatalf("err %v\n%s", err, human)
 	}
-	rec, ok, err := wtsync.ReadPushRecord(main, gittest.StackTmp)
-	if err != nil || !ok {
-		t.Fatalf("no record: %v", err)
-	}
-	rec.Layers, rec.LayersRead = nil, false
-	if err := wtsync.WritePushRecord(main, rec); err != nil {
-		t.Fatal(err)
-	}
+	testkit.OlderRecord(t, testkit.PushRecordPath(main, gittest.StackTmp), "layers", "layersRead")
 	remote := bareRefs(t, p.bare)
 	var out bytes.Buffer
 	popts := syncfix.PushLaterOptions{}
 	popts.Push = syncrun.PushAlways
-	err = syncfix.SyncPushLater(p.ctx, gittest.StackTmp, popts, &out)
-	if err == nil {
+	if err := syncfix.SyncPushLater(p.ctx, gittest.StackTmp, popts, &out); err == nil {
 		t.Fatalf("push went through\n%s", out.String())
 	}
 	for _, want := range []string{"cannot show that every moved layer is in it", "wt sync push tmp/stack --stack --forget"} {

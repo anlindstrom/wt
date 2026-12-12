@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -578,22 +577,8 @@ func TestResumeReadsAGapSavedWithoutAChangeAsUnsure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	records, err := filepath.Glob(filepath.Join(ctx.Repo.MainRoot, ".git", "wt-sync-stack", "*.json"))
-	if err != nil || len(records) != 1 {
-		t.Fatalf("records %v, %v", records, err)
-	}
-	change := regexp.MustCompile(`,\s*"change":\s*"context-only"`)
-	for _, path := range append(records, wtsync.StatePath(gitDir)) {
-		saved, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !change.Match(saved) {
-			t.Fatalf("%s saved no change:\n%s", path, saved)
-		}
-		gittest.WriteFile(t, path, string(change.ReplaceAll(saved, nil)))
-		asAnOlderWtWroteIt(t, path)
-	}
+	testkit.OlderRecord(t, testkit.StackRecordPath(ctx.Repo.MainRoot, 620), "change")
+	testkit.OlderRecord(t, wtsync.StatePath(gitDir), "change")
 	res := resumeSignature(t, ctx, tmp, noResumeAgents())
 	st := synccmdtest.Participant(t, res, gittest.SigTmp).Stack
 	if st == nil || len(st.ContextGaps) != 1 || st.ContextGaps[0].Change != "unsure" {

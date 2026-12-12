@@ -13,6 +13,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
+	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/gittest"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
@@ -194,11 +195,8 @@ func TestSyncStepsTakesTheParentMergeBaseWhenNoBaseWasRecorded(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
 	s := newStepsBase(t, true, "")
-	owed := s.rebaseOwed(t)
-	owed.Base, owed.Tip = "", ""
-	if err := wtsync.WriteOwed(s.main, owed); err != nil {
-		t.Fatal(err)
-	}
+	s.rebaseOwed(t)
+	testkit.OlderRecord(t, testkit.OwedRecordPath(s.main, "layer-b"), "base", "tip")
 	human, err := s.steps(t, synccmdtest.NoAgents())
 	if err != nil {
 		t.Fatalf("steps: %v\n%s", err, human)
@@ -372,11 +370,8 @@ func TestSyncStepsRefusesWhenTheFallbackParentChangedBeforeTheLock(t *testing.T)
 	t.Parallel()
 	skipShort(t)
 	s := newStepsBase(t, true, "")
-	owed := s.rebaseOwed(t)
-	owed.Base, owed.Tip = "", ""
-	if err := wtsync.WriteOwed(s.main, owed); err != nil {
-		t.Fatal(err)
-	}
+	s.rebaseOwed(t)
+	testkit.OlderRecord(t, testkit.OwedRecordPath(s.main, "layer-b"), "base", "tip")
 	out := s.refused(t, func() {
 		gittest.Git(t, s.main, "branch", "mid", "layer-b~2")
 		gittest.Git(t, s.main, "worktree", "add", "-q", filepath.Join(filepath.Dir(s.bPath), "mid"), "mid")

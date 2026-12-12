@@ -3,10 +3,8 @@ package synccmd_test
 import (
 	"bytes"
 	"encoding/json"
-	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -180,7 +178,7 @@ func TestPushLaterCreatesALayerRecordedAfterItWasLeftOut(t *testing.T) {
 				t.Errorf("the run does not say %q\n%s", recordIt, human)
 			}
 			if older {
-				forgetWhatLeftLayersStoodAs(t, l.main)
+				testkit.OlderRecord(t, testkit.PushRecordPath(l.main, mappedTop), "own")
 			}
 			for _, again := range []string{"the push", "a push again"} {
 				human, err := l.push(t, false)
@@ -210,20 +208,6 @@ func TestPushLaterCreatesALayerRecordedAfterItWasLeftOut(t *testing.T) {
 				t.Errorf("the record stayed after everything was sent\n%s", human)
 			}
 		})
-	}
-}
-
-// forgetWhatLeftLayersStoodAs takes "own" out of the line's push record, as a
-// record written before the field was kept has none.
-func forgetWhatLeftLayersStoodAs(t *testing.T, main string) {
-	t.Helper()
-	path := filepath.Join(main, ".git", "wt-sync-push", url.PathEscape(mappedTop)+".json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, regexp.MustCompile(`(?m),\s*"own": "[^"]*"`).ReplaceAll(raw, nil), 0o644); err != nil { //nolint:gosec // the test's own repository
-		t.Fatal(err)
 	}
 }
 
