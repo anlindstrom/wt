@@ -91,7 +91,7 @@ func (d *driver) layerEndDone(n int) (bool, error) {
 // head is where they left it: a commit they made is the run's, not one a
 // person made at a stop. A head the resume refuses is an error.
 func headBeforeSteps(wtPath, head string) (string, error) {
-	p, err := readPendingFold(wtPath)
+	p, err := readPendingSteps(wtPath)
 	if err != nil {
 		return "", err
 	}

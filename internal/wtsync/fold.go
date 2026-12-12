@@ -238,7 +238,7 @@ func (d *driver) atLayerEnd(n int) error {
 				if errors.Is(err, errUnsaved) {
 					// The steps of this layer, and their checks, are run
 					// again from where it started.
-					uerr := d.undoFolding()
+					uerr := d.undoLayerSteps()
 					_, rerr := d.git("reset", "-q", "--hard", head)
 					return errors.Join(err, uerr, rerr)
 				}
@@ -292,7 +292,7 @@ func (d *driver) atLayerEnd(n int) error {
 	if err := d.noteLayerEnd(layerEndNote{Layer: n, Start: start, Head: head, Tip: tip}); err != nil {
 		return err
 	}
-	return d.forgetFolding()
+	return d.forgetPendingSteps()
 }
 
 // planEmptied takes out of the plan of layer n, and of every layer above,

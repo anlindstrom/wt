@@ -71,9 +71,9 @@
 //     them, and what a failed or missing one leaves unchecked.
 //   - fold.go: the per-layer steps and the fold in place of a stack held on
 //     one line (layerSteps, foldInto, restoreLayers).
-//   - layer_end.go, fold_pending.go: what a layer end and a layer's steps
+//   - layer_end.go, layer_steps_pending.go: what a layer end and a layer's steps
 //     record before the rebase goes on, and what a resume reads back
-//     (noteLayerEnd, resumeLayersInRebase, undoFolding).
+//     (noteLayerEnd, resumeLayersInRebase, undoLayerSteps).
 //   - edit.go, edit_conflicts.go, edit_replay.go: the stop of a --stack
 //     --edit run and the plumbing that reads and replays across it.
 //   - stage.go: StagedConflicts and RebaseProgress, read from the index and

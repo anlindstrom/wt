@@ -1044,7 +1044,7 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 		return d.fail(err)
 	}
 	// An interrupt may have left a layer's steps half done.
-	if err := d.undoFolding(); err != nil {
+	if err := d.undoLayerSteps(); err != nil {
 		return d.fail(err)
 	}
 	// Where the sequencer sits decides how the run gets going again. A
