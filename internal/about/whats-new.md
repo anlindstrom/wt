@@ -4,6 +4,11 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-12 09:20 — A GitHub remote whose user name is an email address is read right
+
+With a remote such as `https://me@example.com@github.com/acme/server`, wt took `example.com@github.com` for
+the host and asked `gh` about that. It now reads `github.com`, so pull requests show up for such a checkout.
+
 ## 2026-12-11 17:15 — wt sync resume of a plain branch lets its lock go before it asks to push
 
 A resume held the worktree's lock while its push question waited for an answer, so another run or

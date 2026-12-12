@@ -112,34 +112,29 @@ func SameRepository(a, b string) bool {
 	return a == b || (key != "" && key == repositoryKey(b))
 }
 
-// repositoryKey is host/path of a URL that names a host, without scheme,
-// user, port, a trailing slash or .git; "" for any other URL.
+// repositoryKey is host/path of a URL that names both, without scheme, user,
+// port, a trailing slash or .git; "" for any other URL.
 func repositoryKey(url string) string {
-	authority, path, ok := cutSCPLike(url)
-	if scheme, rest, isURL := strings.Cut(url, "://"); isURL && scheme != "" {
-		authority, path, ok = strings.Cut(rest, "/")
-	}
-	if !ok {
-		return ""
-	}
-	host := hostPastLastAt(authority)
+	host, path, _ := HostAndPath(url)
 	path = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(path, "/"), ".git"), "/")
-	if host == "" || path == "" {
+	if path == "" {
 		return ""
 	}
 	return host + "/" + path
 }
 
-// HostAndPath is the host, lowercased, and the path of a URL that names a
-// host; ok is false when it has no path. It is no test for one repository,
-// which is SameRepository's: the two read a malformed URL differently.
+// HostAndPath is the host, lowercased and without user or port, and the path
+// of a URL; ok is false when it lacks either.
 func HostAndPath(url string) (host, path string, ok bool) {
-	url = strings.TrimSpace(url)
 	authority, path, ok := cutSCPLike(url)
-	if _, rest, isURL := strings.Cut(url, "://"); isURL {
-		authority, path, ok = strings.Cut(strings.TrimPrefix(rest, "//"), "/")
+	if scheme, rest, isURL := strings.Cut(url, "://"); isURL && scheme != "" {
+		authority, path, ok = strings.Cut(rest, "/")
 	}
-	return hostPastFirstAt(authority), path, ok
+	host = hostOf(authority)
+	if !ok || host == "" || path == "" {
+		return "", "", false
+	}
+	return host, path, true
 }
 
 // IsLocalPath reports a URL git reads as a path on this machine.
@@ -155,22 +150,12 @@ func cutSCPLike(url string) (authority, path string, ok bool) {
 	return authority, strings.TrimPrefix(path, "/"), ok && !strings.Contains(authority, "/")
 }
 
-// hostPastLastAt is the host of [user@]host[:port], lowercased: what follows
-// the last @, up to a port outside an IPv6 address's brackets.
-func hostPastLastAt(authority string) string {
+// hostOf is the host of [user@]host[:port], lowercased. The user runs to the
+// last @, and a colon inside an IPv6 address's brackets starts no port.
+func hostOf(authority string) string {
 	host := authority[strings.LastIndex(authority, "@")+1:]
 	if port := strings.LastIndex(host, ":"); port >= 0 && !strings.Contains(host[port:], "]") {
 		host = host[:port]
 	}
-	return strings.ToLower(host)
-}
-
-// hostPastFirstAt is the host of [user@]host[:port], lowercased: what follows
-// the first @, up to the first colon, so it cannot read an IPv6 address.
-func hostPastFirstAt(authority string) string {
-	if _, afterUser, hasUser := strings.Cut(authority, "@"); hasUser {
-		authority = afterUser
-	}
-	host, _, _ := strings.Cut(authority, ":")
 	return strings.ToLower(host)
 }
