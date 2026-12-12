@@ -18,7 +18,7 @@ import (
 )
 
 // EachCommitTimeout bounds one each_commit check at one commit. The run's
-// own git calls are bounded by GitTimeout; a check is not one of them, and
+// own git calls are bounded by git.GitTimeout; a check is not one of them, and
 // is bounded on its own.
 var EachCommitTimeout = 30 * time.Minute
 

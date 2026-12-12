@@ -174,11 +174,11 @@ func (e lineEnds) refusal(p LayerPlan, picks []string, at string) (string, error
 	}
 	wrong := fmt.Sprintf("the run's mark %s is not where the layer ends on the kept line, %s", git.ShortID(at, 7), git.ShortID(end, 7))
 	for _, pair := range [][2]string{{end, at}, {at, e.head}} {
-		_, code, err := gitEnvAllow(e.dir, nil, nil, 1, "merge-base", "--is-ancestor", pair[0], pair[1])
+		inOrder, err := isAncestor(e.dir, pair[0], pair[1])
 		if err != nil {
 			return "", err
 		}
-		if code != 0 {
+		if !inOrder {
 			return wrong, nil
 		}
 	}
@@ -199,8 +199,7 @@ func (e lineEnds) atStepEnd(tip, at string) (string, error) {
 	if at != tip {
 		return fmt.Sprintf("the run's mark %s is not %s, where a step left the layer ending", git.ShortID(at, 7), git.ShortID(tip, 7)), nil
 	}
-	_, code, err := gitEnvAllow(e.dir, nil, nil, 1, "merge-base", "--is-ancestor", at, e.head)
-	if err != nil || code == 0 {
+	if onLine, err := isAncestor(e.dir, at, e.head); err != nil || onLine {
 		return "", err
 	}
 	return fmt.Sprintf("%s, where a step left the layer ending, is not on the kept line", git.ShortID(at, 7)), nil

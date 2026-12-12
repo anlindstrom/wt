@@ -25,11 +25,11 @@ func Parents(mainRoot, trunk string, worktrees []repo.Worktree) (map[string]stri
 		if err != nil {
 			return nil, nil, err
 		}
-		_, code, err := gitEnvAllow(mainRoot, nil, nil, 1, "merge-base", "--is-ancestor", tip, trunk)
+		onTrunk, err := isAncestor(mainRoot, tip, trunk)
 		if err != nil {
 			return nil, nil, err
 		}
-		if code == 0 {
+		if onTrunk {
 			continue
 		}
 		branches = append(branches, wt.Branch)
@@ -52,11 +52,11 @@ func Parents(mainRoot, trunk string, worktrees []repo.Worktree) (map[string]stri
 			if a == b || tips[a] == tips[b] {
 				continue
 			}
-			_, code, err := gitEnvAllow(mainRoot, nil, nil, 1, "merge-base", "--is-ancestor", tips[a], tips[b])
+			under, err := isAncestor(mainRoot, tips[a], tips[b])
 			if err != nil {
 				return nil, nil, err
 			}
-			ancestor[a][b] = code == 0
+			ancestor[a][b] = under
 		}
 	}
 	parents := map[string]string{}

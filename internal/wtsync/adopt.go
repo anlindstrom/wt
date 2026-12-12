@@ -118,9 +118,9 @@ func ProveAdoption(wtPath, branch, onto, old string, total int) (Adoption, error
 		if e.old == e.new {
 			return Adoption{}, fmt.Errorf("%s's reflog shows %q, which did not move it", branch, e.msg)
 		}
-		if _, code, err := gitEnvAllow(wtPath, rebaseEnv, nil, 1, "merge-base", "--is-ancestor", e.old, e.new); err != nil {
+		if onTop, err := isAncestor(wtPath, e.old, e.new); err != nil {
 			return Adoption{}, err
-		} else if code == 1 {
+		} else if !onTop {
 			return Adoption{}, fmt.Errorf("%s's reflog shows %q, which moved it to %s, and that does not descend from %s", branch, e.msg, git.ShortID(e.new, 7), git.ShortID(e.old, 7))
 		}
 		if merges, err := gitEnv(wtPath, rebaseEnv, nil, "rev-list", "--merges", e.old+".."+e.new); err != nil {
@@ -136,9 +136,9 @@ func ProveAdoption(wtPath, branch, onto, old string, total int) (Adoption, error
 	if a.Finish == old {
 		return Adoption{}, fmt.Errorf("the rebase finished %s back at the tip the run started from", branch)
 	}
-	if _, code, err := gitEnvAllow(wtPath, rebaseEnv, nil, 1, "merge-base", "--is-ancestor", onto, a.Finish); err != nil {
+	if onTop, err := isAncestor(wtPath, onto, a.Finish); err != nil {
 		return Adoption{}, err
-	} else if code == 1 {
+	} else if !onTop {
 		return Adoption{}, fmt.Errorf("the rebase finished %s at %s, which is not on top of what the run was rebasing onto (%s)", branch, git.ShortID(a.Finish, 7), git.ShortID(onto, 7))
 	}
 	if total > 0 {
@@ -433,7 +433,7 @@ func checkoutAt(wtPath, commit, head string) (dir string, done func(), err error
 	if commit == head {
 		return wtPath, func() {}, nil
 	}
-	common, err := gitEnv(wtPath, nil, nil, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := commonDir(wtPath)
 	if err != nil {
 		return "", nil, err
 	}

@@ -604,7 +604,7 @@ func openPullRequests(ctx *kit.Context, opts Options, branches []string, url str
 // are contained and counts the rest; then the containers are asked in
 // order, trunk first, until every contained tip has one. Rows here are
 // asked with for-each-ref --merged, a container at a time; origin's, whose
-// refs are not here, with merge-base --is-ancestor.
+// refs are not here, with git.IsAncestor.
 func contain(root string, rows []RefRow, tips []string, conts []container, remote bool) error {
 	if len(tips) == 0 {
 		return nil
@@ -636,11 +636,10 @@ func contain(root string, rows []RefRow, tips []string, conts []container, remot
 		var still []*RefRow
 		if remote {
 			for _, r := range waiting {
-				_, err := git.Exec(git.Opts{Dir: root}, "merge-base", "--is-ancestor", r.Tip, c.tip)
-				switch code, aerr := git.Answer(err, 1); {
-				case aerr != nil:
-					return fmt.Errorf("could not compare %s with %s: %s", r.ID, c.name, git.Reason(aerr))
-				case code == 0:
+				switch held, err := git.IsAncestor(git.Opts{Dir: root}, r.Tip, c.tip); {
+				case err != nil:
+					return fmt.Errorf("could not compare %s with %s: %s", r.ID, c.name, git.Reason(err))
+				case held:
 					r.ContainedIn = c.name
 				default:
 					still = append(still, r)

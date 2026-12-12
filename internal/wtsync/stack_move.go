@@ -277,7 +277,7 @@ type StackRecord struct {
 }
 
 func stackRecordPath(mainRoot string, epoch int64) (string, error) {
-	common, err := gitEnv(mainRoot, nil, nil, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := commonDir(mainRoot)
 	if err != nil {
 		return "", err
 	}

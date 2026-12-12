@@ -611,7 +611,7 @@ func (d *RefDates) Created(ref string) (int64, bool) {
 // anywhere after is found by its id. Its create is a compare-and-swap: a run
 // id taken meanwhile refuses here. wtVersion is the wt that writes it.
 func BeginRun(mainRoot, runID string, at time.Time, endpoint *Endpoint, wtVersion string) error {
-	gitDir, err := git.Run(mainRoot, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	gitDir, err := git.CommonDir(mainRoot)
 	if err != nil {
 		return fmt.Errorf("could not write the run's meta: %s", git.Reason(err))
 	}

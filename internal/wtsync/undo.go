@@ -864,6 +864,6 @@ func editKept(wtPath string, st State, in Inside) (bool, error) {
 	if len(in.Commits) > 0 || st.Edit.Amended == "" || st.Edit.Amended == st.Edit.Commit {
 		return false, nil
 	}
-	_, code, err := gitEnvAllow(wtPath, nil, nil, 1, "merge-base", "--is-ancestor", in.Head, st.OldTip)
-	return code == 1, err
+	ofOldLine, err := isAncestor(wtPath, in.Head, st.OldTip)
+	return err == nil && !ofOldLine, err
 }

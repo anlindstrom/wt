@@ -78,7 +78,7 @@ func hookRuns(path, name string) (bool, error) {
 // r was read from.
 func buildScratch(source, repo string, r Request) (refusal string, err error) {
 	ask := func(args ...string) (string, error) { return gitEnv(source, nil, nil, args...) }
-	common, err := ask("rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := commonDir(source)
 	if err != nil {
 		return "", err
 	}

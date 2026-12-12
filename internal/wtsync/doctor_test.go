@@ -311,7 +311,7 @@ func TestDoctorFlagsLFSAsAnErrorWhenTrunkDoesNotResolve(t *testing.T) {
 // A git that does not answer is reported as a failed check that says so,
 // never read as a trunk that does not resolve or as a path that is absent.
 func TestDoctorTreeChecksReportAGitThatDoesNotAnswer(t *testing.T) {
-	// Not parallel: shortens the package-level gitDeadline and sets PATH.
+	// Not parallel: shortens git.GitTimeout and sets PATH.
 	dir := repoWith(t, map[string]string{"a.txt": "a\n"}, nil, nil)
 	for _, tc := range []struct {
 		name        string

@@ -453,7 +453,7 @@ const NoSafePush = "no safe push: "
 // dir, beside the stack records, named by the branch (escaped, as a branch
 // name may hold slashes).
 func pushRecordPath(mainRoot, branch string) (string, error) {
-	common, err := gitEnv(mainRoot, nil, nil, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := commonDir(mainRoot)
 	if err != nil {
 		return "", err
 	}

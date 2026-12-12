@@ -127,9 +127,9 @@ func (t Target) settled(mainRoot, tip string, behind, ahead int) (Class, error) 
 	if at == onto {
 		return Current, nil
 	}
-	if _, code, err := gitEnvAllow(mainRoot, nil, nil, 1, "merge-base", "--is-ancestor", at, onto); err != nil {
+	if held, err := isAncestor(mainRoot, at, onto); err != nil {
 		return Unknown, err
-	} else if code == 0 {
+	} else if held {
 		return Stale, nil
 	}
 	if ahead == 0 {

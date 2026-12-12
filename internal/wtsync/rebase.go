@@ -1434,9 +1434,9 @@ func VerifyFinished(wtPath, branch, work, onto, old string, total int, edit *Edi
 		// a way out: undo clears the plan first.
 		return fmt.Errorf("%s is back at the tip the run started from: %s", branch, aborted)
 	}
-	if _, code, err := gitEnvAllow(wtPath, rebaseEnv, nil, 1, "merge-base", "--is-ancestor", onto, "HEAD"); err != nil {
+	if onTop, err := isAncestor(wtPath, onto, "HEAD"); err != nil {
 		return err
-	} else if code == 1 {
+	} else if !onTop {
 		// HEAD is on the branch and off the old tip, and the run pinned no
 		// result, so a plain undo would refuse the moved branch.
 		return fmt.Errorf("%s is not on top of what the run was rebasing onto: the rebase did not finish as this run; %s", branch, moved)
