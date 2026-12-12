@@ -39,7 +39,9 @@ func New(ctx *kit.Context, spec string, opts NewOptions, w io.Writer) (string, e
 	if err != nil {
 		return "", err
 	}
-	if ctx.Repo.BranchExists(branch) {
+	if taken, err := ctx.Repo.LookupBranch(branch); err != nil {
+		return "", fmt.Errorf("cannot tell whether branch %s exists: %w", branch, err)
+	} else if taken {
 		return "", fmt.Errorf("branch %s already exists", branch)
 	}
 	path := ctx.Scheme().Dir(typ, work)

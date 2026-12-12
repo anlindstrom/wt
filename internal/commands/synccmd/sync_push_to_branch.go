@@ -85,7 +85,11 @@ func SyncPushToBranch(ctx *kit.Context, branch, dest string, unset, dryRun bool,
 // pattern matches. Nothing matching is refused.
 func pushToBranches(ctx *kit.Context, branch string) ([]string, error) {
 	if !wtsync.IsLayerPattern(branch) {
-		if !ctx.Repo.BranchExists(branch) {
+		found, err := ctx.Repo.LookupBranch(branch)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
 			return nil, fmt.Errorf("there is no local branch %s", branch)
 		}
 		return []string{branch}, nil

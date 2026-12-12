@@ -3015,7 +3015,8 @@ The provisioning flags (`--no-setup`, `--no-build`, `--no-superset`) change
 | `problems[].message` | string | yes | The same problem as a sentence, as wt would print it. |
 <!-- json-docs:end -->
 
-`problems[].code`: `branchExists`, `pathExists`, `unknownType`, `invalidName`
+`problems[].code`: `branchExists` (also a branch whose ref is broken or could not
+be read, which the message says: its name is not free), `pathExists`, `unknownType`, `invalidName`
 (`.`, `/`, too many slashes, a branch name git refuses, nothing derivable), `noConfiguration`
 (no `MAIN_BRANCH` in a configuration file, and no trunk wt can detect: `wt init` names one),
 `configurationInvalid`, `branchMissing` and `branchCheckedOut` (checkout only:
@@ -3080,7 +3081,7 @@ The argument is resolved from local state alone, in this order:
 For `remote`, `branch` is the local branch the run would create at
 `remoteCommit`, with `remoteRef` as its upstream (`branch.<b>.remote` and
 `branch.<b>.merge`). That branch existing already is `branchExists`: check it out
-by its own name. Nothing is fetched — the remote-tracking refs are as the last
+by its own name, unless the message says its ref is broken. Nothing is fetched — the remote-tracking refs are as the last
 `git fetch` left them, so a branch pushed since is `remoteBranchMissing`
 (`<remote>/<branch>` named) or `branchMissing` (a bare name) until you fetch.
 

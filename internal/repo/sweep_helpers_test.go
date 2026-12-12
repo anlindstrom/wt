@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/anlindstrom/wt/internal/gittest"
@@ -117,6 +118,19 @@ func TestResolveRefFailingGitIsAnError(t *testing.T) {
 	r := &Repo{MainRoot: t.TempDir()}
 	if _, ok, err := r.ResolveRef("refs/heads/main"); ok || err == nil {
 		t.Errorf("outside a repository = %v, %v; want an error", ok, err)
+	}
+}
+
+// A branch whose ref file git cannot read is there, and broken.
+func TestABrokenBranchIsAnErrorNotMissing(t *testing.T) {
+	t.Parallel()
+	r, dir := sweepFixture(t)
+	gittest.WriteFile(t, filepath.Join(dir, ".git", "refs", "heads", "broken"), "not an id\n")
+	if _, ok, err := r.ResolveRef("refs/heads/broken"); ok || err == nil || !strings.Contains(err.Error(), "refs/heads/broken is broken") {
+		t.Errorf("ResolveRef of a broken ref = %v, %v; want an error that says so", ok, err)
+	}
+	if found, err := r.LookupBranch("broken"); found || err == nil || !strings.Contains(err.Error(), "refs/heads/broken is broken") {
+		t.Errorf("LookupBranch of a broken ref = %v, %v; want an error that says so", found, err)
 	}
 }
 

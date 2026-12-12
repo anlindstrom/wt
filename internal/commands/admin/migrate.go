@@ -288,7 +288,12 @@ func lastSegment(branch string) string {
 // checkBranchIsFree refuses a rename onto a name that is taken. Git would
 // refuse too, but only after the message has stopped being about worktrees.
 func (p MigratePlan) checkBranchIsFree(ctx *kit.Context) error {
-	if p.NewBranch == p.Branch || !ctx.Repo.BranchExists(p.NewBranch) {
+	if p.NewBranch == p.Branch {
+		return nil
+	}
+	if taken, err := ctx.Repo.LookupBranch(p.NewBranch); err != nil {
+		return fmt.Errorf("cannot tell whether branch %s exists: %w", p.NewBranch, err)
+	} else if !taken {
 		return nil
 	}
 	if where, err := worktreePathFor(ctx, p.NewBranch); err == nil && where != "" {
