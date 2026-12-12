@@ -104,10 +104,12 @@ func (r *RunPlan) readStack() error {
 		if r.planned != nil {
 			r.planned.Pairs = pairs
 		}
-		r.gaps, r.gapsRead = syncrun.ContextGaps(dir, line, r.folds, s, r.cfg, r.target == nil)
+		fixups := syncrun.ReadFixups(dir, line.Commits, r.folds, r.cfg)
+		syncrun.SetFixups(s, fixups, r.target == nil)
+		r.gaps, r.gapsRead = fixups.Gaps, fixups.Err == nil
 		wtsync.OfferByGit(dir, line.Commits, r.trunkSHA, r.gaps)
 		r.gapsUnchecked = s.ContextUnchecked
-		r.noted = wtsync.Noted(s.Fixups.Outcomes)
+		r.noted = wtsync.Noted(fixups.Outcomes)
 	}
 	r.shape = lineShape(line, r.sides)
 	syncrun.PrintLayers(r.w, s)
@@ -493,8 +495,8 @@ func (r *RunPlan) stackRecord(b string, p *participant, req wtsync.Request) (*wt
 
 // finishStack checks and moves the layers once the line's rebase has
 // finished, and records what came of them. restored says an edit run's line
-// was put back at the tip the run found; ferr is the finish's own error.
-func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result, head string) (restored bool, ferr error) {
+// was put back at the tip the run found.
+func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result, head string) (restored bool) {
 	if r.opts.Stack == nil {
 		return
 	}
@@ -518,14 +520,14 @@ func (r *RunPlan) finishStack(b string, p *participant, res wtsync.Result, head 
 			}, nil
 		},
 	})
-	r.stack = out.Stack
+	r.stack = out.Run
 	if out.Unverified != "" {
 		r.unverified = out.Unverified
 	}
 	if out.Failure != "" {
 		r.failures = append(r.failures, p.work+" ("+out.Failure+")")
 	}
-	return out.Stack != nil && out.Stack.Restored, out.Err
+	return out.Run.Restored()
 }
 
 // dropBrokenStack moves no layer of a stack that broke before its finish,

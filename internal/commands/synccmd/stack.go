@@ -71,6 +71,8 @@ type lookedStack struct {
 	stack *syncrun.Stack
 	line  wtsync.Line
 	sides []wtsync.SideBranch
+	// fixups is nil for a look whose fixups were not analysed.
+	fixups *syncrun.FixupsRead
 }
 
 // stackLookAt is the look at the stack held on the line of the worktree
@@ -107,7 +109,8 @@ func stackLookAt(ctx *kit.Context, base, trunkSHA string, cfg *wtsync.Config, ta
 	}
 	if look.Autosquash {
 		progress.phase("analysing fixup context")
-		syncrun.ContextGaps(path, line, nil, s, cfg, target == nil)
+		looked.fixups = syncrun.ReadFixups(path, line.Commits, nil, cfg)
+		syncrun.SetFixups(s, looked.fixups, target == nil)
 	}
 	looked.stack = s
 	return looked, nil

@@ -269,7 +269,7 @@ type RunPlan struct {
 	stackBroken string
 	// stack is what the finished --stack rebase left of its layers, for the
 	// push at the end of the run.
-	stack *syncrun.Stack
+	stack *syncrun.StackRun
 	// stepSet is the steps wt sync steps runs, by their run line: what the
 	// last run left owed, or nil for every one (--all).
 	stepSet map[string]bool
@@ -474,7 +474,7 @@ func (r *RunPlan) run(works []string) error {
 	unlock := r.stack.HoldLine(opts.Push, opts.Clock())
 	defer unlock()
 	pushed, pushFailed, err := syncrun.PushAtEnd(r.ctx, w, syncrun.EndPush{
-		Stack: r.stack, Targets: r.Pushable, Options: opts.PushOptions, Release: unlock,
+		Run: r.stack, Targets: r.Pushable, Options: opts.PushOptions, Release: unlock,
 	})
 	if err != nil {
 		return err
@@ -482,7 +482,7 @@ func (r *RunPlan) run(works []string) error {
 	r.Pushed = pushed
 	for _, t := range r.Pushable {
 		opts.Journal.Set(t.Branch, func(jp *syncrun.UpParticipant) {
-			if moved := r.stack.Moved(); moved != "" && t.Branch == r.stack.Branch {
+			if moved := r.stack.Moved(); moved != "" && t.Branch == r.stack.Report.Branch {
 				jp.PushCommand, jp.NoPushReason, jp.FixCommand = nil, jsonout.Strp(moved), nil
 			} else if jp.NoPushReason != nil {
 				// An answer to the push question may have given it a destination.
@@ -1656,7 +1656,6 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		line += fmt.Sprintf(", %s dropped", kit.Count(res.SignaturesDropped, "signature"))
 	}
 	var after string
-	var finishErr error
 	var owing syncrun.Owing
 	if r.opts.Stack != nil && r.opts.Steps != nil {
 		owing = syncrun.ReadOwing(ctx, w, p.work, b, p.foundTip(res))
@@ -1681,9 +1680,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 			}
 		},
 		Layers: func(head string) (bool, string) {
-			restored, err := r.finishStack(b, p, res, head)
-			finishErr = err
-			return restored, ""
+			return r.finishStack(b, p, res, head), ""
 		},
 		Settle: func(head string, _ error, _ bool) []string {
 			p.head = head
@@ -1711,12 +1708,12 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		return
 	}
 	syncrun.CloseFold(w, syncrun.Closing{Main: ctx.Repo.MainRoot, Noted: r.noted, Line: r.line, Onto: onto, Res: res,
-		Stack: r.stack, Unverified: r.unverified})
+		Run: r.stack, Unverified: r.unverified})
 	r.noted = nil
 	r.Rebased = append(r.Rebased, p.work)
 	if len(owed) > 0 {
 		next := "run it by hand, then push"
-		if r.opts.Stack != nil && r.stack.Pushable(finishErr) && r.stack.KeepsOwed(ctx, owed) {
+		if r.opts.Stack != nil && r.stack.Pushable() && r.stack.KeepsOwed(ctx, owed) {
 			// Kept with its leases all the same; what is owed blocks the push.
 			pushable, tip = []syncrun.PushTarget{{Work: p.work, Branch: b, Path: p.wt.Path}}, after
 			next = "wt sync steps " + syncrun.ShellArg(p.work) + " --stack runs it"
@@ -1729,7 +1726,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		return
 	}
 	r.settle("rebased", "", "")
-	if r.opts.Stack != nil && !r.stack.Pushable(finishErr) {
+	if r.opts.Stack != nil && !r.stack.Pushable() {
 		why := syncrun.Unverified(p.work)
 		if r.reorder != nil {
 			why = syncrun.UnprovedReorder(p.work)

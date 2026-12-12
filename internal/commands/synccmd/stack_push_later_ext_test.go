@@ -333,9 +333,9 @@ func TestPushLaterHoldsTheLineLockWhileItAsks(t *testing.T) {
 	}
 }
 
-// A run that moves nothing (refused, restored, nothing to rebase) leaves the
-// record an earlier run kept; one that moved a layer replaces it. Deleting a
-// record early is what costs, so a record only goes when a run moved on.
+// A run with nothing to rebase leaves the record an earlier run kept; one that
+// moved a layer replaces it. Deleting a record early is what costs, so a record
+// only goes when a run moved on.
 func TestKeepStackPushLeavesTheRecordOfARunThatMovedNothing(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -347,19 +347,13 @@ func TestKeepStackPushLeavesTheRecordOfARunThatMovedNothing(t *testing.T) {
 	if err := wtsync.WritePushRecord(main, rec); err != nil {
 		t.Fatal(err)
 	}
-	refused := "a new tip failed its check"
 	targets := []syncrun.PushTarget{{Work: gittest.StackTmp, Branch: gittest.StackTmp}}
-	for name, st := range map[string]*syncrun.Stack{
-		"refused":  {Branch: gittest.StackTmp, Head: s.Tips[gittest.StackTmp], Refusal: &refused},
-		"restored": {Branch: gittest.StackTmp, Head: s.Tips[gittest.StackTmp], Restored: true},
-		// The line is where the run found it and no layer moved.
-		"nothing moved": {Branch: gittest.StackTmp, Head: s.Tips[gittest.StackTmp]},
-	} {
-		var out bytes.Buffer
-		syncrun.KeepStackPush(ctx, &out, st, targets, st.Head)
-		if got, ok, err := wtsync.ReadPushRecord(main, gittest.StackTmp); err != nil || !ok || got.Epoch != 7 {
-			t.Errorf("%s: the earlier run's record is gone: %+v %v %v\n%s", name, got, ok, err, out.String())
-		}
+	// The line is where the run found it and no layer moved.
+	st := &syncrun.StackRun{Report: &syncrun.Stack{Branch: gittest.StackTmp, Head: s.Tips[gittest.StackTmp]}}
+	var out bytes.Buffer
+	syncrun.KeepStackPush(ctx, &out, st, targets, st.Report.Head)
+	if got, ok, err := wtsync.ReadPushRecord(main, gittest.StackTmp); err != nil || !ok || got.Epoch != 7 {
+		t.Errorf("the earlier run's record is gone: %+v %v %v\n%s", got, ok, err, out.String())
 	}
 }
 

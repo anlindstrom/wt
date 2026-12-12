@@ -19,9 +19,9 @@ type Closing struct {
 	Line  wtsync.Line
 	// Onto is what the line was rebased onto, and Res what the rebase came
 	// to: its record of the folds and checks is what the lines are read from.
-	Onto  string
-	Res   wtsync.Result
-	Stack *Stack
+	Onto string
+	Res  wtsync.Result
+	Run  *StackRun
 	// Unverified is why the run did not get there, "" when it did.
 	Unverified string
 }
@@ -35,9 +35,9 @@ func CloseFold(w io.Writer, c Closing) {
 	why := c.Unverified
 	switch {
 	case why != "":
-	case c.Stack != nil && c.Stack.Restored:
+	case c.Run.Restored():
 		why = "the line was put back"
-	case c.Stack == nil || c.Stack.Refusal != nil:
+	case c.Run == nil || c.Run.Refused():
 		why = "no layer moved"
 	}
 	if why != "" {
@@ -101,12 +101,12 @@ func (c Closing) close(fixup string, landed map[string]string) string {
 		if pos >= l.Count {
 			continue
 		}
-		if held := c.Stack.Layers[n].Held; held != nil {
+		if held := c.Run.Report.Layers[n].Held; held != nil {
 			return unverified(fmt.Sprintf("layer %s, which holds %s, is held: %s", l.Branch, at, *held))
 		}
 		tip = ""
-		if n < len(c.Stack.ends) {
-			tip = c.Stack.ends[n]
+		if n < len(c.Run.ends) {
+			tip = c.Run.ends[n]
 		}
 		break
 	}

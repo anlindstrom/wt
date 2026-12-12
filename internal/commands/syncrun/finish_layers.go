@@ -25,12 +25,10 @@ type LayersInput struct {
 
 // LayersOutcome is what FinishLayers came to.
 type LayersOutcome struct {
-	Stack *Stack
+	Run *StackRun
 	// Failure is what the run's failure line names, "" when every layer
 	// moved: "no layer moved", "layer moves stopped", or the finish's own.
 	Failure string
-	// Err is the moves stopped part way; the record says what moved.
-	Err error
 	// Unverified is why the fixups are left unverified, "" for no reason.
 	Unverified string
 }
@@ -61,11 +59,16 @@ func FinishLayers(ctx *kit.Context, w io.Writer, j *RunJournal, in LayersInput) 
 	// layer's worktree while the line was rebased. One that cannot be
 	// listed holds every layer in a worktree.
 	listed, lerr := in.Verb.SessionsAgain(ctx, RebasedNothing)
-	s, failure, ferr := checkAndMoveLayers(ctx, w, checkAndMoveInputFor(rec, in.Res, in.Cfg, in.Verb.Clock(), listed, lerr, caller))
-	j.SetSync(in.Branch, func(p *SyncParticipant) { p.Stack = s; SetFold(p, s) })
+	run, failure, ferr := checkAndMoveLayers(ctx, w, checkAndMoveInputFor(rec, in.Res, in.Cfg, in.Verb.Clock(), listed, lerr, caller))
+	j.SetSync(in.Branch, func(p *SyncParticipant) {
+		p.Stack, p.stackRun = run.Report, run
+		if run.fold != nil {
+			p.Fold = run.fold
+		}
+	})
 	if ferr != nil {
 		fmt.Fprintf(w, "  ✗ the layer moves stopped: %v; wt sync undo %s puts back the line and every layer moved\n", ferr, in.Work)
-		return LayersOutcome{Stack: s, Failure: "layer moves stopped", Err: ferr, Unverified: "the layer moves stopped"}
+		return LayersOutcome{Run: run, Failure: "layer moves stopped", Unverified: "the layer moves stopped"}
 	}
-	return LayersOutcome{Stack: s, Failure: failure}
+	return LayersOutcome{Run: run, Failure: failure}
 }

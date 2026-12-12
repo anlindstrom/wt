@@ -387,7 +387,7 @@ func foldLookOf(main string, cfg *wtsync.Config, looked lookedStack, target *Ont
 	if reordered != nil {
 		fl.reordered, fl.Reorders = reordered, reordered.Moves
 	}
-	fl.FoldLookSummary = summariseFixups(fl.Folds, s.Fixups)
+	fl.FoldLookSummary = summariseFixups(fl.Folds, looked.fixups)
 	// A step that commits on a layer moves it and every layer above it: one a
 	// reorder re-points, or one the last run left a step owed at.
 	owed := wtsync.MayCommitOwed(main, cfg, s.Branch)

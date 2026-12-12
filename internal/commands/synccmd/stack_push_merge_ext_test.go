@@ -283,7 +283,7 @@ func TestKeepStackPushKeepsEarlierRunsWhenANewerRunIsNotPushable(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The run moved the line, and no target of it can be pushed.
-	st := &syncrun.Stack{Branch: gittest.StackTmp, Head: s.Tips[gittest.StackTmp]}
+	st := &syncrun.StackRun{Report: &syncrun.Stack{Branch: gittest.StackTmp, Head: s.Tips[gittest.StackTmp]}}
 	var out bytes.Buffer
 	syncrun.KeepStackPush(ctx, &out, st, nil, "0123456789abcdef0123456789abcdef01234567")
 	if got, ok, err := wtsync.ReadPushRecord(main, gittest.StackTmp); err != nil || !ok || got.Epoch != 7 {

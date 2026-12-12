@@ -174,23 +174,18 @@ type resume struct {
 	// leg checked it.
 	reorder bool
 	planned *wtsync.Reordered
-	// stacked is a resume of a --stack run, by the handover or its record;
-	// stackErr what the finish of its layers returned.
-	stacked  bool
-	stackErr error
+	// stacked is a resume of a --stack run, by the handover or its record.
+	stacked bool
 	// name is the work as the run recorded it.
 	name string
 	// confirmed is whether this resume began with the rebase still at the
 	// handover's stop, on a run no earlier leg of which was advanced by hand.
 	confirmed bool
-	// restored is set once the layers are settled when an edit run's line
-	// was put back at the tip the run found.
-	restored bool
 	// held is the failure a stack that held layers ends with, when the push
 	// still goes ahead.
 	held []string
 	// stack is what the layers' finish left, for the push of a --stack run.
-	stack *syncrun.Stack
+	stack *syncrun.StackRun
 	// pinned is the tip the safety ref pins.
 	pinned   string
 	sessions agents.Sessions
@@ -773,20 +768,20 @@ func (r *resume) fixupContext(rec *wtsync.StackRecord) ([]wtsync.ContextGap, []s
 		wtsync.OfferByGit(r.ctx.Repo.MainRoot, rec.Line.Commits, r.st.Trunk, c.Gaps)
 		return c.Gaps, c.Unchecked
 	}
-	var why string
-	if rec.FoldTargets == nil {
-		why = "the stack's record names no commit its fixups name (an older wt wrote it): " +
-			"which fixups lack their context is not known, and a later stop is not checked for dropped lines"
-	} else {
-		gaps, unchecked, err := syncrun.ContextGapsOf(r.ctx.Repo.MainRoot, rec.Line.Commits, rec.FoldTargets, r.cfg)
-		if err == nil {
-			wtsync.OfferByGit(r.ctx.Repo.MainRoot, rec.Line.Commits, r.st.Trunk, gaps)
-			return gaps, unchecked
+	unchecked := []string{"the stack's record names no commit its fixups name (an older wt wrote it): " +
+		"which fixups lack their context is not known, and a later stop is not checked for dropped lines"}
+	if rec.FoldTargets != nil {
+		read := syncrun.ReadFixups(r.ctx.Repo.MainRoot, rec.Line.Commits, rec.FoldTargets, r.cfg)
+		if read.Err == nil {
+			wtsync.OfferByGit(r.ctx.Repo.MainRoot, rec.Line.Commits, r.st.Trunk, read.Gaps)
+			return read.Gaps, read.Unchecked
 		}
-		why = "which fixups lack their context could not be read: " + err.Error()
+		unchecked = read.Unchecked
 	}
-	fmt.Fprintf(r.w, "  note: %s\n", why)
-	return nil, []string{why}
+	for _, why := range unchecked {
+		fmt.Fprintf(r.w, "  note: %s\n", why)
+	}
+	return nil, unchecked
 }
 
 // handOverAgain hands a rebase that stopped again at a stop a person owns
@@ -886,18 +881,18 @@ func (r *resume) complete(res wtsync.Result) error {
 				settled.NewTip = a.Finish
 			}
 			stackFailure = r.finishStack(settled, head)
-			return r.restored, stackFailure
+			return r.stack.Restored(), stackFailure
 		},
 		Settle: func(head string, cerr error, _ bool) []string { return r.checkAdoptedTips(res, head, cerr) },
 	})
 	cerr, owed := out.Err, out.Owed
 	r.stack.TakeOwing(owing)
-	if cerr == nil && keeps && (r.stack == nil || !r.stack.Unkept) {
+	if cerr == nil && keeps && !r.stack.Unkept() {
 		cerr = wtsync.RemovePlan(r.gitDir)
 	}
 	if cerr == nil {
 		syncrun.CloseFold(r.w, syncrun.Closing{Main: r.ctx.Repo.MainRoot, Noted: r.noted, Line: r.line, Onto: r.onto, Res: res,
-			Stack: r.stack, Unverified: cmp.Or(r.unverified, r.doubt)})
+			Run: r.stack, Unverified: cmp.Or(r.unverified, r.doubt)})
 		r.noted = nil
 	}
 	r.j.SetSync(st.Branch, func(p *syncrun.SyncParticipant) {
@@ -909,16 +904,16 @@ func (r *resume) complete(res wtsync.Result) error {
 		case len(owed) > 0:
 			p.Result, p.FailedSteps = syncrun.ResultRebasedStepFailed, append(p.FailedSteps, owed...)
 		}
-		if p.Stack != nil && p.Stack.Restored {
+		if r.stack.Restored() {
 			// An edit run whose layers were refused: the line is back at
 			// the tip the run found.
-			p.Result, p.After, p.Reason = syncrun.ResultRestored, jsonout.Strp(p.Stack.Head), p.Stack.Refusal
+			p.Result, p.After, p.Reason = syncrun.ResultRestored, jsonout.Strp(r.stack.Report.Head), r.stack.Report.Refusal
 		}
 	})
 	if cerr != nil {
 		return cerr
 	}
-	if r.stack != nil && r.stack.Unkept {
+	if r.stack.Unkept() {
 		// Nothing is pushed: the line is refused and still to be put back.
 		return fmt.Errorf("not completed: %s (%s)", name, stackFailure)
 	}
@@ -934,7 +929,7 @@ func (r *resume) complete(res wtsync.Result) error {
 			r.held = failures
 			return nil
 		}
-		keepsOwed := r.stack.Pushable(r.stackErr) && r.stack.KeepsOwed(r.ctx, owed)
+		keepsOwed := r.stack.Pushable() && r.stack.KeepsOwed(r.ctx, owed)
 		if stackFailure != "" && len(out.OwedFailures) == 0 || keepsOwed {
 			// Layers held or steps owed, and nothing pushed: what the resume
 			// moved is still kept for wt sync push --stack, as a run keeps it.
@@ -942,7 +937,7 @@ func (r *resume) complete(res wtsync.Result) error {
 				r.sayKeptNoPush()
 			}
 			var kept []syncrun.PushTarget
-			if r.stack.Pushable(r.stackErr) {
+			if r.stack.Pushable() {
 				kept = []syncrun.PushTarget{{Work: name, Branch: st.Branch, Path: r.target.Path}}
 			}
 			syncrun.KeepStackPush(r.ctx, r.w, r.stack, kept, "")
@@ -959,7 +954,7 @@ func (r *resume) complete(res wtsync.Result) error {
 func (r *resume) pushesStack() bool {
 	s := r.stack
 	asking := r.opts.Push == syncrun.PushAsk && r.opts.ConfirmPush != nil
-	return s != nil && s.Refusal == nil && !s.Restored && (r.opts.Push == syncrun.PushAlways || asking) && s.HasPush()
+	return s != nil && !s.Refused() && (r.opts.Push == syncrun.PushAlways || asking) && s.HasPush()
 }
 
 // proveAdopt proves the one shape --adopt takes over, before anything
@@ -1024,7 +1019,7 @@ func (r *resume) tipsOf(head string) []wtsync.Tip {
 // runs. What fails or cannot run is owed. head is the line's tip after the
 // deferred steps; a finish that failed checks nothing.
 func (r *resume) checkAdoptedTips(res wtsync.Result, head string, cerr error) []string {
-	if res.Adopted == nil || cerr != nil || r.restored {
+	if res.Adopted == nil || cerr != nil || r.stack.Restored() {
 		return nil
 	}
 	switch res.EachCommit {
@@ -1215,8 +1210,7 @@ func (r *resume) finishStack(res wtsync.Result, head string) string {
 		Required:    r.stacked,
 		CallerInput: func(rec *wtsync.StackRecord) (syncrun.CallerInput, error) { return r.callerInput(rec, res, head) },
 	})
-	r.stack, r.stackErr = out.Stack, out.Err
-	r.restored = out.Stack != nil && out.Stack.Restored
+	r.stack = out.Run
 	if out.Unverified != "" {
 		r.unverified = out.Unverified
 	}
@@ -1299,7 +1293,7 @@ func (r *resume) push() error {
 	tip, _, _ := ctx.Repo.ResolveRef("refs/heads/" + st.Branch)
 	t := syncrun.PushTarget{Work: r.name, Branch: st.Branch, Path: r.target.Path, Tip: tip}
 	targets := []syncrun.PushTarget{t}
-	unverified := r.stacked && !r.stack.Pushable(r.stackErr)
+	unverified := r.stacked && !r.stack.Pushable()
 	r.j.Set(st.Branch, func(p *syncrun.UpParticipant) {
 		p.After = jsonout.Strp(tip)
 		if unverified {
@@ -1317,7 +1311,7 @@ func (r *resume) push() error {
 	}
 	syncrun.KeepStackPush(ctx, r.w, r.stack, targets, "")
 	pushed, failed, err := syncrun.PushAtEnd(ctx, r.w, syncrun.EndPush{
-		Stack: r.stack, Targets: targets, Options: r.opts.PushOptions, Release: r.releaseLock,
+		Run: r.stack, Targets: targets, Options: r.opts.PushOptions, Release: r.releaseLock,
 	})
 	if err != nil {
 		return err

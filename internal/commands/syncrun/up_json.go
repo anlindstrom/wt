@@ -160,6 +160,9 @@ type SyncParticipant struct {
 	// Stack is the stack held on this worktree's line, for a --stack run:
 	// its layers and what came of each. Null for any other run.
 	Stack *Stack `json:"stack"`
+	// stackRun is the run Stack is the report of, read for what its push has
+	// come to when the result is printed; nil before the stack's finish.
+	stackRun *StackRun
 	// Fold is, for a --stack run that folds the line in place or with
 	// --autosquash, what it folded on and what its tree guard compared. Null
 	// for any other run.

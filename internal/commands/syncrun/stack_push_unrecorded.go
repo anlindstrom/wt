@@ -33,7 +33,7 @@ func PushUnrecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Lat
 	if err != nil {
 		return nil, err
 	}
-	s := read.stack(work)
+	s := read.stack()
 	refuse := func(why string) (*Stack, error) {
 		s.Refusal = jsonout.Strp(why)
 		if len(read.refused) > 0 {
@@ -90,7 +90,7 @@ func PushUnrecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Lat
 		if read, err = readUnrecorded(ctx, work, branch, opts.PushLine); err != nil {
 			return nil, err
 		}
-		s = read.stack(work)
+		s = read.stack()
 		switch {
 		case read.why != "":
 			return refuse(changedWhileAsked + ": " + read.why)
@@ -167,11 +167,11 @@ func (p *unrecordedPush) lineWhy() *string {
 
 // stack is the line as the push reports it: no layer moves, and every branch
 // that is not pushed is named as skipped with why.
-func (p *unrecordedPush) stack(work string) *Stack {
+func (p *unrecordedPush) stack() *Stack {
 	l := p.line
 	s := &Stack{Branch: l.Branch, Base: l.Base, Head: l.Head,
 		Layers: []StackLayer{}, Skipped: []StackSkipped{}, SideBranches: []StackSide{}, ContextGaps: []StackContextGap{}, ContextUnchecked: []string{},
-		Top: &StackTop{Branch: l.Branch, OldTip: l.Head, Commits: len(l.Commits), Subject: l.Subject}, work: work}
+		Top: &StackTop{Branch: l.Branch, OldTip: l.Head, Commits: len(l.Commits), Subject: l.Subject}}
 	if p.path != "" {
 		s.Top.Worktree = jsonout.Strp(p.path)
 	}

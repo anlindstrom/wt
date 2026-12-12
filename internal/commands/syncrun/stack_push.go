@@ -141,11 +141,85 @@ func PushesOf(own *wtsync.Own, line wtsync.Line) []wtsync.BranchPush {
 	return append(out, own.BranchPush(line.Branch, true))
 }
 
+// planLayerPush decides how the moved layer of m is pushed: the command that
+// pushes it by hand, or why nothing does. One with somewhere safe to go over
+// the run's own lease is queued for the push of the stack. empty is a layer
+// left with no commits of its own.
+func (f *stackFinisher) planLayerPush(m wtsync.LayerMove, empty bool) (command []string, noPush string) {
+	run, rec := f.run, f.rec
+	bp := pushOf(rec, m.Branch)
+	run.movedLayers[m.Branch] = movedLayer{stood: bp.Own, empty: empty}
+	// The command comes from the destination and lease the push itself goes
+	// over, never from a reading made since.
+	switch {
+	case len(rec.Pushes) == 0:
+		return layerPush(f.in.Own, m.Branch, m.Path, f.main)
+	case empty && (bp.Pushes() && bp.Lease == "" || bp.Own == wtsync.OwnNone):
+		return nil, noCommitsOfItsOwn
+	case bp.Pushes():
+		run.layerPushes = append(run.layerPushes, stackItem{BranchPush: bp, New: m.New})
+		return pushArgv(m.Branch, m.Path, f.main, bp.Remote, bp.RemoteBranch, bp.Lease, bp.SetUpstream && bp.Lease == ""), ""
+	}
+	return nil, bp.Why
+}
+
+// layerPush is the push of a moved layer for a run whose record holds no
+// leases: to the branch's own remote, with a lease on the commit wt last
+// fetched there, or why there is no safe one.
+func layerPush(own *wtsync.Own, branch, path, mainRoot string) ([]string, string) {
+	if own == nil {
+		return nil, "its own remote was not read"
+	}
+	to := own.Push(branch)
+	if to.Remote == "" {
+		return nil, to.Why
+	}
+	st := own.State(branch)
+	switch st.State {
+	case wtsync.OwnNone, wtsync.OwnGone:
+		return nil, wtsync.NoRemoteBranchYet
+	case wtsync.OwnBehind, wtsync.OwnDiverged:
+		return nil, own.HasMore(branch, st, to.Ref())
+	case wtsync.OwnInSync, wtsync.OwnAhead, wtsync.OwnRebased:
+	default:
+		return nil, "it cannot be compared with " + to.Ref() + ": " + st.Why
+	}
+	return pushArgv(branch, path, mainRoot, to.Remote, to.Branch, st.Commit, false), ""
+}
+
+// noCommitsOfItsOwn is why a layer a run emptied gets no remote branch: its
+// commits went elsewhere, as when it was squash-merged.
+const noCommitsOfItsOwn = "it has no commits of its own, so its remote branch is not created"
+
+// pushArgv is the push of a layer by hand, over a lease: "" says the remote
+// branch must not exist yet.
+func pushArgv(branch, path, mainRoot, remote, remoteBranch, lease string, setUpstream bool) []string {
+	dir := path
+	if dir == "" {
+		dir = mainRoot
+	}
+	argv := []string{"git", "-C", dir, "push", "--force-with-lease=refs/heads/" + remoteBranch + ":" + lease}
+	if setUpstream {
+		argv = append(argv, "-u")
+	}
+	return append(argv, remote, "refs/heads/"+branch+":refs/heads/"+remoteBranch)
+}
+
+// anyDestination stands in a printed command for a destination wt has no
+// evidence to name.
+const anyDestination = "<remote>/<name>"
+
+// recordCommand is the command that records dest, as a shell takes it, as
+// where branch pushes.
+func recordCommand(branch, dest string) string {
+	return "wt sync " + PushToName + " --branch " + kit.ShellQuote(branch) + " " + dest
+}
+
 // HasPush reports that a stack push has something to say: a layer was moved
 // and has somewhere safe to push, the line's own branch has, or the push is
 // refused as a whole.
-func (s *Stack) HasPush() bool {
-	return len(s.items) > 0 || s.declined != "" || s.top != nil && s.top.Pushes()
+func (run *StackRun) HasPush() bool {
+	return len(run.layerPushes) > 0 || run.declined != "" || run.linePush.Pushes()
 }
 
 // PushStack is the end of a --stack run or resume that pushes: it pushes the
@@ -160,12 +234,12 @@ func (s *Stack) HasPush() bool {
 // without a push. It pushes only when told to or when the person says yes;
 // with --no-push, or with nobody to ask, it changes nothing. The targets
 // returned are for OfferPush, with the mode to offer them in.
-func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, s *Stack, targets []PushTarget) (rest []PushTarget, restMode PushMode, pushed, failed []string) {
+func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, run *StackRun, targets []PushTarget) (rest []PushTarget, restMode PushMode, pushed, failed []string) {
 	rest, restMode = targets, mode
 	// Whatever way this ends, what is left to print or ask about.
-	defer func() { rest = s.withoutLine(ctx, w, rest) }()
+	defer func() { rest = run.withoutLine(ctx, w, rest) }()
 	asking := mode == PushAsk && ask.ConfirmPush != nil
-	if s == nil || mode == PushNever || mode == PushAsk && !asking {
+	if run == nil || mode == PushNever || mode == PushAsk && !asking {
 		return
 	}
 	// refuse is the whole push declined: the targets are printed, not asked
@@ -174,54 +248,50 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, s 
 		fmt.Fprintf(w, "\n  ✗ stack not pushed: %s; nothing was pushed, and the push of each branch is the command printed for it\n", why)
 		var f []string
 		if mode == PushAlways {
-			f = []string{s.work + " (stack not pushed)"}
+			f = []string{run.work + " (stack not pushed)"}
 		}
 		return targets, PushNever, nil, f
 	}
 	var top *PushTarget
 	for i := range targets {
-		if targets[i].Branch == s.Branch {
+		if targets[i].Branch == run.Report.Branch {
 			top = &targets[i]
 		}
 	}
 	switch {
-	case s.declined != "":
-		return refuse(s.declined)
+	case run.declined != "":
+		return refuse(run.declined)
 	case top == nil:
-		if rec, ok, err := wtsync.ReadPushRecord(ctx.Repo.MainRoot, s.Branch); err == nil && ok {
+		if rec, ok, err := wtsync.ReadPushRecord(ctx.Repo.MainRoot, run.Report.Branch); err == nil && ok {
 			if why := owedWhy(ctx.Repo.MainRoot, rec); why != "" {
 				return refuse(why)
 			}
 		}
 		// finishRebase did not offer the line: a deferred step failed, a
 		// check is owed, or the completion errored.
-		return refuse("the line " + s.Branch + " was not left pushable: a step or check of it failed or is owed")
-	case s.top == nil || !s.top.Pushes():
-		why := "no lease was recorded"
-		if s.top != nil {
-			why = s.top.Why
-		}
-		return refuse(s.Branch + " has no safe push: " + why)
+		return refuse("the line " + run.Report.Branch + " was not left pushable: a step or check of it failed or is owed")
+	case !run.linePush.Pushes():
+		return refuse(run.Report.Branch + " has no safe push: " + run.linePush.Why)
 	}
 	head, err := git.Run(ctx.Repo.MainRoot, "rev-parse", "--verify", "refs/heads/"+top.Branch)
 	if err != nil {
 		return refuse("the tip of " + top.Branch + " could not be read: " + pushReason(err))
 	}
-	if s.provedTip != "" && head != s.provedTip {
+	if run.provedTip != "" && head != run.provedTip {
 		// No command for the line either: it would send the unproved tip.
 		since := " moved since the run left it"
-		if s.reordered {
+		if run.reordered {
 			since = " moved since its reorder was proved"
 		}
-		s.moved = top.Branch + since
-		refuse(s.moved)
-		targets = slices.DeleteFunc(slices.Clone(targets), func(t PushTarget) bool { return t.Branch == s.Branch })
+		run.moved = top.Branch + since
+		refuse(run.moved)
+		targets = slices.DeleteFunc(slices.Clone(targets), func(t PushTarget) bool { return t.Branch == run.Report.Branch })
 		if mode == PushAlways {
-			failed = []string{s.work + " (stack not pushed)"}
+			failed = []string{run.work + " (stack not pushed)"}
 		}
 		return targets, PushNever, nil, failed
 	}
-	items, leftOut, stale, why := s.pushItems(ctx, head, ask.PushLine)
+	items, leftOut, stale, why := run.pushItems(ctx, head, ask.PushLine)
 	if why != "" {
 		return refuse(why)
 	}
@@ -232,7 +302,7 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, s 
 	rest = slices.DeleteFunc(slices.Clone(targets), func(t PushTarget) bool { return t == *top })
 	fmt.Fprintln(w)
 	if leftOut {
-		fmt.Fprintf(w, "  = %s left out: %s\n", s.Branch, LineLeftOutWhy(*s.top, s.work))
+		fmt.Fprintf(w, "  = %s left out: %s\n", run.Report.Branch, LineLeftOutWhy(run.linePush, run.work))
 		if len(items) == 0 {
 			return rest, restMode, nil, nil
 		}
@@ -249,7 +319,7 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, s 
 		}
 		// A fetch while the question waited may have moved a remote branch;
 		// the push still goes to the endpoints recorded.
-		again, _, notice, why := s.pushItems(ctx, head, ask.PushLine)
+		again, _, notice, why := run.pushItems(ctx, head, ask.PushLine)
 		if why != "" {
 			return refuse(why)
 		}
@@ -274,31 +344,31 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, s 
 		}
 		return refuse(why)
 	}
-	if s.read != nil {
-		s.read.sayKept(w)
-		s.done = s.read.keepDone(ctx, w)
+	if run.read != nil {
+		run.read.sayKept(w)
+		run.done = run.read.keepDone(ctx, w)
 	}
 	if stale != "" {
 		fmt.Fprintf(w, "  %s\n", stale)
 	}
-	if err := s.keepCreations(ctx, items); err != nil {
+	if err := run.keepCreations(ctx, items); err != nil {
 		return refuse("the layers to create could not be saved in the push record (" + err.Error() + ")")
 	}
-	results, allIn := pushRemotes(ctx, w, remotes, afterRebase(s.work))
+	results, allIn := pushRemotes(ctx, w, remotes, afterRebase(run.work))
 	// In item order, whatever the remotes: layers bottom first, then the line.
-	s.Push = &StackPush{Branches: []StackPushed{}, Conflicted: []StackConflicted{}, Refused: []StackRefused{}}
+	run.Report.Push = &StackPush{Branches: []StackPushed{}, Conflicted: []StackConflicted{}, Refused: []StackRefused{}}
 	if leftOut {
-		s.Push.LineLeftOut = jsonout.Strp(LineLeftOutWhy(*s.top, s.work))
+		run.Report.Push.LineLeftOut = jsonout.Strp(LineLeftOutWhy(run.linePush, run.work))
 	}
 	for _, it := range items {
-		s.Push.Branches = append(s.Push.Branches, results[it.Branch])
+		run.Report.Push.Branches = append(run.Report.Push.Branches, results[it.Branch])
 	}
-	s.settleLayerPushes()
-	if results[s.Branch].Outcome == PushedOK {
+	run.settleLayerPushes()
+	if results[run.Report.Branch].Outcome == PushedOK {
 		pushed = append(pushed, top.Work)
 	}
 	if !allIn {
-		failed = append(failed, s.work+" (stack push failed)")
+		failed = append(failed, run.work+" (stack push failed)")
 	}
 	return rest, restMode, pushed, failed
 }
@@ -336,17 +406,17 @@ func sourcesAt(ctx *kit.Context, items []stackItem) string {
 // last reading of its push to the settling of its record, so that no undo or
 // other run comes between, taken at now. It returns what lets the lock go. A
 // lock it cannot take refuses the push.
-func (s *Stack) HoldLine(mode PushMode, now time.Time) func() {
-	if s == nil || mode == PushNever || !s.HasPush() || s.Top == nil || s.Top.Worktree == nil {
+func (run *StackRun) HoldLine(mode PushMode, now time.Time) func() {
+	if run == nil || mode == PushNever || !run.HasPush() || run.Report.Top.Worktree == nil {
 		return func() {}
 	}
-	gitDir, err := wtsync.GitDir(*s.Top.Worktree)
+	gitDir, err := wtsync.GitDir(*run.Report.Top.Worktree)
 	var lock *wtsync.Lock
 	if err == nil {
 		lock, err = wtsync.Acquire(gitDir, now)
 	}
 	if err != nil {
-		s.declined = "the line's worktree could not be locked for the push (" + err.Error() + ")"
+		run.declined = "the line's worktree could not be locked for the push (" + err.Error() + ")"
 		return func() {}
 	}
 	return sync.OnceFunc(func() { _ = lock.Release() })
@@ -354,13 +424,13 @@ func (s *Stack) HoldLine(mode PushMode, now time.Time) func() {
 
 // keepCreations saves in the run's record where each layer that an earlier run
 // left out is about to be created, before it is pushed.
-func (s *Stack) keepCreations(ctx *kit.Context, items []stackItem) error {
-	if s.kept == nil {
+func (run *StackRun) keepCreations(ctx *kit.Context, items []stackItem) error {
+	if run.later.kept == nil {
 		return nil
 	}
-	kept, err := saveCreations(ctx.Repo.MainRoot, s.kept, items)
+	kept, err := saveCreations(ctx.Repo.MainRoot, run.later.kept, items)
 	if err == nil {
-		s.kept = kept
+		run.later.kept = kept
 	}
 	return err
 }
@@ -368,15 +438,15 @@ func (s *Stack) keepCreations(ctx *kit.Context, items []stackItem) error {
 // withoutLine is targets without the line's own branch where it would get a
 // git push of its own: wt sync push sends a stack's line. With no record kept
 // for that, it says so.
-func (s *Stack) withoutLine(ctx *kit.Context, w io.Writer, targets []PushTarget) []PushTarget {
-	if s == nil {
+func (run *StackRun) withoutLine(ctx *kit.Context, w io.Writer, targets []PushTarget) []PushTarget {
+	if run == nil {
 		return targets
 	}
 	return slices.DeleteFunc(slices.Clone(targets), func(t PushTarget) bool {
-		if t.Branch != s.Branch || PushOf(ctx, t).Remote == "" {
+		if t.Branch != run.Report.Branch || PushOf(ctx, t).Remote == "" {
 			return false
 		}
-		if s.kept == nil && !s.stale {
+		if run.later.kept == nil && !run.stale {
 			fmt.Fprintf(w, "  = %s not pushed, and no push of it is printed: no record of it was kept for wt sync push --stack\n", t.Branch)
 		}
 		return true
@@ -385,10 +455,10 @@ func (s *Stack) withoutLine(ctx *kit.Context, w io.Writer, targets []PushTarget)
 
 // settleLayerPushes takes the push command off each layer the push sent: a
 // layer carries one only while its push is still owed.
-func (s *Stack) settleLayerPushes() {
-	for i, l := range s.Layers {
-		if slices.ContainsFunc(s.Push.Branches, func(b StackPushed) bool { return b.Branch == l.Branch && b.Outcome == PushedOK }) {
-			s.Layers[i].PushCommand = nil
+func (run *StackRun) settleLayerPushes() {
+	for i, l := range run.Report.Layers {
+		if slices.ContainsFunc(run.Report.Push.Branches, func(b StackPushed) bool { return b.Branch == l.Branch && b.Outcome == PushedOK }) {
+			run.Report.Layers[i].PushCommand = nil
 		}
 	}
 }
@@ -403,40 +473,40 @@ func (s *Stack) settleLayerPushes() {
 // left behind on the remote (wt#223). A line with a record this run is not in
 // (it could not be added) refuses: this run's branches alone could leave
 // what the record holds behind.
-func (s *Stack) pushItems(ctx *kit.Context, head string, pushLine bool) (items []stackItem, leftOut bool, stale, why string) {
-	if s.kept == nil {
-		if why := s.unkeptRecord(ctx); why != "" {
+func (run *StackRun) pushItems(ctx *kit.Context, head string, pushLine bool) (items []stackItem, leftOut bool, stale, why string) {
+	if run.later.kept == nil {
+		if why := run.unkeptRecord(ctx); why != "" {
 			return nil, false, "", why
 		}
 	}
-	s.read = nil
-	if s.kept != nil && (len(s.kept.Earlier) > 0 || s.adopted) {
-		read := recordedItems(ctx, s.kept)
+	run.read = nil
+	if run.later.kept != nil && (len(run.later.kept.Earlier) > 0 || run.later.adopted) {
+		read := recordedItems(ctx, run.later.kept)
 		if read.why != "" {
 			return nil, false, "", read.why
 		}
 		// A layer this run left out stays out of its own push, as printed.
 		read.items = slices.DeleteFunc(read.items, func(it stackItem) bool {
-			return it.creates != 0 && it.creates == s.kept.Epoch
+			return it.creates != 0 && it.creates == run.later.kept.Epoch
 		})
-		s.read = &read
+		run.read = &read
 		all := len(read.items)
 		items = slices.DeleteFunc(read.items, func(it stackItem) bool { return it.Top && it.Creates() && !pushLine })
 		return items, len(items) < all, read.staleNotice(false, nil), ""
 	}
-	items = slices.Clone(s.items)
-	leftOut = s.top.Creates() && !pushLine
+	items = slices.Clone(run.layerPushes)
+	leftOut = run.linePush.Creates() && !pushLine
 	if !leftOut {
-		items = append(items, stackItem{BranchPush: *s.top, New: head, Top: true})
+		items = append(items, stackItem{BranchPush: run.linePush, New: head, Top: true})
 	}
-	return items, leftOut, "", s.unchangedOffRemote(ctx)
+	return items, leftOut, "", run.unchangedOffRemote(ctx)
 }
 
 // unkeptRecord is why a run whose own record was not kept may not push, ""
 // when nothing is recorded for the line: the record earlier runs left holds
 // pushes still owed, or cannot be read.
-func (s *Stack) unkeptRecord(ctx *kit.Context) string {
-	rec, ok, err := wtsync.ReadPushRecord(ctx.Repo.MainRoot, s.Branch)
+func (run *StackRun) unkeptRecord(ctx *kit.Context) string {
+	rec, ok, err := wtsync.ReadPushRecord(ctx.Repo.MainRoot, run.Report.Branch)
 	switch {
 	case err != nil:
 		return "the record of what earlier runs left unpushed cannot be read (" + err.Error() + "), so the push cannot show it sends every layer they moved"
@@ -444,20 +514,20 @@ func (s *Stack) unkeptRecord(ctx *kit.Context) string {
 		return ""
 	}
 	return "this run could not be added to the record of what earlier runs left unpushed (" + strings.Join(rec.Owed(), ", ") +
-		"), so pushing only this run's branches could leave theirs behind on the remote; " + undoCommand(s.work) + " puts this run back, and " + stackPushCommand(s.work) + " then pushes the record"
+		"), so pushing only this run's branches could leave theirs behind on the remote; " + undoCommand(run.work) + " puts this run back, and " + stackPushCommand(run.work) + " then pushes the record"
 }
 
 // unchangedOffRemote is why a layer the run left unchanged stops the push of
 // the layers above it, "" when none does: one not level with its remote
 // branch would leave the stack split on the remote (unsentLayer).
-func (s *Stack) unchangedOffRemote(ctx *kit.Context) string {
+func (run *StackRun) unchangedOffRemote(ctx *kit.Context) string {
 	own := wtsync.ReadOwnOrUnknown(ctx.Repo.MainRoot, ctx.Config.MainBranch)
-	for _, l := range s.Layers {
+	for _, l := range run.Report.Layers {
 		if l.Result == nil || *l.Result != wtsync.MoveUnchanged {
 			continue
 		}
 		pl := wtsync.PushLayer{Branch: l.Branch, Result: wtsync.MoveUnchanged, Tip: l.OldTip}
-		way := "push " + l.Branch + " first, then " + stackPushCommand(s.work)
+		way := "push " + l.Branch + " first, then " + stackPushCommand(run.work)
 		if why := unsentLayer(ctx, own, pl, "where this run left it", "the run left it unchanged, so it was already off its remote branch before it", way); why != "" {
 			return why
 		}
