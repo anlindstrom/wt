@@ -52,13 +52,13 @@ func foldEnd(dir string) (string, error) {
 // openFolds is how many fixup and squash lines of a group still open the
 // sequencer has run: those done ends in, none once the one closing the group
 // is among them.
-func openFolds(done [][]string) int {
+func openFolds(done []seqCommand) int {
 	n := 0
 	for _, c := range slices.Backward(done) {
-		if !isFoldCommand(c) {
+		if !c.isFold() {
 			break
 		}
-		if isFoldEnd(c) {
+		if isFoldEnd(c.line) {
 			return 0
 		}
 		n++

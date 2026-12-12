@@ -1259,15 +1259,15 @@ func (d *driver) foldsLeft() (end string, open int, err error) {
 	}
 	// The lists as they are: the closing line says the group is closed, and one
 	// left to run is written again.
-	list := func(name string) ([][]string, error) {
+	list := func(name string) ([]seqCommand, error) {
 		data, err := os.ReadFile(filepath.Join(dir, name))
-		return listCommands(data), err
+		return parseCommands(data), err
 	}
-	todo, err := list("git-rebase-todo")
-	if err != nil || !slices.ContainsFunc(todo, isFoldCommand) {
+	todo, err := list(todoList)
+	if err != nil || !slices.ContainsFunc(todo, seqCommand.isFold) {
 		return "", 0, err
 	}
-	done, err := list("done")
+	done, err := list(doneList)
 	if err != nil {
 		return "", 0, err
 	}
@@ -1295,21 +1295,14 @@ func stripMarks(wtPath string, temp func(pattern string) (string, func(), error)
 	if err != nil {
 		return err
 	}
-	todo, err := readList(dir, "git-rebase-todo")
+	todo, err := readCommands(dir, todoList)
 	if os.IsNotExist(err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	marked := false
-	for _, line := range strings.Split(string(todo), "\n") {
-		if line == "break" || strings.HasPrefix(line, "break ") || strings.HasPrefix(line, "edit ") {
-			marked = true
-			break
-		}
-	}
-	if !marked {
+	if !slices.ContainsFunc(todo, func(c seqCommand) bool { return c.name == "break" || c.name == "edit" }) {
 		return nil
 	}
 	// The edit --edit asked for is a person's stop, not the run's: it stays.

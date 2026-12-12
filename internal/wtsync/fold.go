@@ -116,20 +116,19 @@ func (d *driver) layerAt() (int, bool, error) {
 	if err != nil {
 		return 0, false, err
 	}
-	todo, err := readList(dir, "git-rebase-todo")
+	todo, err := readCommands(dir, todoList)
 	if err != nil && !os.IsNotExist(err) {
 		return 0, false, err
 	}
-	for _, line := range strings.Split(string(todo), "\n") {
-		f := strings.Fields(line)
-		if len(f) == 0 || strings.HasPrefix(f[0], "#") || isForkMark(f) {
+	for _, next := range todo {
+		if next.isForkMark() {
 			continue
 		}
-		if f[0] != "update-ref" || len(f) < 2 || d.req.Stack == nil {
+		if !next.isLayerEnd() || d.req.Stack == nil {
 			return 0, false, nil
 		}
 		prefix := StackMapPrefix + strconv.FormatInt(d.req.Epoch, 10) + "/"
-		n, ok := layerNumber(f[1], prefix)
+		n, ok := layerNumber(next.id, prefix)
 		return n, ok, nil
 	}
 	if !tail {

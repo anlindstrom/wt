@@ -242,19 +242,11 @@ func (d *driver) todoLeft() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	b, err := readList(dir, "git-rebase-todo")
+	todo, err := readCommands(dir, todoList)
 	if os.IsNotExist(err) {
 		return false, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	for _, line := range strings.Split(string(b), "\n") {
-		if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") {
-			return true, nil
-		}
-	}
-	return false, nil
+	return len(todo) > 0, err
 }
 
 // atFinal is the content check of a --stack --edit run at the break that

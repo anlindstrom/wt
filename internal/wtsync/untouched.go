@@ -39,22 +39,17 @@ func (d *driver) unchangedLayers() int {
 	if err != nil {
 		return 0
 	}
-	var cmds [][]string
-	for _, name := range []string{"done", "git-rebase-todo"} {
-		b, err := readList(dir, name)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return 0 // unreadable: not known
+	var cmds []seqCommand
+	for _, name := range []string{doneList, todoList} {
+		list, err := readCommands(dir, name)
+		if err != nil && !os.IsNotExist(err) {
+			return 0
 		}
-		for _, line := range strings.Split(string(b), "\n") {
-			if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") {
-				cmds = append(cmds, f)
-			}
-		}
+		cmds = append(cmds, list...)
 	}
-	transparent := func(c string) bool { return c == "update-ref" || c == "break" || c == "exec" }
+	cmds = slices.DeleteFunc(cmds, func(c seqCommand) bool {
+		return c.name == "update-ref" || c.name == "break" || c.name == "exec"
+	})
 	// The line of a reorder is in its new order: what it picks below the
 	// first commit that moved is all that stays.
 	most := len(l.Commits)
@@ -62,24 +57,14 @@ func (d *driver) unchangedLayers() int {
 		most = o.Prefix
 	}
 	kept := 0
-scan:
 	for i, c := range cmds {
-		switch {
-		case transparent(c[0]):
-		case c[0] == "pick" && len(c) >= 2 && kept < most && strings.HasPrefix(l.Commits[kept], c[1]):
-			for _, next := range cmds[i+1:] {
-				if transparent(next[0]) {
-					continue
-				}
-				if next[0] == "fixup" || next[0] == "squash" {
-					break scan
-				}
-				break
-			}
-			kept++
-		default:
-			break scan
+		if c.name != "pick" || kept == most || !strings.HasPrefix(l.Commits[kept], c.id) {
+			break
 		}
+		if i+1 < len(cmds) && cmds[i+1].isFold() {
+			break
+		}
+		kept++
 	}
 	n := 0
 	for _, ly := range l.Layers {

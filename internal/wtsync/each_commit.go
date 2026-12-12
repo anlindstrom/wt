@@ -284,50 +284,44 @@ func (d *driver) checkAt() (sha string, edited bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	cmds, err := sequencerList(dir, "done")
+	cmds, err := readCommands(dir, doneList)
 	if err != nil {
 		return "", false, err
 	}
-	if len(cmds) < 2 || cmds[len(cmds)-1][0] != "break" {
+	if len(cmds) < 2 || cmds[len(cmds)-1].name != "break" {
 		return "", false, nil
 	}
 	// In a fold the break follows the group's fixup and squash lines: the
 	// commit checked is the pick they were folded into, and git's record of
 	// what it rewrote ends at the last of them.
-	i := len(cmds) - 2
+	pick, folds, ok := lastGroup(cmds[:len(cmds)-1])
 	d.checkTail = ""
-	var members []string
-	for ; i > 0 && isFoldCommand(cmds[i]); i-- {
-		id := foldID(cmds[i])
-		if d.checkTail == "" {
-			d.checkTail = id
-		}
-		members = append(members, id)
-	}
-	prev := cmds[i]
-	if (prev[0] != "pick" && prev[0] != "edit") || len(prev) < 2 {
+	if !ok {
 		return "", false, nil
 	}
-	if d.req.EachCommit == EachTargets && len(members) == 0 && !slices.ContainsFunc(d.moveSources, func(s string) bool { return strings.HasPrefix(s, prev[1]) }) {
+	if n := len(folds); n > 0 {
+		d.checkTail = folds[n-1].id
+	}
+	if d.req.EachCommit == EachTargets && len(folds) == 0 && !slices.ContainsFunc(d.moveSources, func(s string) bool { return strings.HasPrefix(s, pick.id) }) {
 		// A break after a pick nothing was folded into is not a target's,
 		// unless the pick is a move's source.
 		return "", false, nil
 	}
 	for _, c := range d.checks {
-		if strings.HasPrefix(c, prev[1]) {
-			return c, prev[0] == "edit", nil
+		if strings.HasPrefix(c, pick.id) {
+			return c, pick.name == "edit", nil
 		}
 	}
 	// A group is checked when a fixup or squash folded into its pick is to
 	// be checked: the commit checked is still the pick, with them folded in.
-	for _, m := range members {
+	for _, f := range folds {
 		for _, c := range d.checks {
-			if strings.HasPrefix(c, m) {
-				sha, err := d.git("rev-parse", "--verify", prev[1]+"^{commit}")
+			if strings.HasPrefix(c, f.id) {
+				sha, err := d.git("rev-parse", "--verify", pick.id+"^{commit}")
 				if err != nil {
 					return "", false, err
 				}
-				return sha, prev[0] == "edit", nil
+				return sha, pick.name == "edit", nil
 			}
 		}
 	}
@@ -348,37 +342,32 @@ func (d *driver) stoppedGroup() (open, due, folded bool, err error) {
 	if err != nil {
 		return false, false, false, err
 	}
-	cmds, err := sequencerList(dir, "done")
+	cmds, err := readCommands(dir, doneList)
 	if err != nil {
 		return false, false, false, err
 	}
-	if next, err := sequencerList(dir, "git-rebase-todo"); err == nil && len(next) > 0 && next[0][0] == "break" {
+	if next, err := readCommands(dir, todoList); err == nil && len(next) > 0 && next[0].name == "break" {
 		return false, false, false, nil
 	}
-	i := len(cmds) - 1
-	var ids []string
-	for ; i >= 0 && isFoldCommand(cmds[i]); i-- {
-		ids = append(ids, foldID(cmds[i]))
-	}
-	if i < 0 || (cmds[i][0] != "pick" && cmds[i][0] != "edit") || len(cmds[i]) < 2 {
+	pick, folds, ok := lastGroup(cmds)
+	if !ok {
 		return false, false, false, nil
 	}
-	ids = append(ids, cmds[i][1])
 	if d.req.EachCommit == EachTips {
 		// No break closes a group under tips: a layer's end does.
 		return true, false, false, nil
 	}
 	// Under targets the break that closes the group is written when a fixup
 	// or squash has been folded into it, now or by the rest of the list.
-	folded = slices.ContainsFunc(cmds[i+1:], func(c []string) bool { return c[0] == "fixup" || c[0] == "squash" })
+	folded = len(folds) > 0
 	// A move's source is checked after its group as a fold target is, with
 	// a fixup or not: the break the handover took out is written again.
-	if slices.ContainsFunc(d.moveSources, func(s string) bool { return strings.HasPrefix(s, cmds[i][1]) }) {
+	if slices.ContainsFunc(d.moveSources, func(s string) bool { return strings.HasPrefix(s, pick.id) }) {
 		folded = true
 	}
-	for _, id := range ids {
+	for _, m := range append(folds, pick) {
 		for _, c := range d.checks {
-			if strings.HasPrefix(c, id) {
+			if strings.HasPrefix(c, m.id) {
 				return true, true, folded, nil
 			}
 		}
@@ -387,25 +376,25 @@ func (d *driver) stoppedGroup() (open, due, folded bool, err error) {
 }
 
 // doneCommands is the sequencer's done list, and the directory it is in.
-func (d *driver) doneCommands() ([][]string, string, error) {
+func (d *driver) doneCommands() ([]seqCommand, string, error) {
 	dir, err := rebaseDir(d.req.Path)
 	if err != nil {
 		return nil, "", err
 	}
-	cmds, err := sequencerList(dir, "done")
+	cmds, err := readCommands(dir, doneList)
 	return cmds, dir, err
 }
 
 // layerEndsNext says the next command of the list is a layer's marker, or
 // there is none: the place a layer's end break sits before.
 func layerEndsNext(dir string) (bool, error) {
-	next, err := readList(dir, "git-rebase-todo")
+	todo, err := readCommands(dir, todoList)
 	if err != nil && !os.IsNotExist(err) {
 		return false, err
 	}
-	for _, line := range strings.Split(string(next), "\n") {
-		if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") && !isForkMark(f) {
-			return f[0] == "update-ref", nil
+	for _, next := range todo {
+		if !next.isForkMark() {
+			return next.isLayerEnd(), nil
 		}
 	}
 	return true, nil
@@ -414,33 +403,19 @@ func layerEndsNext(dir string) (bool, error) {
 // layerSegment is the commands of done, backwards from the end, that make
 // up the layer now ending: every pick, edit, fixup and squash since the last
 // marker, with their ids as the list names them, and the last pick's id.
-func layerSegment(cmds [][]string) (ids []string, pick string, edit bool) {
-	for i := len(cmds) - 1; i >= 0; i-- {
-		c := cmds[i]
-		switch c[0] {
-		case "update-ref":
-			if isForkMark(c) {
-				continue
-			}
+func layerSegment(cmds []seqCommand) (ids []string, pick string, edit bool) {
+	for _, c := range slices.Backward(cmds) {
+		switch {
+		case c.isLayerEnd():
 			return ids, pick, edit
-		case "pick", "edit":
-			if len(c) < 2 {
-				continue
-			}
-			ids = append(ids, c[1])
+		case c.takesCheck():
+			ids = append(ids, c.id)
 			if pick == "" {
-				pick = c[1]
+				pick = c.id
 			}
-			edit = edit || c[0] == "edit"
-		case "fixup", "squash":
-			if len(c) < 2 {
-				continue
-			}
-			id := c[1]
-			if len(c) >= 3 && strings.HasPrefix(id, "-") {
-				id = c[2]
-			}
-			ids = append(ids, id)
+			edit = edit || c.name == "edit"
+		case c.isFold():
+			ids = append(ids, c.id)
 		}
 	}
 	return ids, pick, edit
@@ -470,7 +445,7 @@ func (d *driver) tipAt() (sha string, edited bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	if len(cmds) < 2 || cmds[len(cmds)-1][0] != "break" {
+	if len(cmds) < 2 || cmds[len(cmds)-1].name != "break" {
 		return "", false, nil
 	}
 	if ends, err := layerEndsNext(dir); err != nil || !ends {
@@ -512,22 +487,17 @@ func (d *driver) targetsAmong(run []string) ([]bool, error) {
 	var taken []string
 	pick := ""
 	for _, c := range cmds {
-		switch c[0] {
-		case "update-ref":
-			if !isForkMark(c) {
-				pick, taken = "", nil
+		switch {
+		case c.isLayerEnd():
+			pick, taken = "", nil
+		case c.takesCheck():
+			pick = c.id
+			// A reordered commit stays a place to check, as a fold
+			// target does.
+			if d.req.reorderedSpan(pick) {
+				taken = append(taken, pick)
 			}
-		case "pick", "edit":
-			pick = ""
-			if len(c) >= 2 {
-				pick = c[1]
-				// A reordered commit stays a place to check, as a fold
-				// target does.
-				if d.req.reorderedSpan(pick) {
-					taken = append(taken, pick)
-				}
-			}
-		case "fixup", "squash":
+		case c.isFold():
 			if pick != "" && !slices.Contains(taken, pick) {
 				taken = append(taken, pick)
 			}
@@ -579,7 +549,7 @@ func (d *driver) tipCarry() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if n := len(cmds); n > 0 && cmds[n-1][0] == "break" {
+	if n := len(cmds); n > 0 && cmds[n-1].name == "break" {
 		if ends, err := layerEndsNext(dir); err != nil || ends {
 			return false, err
 		}

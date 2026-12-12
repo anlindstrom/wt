@@ -54,29 +54,20 @@ func partedFolds(wtPath string) []string {
 	}
 	var ids []string
 	parted := false
-	for _, file := range []string{"done", "git-rebase-todo"} {
-		data, err := readList(dir, file)
+	for _, name := range []string{doneList, todoList} {
+		cmds, err := readCommands(dir, name)
 		if err != nil {
 			continue
 		}
-		for _, l := range strings.Split(string(data), "\n") {
-			f := strings.Fields(l)
-			if len(f) == 0 || strings.HasPrefix(f[0], "#") {
-				continue
-			}
-			c := seqCommand{name: f[0]}
+		for _, c := range cmds {
 			switch {
 			case c.isPick():
 				parted = false
-			case c.isFold() && len(f) > 1:
-				id := f[1]
-				if len(f) > 2 && strings.HasPrefix(id, "-") {
-					id = f[2]
-				}
+			case c.isFold():
 				if parted {
-					ids = append(ids, id)
+					ids = append(ids, c.id)
 				}
-			case !slices.Contains([]string{"update-ref", "u", "label", "l", "drop", "d", "noop"}, c.name):
+			case !slices.Contains([]string{"update-ref", "label", "drop", "noop"}, c.name):
 				parted = true
 			}
 		}
@@ -131,7 +122,7 @@ func rawDone(wtPath string) (int, string) {
 	if err != nil {
 		return 0, ""
 	}
-	data, err := readList(dir, "done")
+	data, err := readList(dir, doneList)
 	if err != nil {
 		return 0, ""
 	}
@@ -175,11 +166,11 @@ func (w *foldWatch) confirmedAt(list []seqCommand, i int) bool {
 // is not there counts nothing: the rebase has gone on to its end. One that
 // cannot be read is an error.
 func (w *foldWatch) look(wtPath string) error {
-	done, err := readSequencerList(wtPath, "done")
+	done, err := readPicksAndFolds(wtPath, doneList)
 	if err != nil {
 		return listGone(err)
 	}
-	todo, err := readSequencerList(wtPath, "git-rebase-todo")
+	todo, err := readPicksAndFolds(wtPath, todoList)
 	if err != nil {
 		return listGone(err)
 	}
@@ -233,7 +224,7 @@ func startAt(wtPath string, plan *ReplayPlan) (*foldWatch, error) {
 	w := newFoldWatch(plan)
 	w.executed = slices.Clone(plan.Folded)
 	w.floor, w.parted = plan.Floor, slices.Clone(plan.Parted)
-	done, err := readSequencerList(wtPath, "done")
+	done, err := readPicksAndFolds(wtPath, doneList)
 	if err != nil {
 		return w, listGone(err)
 	}

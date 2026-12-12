@@ -197,14 +197,14 @@ func TestInfoVersionFindsTheLiteral(t *testing.T) {
 func TestCountPicksCountsCommitsNotLines(t *testing.T) {
 	t.Parallel()
 	done := "pick aaa one\nbreak\nedit bbb two\n# a comment\n\nexec true\n"
-	if n, last := countPicks(done); n != 2 || last != "exec" {
-		t.Errorf("done: %d picks, last %q", n, last)
+	if cmds := parseCommands([]byte(done)); countPicks(cmds) != 2 || cmds[len(cmds)-1].name != "exec" {
+		t.Errorf("done: %d picks in %+v", countPicks(cmds), cmds)
 	}
-	if n, last := countPicks(""); n != 0 || last != "" {
-		t.Errorf("empty: %d picks, last %q", n, last)
+	if cmds := parseCommands(nil); countPicks(cmds) != 0 || len(cmds) != 0 {
+		t.Errorf("empty: %d picks in %+v", countPicks(cmds), cmds)
 	}
-	if n, last := countPicks("p aaa\nr bbb\ns ccc\nf ddd\nm eee\nnoop\n"); n != 5 || last != "noop" {
-		t.Errorf("abbreviated: %d picks, last %q", n, last)
+	if cmds := parseCommands([]byte("p aaa\nr bbb\ns ccc\nf ddd\nm eee\nnoop\n")); countPicks(cmds) != 5 || cmds[len(cmds)-1].name != "noop" {
+		t.Errorf("abbreviated: %d picks in %+v", countPicks(cmds), cmds)
 	}
 }
 

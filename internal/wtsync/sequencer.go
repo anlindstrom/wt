@@ -1,6 +1,7 @@
 package wtsync
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -69,103 +70,136 @@ func RebaseInProgress(wtPath string) (bool, error) {
 	return false, nil
 }
 
-// readList is the sequencer's list name in dir, done or git-rebase-todo, less
-// the fixups of foldEnd's commit, which are no command of the line's.
+// The sequencer's lists in the rebase's directory: the commands it has run, the
+// stopped one last, and those it has left.
+const (
+	doneList = "done"
+	todoList = "git-rebase-todo"
+)
+
+// readList is the sequencer's list name in dir, less the fixups of foldEnd's
+// commit, which are no command of the line's.
 func readList(dir, name string) ([]byte, error) {
 	data, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
 		return nil, err
 	}
 	lines := strings.Split(string(data), "\n")
-	return []byte(strings.Join(slices.DeleteFunc(lines, func(l string) bool { return isFoldEnd(strings.Fields(l)) }), "\n")), nil
+	return []byte(strings.Join(slices.DeleteFunc(lines, isFoldEnd), "\n")), nil
 }
 
-// sequencerList is the commands of readList, each as its fields, comments left
-// out.
-func sequencerList(dir, name string) ([][]string, error) {
-	data, err := readList(dir, name)
-	return listCommands(data), err
+type seqCommand struct {
+	// name is the command in full, also where the list has its letter.
+	name string
+	// id is the commit it names as the list abbreviates it, or the ref of an
+	// update-ref; "" for a command that names nothing. git takes no pick or
+	// fold without one.
+	id string
+	// sha is the full id of that commit, set by readPicksAndFolds alone.
+	sha  string
+	line string
 }
 
-// listCommands is a list's lines as fields, comments and blank lines left out.
-func listCommands(data []byte) [][]string {
-	var cmds [][]string
-	for _, line := range strings.Split(string(data), "\n") {
-		if f := strings.Fields(line); len(f) > 0 && !strings.HasPrefix(f[0], "#") {
-			cmds = append(cmds, f)
+// commandLetters is what git writes for a command under
+// rebase.abbreviateCommands, and takes from a person whatever is set.
+var commandLetters = map[string]string{
+	"p": "pick", "r": "reword", "e": "edit", "s": "squash", "f": "fixup", "x": "exec",
+	"b": "break", "d": "drop", "l": "label", "t": "reset", "m": "merge", "u": "update-ref",
+}
+
+func parseCommands(list []byte) []seqCommand {
+	var cmds []seqCommand
+	for _, line := range strings.Split(string(list), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
+			continue
 		}
+		c := seqCommand{name: cmp.Or(commandLetters[f[0]], f[0]), line: line}
+		switch {
+		case len(f) > 2 && strings.HasPrefix(f[1], "-"): // fixup -C <id>
+			c.id = f[2]
+		case len(f) > 1:
+			c.id = f[1]
+		}
+		cmds = append(cmds, c)
 	}
 	return cmds
 }
 
-// isFoldEnd says a list command, as fields, is the fixup of that commit.
-func isFoldEnd(f []string) bool { return strings.HasSuffix(strings.Join(f, " "), " "+foldEndSubject) }
-
-// isFoldCommand says a list command, as fields, folds a commit into the one before.
-func isFoldCommand(f []string) bool { return f[0] == "fixup" || f[0] == "squash" }
-
-// foldID is the id a fold command names, past its -C or -c.
-func foldID(f []string) string {
-	if len(f) >= 3 && strings.HasPrefix(f[1], "-") {
-		return f[2]
-	}
-	return f[1]
-}
-
-// seqCommand is one command of a sequencer list that names a commit.
-type seqCommand struct {
-	name, sha string
-}
-
-func (c seqCommand) isFold() bool {
-	return c.name == "fixup" || c.name == "f" || c.name == "squash" || c.name == "s"
+func readCommands(dir, name string) ([]seqCommand, error) {
+	list, err := readList(dir, name)
+	return parseCommands(list), err
 }
 
 func (c seqCommand) isPick() bool {
-	switch c.name {
-	case "pick", "p", "edit", "e", "reword", "r":
-		return true
-	}
-	return false
+	return c.name == "pick" || c.name == "edit" || c.name == "reword"
 }
 
-// readSequencerList is the commands of a sequencer list that name a commit,
-// as full ids, in order; other commands (break, exec) are left out.
-func readSequencerList(wtPath, file string) ([]seqCommand, error) {
+func (c seqCommand) isFold() bool {
+	return c.name == "fixup" || c.name == "squash"
+}
+
+// takesCheck is whether the run can stop to check the command's commit:
+// todoEditor writes its breaks behind a pick and an edit only, so not at one a
+// person made a reword.
+func (c seqCommand) takesCheck() bool { return c.name == "pick" || c.name == "edit" }
+
+// isForkMark is whether the command is a fork's marker, which nothing but the
+// run's read of its forks looks at: it is no layer's end, and the stops of the
+// layers and the checks pass over it.
+func (c seqCommand) isForkMark() bool {
+	return c.name == "update-ref" && strings.HasPrefix(c.id, ForkMapPrefix)
+}
+
+// isLayerEnd is whether the command is a layer's marker.
+func (c seqCommand) isLayerEnd() bool { return c.name == "update-ref" && !c.isForkMark() }
+
+// isFoldEnd says a line of a list is the fixup of foldEnd's commit.
+func isFoldEnd(line string) bool {
+	return strings.HasSuffix(strings.Join(strings.Fields(line), " "), " "+foldEndSubject)
+}
+
+func picksAndFolds(cmds []seqCommand) []seqCommand {
+	return slices.DeleteFunc(cmds, func(c seqCommand) bool { return !c.isPick() && !c.isFold() })
+}
+
+// readPicksAndFolds is the picks and folds of a list, each with its sha; one
+// whose id names no commit is left out.
+func readPicksAndFolds(wtPath, name string) ([]seqCommand, error) {
 	dir, err := rebaseDir(wtPath)
 	if err != nil {
 		return nil, err
 	}
-	data, err := readList(dir, file)
+	cmds, err := readCommands(dir, name)
 	if err != nil {
 		return nil, err
 	}
-	var out []seqCommand
-	var ids []string
-	for _, l := range strings.Split(string(data), "\n") {
-		f := strings.Fields(l)
-		if len(f) < 2 || strings.HasPrefix(f[0], "#") {
-			continue
-		}
-		c := seqCommand{name: f[0]}
-		if !c.isFold() && !c.isPick() {
-			continue
-		}
-		id := f[1:]
-		if len(id) > 1 && strings.HasPrefix(id[0], "-") { // fixup -C <id>
-			id = id[1:]
-		}
-		out, ids = append(out, c), append(ids, id[0])
+	cmds = picksAndFolds(cmds)
+	ids := make([]string, len(cmds))
+	for i, c := range cmds {
+		ids[i] = c.id
 	}
 	shas, err := commitIDs(wtPath, ids)
 	if err != nil {
 		return nil, err
 	}
-	for i := range out {
-		out[i].sha = shas[i]
+	for i := range cmds {
+		cmds[i].sha = shas[i]
 	}
-	// A command whose id names no commit is left out.
-	return slices.DeleteFunc(out, func(c seqCommand) bool { return c.sha == "" }), nil
+	return slices.DeleteFunc(cmds, func(c seqCommand) bool { return c.sha == "" }), nil
+}
+
+// lastGroup is the group to check cmds end in, its pick with the folds behind
+// it; ok is false where they end in anything else.
+func lastGroup(cmds []seqCommand) (pick seqCommand, folds []seqCommand, ok bool) {
+	at := len(cmds) - 1
+	for at > 0 && cmds[at].isFold() {
+		at--
+	}
+	if at < 0 || !cmds[at].takesCheck() {
+		return seqCommand{}, nil, false
+	}
+	return cmds[at], cmds[at+1:], true
 }
 
 // commitIDs is the full id of the commit each of ids names, "" where it names
@@ -194,7 +228,7 @@ func commitIDs(wtPath string, ids []string) ([]string, error) {
 // TodoHash is a hash of the sequencer's list of what is still to replay in
 // the rebase in wtPath, "" when it cannot be read.
 func TodoHash(wtPath string) string {
-	file, err := sequencerDir(wtPath, "rebase-merge/git-rebase-todo")
+	file, err := sequencerDir(wtPath, "rebase-merge/"+todoList)
 	if err != nil {
 		return ""
 	}
@@ -263,22 +297,21 @@ func RebaseProgress(wtPath string) (Progress, error) {
 	}
 	dir, mergeMsg := dirs[0], dirs[1]
 	var p Progress
-	done, err := readList(dir, "done")
+	done, err := readList(dir, doneList)
 	if err != nil {
 		return p, fmt.Errorf("rebase progress: %w", err)
 	}
-	todo, err := readList(dir, "git-rebase-todo")
+	todo, err := readList(dir, todoList)
 	if err != nil {
 		return p, fmt.Errorf("rebase progress: %w", err)
 	}
-	var left int
-	p.Index, p.Command = countPicks(string(done))
-	left, _ = countPicks(string(todo))
-	ran := strings.Split(strings.TrimSpace(string(done)), "\n")
-	if f := strings.Fields(ran[len(ran)-1]); len(f) > 1 {
-		p.done = f[1]
+	ran := parseCommands(done)
+	p.Index = countPicks(ran)
+	p.Total = p.Index + countPicks(parseCommands(todo))
+	if len(ran) > 0 {
+		last := ran[len(ran)-1]
+		p.Command, p.done = last.name, last.id
 	}
-	p.Total = p.Index + left
 	if b, err := os.ReadFile(filepath.Join(dir, "stopped-sha")); err == nil {
 		p.Commit = strings.TrimSpace(string(b))
 	}
@@ -318,22 +351,14 @@ func lastDoneSubject(done string) string {
 	return strings.TrimSpace(strings.TrimPrefix(rest, "# "))
 }
 
-// countPicks counts the commands in a sequencer list that apply a commit,
-// and names the last command of any kind, "" for an empty list. Comments
-// and blank lines are neither.
-func countPicks(list string) (picks int, last string) {
-	for _, line := range strings.Split(list, "\n") {
-		f := strings.Fields(line)
-		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
-			continue
-		}
-		last = f[0]
-		switch f[0] {
-		case "pick", "p", "edit", "e", "reword", "r", "squash", "s", "fixup", "f", "merge", "m":
+// countPicks counts the commands of cmds that apply a commit.
+func countPicks(cmds []seqCommand) (picks int) {
+	for _, c := range cmds {
+		if c.isPick() || c.isFold() || c.name == "merge" {
 			picks++
 		}
 	}
-	return picks, last
+	return picks
 }
 
 // RebaseTarget is what a merge-backend rebase in progress was started with,

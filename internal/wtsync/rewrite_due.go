@@ -642,43 +642,19 @@ func DueAtStop(wtPath string, cfg *Config, due Due) Due {
 	if err != nil || len(cfg.LayerSteps()) > 0 {
 		return due
 	}
-	done, derr := readList(dir, "done")
-	todo, terr := readList(dir, "git-rebase-todo")
+	done, derr := readCommands(dir, doneList)
+	todo, terr := readCommands(dir, todoList)
 	if derr != nil || terr != nil {
 		return due
 	}
-	var ids []string
-	// take adds the commit a line of the list names, and says it is a pick.
-	take := func(line string) (pick bool) {
-		f := strings.Fields(line)
-		if len(f) < 2 {
-			return false
-		}
-		switch f[0] {
-		case "pick", "edit", "fixup", "squash":
-		default:
-			return false
-		}
-		id := f[1]
-		if len(f) > 2 && strings.HasPrefix(id, "-") {
-			id = f[2]
-		}
-		ids = append(ids, id)
-		return f[0] == "pick" || f[0] == "edit"
-	}
-	passed := strings.Split(string(done), "\n")
-	// Back to the pick the stop's group began at.
-	for i := len(passed) - 1; i >= 0; i-- {
-		if take(passed[i]) {
-			break
-		}
-	}
-	for _, line := range strings.Split(string(todo), "\n") {
-		take(line)
+	done = picksAndFolds(done)
+	group := len(done) - 1 // the pick of the group it stopped in
+	for group > 0 && !done[group].isPick() {
+		group--
 	}
 	var paths [][]string
-	for _, id := range ids {
-		p, err := pathsOfCommit(wtPath, id)
+	for _, c := range append(done[max(group, 0):], picksAndFolds(todo)...) {
+		p, err := pathsOfCommit(wtPath, c.id)
 		if err != nil {
 			return due
 		}
