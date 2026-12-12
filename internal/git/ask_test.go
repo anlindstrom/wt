@@ -34,3 +34,40 @@ func TestResolveTellsABrokenRefFromAMissingOne(t *testing.T) {
 		t.Errorf("a broken ref = %v, %v; want an error that names it", ok, err)
 	}
 }
+
+func TestIsAncestorTellsNoFromAFailure(t *testing.T) {
+	dir := newRepo(t)
+	if _, err := Run(dir, "commit", "-q", "--allow-empty", "-m", "second"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		ancestor, descendant string
+		want, fails          bool
+	}{
+		{"HEAD~1", "HEAD", true, false},
+		{"HEAD", "HEAD", true, false},
+		{"HEAD", "HEAD~1", false, false},
+		{"no-such-commit", "HEAD", false, true},
+	} {
+		if got, err := IsAncestor(Opts{Dir: dir}, c.ancestor, c.descendant); got != c.want || (err != nil) != c.fails {
+			t.Errorf("IsAncestor %s %s = %v, %v; want %v, an error: %v", c.ancestor, c.descendant, got, err, c.want, c.fails)
+		}
+	}
+}
+
+func TestCommonDirOfALinkedWorktreeIsTheMainCheckouts(t *testing.T) {
+	dir := newRepo(t)
+	linked := filepath.Join(t.TempDir(), "linked")
+	if _, err := Run(dir, "worktree", "add", "-q", linked); err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(filepath.Join(dir, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []string{dir, linked} {
+		if got, err := CommonDir(at); err != nil || got != want {
+			t.Errorf("CommonDir %s = %q, %v; want %q", at, got, err, want)
+		}
+	}
+}
