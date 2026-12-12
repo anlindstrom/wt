@@ -108,7 +108,7 @@ func TestPushAtomicRefusesAnEmptyOrSpacedRewritePrefix(t *testing.T) {
 			if err := PushAtomic(dir, recorded, []AtomicRef{{RemoteBranch: "s1", New: tip}}, time.Minute); err == nil || !strings.Contains(err.Error(), "would rewrite") {
 				t.Errorf("a push to a URL git rewrites must be refused for it: %v", err)
 			}
-			if _, err := RemoteRefs(dir, recorded, []string{"s1"}, time.Minute); err == nil || !strings.Contains(err.Error(), "would rewrite") {
+			if _, err := RemoteBranchTips(dir, recorded, []string{"s1"}, time.Minute); err == nil || !strings.Contains(err.Error(), "would rewrite") {
 				t.Errorf("a read-back from a URL git rewrites must be refused for it: %v", err)
 			}
 		})

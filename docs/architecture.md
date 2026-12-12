@@ -348,7 +348,7 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    push, a layer the run left unchanged is not level with its remote branch
    (`unsentLayer`, as the later push checks it), or a remote's push URL is no
    longer the one recorded. After a
-   transport failure it reads the pushed refs back (`wtsync.RemoteRefs`)
+   transport failure it reads the pushed refs back (`wtsync.RemoteBranchTips`)
    before saying where each branch is. The push and the read-back go to the
    endpoint URL the record holds, not the remote's name, and wt moves the
    remote-tracking refs itself.

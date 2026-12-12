@@ -270,31 +270,26 @@ func PushEndpoint(dir, remote string) (string, error) {
 	return urls[0], nil
 }
 
-// RemoteRefs is the commit each of branches is at on target (a URL), read
-// from the remote itself ("" for a branch it does not have): what a push that ended
-// in a transport failure is judged by.
-func RemoteRefs(dir, target string, branches []string, timeout time.Duration) (map[string]string, error) {
+// RemoteBranchTips is the commit each of branches is at on target (a URL),
+// read from the remote itself ("" for a branch it does not have): what a push
+// that ended in a transport failure is judged by.
+func RemoteBranchTips(dir, target string, branches []string, timeout time.Duration) (map[string]string, error) {
 	target, err := pushTarget(dir, target)
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"ls-remote", target}
+	got := map[string]string{}
+	var names []string
 	for _, b := range branches {
-		args = append(args, "refs/heads/"+b)
+		got[b] = ""
+		names = append(names, "refs/heads/"+b)
 	}
-	out, err := git.RunTimeout(dir, timeout, args...)
+	refs, err := git.LsRemoteHeads(dir, target, timeout, names...)
 	if err != nil {
 		return nil, err
 	}
-	got := map[string]string{}
-	for _, b := range branches {
-		got[b] = ""
-	}
-	for _, l := range strings.Split(out, "\n") {
-		sha, ref, ok := strings.Cut(l, "\t")
-		if name, isHead := strings.CutPrefix(ref, "refs/heads/"); ok && isHead {
-			got[name] = sha
-		}
+	for _, r := range refs {
+		got[strings.TrimPrefix(r.Name, "refs/heads/")] = r.ID
 	}
 	return got, nil
 }

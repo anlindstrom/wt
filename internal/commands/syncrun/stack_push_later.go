@@ -816,7 +816,7 @@ func (p *recordedPush) alreadyPublished(ctx *kit.Context, own *wtsync.Own, it wt
 	if it.Lease != "" || !own.Published(it.Branch, it.Endpoint, it.RemoteBranch) {
 		return false
 	}
-	got, err := wtsync.RemoteRefs(ctx.Repo.MainRoot, it.Endpoint, []string{it.RemoteBranch}, kit.NetworkTimeout)
+	got, err := wtsync.RemoteBranchTips(ctx.Repo.MainRoot, it.Endpoint, []string{it.RemoteBranch}, kit.NetworkTimeout)
 	switch {
 	case err != nil:
 		p.held = append(p.held, StackSkipped{Branch: it.Branch, Tip: it.New,
@@ -887,7 +887,7 @@ func (p *recordedPush) creation(ctx *kit.Context, own *wtsync.Own, rec *wtsync.P
 	if bp.Pushes() && bp.Lease == tip {
 		// The tracking ref says it is published; the remote has the say.
 		ref := bp.Remote + "/" + bp.RemoteBranch
-		got, err := wtsync.RemoteRefs(ctx.Repo.MainRoot, bp.Endpoint, []string{bp.RemoteBranch}, kit.NetworkTimeout)
+		got, err := wtsync.RemoteBranchTips(ctx.Repo.MainRoot, bp.Endpoint, []string{bp.RemoteBranch}, kit.NetworkTimeout)
 		switch {
 		case err != nil:
 			return none, "whether " + ref + " is at it could not be read from the remote (" + pushReason(err) + ")"
@@ -951,7 +951,7 @@ func (p *recordedPush) settleLeases(main, work string) {
 		for i, it := range group {
 			names[i] = it.RemoteBranch
 		}
-		at, err := wtsync.RemoteRefs(main, group[0].Endpoint, names, kit.NetworkTimeout)
+		at, err := wtsync.RemoteBranchTips(main, group[0].Endpoint, names, kit.NetworkTimeout)
 		if err != nil {
 			unreadWhy = append(unreadWhy, fmt.Sprintf("%s could not be read (%s)", remote, pushReason(err)))
 		}
