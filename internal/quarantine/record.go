@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/repo"
 	"github.com/anlindstrom/wt/schema"
 )
@@ -261,7 +262,7 @@ func (r *Record) UnlockDir() {
 // MakeDir makes dir — never its parents, never one that is there already —
 // and fsyncs its parent, so the folder is on disk before anything goes in.
 func MakeDir(dir string) error {
-	if err := os.Mkdir(dir, 0o755); err != nil {
+	if err := git.UnlessInterrupted(func() error { return os.Mkdir(dir, 0o755) }); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return fmt.Errorf("%s is there already: a worktree is moved only into a new folder", dir)
 		}
@@ -432,21 +433,33 @@ func (r *Record) marshal() ([]byte, error) {
 // writeDurable writes path through a temp file made new, never followed if
 // something left a symlink at its name.
 func writeDurable(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o644)
-	if err != nil {
-		return err
-	}
-	return putInPlace(f, path, data)
+	return git.UnlessInterrupted(func() error {
+		tmp := path + ".tmp"
+		if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o644)
+		if err != nil {
+			return err
+		}
+		return putInPlace(f, path, data)
+	})
 }
 
 // putInPlace writes data to the new file f, on disk, and renames it to
 // path: a crash leaves what was at path or all of data, never part.
 func putInPlace(f *os.File, path string, data []byte) error {
-	tmp := f.Name()
+	if err := writeSynced(f, data); err != nil {
+		return err
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(path))
+}
+
+// writeSynced writes data to the new file f and closes it, the data on disk.
+func writeSynced(f *os.File, data []byte) error {
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
 		return err
@@ -455,13 +468,7 @@ func putInPlace(f *os.File, path string, data []byte) error {
 		_ = f.Close()
 		return err
 	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	return syncDir(filepath.Dir(path))
+	return f.Close()
 }
 
 func syncDir(dir string) error {

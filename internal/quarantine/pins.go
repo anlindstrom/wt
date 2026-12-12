@@ -106,6 +106,11 @@ func (r *Record) relink(checkoutAt string, back bool) error {
 	} else if !st.Mode().IsRegular() {
 		return fmt.Errorf("%s is not a file", file)
 	}
+	return git.UnlessInterrupted(func() error { return replaceGitFile(dir, want) })
+}
+
+// replaceGitFile writes the .git file of the checkout at dir.
+func replaceGitFile(dir, content string) error {
 	// The checkout is the user's: a temp name of its own, not a fixed one
 	// that could be a file of theirs.
 	f, err := os.CreateTemp(dir, ".git.wt-*")
@@ -117,7 +122,7 @@ func (r *Record) relink(checkoutAt string, back bool) error {
 		_ = os.Remove(f.Name())
 		return err
 	}
-	if err := putInPlace(f, file, []byte(want)); err != nil {
+	if err := putInPlace(f, filepath.Join(dir, ".git"), []byte(content)); err != nil {
 		_ = os.Remove(f.Name())
 		return err
 	}

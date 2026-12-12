@@ -3,14 +3,17 @@ package quarantinecmd
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/anlindstrom/wt/internal/commands/provision/provisiontest"
 	"github.com/anlindstrom/wt/internal/commands/retire/retiretest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
+	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/quarantine"
 )
 
@@ -167,5 +170,40 @@ func TestRestoreFailsWhenAPathIsTakenMidway(t *testing.T) {
 	}
 	if s := testkit.LoadRecord(t, dir).RestoreStep(quarantine.StepMoveCheckout); s.State == quarantine.Done {
 		t.Error("the move must not be journalled as done")
+	}
+}
+
+// A signal at any step ends a restore there: the one object says where both
+// directories and the steps are once wt is gone.
+func TestRestoreJSONInterruptedAtAStepSaysWhatIsOnDisk(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("interrupts a restore with a signal at several steps")
+	}
+	for _, step := range []string{quarantine.StepMoveAdmin, quarantine.StepRelink, quarantine.StepMoveCheckout} {
+		t.Run(step, func(t *testing.T) {
+			t.Parallel()
+			if os.Getenv(testkit.InterruptChild) == "" {
+				var o RestoreOutput
+				testkit.InterruptedResult(t, "restore", &o)
+				r := testkit.LoadRecord(t, o.Dir)
+				if o.Outcome != jsonout.OutcomeInterrupted || !reflect.DeepEqual([]quarantine.Step(o.Steps), r.Restore.Steps) {
+					t.Errorf("outcome %s, steps %+v; the record has %+v", o.Outcome, o.Steps, r.Restore.Steps)
+				}
+				if c, a := quarantine.Locate(r.Checkout), quarantine.Locate(r.Admin); o.Checkout.Location != c || o.Admin.Location != a {
+					t.Errorf("checkout %s, admin %s; on disk %s, %s", o.Checkout.Location, o.Admin.Location, c, a)
+				}
+				return
+			}
+			ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/restore-signal", false)
+			out := testkit.NewInterruptedObject()
+			err := RestoreJSON(ctx, dir, RestoreOptions{QuarantineHooks: &quarantine.Hooks{AfterSave: func(_ *quarantine.Record, at string) error {
+				if at == "restore."+step+":"+quarantine.Running {
+					out.Interrupt()
+				}
+				return nil
+			}}}, out, io.Discard)
+			t.Fatalf("the restore returned (%v) instead of being interrupted", err)
+		})
 	}
 }

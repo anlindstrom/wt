@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -295,28 +296,42 @@ func TestPurgeJSONMatchesItsSchemas(t *testing.T) {
 	testkit.ValidateJSON(t, "quarantine-purge", refused.Bytes())
 }
 
-// The journal a purge writes when a signal ends it reads each pin and the
-// folder as they are.
-func TestPurgeJournalWritesOneObjectWhenInterrupted(t *testing.T) {
+// A signal at any step ends a purge there: the one object says which pins and
+// whether the folder are gone once wt is.
+func TestPurgeJSONInterruptedAtAStepSaysWhatIsOnDisk(t *testing.T) {
 	t.Parallel()
-	_, _, _, _, dir := retiretest.Quarantined(t, "fix/purge-signal", false)
-	var out bytes.Buffer
-	j := newPurgeJournal(&out, dir)
-	j.planned(quarantine.PlanPurge(dir))
-	j.Interrupted("", "interrupted")
-	j.finish(quarantine.OutcomePurged, nil)
-	testkit.ValidateJSON(t, "quarantine-purge", out.Bytes())
-	var o PurgeOutput
-	if err := json.Unmarshal(out.Bytes(), &o); err != nil {
-		t.Fatalf("one object: %v\n%s", err, out.String())
+	if testing.Short() {
+		t.Skip("interrupts a purge with a signal at every step")
 	}
-	if o.Outcome != jsonout.OutcomeInterrupted || o.FolderDeleted {
-		t.Errorf("result %s", out.String())
-	}
-	for _, pin := range o.Pins {
-		if pin.Result != PurgePinKept {
-			t.Errorf("pin %+v", pin)
-		}
+	for _, point := range []string{"purge.begin", "pin:head", "entry:checkout", "record"} {
+		t.Run(point, func(t *testing.T) {
+			t.Parallel()
+			if os.Getenv(testkit.InterruptChild) == "" {
+				var o PurgeOutput
+				testkit.InterruptedResult(t, "quarantine-purge", &o)
+				if o.Outcome != jsonout.OutcomeInterrupted || o.FolderDeleted != !testkit.Exists(o.Dir) {
+					t.Errorf("outcome %s, folderDeleted %v; the folder is there: %v", o.Outcome, o.FolderDeleted, testkit.Exists(o.Dir))
+				}
+				for _, pin := range o.Pins {
+					kept := testkit.GitOut(t, *o.Repo, "for-each-ref", pin.Ref) != ""
+					if (pin.Result == PurgePinKept) != kept {
+						t.Errorf("pin %+v; the ref is there: %v", pin, kept)
+					}
+				}
+				return
+			}
+			_, _, _, _, dir := retiretest.Quarantined(t, "fix/purge-signal", false)
+			out := testkit.NewInterruptedObject()
+			at := func(p string) error {
+				if p == point {
+					out.Interrupt()
+				}
+				return nil
+			}
+			err := PurgeJSON(dir, PurgeOptions{QuarantineHooks: &quarantine.Hooks{AfterPurge: at,
+				AfterSave: func(_ *quarantine.Record, p string) error { return at(p) }}}, out, io.Discard)
+			t.Fatalf("the purge returned (%v) instead of being interrupted", err)
+		})
 	}
 }
 

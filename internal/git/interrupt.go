@@ -1,21 +1,38 @@
 package git
 
-import "time"
+import (
+	"errors"
+	"os"
+	"sync"
+	"time"
+)
 
 // CleanupTimeout is the most any command gets once the process is interrupted.
 // A variable for the tests that wait it out.
 var CleanupTimeout = 30 * time.Second
 
 // Interrupt is for a signal's handler that is about to exit the process. It
-// kills every command RunBounded is waiting on and reports how many it
+// kills every command RunBounded is waiting on, waits for an UnlessInterrupted
+// under way, at most CleanupTimeout, and reports how many commands it
 // signalled. The callers of those commands park: they never return. So does,
-// from here on, whoever starts a command that Writes. Reads go on. The handler's own git that writes sets
+// from here on, whoever starts a command that Writes or calls
+// UnlessInterrupted. Reads go on. The handler's own git that writes sets
 // Opts.AfterInterrupt; what it writes without a command needs nothing.
 func Interrupt() int {
 	groups.Lock()
 	groups.interrupted = true
 	groups.Unlock()
-	return killRunning()
+	n := killRunning()
+	ended := make(chan struct{})
+	go func() {
+		changes.Wait()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(CleanupTimeout):
+	}
+	return n
 }
 
 // killRunning ends every command running, SIGTERM and after TermGrace SIGKILL,
@@ -59,6 +76,34 @@ func listed() (pids []int, starting []*startingCommand) {
 		c.marked = true
 	}
 	return pids, starting
+}
+
+// changes is every UnlessInterrupted under way. None is added once the process
+// is interrupted, which is when Interrupt waits for them.
+var changes sync.WaitGroup
+
+// UnlessInterrupted calls op, a change wt makes without a command, such as the
+// rename of a record. After Interrupt it does not, and never returns. Interrupt
+// waits for an op under way, so op is short and runs no command and no other
+// UnlessInterrupted. The caller holds no lock the signal's handler takes:
+// parked, it would keep it.
+func UnlessInterrupted(op func() error) error {
+	groups.Lock()
+	parkAfterInterrupt()
+	changes.Add(1)
+	groups.Unlock()
+	defer changes.Done()
+	return op()
+}
+
+// RemoveUnlessInterrupted deletes the file at path, where it is there, as an
+// UnlessInterrupted.
+func RemoveUnlessInterrupted(path string) error {
+	err := UnlessInterrupted(func() error { return os.Remove(path) })
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // parkAfterInterrupt parks its caller for good once the process is

@@ -3,10 +3,15 @@ package retire_test
 import (
 	"bytes"
 	"errors"
+	"io"
+	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -17,6 +22,7 @@ import (
 	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/quarantine"
 	"github.com/anlindstrom/wt/internal/refpins"
+	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
 // With the plan's token, the removal goes ahead and reports each effect.
@@ -220,36 +226,108 @@ func TestRemoveExpectRefusesEveryChangeTouchingNothing(t *testing.T) {
 	}
 }
 
-// A signal between the two moves writes the one object, from what is true
-// then: the checkout moved, the admin dir not, the branch step not run.
-func TestRemoveJSONInterruptedBetweenTheMovesWritesOneObject(t *testing.T) {
-	// Not parallel: marks the process-wide interrupt journal interrupted.
-	ctx, path := provisiontest.SafetyWorktree(t, "fix/json-signal")
-	dir := testkit.TrashFor(t, ctx)
-	h := &quarantine.Hooks{AfterSave: func(_ *quarantine.Record, at string) error {
-		if at == quarantine.StepMoveCheckout+":"+quarantine.Done {
-			// What kit.WatchSignals does, but for the exit.
-			kit.CurrentInterruptJournal().Interrupted("", "interrupted")
+// A signal at any step of a quarantine ends the removal there: the one object
+// says what is on disk once wt is gone, and no sync lock is left.
+func TestRemoveJSONInterruptedAtAStepSaysWhatIsOnDisk(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("interrupts a removal with a signal at every step")
+	}
+	for _, step := range []string{quarantine.StepLock, quarantine.StepPin, quarantine.StepMoveCheckout,
+		quarantine.StepMoveAdmin, quarantine.StepRelink, quarantine.StepBranch} {
+		for _, state := range []string{quarantine.Running, quarantine.Done} {
+			point := step + ":" + state
+			t.Run(point, func(t *testing.T) {
+				t.Parallel()
+				if os.Getenv(testkit.InterruptChild) == "" {
+					var r retire.RemoveOutput
+					testkit.InterruptedResult(t, "remove", &r)
+					assertInterruptedObjectIsOnDisk(t, r)
+					return
+				}
+				out := testkit.NewInterruptedObject()
+				removeWithHooks(t, out, &quarantine.Hooks{AfterSave: func(_ *quarantine.Record, at string) error {
+					if at == point {
+						out.Interrupt()
+					}
+					return nil
+				}})
+			})
+		}
+	}
+}
+
+// A signal between the admin dir's rename and wt hearing where its lock went
+// leaves no lock in the quarantine.
+func TestRemoveInterruptedAsTheAdminDirMovesLeavesNoLock(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("interrupts a removal with a signal")
+	}
+	if os.Getenv(testkit.InterruptChild) == "" {
+		var r retire.RemoveOutput
+		testkit.InterruptedResult(t, "remove", &r)
+		assertInterruptedObjectIsOnDisk(t, r)
+		return
+	}
+	removeWithHooks(t, os.Stdout, &quarantine.Hooks{AfterRename: func(to string) error {
+		if filepath.Base(to) == "admin" {
+			_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
+			// A handler that does not wait for the move is done within this.
+			time.Sleep(time.Second)
 		}
 		return nil
-	}}
-	var out, progress bytes.Buffer
-	_ = retire.RemoveJSON(ctx, retire.RemoveTarget{Path: path}, retire.RemoveOptions{Quarantine: dir, QuarantineHooks: h}, &out, &progress)
-	r := retiretest.DecodeRemoveOutput(t, out.Bytes())
-	if r.Outcome != jsonout.OutcomeInterrupted || jsonout.Deref(r.Recovery) != "interrupted" {
-		t.Errorf("%+v", r)
+	}})
+}
+
+// removeWithHooks quarantines a worktree in a child a hook of h interrupts.
+func removeWithHooks(t *testing.T, out io.Writer, h *quarantine.Hooks) {
+	t.Helper()
+	ctx, path := provisiontest.SafetyWorktree(t, "fix/json-signal")
+	err := retire.RemoveJSON(ctx, retire.RemoveTarget{Path: path},
+		retire.RemoveOptions{Quarantine: testkit.TrashFor(t, ctx), QuarantineHooks: h}, out, io.Discard)
+	t.Fatalf("the removal returned (%v) instead of being interrupted", err)
+}
+
+// assertInterruptedObjectIsOnDisk compares what an interrupted quarantine
+// reported with what it left.
+func assertInterruptedObjectIsOnDisk(t *testing.T, r retire.RemoveOutput) {
+	t.Helper()
+	q := r.Quarantine
+	if r.Outcome != jsonout.OutcomeInterrupted || jsonout.Deref(r.Recovery) != "interrupted" || q == nil {
+		t.Fatalf("%+v", r)
 	}
-	if s := retiretest.Step(t, r, jsonout.StepWorktree); s.Result != retire.WorktreePartlyMoved {
-		t.Errorf("worktree %+v", s)
-	}
-	if s := retiretest.Step(t, r, jsonout.StepBranch); s.Result != jsonout.StepNotRun {
-		t.Errorf("branch %+v", s)
-	}
-	if q := r.Quarantine; q == nil || !q.CheckoutMoved || q.AdminMoved {
-		t.Errorf("quarantine %+v", q)
-	}
-	if !slices.Equal(r.RestoreCommand, []string{"wt", "restore", dir}) {
+	if !slices.Equal(r.RestoreCommand, []string{"wt", "restore", q.Dir}) {
 		t.Errorf("restore %v", r.RestoreCommand)
+	}
+	rec := testkit.LoadRecord(t, q.Dir)
+	if !reflect.DeepEqual([]quarantine.Step(q.Steps), rec.Steps) {
+		t.Errorf("steps %+v, and the record has %+v", q.Steps, rec.Steps)
+	}
+	checkoutMoved, adminMoved := testkit.Exists(rec.Checkout.Quarantined), testkit.Exists(rec.Admin.Quarantined)
+	if q.CheckoutMoved != checkoutMoved || q.AdminMoved != adminMoved {
+		t.Errorf("moved: checkout %v, admin %v; on disk %v, %v", q.CheckoutMoved, q.AdminMoved, checkoutMoved, adminMoved)
+	}
+	worktree, branch := jsonout.StepInterrupted, jsonout.StepNotRun
+	switch {
+	case checkoutMoved && adminMoved:
+		worktree, branch = retire.WorktreeQuarantined, jsonout.StepInterrupted
+	case checkoutMoved:
+		worktree = retire.WorktreePartlyMoved
+	}
+	if testkit.GitOut(t, rec.Repo, "for-each-ref", "refs/heads/"+rec.Branch.Name) == "" {
+		branch = quarantine.BranchDeleted
+	}
+	if s := retiretest.Step(t, r, jsonout.StepWorktree); s.Result != worktree {
+		t.Errorf("worktree %+v, want %s", s, worktree)
+	}
+	if s := retiretest.Step(t, r, jsonout.StepBranch); s.Result != branch {
+		t.Errorf("branch %+v, want %s", s, branch)
+	}
+	for _, dir := range []string{rec.Admin.Path, rec.Admin.Quarantined} {
+		if testkit.Exists(filepath.Join(dir, wtsync.LockName)) {
+			t.Errorf("the removal left its lock in %s", dir)
+		}
 	}
 }
 

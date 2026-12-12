@@ -3,6 +3,7 @@ package testkit
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -110,4 +111,60 @@ func AssertInterruptFreesSyncLock(t *testing.T, start func() (path string, comma
 	}()
 	command()
 	t.Fatal("the command returned")
+}
+
+// InterruptedObject is the stdout of a --json command that a child process
+// (InterruptedChild) interrupts at a chosen step. It holds the signal handler
+// in writing the result object, so that a run that goes on past the signal
+// changes something the object does not say.
+type InterruptedObject struct {
+	writing chan struct{}
+	once    sync.Once
+}
+
+// NewInterruptedObject is an InterruptedObject no signal has come to yet.
+func NewInterruptedObject() *InterruptedObject {
+	return &InterruptedObject{writing: make(chan struct{})}
+}
+
+// Interrupt sends this process SIGINT and returns once the handler has read
+// what it reports. The run calls it from a hook.
+func (o *InterruptedObject) Interrupt() {
+	_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
+	<-o.writing
+}
+
+func (o *InterruptedObject) Write(p []byte) (int, error) {
+	o.once.Do(func() {
+		close(o.writing)
+		time.Sleep(time.Second)
+	})
+	return os.Stdout.Write(p)
+}
+
+// InterruptedResult is InterruptedChild for a child that writes its result to
+// an InterruptedObject: it decodes that into result, once it matches the schema
+// and the child has ended as interrupted.
+func InterruptedResult(t *testing.T, schema string, result any) {
+	t.Helper()
+	out, status := InterruptedChild(t)
+	if status != kit.InterruptStatus {
+		t.Fatalf("status %d:\n%s", status, out)
+	}
+	object := objectOf(t, out)
+	ValidateJSON(t, schema, object)
+	if err := json.Unmarshal(object, result); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// objectOf is the one JSON object among what an interrupted child printed.
+func objectOf(t *testing.T, out string) []byte {
+	t.Helper()
+	_, object, found := strings.Cut(out, "{\n")
+	object, _, ended := strings.Cut(object, "\n}")
+	if !found || !ended {
+		t.Fatalf("no result object:\n%s", out)
+	}
+	return []byte("{\n" + object + "\n}\n")
 }
