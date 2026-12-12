@@ -866,19 +866,12 @@ func FixupOfCarried(dir, onto, upstream, branch string, commits []string) (strin
 			carried[strings.TrimSpace(sha)] = true
 		}
 	}
-	subjects, err := gitEnv(dir, nil, nil, append([]string{"log", "--no-walk=unsorted", "--format=%H %s"}, commits...)...)
+	all, err := readLineCommits(dir, commits)
 	if err != nil {
 		return "", err
 	}
-	var all []lineCommit
-	index := map[string]int{}
-	for _, l := range strings.Split(subjects, "\n") {
-		if sha, subject, ok := strings.Cut(l, " "); ok {
-			index[sha] = len(all)
-			all = append(all, lineCommit{sha, subject})
-		}
-	}
-	// carriedOrOutside is why a commit of the line is not replayed, "" when it is.
+	index := placesOf(all)
+	// notReplayed is why a commit of the line is not replayed, "" when it is.
 	status := map[string]string{}
 	notReplayed := func(sha string) (string, error) {
 		if why, ok := status[sha]; ok {

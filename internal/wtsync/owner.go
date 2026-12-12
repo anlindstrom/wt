@@ -253,7 +253,7 @@ func revisionFold(dir, branch string, commits []string) (string, error) {
 // own, moves, each with why. An id, a tag and another branch name the same
 // commit either way.
 func movingFolds(dir, branch string, commits []string) (map[int]string, error) {
-	all, err := readMoveCommits(dir, commits)
+	all, err := readLineCommits(dir, commits)
 	if err != nil {
 		return nil, err
 	}

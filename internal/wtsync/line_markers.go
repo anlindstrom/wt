@@ -11,9 +11,9 @@ type Markers struct {
 
 // LineMarkers reads the Markers of commits.
 func LineMarkers(dir string, commits []string) (Markers, error) {
-	all, err := readMoveCommits(dir, commits)
+	all, err := readLineCommits(dir, commits)
 	has := func(is func(string) bool) bool {
-		return slices.ContainsFunc(all, func(c moveCommit) bool { return is(c.subject) })
+		return slices.ContainsFunc(all, func(c lineCommit) bool { return is(c.subject) })
 	}
 	return Markers{
 		Fold:  has(func(s string) bool { _, ok := foldName(s); return ok }),

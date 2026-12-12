@@ -177,7 +177,7 @@ func TestReplayAfterStopsAtAnOrdinaryCommitThatConflicts(t *testing.T) {
 		{"feat: c", "f.txt", "1\nC\n3\n"},
 		{"fixup! feat: a", "a.txt", "a\nf\n"},
 	})
-	all := []lineCommit{{commits[0], "feat: a"}, {commits[1], "feat: c"}, {commits[2], "fixup! feat: a"}}
+	all := []lineCommit{{sha: commits[0], subject: "feat: a"}, {sha: commits[1], subject: "feat: c"}, {sha: commits[2], subject: "fixup! feat: a"}}
 	isFold := map[int]bool{2: true}
 	startA := gitIn(t, dir, "rev-parse", sha["feat: a"]+"^{tree}")
 

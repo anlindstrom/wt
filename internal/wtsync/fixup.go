@@ -26,21 +26,18 @@ const commitTimeout = 10 * time.Minute
 // commits[target] takes no fixup, or no subject selects it. Revisions are
 // read in dir, as the run reads them in the line's worktree.
 func FixupSubject(dir string, commits []string, target int) (subject, why string, err error) {
-	read, err := readMoveCommits(dir, commits)
+	all, err := readLineCommits(dir, commits)
 	if err != nil {
 		return "", "", err
 	}
-	all := make([]lineCommit, len(read))
-	index := map[string]int{}
+	index := placesOf(all)
+	c := all[target]
 	shared := 0
-	for i, c := range read {
-		all[i] = lineCommit{c.sha, c.subject}
-		index[c.sha] = i
-		if c.subject == read[target].subject {
+	for _, o := range all {
+		if o.subject == c.subject {
 			shared++
 		}
 	}
-	c := all[target]
 	who := fmt.Sprintf("%s %q", git.ShortID(c.sha, 7), oneLinePlan(c.subject))
 	switch {
 	case isMove(c.subject):

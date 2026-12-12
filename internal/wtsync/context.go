@@ -270,30 +270,11 @@ func analyseFixups(dir string, commits []string, targets FoldTargets, cfg *Confi
 	if len(commits) == 0 {
 		return none, run, nil
 	}
-	out, err := gitEnv(dir, nil, nil, append([]string{"log", "--no-walk=unsorted", "--format=%H%x00%s"}, commits...)...)
+	all, err := readLineCommits(dir, commits)
 	if err != nil {
 		return none, run, err
 	}
-	var all []lineCommit
-	for _, l := range strings.Split(out, "\n") {
-		if sha, subject, ok := strings.Cut(l, "\x00"); ok {
-			all = append(all, lineCommit{sha, subject})
-		}
-	}
-	index := map[string]int{}
-	for i, e := range all {
-		index[e.sha] = i
-	}
-	targetOf := map[int]int{} // the commit each fixup folds into
-	for i, e := range all {
-		if targets == nil {
-			if j, ok := foldTarget(dir, all[:i], e.subject, index); ok {
-				targetOf[i] = j
-			}
-		} else if j, ok := index[targets[e.sha]]; ok && j < i {
-			targetOf[i] = j
-		}
-	}
+	targetOf := foldTargetsOf(dir, all, targets)
 	blobs := blobCache{dir: dir, got: map[string]*string{}}
 	lines, err := lineGaps(dir, blobs, all, targetOf)
 	if err != nil {
@@ -749,12 +730,7 @@ func unfollowed(all []lineCommit, targetOf map[int]int) string {
 // foldOrder is the commits from first to last that are no fold, each followed
 // by the folds into it, in line order.
 func foldOrder(all []lineCommit, targetOf map[int]int, first, last int) []int {
-	folds := map[int][]int{}
-	for i := range all {
-		if j, ok := targetOf[i]; ok {
-			folds[j] = append(folds[j], i)
-		}
-	}
+	folds := foldsByTarget(targetOf)
 	var order []int
 	for m := first; m <= last; m++ {
 		if !isFold(all[m].subject) {
@@ -769,9 +745,9 @@ func foldOrder(all []lineCommit, targetOf map[int]int, first, last int) []int {
 // none, and the files of that conflict.
 func replayCommits(dir string, all []lineCommit, targetOf map[int]int, order []int, start string) (replayedLine, int, []string, error) {
 	in := slices.Sorted(slices.Values(order))
-	line := make([]moveCommit, len(in))
+	line := make([]lineCommit, len(in))
 	for k, i := range in {
-		line[k] = moveCommit{sha: all[i].sha, subject: all[i].subject}
+		line[k] = all[i]
 	}
 	stop := -1
 	var conflicted []string
@@ -1251,65 +1227,6 @@ func cleanPart(dir, merged, cur string, conflicts []Conflict) (string, error) {
 		return "", err
 	}
 	return gitEnv(dir, env, nil, "write-tree")
-}
-
-// lineCommit is a commit of the line and its subject.
-type lineCommit struct{ sha, subject string }
-
-// foldTarget is the commit of earlier a fold subject names, as git's
-// autosquash finds it (foldMatches). ok is false for a commit that is no
-// fold, and for a name that finds no commit or more than one: the run
-// refuses those itself.
-func foldTarget(dir string, earlier []lineCommit, subject string, index map[string]int) (int, bool) {
-	name, ok := foldName(subject)
-	if !ok {
-		return 0, false
-	}
-	found := foldMatches(dir, earlier, name, index)
-	if len(found) != 1 {
-		return 0, false
-	}
-	return found[0], true
-}
-
-// foldName is what a fold subject names, after its prefixes and their
-// whitespace; false for a subject that is no fold, or names nothing.
-func foldName(subject string) (string, bool) {
-	name, folding := subject, false
-	for {
-		rest, ok := cutFoldPrefix(name)
-		if !ok {
-			return name, folding && name != ""
-		}
-		name, folding = strings.TrimSpace(rest), true
-	}
-}
-
-// foldMatches is the commits of earlier a fold's name may mean, looked for in
-// autosquash's order: those with that subject; else the one the name, with no
-// space in it, is a revision of; else those whose subject begins with it.
-// index places each commit of the line.
-func foldMatches(dir string, earlier []lineCommit, name string, index map[string]int) []int {
-	var exact, prefix []int
-	for j, c := range earlier {
-		switch {
-		case c.subject == name:
-			exact = append(exact, j)
-		case strings.HasPrefix(c.subject, name):
-			prefix = append(prefix, j)
-		}
-	}
-	if len(exact) > 0 {
-		return exact
-	}
-	if !strings.Contains(name, " ") {
-		if sha, err := gitEnv(dir, nil, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", name+"^{commit}"); err == nil {
-			if j, ok := index[strings.TrimSpace(sha)]; ok && j < len(earlier) {
-				return []int{j}
-			}
-		}
-	}
-	return prefix
 }
 
 // hunk is one hunk of a fixup's diff: the lines its change needs before it
