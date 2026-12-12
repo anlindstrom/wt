@@ -45,9 +45,9 @@ func (f layerFacts) patch() (patch, why string) {
 		return patchChanged, "the edit of " + git.ShortID(f.edit.Commit, 7) + " changed it, or a stop after it was resolved"
 	case f.allFolded():
 		return patchChanged, "every commit of it was folded into an earlier commit"
-	case len(t.Emptied) > 0 && f.upstream == "" && t.Mapped == wtsync.MappedEmptied:
+	case f.droppedAsEmpty() && t.Mapped == wtsync.MappedEmptied:
 		return patchChanged, "every commit of it was dropped as empty"
-	case len(t.Emptied) > 0 && f.upstream == "" && t.LeftOut == len(t.Emptied):
+	case f.droppedAsEmpty() && t.LeftOut == len(t.Emptied):
 		return patchChanged, kit.Count(len(t.Emptied), "commit") + " of it dropped as empty"
 	case t.Mapped == wtsync.MappedEmptied:
 		return patchChanged, f.carrier + " already carries all of its commits"
@@ -79,23 +79,28 @@ const (
 // end is how the layer came to end where it does.
 func (f layerFacts) end() layerEnd {
 	t := f.tip
-	end := map[string]layerEnd{wtsync.MappedTip: endsAtItsTip, wtsync.MappedTipDropped: endTipCarried, wtsync.MappedEmptied: endAllCarried}[t.Mapped]
-	if t.Mapped == wtsync.MappedReordered {
-		end = endReordered
+	tipDropped, emptied := t.Mapped == wtsync.MappedTipDropped, t.Mapped == wtsync.MappedEmptied
+	switch {
+	case f.edit != nil && emptied:
+		return endAllEmptiedByEdit
+	case f.edit != nil && tipDropped:
+		return endTipEmptiedByEdit
+	case f.edit != nil:
+		return endsAtItsTip
+	case f.allFolded():
+		return endAllFolded
+	case f.droppedAsEmpty():
+		return endDroppedEmpty
+	case emptied:
+		return endAllCarried
+	case tipDropped && t.TipFolded && t.LeftOut == 0 && len(t.Emptied) == 0:
+		return endTipFolded
+	case tipDropped:
+		return endTipCarried
+	case t.Mapped == wtsync.MappedReordered:
+		return endReordered
 	}
-	if len(t.Emptied) > 0 && f.edit == nil && f.upstream == "" {
-		end = endDroppedEmpty
-	}
-	if t.Mapped == wtsync.MappedTipDropped && t.TipFolded && f.edit == nil && t.LeftOut == 0 && len(t.Emptied) == 0 {
-		end = endTipFolded
-	}
-	if f.allFolded() {
-		end = endAllFolded
-	}
-	if f.edit != nil {
-		end = map[string]layerEnd{wtsync.MappedTip: endsAtItsTip, wtsync.MappedTipDropped: endTipEmptiedByEdit, wtsync.MappedEmptied: endAllEmptiedByEdit}[t.Mapped]
-	}
-	return end
+	return endsAtItsTip
 }
 
 // allFolded is whether --autosquash folded the layer's every commit into an
@@ -104,3 +109,8 @@ func (f layerFacts) allFolded() bool {
 	t := f.tip
 	return f.edit == nil && f.autosquash && t.Mapped == wtsync.MappedEmptied && t.LeftOut == 0 && len(t.Emptied) == 0 && len(t.Picks) == 0
 }
+
+// droppedAsEmpty is whether the rebase itself dropped commits of the layer.
+// Above an upstream git empties the ones the target carries, and those are
+// said to be carried.
+func (f layerFacts) droppedAsEmpty() bool { return len(f.tip.Emptied) > 0 && f.upstream == "" }
