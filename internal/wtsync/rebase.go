@@ -223,12 +223,10 @@ type Request struct {
 	// HandedAt is the stop the handover a resume goes on from recorded,
 	// 1-based; zero for a run.
 	HandedAt int
-	// ReportLine and ReportPlan are what the run planned, as a resume
-	// finds them recorded, for the report of what the rebase emptied: the
-	// stack's line and its plan. A resume sets them whether or not it
-	// resumes a stack; a nil plan is a record of none, and the report then
+	// ReportPlan is what the run planned, as a resume finds it recorded, for
+	// the report of what the rebase emptied. A resume sets it whether or not
+	// it resumes a stack; a nil plan is a record of none, and the report then
 	// treats every commit it cannot match as unmatched.
-	ReportLine *Line
 	ReportPlan *ReplayPlan
 	// Closes says the run closes fixups with what its checks came to: they
 	// are then recorded, and a record that cannot be saved stops it.
@@ -488,7 +486,7 @@ func newDriver(mainRoot string, cfg *Config, req Request, log io.Writer) *driver
 	req.EachCommit = cmp.Or(req.EachCommit, EachAll)
 	return &driver{mainRoot: mainRoot, cfg: cfg, req: req, log: log,
 		res: Result{Branch: req.Branch, Edit: req.Edit, EachCommit: req.EachCommit, Timings: req.timings(),
-			Layered: req.Stack != nil || req.ReportLine != nil},
+			Layered: req.Stack != nil},
 		stepFailed: map[string]int{}, made: map[string]bool{}}
 }
 
@@ -1954,7 +1952,6 @@ func (d *driver) reportReplay() {
 	if d.cfg != nil {
 		in.TestPaths = d.cfg.TestPaths
 	}
-	in.Line = d.req.ReportLine
 	if s := d.req.Stack; s != nil {
 		in.Line = &s.Line
 	}
