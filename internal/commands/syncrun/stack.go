@@ -263,14 +263,17 @@ type StackCommit struct {
 	Subject string `json:"subject"`
 }
 
+// newStack is the report of a line on base whose own branch is top, with no
+// other branch on it yet.
+func newStack(base string, top StackTop) *Stack {
+	return &Stack{Branch: top.Branch, Base: base, Head: top.OldTip, Top: &top}
+}
+
 // StackOf is the look's report of a line: its layers and what holds each,
 // and its top, the line's own branch, checked out at path.
 func StackOf(line wtsync.Line, autosquash bool, holders []wtsync.LayerHolder, path string) *Stack {
-	s := &Stack{Branch: line.Branch, Base: line.Base, Head: line.Head, Autosquash: autosquash,
-		Top: &StackTop{Branch: line.Branch, OldTip: line.Head, Commits: len(line.Commits), Subject: line.Subject}}
-	if path != "" {
-		s.Top.Worktree = jsonout.Strp(path)
-	}
+	s := newStack(line.Base, StackTop{Branch: line.Branch, OldTip: line.Head, Commits: len(line.Commits), Subject: line.Subject, Worktree: jsonout.Strp(path)})
+	s.Autosquash = autosquash
 	for i, l := range line.Layers {
 		found := LayerFoundTip
 		if l.Named {

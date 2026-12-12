@@ -169,11 +169,7 @@ func (p *unrecordedPush) lineWhy() *string {
 // that is not pushed is named as skipped with why.
 func (p *unrecordedPush) stack() *Stack {
 	l := p.line
-	s := &Stack{Branch: l.Branch, Base: l.Base, Head: l.Head,
-		Top: &StackTop{Branch: l.Branch, OldTip: l.Head, Commits: len(l.Commits), Subject: l.Subject}}
-	if p.path != "" {
-		s.Top.Worktree = jsonout.Strp(p.path)
-	}
+	s := newStack(l.Base, StackTop{Branch: l.Branch, OldTip: l.Head, Commits: len(l.Commits), Subject: l.Subject, Worktree: jsonout.Strp(p.path)})
 	for _, x := range l.Skipped {
 		s.Skipped = append(s.Skipped, StackSkipped{Branch: x.Branch, Tip: x.Tip, Reason: x.Why})
 	}

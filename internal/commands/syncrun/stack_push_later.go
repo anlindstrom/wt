@@ -1129,11 +1129,7 @@ func printWouldPush(w io.Writer, pushing []stackItem, from func(stackItem) strin
 // recordedStack is the stack a later push reports: the line as the run read
 // it, no layers moved by this push, the ones left out named as skipped.
 func recordedStack(rec *wtsync.PushRecord) *Stack {
-	s := &Stack{Branch: rec.Branch, Base: rec.Base, Head: rec.Head,
-		Top: &StackTop{Branch: rec.Branch, OldTip: rec.Head, Commits: rec.Commits, Subject: rec.Subject}}
-	if rec.Path != "" {
-		s.Top.Worktree = jsonout.Strp(rec.Path)
-	}
+	s := newStack(rec.Base, StackTop{Branch: rec.Branch, OldTip: rec.Head, Commits: rec.Commits, Subject: rec.Subject, Worktree: jsonout.Strp(rec.Path)})
 	for _, l := range rec.LeftOut() {
 		s.Skipped = append(s.Skipped, StackSkipped{Branch: l.Branch, Tip: l.Tip, Reason: l.Why})
 	}
