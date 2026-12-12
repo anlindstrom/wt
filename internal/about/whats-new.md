@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-12 12:36 — wt refs sweep stops at a reflog it cannot read
+
+A backup is as old as its branch, which wt reads from the reflog. When that could not be read, wt used the date
+of the last commit, so a branch made today from an old commit could be swept as an old backup. The plan now
+stops and names the branch. A branch that has no reflog still goes by its last commit.
+
 ## 2026-12-12 12:34 — wt refs restore leaves a name whose ref is broken
 
 The plan of `wt refs restore` took a name whose ref is broken for a free one, and the run then failed on it and

@@ -290,7 +290,10 @@ func planRefs(ctx *kit.Context, opts Options, progress io.Writer) (Plan, error) 
 	if err != nil {
 		return p, fmt.Errorf("could not read origin's HEAD, so cannot tell which branches are trunk: %w", err)
 	}
-	dates := &refpins.RefDates{MainRoot: root}
+	dates, err := refpins.NewRefDates(root)
+	if err != nil {
+		return p, err
+	}
 	cutoff := p.Now - int64(age/time.Second)
 
 	var rows []RefRow
@@ -298,8 +301,13 @@ func planRefs(ctx *kit.Context, opts Options, progress io.Writer) (Plan, error) 
 	for _, c := range local {
 		r := newRefRow(c, patterns, objects)
 		if c.kind == refpins.RefBranch {
-			if t, ok := dates.Created(c.ref); ok {
-				r.Date, r.DateSource = t, DateReflog
+			// A branch whose commit is missing is kept whatever its age.
+			if r.Tip != "" {
+				if t, ok, err := dates.Created(c.ref); err != nil {
+					return p, err
+				} else if ok {
+					r.Date, r.DateSource = t, DateReflog
+				}
 			}
 			if use, ok := users[c.name]; ok {
 				switch use.By {

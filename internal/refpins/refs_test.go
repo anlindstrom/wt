@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/anlindstrom/wt/internal/gittest"
 )
 
 // A run id names a folder under refs/wt-swept/ that purge and restore act
@@ -200,5 +202,29 @@ func TestRestoreFromRunNamesOneBranch(t *testing.T) {
 	want := []string{"wt", "refs", "restore", "20260930T091500Z-3f2a", "--only", "refs/heads/fix/a", "--yes"}
 	if !slices.Equal(got, want) {
 		t.Errorf("RestoreFromRun = %q, want %q", got, want)
+	}
+}
+
+func TestRefDatesTellsNoReflogFromOneItCannotRead(t *testing.T) {
+	t.Parallel()
+	if _, err := NewRefDates(t.TempDir()); err == nil {
+		t.Error("outside a repository: no error")
+	}
+	for _, format := range []string{"files", "reftable"} {
+		dir := t.TempDir()
+		gittest.Git(t, dir, "init", "-q", "-b", "main", "--ref-format="+format)
+		gittest.Git(t, dir, "-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+			"commit", "-q", "--allow-empty", "-m", "init")
+		gittest.Git(t, dir, "-c", "core.logAllRefUpdates=false", "branch", "unlogged")
+		dates, err := NewRefDates(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if at, ok, err := dates.Created("refs/heads/main"); !ok || err != nil || time.Since(time.Unix(at, 0)) > time.Hour {
+			t.Errorf("%s: main = %d, %v, %v; want the time of its commit", format, at, ok, err)
+		}
+		if _, ok, err := dates.Created("refs/heads/unlogged"); ok || err != nil {
+			t.Errorf("%s: a branch with no reflog = %v, %v", format, ok, err)
+		}
 	}
 }

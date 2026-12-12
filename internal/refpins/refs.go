@@ -15,13 +15,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/anlindstrom/wt/internal/git"
@@ -543,55 +543,71 @@ func UniqueCommits(mainRoot string, tips, keep []string) (map[string]int, error)
 }
 
 // RefDates reads when each branch was created, from the first entry of its
-// reflog. A branch with no reflog is left out.
+// reflog.
 type RefDates struct {
-	MainRoot, logs string
+	mainRoot, logs string
 	reftable       bool
-	once           sync.Once
 }
 
-func (d *RefDates) init() {
-	d.once.Do(func() {
-		if dir, err := git.Run(d.MainRoot, "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil {
-			d.logs = filepath.Join(dir, "logs")
-		}
-		if format, err := git.Run(d.MainRoot, "rev-parse", "--show-ref-format"); err == nil {
-			d.reftable = format == "reftable"
-		}
-	})
-}
-
-// Created is the time of the first entry of ref's reflog.
-func (d *RefDates) Created(ref string) (int64, bool) {
-	d.init()
-	if d.reftable {
-		lines, err := git.Lines(d.MainRoot, "reflog", "show", "--date=unix", "--format=%gd", ref, "--")
-		if err != nil || len(lines) == 0 {
-			return 0, false
-		}
-		last := lines[len(lines)-1]
-		i, j := strings.LastIndex(last, "@{"), strings.LastIndex(last, "}")
-		if i < 0 || j <= i+2 {
-			return 0, false
-		}
-		t, err := strconv.ParseInt(last[i+2:j], 10, 64)
-		return t, err == nil
-	}
-	if d.logs == "" {
-		return 0, false
-	}
-	f, err := os.Open(filepath.Join(d.logs, filepath.FromSlash(ref)))
+// NewRefDates finds where the repository at mainRoot keeps its reflogs.
+func NewRefDates(mainRoot string) (*RefDates, error) {
+	common, err := git.CommonDir(mainRoot)
 	if err != nil {
-		return 0, false
+		return nil, fmt.Errorf("could not find the reflogs: %w", err)
+	}
+	format, err := git.Run(mainRoot, "rev-parse", "--show-ref-format")
+	if err != nil {
+		return nil, fmt.Errorf("could not find the reflogs: %w", err)
+	}
+	return &RefDates{mainRoot: mainRoot, logs: filepath.Join(common, "logs"), reftable: format == "reftable"}, nil
+}
+
+// Created is the time of the first entry of ref's reflog, and false when ref
+// has none.
+func (d *RefDates) Created(ref string) (t int64, ok bool, err error) {
+	if d.reftable {
+		t, ok, err = d.createdInTable(ref)
+	} else {
+		t, ok, err = d.createdInFile(ref)
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("could not read from its reflog when %s was created: %w", ref, err)
+	}
+	return t, ok, nil
+}
+
+func (d *RefDates) createdInTable(ref string) (int64, bool, error) {
+	lines, err := git.Lines(d.mainRoot, "reflog", "show", "--date=unix", "--format=%gd", ref, "--")
+	if err != nil || len(lines) == 0 {
+		return 0, false, err
+	}
+	first := lines[len(lines)-1]
+	_, at, _ := strings.Cut(first, "@{")
+	t, err := strconv.ParseInt(strings.TrimSuffix(at, "}"), 10, 64)
+	return t, err == nil, err
+}
+
+func (d *RefDates) createdInFile(ref string) (int64, bool, error) {
+	path := filepath.Join(d.logs, filepath.FromSlash(ref))
+	// A directory here is left from deleted branches named below this one
+	// (a/b under a): ref itself has no reflog.
+	if info, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) || err == nil && info.IsDir() {
+		return 0, false, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, false, err
 	}
 	defer f.Close()
-	line, err := bufio.NewReader(f).ReadString('\n')
-	if err != nil && line == "" {
-		return 0, false
+	lines := bufio.NewScanner(f)
+	if !lines.Scan() {
+		return 0, false, lines.Err()
 	}
-	head, _, _ := strings.Cut(line, "\t")
-	t := identTime(head)
-	return t, t > 0
+	entry, _, _ := strings.Cut(lines.Text(), "\t")
+	if t := identTime(entry); t > 0 {
+		return t, true, nil
+	}
+	return 0, false, fmt.Errorf("%q has no time", entry)
 }
 
 // BeginRun writes a run's meta, the first thing a run does, so a run stopped
