@@ -1799,28 +1799,29 @@ func notReadyReason(a wtsync.Assessment) string {
 	return "it is " + ClassLabel(a)
 }
 
-// recordFailed records a rebase that failed by what it left: back at the
-// tip the run found, with no rebase in progress and nothing changed, is
-// restored; anything else needs putting back by hand, and says how. safety
-// is the ref the rebase pinned the old tip under, "" when it failed first.
+// recordFailed records a rebase that failed by what it left: one that never
+// started, or that is back at the tip the run found, is restored; anything else
+// needs putting back by hand, and says how. safety is the ref the old tip is
+// pinned under, "" for none.
 func (r *RunPlan) recordFailed(b string, p *participant, why, oldTip, safety string) {
 	now, _, nerr := r.ctx.Repo.ResolveRef("refs/heads/" + b)
 	busy, berr := wtsync.RebaseInProgress(p.wt.Path)
 	dirty, derr := repo.Dirty(p.wt.Path, true)
 	head, herr := git.Run(p.wt.Path, "rev-parse", "--verify", "--quiet", "HEAD")
-	restored := nerr == nil && berr == nil && !busy && derr == nil && !dirty && herr == nil &&
+	neverStarted := safety == ""
+	putBack := nerr == nil && berr == nil && !busy && derr == nil && !dirty && herr == nil &&
 		oldTip != "" && now == oldTip && head == oldTip
-	if restored {
+	if neverStarted || putBack {
 		r.dropFastForward(b, p)
 	}
 	r.opts.Journal.SetSync(b, func(jp *syncrun.SyncParticipant) {
 		jp.Reason, jp.After, jp.SafetyRef = jsonout.Strp(why), jsonout.Strp(now), jsonout.Strp(safety)
-		if restored {
+		if neverStarted || putBack {
 			jp.Result = syncrun.ResultRestored
 			return
 		}
 		jp.Result, jp.UndoCommand = syncrun.ResultNeedsRecovery, nil
 		jp.Recovery = jsonout.Strp(wtsync.WayOut(wtsync.Way{Work: p.work, Path: p.wt.Path, Rebasing: busy,
-			Safety: wtsync.SafetyRef(b, r.epoch)}))
+			Safety: safety}))
 	})
 }

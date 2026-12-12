@@ -482,7 +482,7 @@ treat a missing object as unknown.
 | `skipped` | unchanged | nothing to do: on trunk already, or nothing of its own |
 | `refused` | unchanged | refused before anything was touched, for a reason of its own: uncommitted changes, a busy agent session, a conflict that would be yours |
 | `notRun` | unchanged | not touched because of another member of its stack |
-| `restored` | unchanged | the rebase failed or stopped and was put back: branch, index, HEAD and working tree as the run found them |
+| `restored` | unchanged | the rebase failed or stopped and was put back, or failed before it moved anything: branch, index, HEAD and working tree as the run found them |
 | `needsRecovery` | changed | the rebase failed and was not put back; `recovery` says how |
 | `handedOver` | changed | stopped at a conflict that is a person's, with a plan file (`wt sync resume`, `wt sync undo`) |
 | `interrupted` | changed | the one a signal caught; `recovery` says how |

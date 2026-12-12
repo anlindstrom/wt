@@ -35,8 +35,9 @@ const (
 	// ResultNotRun is not touched because of another member of its stack:
 	// one refused, failed or waiting on a person.
 	ResultNotRun = "notRun"
-	// ResultRestored is a rebase that failed or stopped and was put back:
-	// branch, index, HEAD and working tree as the run found them.
+	// ResultRestored is a rebase that failed or stopped and was put back, or
+	// failed before it moved anything: branch, index, HEAD and working tree as
+	// the run found them.
 	ResultRestored = "restored"
 	// ResultNeedsRecovery is a rebase that failed and could not be put back
 	// by itself; Recovery says how.
