@@ -6,9 +6,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -208,8 +206,7 @@ func writeFixup(ctx *kit.Context, opts FixupOptions, res *fixupResult, w io.Writ
 	index, locked := "", ""
 	if opts.DryRun {
 		locked, err = wtsync.IndexBlocked(wt.Path)
-	} else if held, locked, err = wtsync.HoldIndex(wt.Path); held != nil {
-		guard.index.Store(held)
+	} else if held, locked, err = wtsync.HoldIndex(wt.Path, guard.index.Store); held != nil {
 		defer held.Release()
 		index = held.Copy
 	}
@@ -272,21 +269,6 @@ type fixupGuard struct {
 	caught     chan os.Signal
 	// handoff asks the handler of --by-owner to put signals off.
 	handoff chan chan struct{}
-	// taking keeps that handler out while the index's lock is taken and told
-	// to the guard.
-	taking sync.Mutex
-}
-
-// holdIndex is wtsync.HoldIndex with the lock known to the signal handler from
-// the moment it is there.
-func (g *fixupGuard) holdIndex(wtPath string) (*wtsync.HeldIndex, string, error) {
-	g.taking.Lock()
-	defer g.taking.Unlock()
-	held, why, err := wtsync.HoldIndex(wtPath)
-	if held != nil {
-		g.index.Store(held)
-	}
-	return held, why, err
 }
 
 // holdOff keeps a signal from ending a --by-owner run from here on: what
@@ -366,12 +348,7 @@ func (g *fixupGuard) watch(out, said io.Writer, opts FixupOptions) func() {
 		done, ended := make(chan struct{}), make(chan struct{})
 		go func() {
 			defer close(ended)
-			g.handle(func(sig os.Signal) {
-				g.taking.Lock()
-				git.Interrupt()
-				cleanUp(said)
-				os.Exit(128 + int(sig.(syscall.Signal)))
-			}, done)
+			g.handle(func(sig os.Signal) { kit.EndOn(sig, g.caught, said, cleanUp) }, done)
 		}()
 		return func() {
 			close(done)

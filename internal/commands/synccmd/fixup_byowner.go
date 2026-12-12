@@ -220,7 +220,7 @@ func publishFixups(wtPath string, guard *fixupGuard, line wtsync.Line, drift *wt
 	if err != nil {
 		return nil, err
 	}
-	held, locked, err := guard.holdIndex(wtPath)
+	held, locked, err := wtsync.HoldIndex(wtPath, guard.index.Store)
 	if err != nil {
 		return nil, err
 	}

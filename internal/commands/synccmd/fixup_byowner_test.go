@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -27,7 +28,7 @@ func (a *allocating) Write(p []byte) (int, error) {
 	a.once.Do(func() {
 		made := make(chan struct{})
 		go func() {
-			if held, _, _ := wtsync.HoldIndex(a.repo); held != nil {
+			if held, _, _ := wtsync.HoldIndex(a.repo, func(*wtsync.HeldIndex) {}); held != nil {
 				held.Release()
 			}
 			close(made)
@@ -80,4 +81,35 @@ func TestFixupSignalAtTheHandoffLeavesNoLock(t *testing.T) {
 	guard.caught <- os.Interrupt
 	guard.holdOff()
 	t.Fatal("holdOff returned with a signal queued")
+}
+
+// stuckWriter is a reader of the handler's words that takes none, and sends a
+// second signal.
+type stuckWriter struct{}
+
+const stillStuck = 3
+
+func (stuckWriter) Write([]byte) (int, error) {
+	_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+	time.Sleep(20 * time.Second)
+	os.Exit(stillStuck)
+	return 0, nil
+}
+
+// A second signal ends --by-owner while the first one's cleanup is stuck, as
+// it ends every other command.
+func TestFixupByOwnerSecondSignalExitsAStuckCleanup(t *testing.T) {
+	t.Parallel()
+	if os.Getenv(testkit.InterruptChild) == "" {
+		if out, status := testkit.InterruptedChild(t); status != 128+int(syscall.SIGTERM) {
+			t.Fatalf("status %d, want the second signal's %d; a %d is the cleanup still stuck:\n%s",
+				status, 128+int(syscall.SIGTERM), stillStuck, out)
+		}
+		return
+	}
+	defer (&fixupGuard{}).watch(os.Stdout, stuckWriter{}, FixupOptions{ByOwner: true})()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+	select {}
 }
