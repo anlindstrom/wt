@@ -120,6 +120,7 @@ func newUpCmd() *cobra.Command {
 // refuses outside a repository with kit.ErrNotInRepo, and names a
 // configuration that does not load on stderr before the refusal.
 var upVerb = verb{
+	logged:  true,
 	journal: func(out io.Writer, _ bool) *syncrun.RunJournal { return syncrun.NewRunJournal(out) },
 	open: func(warn io.Writer) (*kit.Context, error) {
 		ctx, err := openLenientRepo(warn)

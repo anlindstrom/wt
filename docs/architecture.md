@@ -128,7 +128,7 @@ None: `kit`.
 | `agents` | the Claude and Codex sessions and other processes in a worktree, and stopping them |
 | `quarantine` | moving a worktree out of the way by renames only, with `recovery.json` as its journal |
 | `refpins` | the store under `refs/wt-swept/` |
-| `runlog` | the copy of what one `wt sync` invocation prints, and each locked worktree's pointer to it |
+| `runlog` | the copy of what one `wt up` or `wt sync` run prints, and each locked worktree's pointer to it |
 | `jsonout` | the shared `--json` vocabulary: steps, outcomes, problems, the list that is never null (`List`), the journal, the plan token |
 | `reposel` | roots, profiles and the repositories a `--all`, `--roots` or `--profile` command runs across |
 | `github` | pull requests through `gh`; writes nothing to GitHub, but `CheckoutInto` runs `gh pr checkout`, which changes the local checkout and sets up its branch, remote and push config |
@@ -459,7 +459,7 @@ passed.
 
 ### `wt sync wait`
 
-A verb that logs (`verb.logged` in `cmd/wt/sync.go`: rebase, steps, resume)
+A verb that logs (`verb.logged` in `cmd/wt/sync.go`: up, rebase, steps, resume)
 starts `runlog.Begin` in `withVerbContext`; what it prints for a person (stderr,
 and stdout unless `--json`) is copied into `.git/wt-sync-logs/`. Each lock the run takes calls `kit.Context.NoteLock`,
 which writes `wt-sync-run.json` in that worktree's git dir, pointing at the log.

@@ -78,7 +78,7 @@ func (w *waiter) newerLock(run runlog.Pointer, alive bool) *wtsync.Lock {
 }
 
 // unlogged names the runs that hold a worktree's lock and keep no log.
-const unlogged = "wt up, wt sync undo, push and fixup, the keeper, a rebase across repositories"
+const unlogged = "wt sync undo, push and fixup, the keeper, a rebase across repositories"
 
 func (w *waiter) cannotFollow(lock *wtsync.Lock) error {
 	if command := lock.By.Command(); command != "" {

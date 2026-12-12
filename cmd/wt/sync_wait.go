@@ -20,17 +20,18 @@ func newSyncWaitCmd() *cobra.Command {
 			"code the run exits with. For a run in the background: a command in an\n" +
 			"agent's shell is cut off after about ten minutes, and a rebase takes longer.\n\n" +
 			"A run keeps a copy of what it prints under the repository's .git\n" +
-			"(wt-sync-logs/), and each worktree it locks points at it: wt sync rebase,\n" +
-			"steps and resume write one, a look and a refusal before any lock do not,\n" +
-			"and nor does a rebase across repositories. A wait only reads: it takes\n" +
-			"no lock and writes nothing, and ending it leaves the run as it is.\n\n" +
+			"(wt-sync-logs/), and each worktree it locks points at it: wt up and wt\n" +
+			"sync rebase, steps and resume write one, a look and a refusal before\n" +
+			"any lock do not, and nor does a rebase across repositories. A wait only\n" +
+			"reads: it takes no lock and writes nothing, and ending it leaves the run\n" +
+			"as it is.\n\n" +
 			"A run that ended before the wait began is not followed: it is the last\n" +
 			"run the worktree saw, and the one you started fetches and asks before\n" +
 			"its first lock. The wait says when that run ended and with what code,\n" +
 			"or that <work> has seen none, and holds on for a run to take a lock\n" +
 			"there: for as long as --timeout allows, for a minute without one. With\n" +
-			"none by then (the run ended before any lock, or keeps no log: wt up, wt\n" +
-			"sync undo, push and fixup, the keeper), it exits 1. --last prints the\n" +
+			"none by then (the run ended before any lock, or keeps no log: wt sync\n" +
+			"undo, push and fixup, the keeper), it exits 1. --last prints the\n" +
 			"ended run's log at once and exits with its code.\n\n" +
 			"Exit: the run's code (0, or 1 for a handover or a failure, with a line\n" +
 			"pointing at wt sync resume when it left a plan; 130 for Ctrl-C, 143 for\n" +

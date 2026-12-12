@@ -1,4 +1,4 @@
-// Package runlog keeps a copy of what one wt sync invocation prints, so that
+// Package runlog keeps a copy of what one wt up or wt sync run prints, so that
 // wt sync wait can follow a run it did not start.
 //
 // The log is anchored to the invocation, not to a worktree's lock: one file

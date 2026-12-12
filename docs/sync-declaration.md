@@ -987,14 +987,14 @@ wt sync rebase tmp/stack --stack --autosquash --yes > /dev/null 2>&1 &   # the r
 wt sync wait tmp/stack --timeout 9m    # shows progress; exit 124: run it again
 ```
 
-`wt sync rebase`, `wt sync steps` and `wt sync resume` copy
+`wt up`, `wt sync rebase`, `wt sync steps` and `wt sync resume` copy
 what they print into a log of their own, `wt-sync-logs/<start>-<pid>.log` under
 the repository's git dir (the person's output is as it was; with `--json` the
 copy holds what goes to stderr, never the result object). The log is made when
 the run takes its first lock. A worktree whose lock the run takes gets a
 `wt-sync-run.json` in its own git dir that names the log; a later run in the
 worktree replaces it. The exit code goes in `<log>.end` when the command ends.
-A look (`wt sync <work>`), a refusal before any lock, `wt sync undo`, `wt up`
+A look (`wt sync <work>`), a refusal before any lock, `wt sync undo`
 and a rebase across repositories (`--all`, `--roots`, `--profile`) write none, and a
 wait on their worktree finds no run, or the last logged run there, which has
 ended: it holds on, and exits 1.

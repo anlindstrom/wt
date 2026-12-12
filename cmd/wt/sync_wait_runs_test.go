@@ -152,6 +152,19 @@ func TestSyncWaitOnEachWorktreeOfOneRun(t *testing.T) {
 	}
 }
 
+// wt up keeps a log as a rebase does, and a wait follows it.
+func TestSyncWaitFollowsWtUp(t *testing.T) {
+	t.Parallel()
+	dir, _ := twoBranches(t, failCheck)
+	gate := t.TempDir()
+	if out, code := wtOut(t, dir, gate, "up", "feat/a", "--yes", "--no-push", "--no-fetch"); code != 0 {
+		t.Fatalf("wt up exited %d:\n%s", code, out)
+	}
+	if out, code := wtOut(t, dir, gate, "sync", "wait", "feat/a", "--last"); code != 0 || !strings.Contains(out, "wt up  onto ") {
+		t.Errorf("wait exited %d without what wt up printed:\n%s", code, out)
+	}
+}
+
 // A log that cannot be written leaves the run as it is: it finishes, moves
 // what it moves and prints what it prints, plus one warning; a wait then
 // finds no run.
