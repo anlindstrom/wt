@@ -466,36 +466,29 @@ func ReplaySide(dir, base, tip, onto string) (newTip, conflict string, err error
 		return "", "", err
 	}
 	parent := onto
+	parentTree, err := gitEnv(dir, nil, nil, "rev-parse", onto+"^{tree}")
+	if err != nil {
+		return "", "", err
+	}
 	for _, c := range strings.Fields(out) {
-		was, err := gitEnv(dir, nil, nil, "rev-parse", c+"^", c+"^{tree}", c+"^^{tree}")
+		tree, outcome, conflicts, err := replayStep(dir, parentTree, c)
 		if err != nil {
 			return "", "", err
 		}
-		f := strings.Fields(was)
-		if len(f) != 3 {
-			return "", "", fmt.Errorf("%s: its parent could not be read", git.ShortID(c, 7))
-		}
-		tree, clean, conflicts, _, err := mergeTree(dir, f[0], parent, c)
-		if err != nil {
-			return "", "", err
-		}
-		if !clean {
+		switch outcome {
+		case replayClean:
+			if parent, err = recommit(dir, c, tree, parent, false); err != nil {
+				return "", "", err
+			}
+			parentTree = tree
+		case replayEmptied: // its change is on the new parent already
+		case replayConflicted:
 			var paths []string
 			for _, x := range conflicts {
 				paths = append(paths, x.Path)
 			}
 			subject, _ := gitEnv(dir, nil, nil, "log", "-1", "--format=%s", c)
 			return "", fmt.Sprintf("%s %q conflicts in %s", git.ShortID(c, 7), subject, strings.Join(paths, ", ")), nil
-		}
-		parentTree, err := gitEnv(dir, nil, nil, "rev-parse", parent+"^{tree}")
-		if err != nil {
-			return "", "", err
-		}
-		if tree == parentTree && f[1] != f[2] {
-			continue // its change is on the new parent already
-		}
-		if parent, err = recommit(dir, c, tree, parent, false); err != nil {
-			return "", "", err
 		}
 	}
 	return parent, "", nil

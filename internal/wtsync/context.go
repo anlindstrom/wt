@@ -493,15 +493,11 @@ func lineGaps(dir string, blobs blobCache, all []lineCommit, targetOf map[int]in
 				return nil, err
 			}
 		}
-		parent, err := gitEnv(dir, nil, nil, "rev-parse", e.sha+"^^{tree}")
+		tree, outcome, conflicts, err := replayStep(dir, cur, e.sha)
 		if err != nil {
 			return nil, err
 		}
-		tree, clean, conflicts, _, err := mergeTree(dir, parent, cur, e.sha)
-		if err != nil {
-			return nil, err
-		}
-		if clean {
+		if outcome != replayConflicted {
 			folded[j] = tree
 			cleanFold[i] = true
 			found[i] = lineFixup{onto: cur}
@@ -847,12 +843,8 @@ func replayAfter(dir string, all []lineCommit, isFoldAt map[int]bool, targetOf m
 	trees := map[int]string{}
 	cur := start
 	apply := func(c int) (bool, error) {
-		parent, err := gitEnv(dir, nil, nil, "rev-parse", all[c].sha+"^^{tree}")
-		if err != nil {
-			return false, err
-		}
-		tree, clean, _, _, err := mergeTree(dir, parent, cur, all[c].sha)
-		if err != nil || !clean {
+		tree, outcome, _, err := replayStep(dir, cur, all[c].sha)
+		if err != nil || outcome == replayConflicted {
 			return false, err
 		}
 		cur = tree
@@ -1153,15 +1145,14 @@ func (r *afterReplay) next() (bool, error) {
 		}
 		dropped := false
 		for _, c := range group {
-			parent, err := gitEnv(r.dir, nil, nil, "rev-parse", r.all[c].sha+"^^{tree}")
+			tree, outcome, conflicts, err := replayStep(r.dir, r.cur, r.all[c].sha)
 			if err != nil {
 				return false, err
 			}
-			tree, clean, conflicts, _, err := mergeTree(r.dir, parent, r.cur, r.all[c].sha)
-			if err != nil {
-				return false, err
+			if dropped = outcome == replayEmptied && c == m; dropped {
+				break
 			}
-			if !clean {
+			if outcome == replayConflicted {
 				for _, f := range conflicts {
 					if _, ok := g.held[f.Path]; !ok {
 						g.held[f.Path] = ""
@@ -1172,14 +1163,6 @@ func (r *afterReplay) next() (bool, error) {
 				}
 				if tree, err = cleanPart(r.dir, tree, r.cur, conflicts); err != nil {
 					return false, err
-				}
-			} else if c == m && tree == r.cur {
-				own, err := gitEnv(r.dir, nil, nil, "rev-parse", r.all[c].sha+"^{tree}")
-				if err != nil {
-					return false, err
-				}
-				if dropped = own != parent; dropped {
-					break
 				}
 			}
 			r.cur = tree

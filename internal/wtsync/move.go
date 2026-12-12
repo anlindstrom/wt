@@ -449,25 +449,6 @@ func replayLine(dir string, all []lineCommit, moves []PartMove, from replayFrom)
 		sources[m.Source] = append(sources[m.Source], m)
 	}
 	cur := from.tree
-	step := func(rev string) ([]Conflict, bool, error) {
-		parent, err := gitEnv(dir, nil, nil, "rev-parse", rev+"^^{tree}")
-		if err != nil {
-			return nil, false, err
-		}
-		tree, clean, conflicts, _, err := mergeTree(dir, parent, cur, rev)
-		if err != nil || !clean {
-			return conflicts, false, err
-		}
-		if tree == cur {
-			own, err := gitEnv(dir, nil, nil, "rev-parse", rev+"^{tree}")
-			if err != nil {
-				return nil, false, err
-			}
-			res.emptied[rev] = own != parent
-		}
-		cur = tree
-		return nil, true, nil
-	}
 	var group func(i int) (string, error)
 	group = func(i int) (string, error) {
 		c := all[i]
@@ -493,12 +474,15 @@ func replayLine(dir string, all []lineCommit, moves []PartMove, from replayFrom)
 			before = append(before, e)
 		}
 		below := cur
-		if conflicts, ok, err := step(c.sha); err != nil {
+		tree, outcome, conflicts, err := replayStep(dir, cur, c.sha)
+		if err != nil {
 			return "", err
-		} else if !ok {
+		}
+		if outcome == replayConflicted {
 			return from.conflict(i, conflicts), nil
 		}
-		res.after[c.sha] = cur
+		cur = tree
+		res.after[c.sha], res.emptied[c.sha] = cur, outcome == replayEmptied
 		for k, p := range whole {
 			got, err := entryAt(dir, cur, p)
 			if err != nil {
