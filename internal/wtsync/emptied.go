@@ -101,7 +101,7 @@ func replayPlanOf(dir string, line Line, todo string) (*ReplayPlan, error) {
 		return nil
 	}
 	for _, e := range readStackTodo(todo, line.Commits) {
-		if e.start {
+		if e.startsGroup() {
 			if err := flush(); err != nil {
 				return nil, err
 			}

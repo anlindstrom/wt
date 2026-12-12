@@ -95,9 +95,12 @@ type seqCommand struct {
 	// update-ref; "" for a command that names nothing. git takes no pick or
 	// fold without one.
 	id string
-	// sha is the full id of that commit, set by readPicksAndFolds alone.
-	sha  string
-	line string
+	// sha is the full id of that commit, which readPicksAndFolds,
+	// readKnownPicksAndFolds and readStackTodo look up; "" from any other.
+	sha string
+	// amend is a fold's -C or -c: the group takes this commit's message.
+	amend bool
+	line  string
 }
 
 // commandLetters is what git writes for a command under
@@ -117,7 +120,7 @@ func parseCommands(list []byte) []seqCommand {
 		c := seqCommand{name: cmp.Or(commandLetters[f[0]], f[0]), line: line}
 		switch {
 		case len(f) > 2 && strings.HasPrefix(f[1], "-"): // fixup -C <id>
-			c.id = f[2]
+			c.id, c.amend = f[2], true
 		case len(f) > 1:
 			c.id = f[1]
 		}
@@ -131,6 +134,13 @@ func readCommands(dir, name string) ([]seqCommand, error) {
 	return parseCommands(list), err
 }
 
+// subject is what the list says behind the commit, "# subject" or "subject"
+// by git's version.
+func (c seqCommand) subject() string {
+	_, rest, _ := strings.Cut(c.line, " "+c.id+" ")
+	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rest), "# "))
+}
+
 func (c seqCommand) isPick() bool {
 	return c.name == "pick" || c.name == "edit" || c.name == "reword"
 }
@@ -139,8 +149,9 @@ func (c seqCommand) isFold() bool {
 	return c.name == "fixup" || c.name == "squash"
 }
 
-// startsGroup is whether the list's editor takes the command for a pick, which
-// a reword is not: only a person writes one.
+// startsGroup is whether the command opens a group, the commit that the folds
+// behind it go into. wt's list editor writes a pick or an edit there; a
+// reword, which only a person writes, opens none.
 func (c seqCommand) startsGroup() bool { return c.name == "pick" || c.name == "edit" }
 
 // takesCheck is whether the run can stop to check the command's commit: the
@@ -179,9 +190,27 @@ func picksAndFolds(cmds []seqCommand) []seqCommand {
 	return slices.DeleteFunc(cmds, func(c seqCommand) bool { return !c.isPick() && !c.isFold() })
 }
 
-// readPicksAndFolds is the picks and folds of a list, each with its sha; one
-// whose id names no commit is left out.
+// readPicksAndFolds is the picks and folds of a list, each with its sha, and
+// an error when one names no commit here.
 func readPicksAndFolds(wtPath, name string) ([]seqCommand, error) {
+	cmds, err := lookUpPicksAndFolds(wtPath, name)
+	if i := slices.IndexFunc(cmds, namesNoCommit); i >= 0 {
+		return nil, fmt.Errorf("the rebase's list names %s, which is no commit here", cmds[i].id)
+	}
+	return cmds, err
+}
+
+// readKnownPicksAndFolds is readPicksAndFolds without those that name no
+// commit here.
+func readKnownPicksAndFolds(wtPath, name string) ([]seqCommand, error) {
+	cmds, err := lookUpPicksAndFolds(wtPath, name)
+	return slices.DeleteFunc(cmds, namesNoCommit), err
+}
+
+func namesNoCommit(c seqCommand) bool { return c.sha == "" }
+
+// lookUpPicksAndFolds is what both read: sha is "" where the id is no commit.
+func lookUpPicksAndFolds(wtPath, name string) ([]seqCommand, error) {
 	dir, err := rebaseDir(wtPath)
 	if err != nil {
 		return nil, err
@@ -198,7 +227,7 @@ func readPicksAndFolds(wtPath, name string) ([]seqCommand, error) {
 	for i := range cmds {
 		cmds[i].sha = shas[i]
 	}
-	return slices.DeleteFunc(cmds, func(c seqCommand) bool { return c.sha == "" }), nil
+	return cmds, nil
 }
 
 func idsOf(cmds []seqCommand) []string {
@@ -328,10 +357,11 @@ func RebaseProgress(wtPath string) (Progress, error) {
 	ran := parseCommands(done)
 	p.Index = countPicks(ran)
 	p.Total = p.Index + countPicks(parseCommands(todo))
+	var last seqCommand
 	if len(ran) > 0 {
-		last := ran[len(ran)-1]
-		p.Command, p.done = last.name, last.id
+		last = ran[len(ran)-1]
 	}
+	p.Command, p.done = last.name, last.id
 	if b, err := os.ReadFile(filepath.Join(dir, "stopped-sha")); err == nil {
 		p.Commit = strings.TrimSpace(string(b))
 	}
@@ -341,7 +371,7 @@ func RebaseProgress(wtPath string) (Progress, error) {
 	// A fixup or squash's message is the combined one, headed by a comment
 	// line; the commit it is applying is the last line of done.
 	if strings.HasPrefix(p.Subject, "#") {
-		p.Subject = lastDoneSubject(string(done))
+		p.Subject = last.subject()
 	}
 	_, mergeErr := os.Stat(mergeMsg)
 	conflicted := mergeErr == nil
@@ -351,24 +381,6 @@ func RebaseProgress(wtPath string) (Progress, error) {
 		p.Applied = true
 	}
 	return p, nil
-}
-
-// lastDoneSubject is the subject git's list gives the last command run. A
-// line is "command id # subject" or, in newer git, "command id subject",
-// with a "-C id" or "-c id" for a fixup that takes the message.
-func lastDoneSubject(done string) string {
-	lines := strings.Split(strings.TrimSpace(done), "\n")
-	rest := strings.TrimSpace(lines[len(lines)-1])
-	// The command, its -C or -c option if any, and the id, one word each.
-	words := 2
-	if f := strings.Fields(rest); len(f) > 2 && strings.HasPrefix(f[1], "-") {
-		words = 3
-	}
-	for i := 0; i < words; i++ {
-		_, rest, _ = strings.Cut(rest, " ")
-		rest = strings.TrimLeft(rest, " ")
-	}
-	return strings.TrimSpace(strings.TrimPrefix(rest, "# "))
 }
 
 // countPicks counts the commands of cmds that apply a commit.
