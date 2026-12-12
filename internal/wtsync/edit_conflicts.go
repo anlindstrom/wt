@@ -53,7 +53,7 @@ func (d *driver) conflictedAt(p Progress) ([]string, error) {
 // the rebase nor, past an amend there, of the amend. An anchor git cannot
 // answer about does not refuse a head the other one holds.
 func (d *driver) onHandover(head string) error {
-	anchors := slices.DeleteFunc([]string{d.req.HandedHead, d.req.Edit.Amended}, func(c string) bool { return c == "" })
+	anchors := slices.DeleteFunc([]string{d.req.Handed.Head, d.req.Edit.Amended}, func(c string) bool { return c == "" })
 	if len(anchors) == 0 {
 		return errors.New("the handover recorded no HEAD to hold this stop to")
 	}

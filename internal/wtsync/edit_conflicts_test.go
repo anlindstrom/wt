@@ -26,7 +26,7 @@ func TestConflictedAtReadsAStopOnTopOfTheHandover(t *testing.T) {
 		{"below the handed HEAD", tip, "", tip, nil, "on top of neither"},
 		{"the line unreadable", tip, "", missing, nil, missing},
 	} {
-		d.req.HandedHead, d.req.Edit, d.old = tc.handed, &EditStop{Amended: tc.amended}, tc.line
+		d.req.Handed.Head, d.req.Edit, d.old = tc.handed, &EditStop{Amended: tc.amended}, tc.line
 		paths, err := d.conflictedAt(Progress{Commit: tip})
 		if !slices.Equal(paths, tc.paths) || (err != nil) != (tc.refusal != "") || err != nil && !strings.Contains(err.Error(), tc.refusal) {
 			t.Errorf("%s: %v, %v; want %v, refusal %q", tc.name, paths, err, tc.paths, tc.refusal)

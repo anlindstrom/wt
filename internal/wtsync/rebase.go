@@ -180,10 +180,6 @@ type Request struct {
 	// mid-rebase strands every child on a base that is about to be
 	// rewritten, and a stack is never left half-applied.
 	Stacked bool
-	// Total is how many commits the run set out to replay, for a resume
-	// that finds the rebase finished by hand: more on the branch than that
-	// were committed inside it. Zero, as a run passes, is not checked.
-	Total int
 	// Unavailable is the needs whose probe failed in a run told to go on
 	// anyway, each with the probe's answer: a check that needs one is not
 	// run, and is owed (Result.Unchecked).
@@ -205,31 +201,15 @@ type Request struct {
 	// ForceSteps runs the per-layer steps at every layer whatever changed:
 	// wt sync steps, which replays nothing.
 	ForceSteps bool
-	// Resumed is what the layer stops did before the handover a resume
-	// goes on from; nil for a run.
-	Resumed *LayerState
-	// UncheckedBefore is the checks the run did not run before the handover
-	// a resume goes on from: they stay owed.
-	UncheckedBefore []Unchecked
 	// Answered is the needs probed that answered; Unavailable those probed
 	// that did not. A need in neither was not probed.
 	Answered []string
-	// HandedCheck is the commit a check failed at where the handover is one.
-	HandedCheck string
 	// Edit is the commit a --stack --edit run stops at for a person, and,
 	// in a resume past that stop, what it was amended to; nil for any other
 	// run. The rebase is in place, onto the line's own base.
 	Edit *EditStop
-	// HandedAt is the stop the handover a resume goes on from recorded,
-	// 1-based; zero for a run.
-	HandedAt int
-	// ReportLine and ReportPlan are what the run planned, as a resume
-	// finds them recorded, for the report of what the rebase emptied: the
-	// stack's line and its plan. A resume sets them whether or not it
-	// resumes a stack; a nil plan is a record of none, and the report then
-	// treats every commit it cannot match as unmatched.
-	ReportLine *Line
-	ReportPlan *ReplayPlan
+	// Handed is the handover a resume goes on from; zero for a run.
+	Handed Handed
 	// Closes says the run closes fixups with what its checks came to: they
 	// are then recorded, and a record that cannot be saved stops it.
 	Closes bool
@@ -237,9 +217,6 @@ type Request struct {
 	look *checkLook
 	// planReplay replaces replayPlanOf in a test.
 	planReplay func(dir string, line Line, todo string) (*ReplayPlan, error)
-	// HandedHead is HEAD as that handover recorded it: a stop a person
-	// reached past it must be on top of it.
-	HandedHead string
 	// Gaps is the hunks of the fold's fixups that lack their context behind
 	// their targets (AnalyseFixups): a stop at one of those fixups says so.
 	Gaps []ContextGap
@@ -248,6 +225,30 @@ type Request struct {
 	// run went on from it, and the paths this rebase stopped on, why the
 	// content is refused, "" when it holds.
 	Content func(head string, edit EditStop, stopped []string) string
+}
+
+// Handed is what a resume is given of the run it goes on with, read from its
+// State and StackRecord.Replay. Handover is the stop as a rebase leaves it,
+// which State is written from.
+type Handed struct {
+	// Total is how many commits the run set out to replay: more on a branch
+	// whose rebase was finished by hand were committed inside it. Zero is
+	// not checked.
+	Total int
+	Stop  int // the stop handed over, 1-based
+	// Head is HEAD at the handover: a stop a person reached past it must be
+	// on top of it.
+	Head string
+	// FailedCheck is the commit a check failed at, where that is the stop.
+	FailedCheck string
+	// Layers is what the layer stops did.
+	Layers *LayerState
+	// Unchecked is the checks the run did not run: they stay owed.
+	Unchecked []Unchecked
+	// Plan is what the run planned, for the report of what the rebase
+	// emptied, of a stack or not. With nil, a record of none, the report
+	// treats every commit it cannot match as unmatched.
+	Plan *ReplayPlan
 }
 
 // target is the request as wtsync assesses it: onto, above the upstream.
@@ -488,7 +489,7 @@ func newDriver(mainRoot string, cfg *Config, req Request, log io.Writer) *driver
 	req.EachCommit = cmp.Or(req.EachCommit, EachAll)
 	return &driver{mainRoot: mainRoot, cfg: cfg, req: req, log: log,
 		res: Result{Branch: req.Branch, Edit: req.Edit, EachCommit: req.EachCommit, Timings: req.timings(),
-			Layered: req.Stack != nil || req.ReportLine != nil},
+			Layered: req.Stack != nil},
 		stepFailed: map[string]int{}, made: map[string]bool{}}
 }
 
@@ -992,7 +993,7 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 	if err != nil {
 		return d.res, err
 	}
-	d.res.Unchecked = slices.Clone(req.UncheckedBefore)
+	d.res.Unchecked = slices.Clone(req.Handed.Unchecked)
 	// The parts the run folds are in its list already; their checks are
 	// planned again from the refs it kept them under.
 	if d.moves, err = KeptMoves(mainRoot, req.Branch, req.Epoch); err != nil {
@@ -1013,7 +1014,7 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 	if err != nil {
 		return d.res, err
 	}
-	if rp := req.ReportPlan; rp != nil && rp.Observed {
+	if rp := req.Handed.Plan; rp != nil && rp.Observed {
 		// The run's record of the folds it saw run goes on, so what this
 		// resume sees is added to it.
 		plan := *rp
@@ -1059,8 +1060,8 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 	if err != nil {
 		return d.fail(err)
 	}
-	if d.watch != nil && req.HandedHead != "" {
-		if err := d.partCommittedAt(p, req.HandedHead); err != nil {
+	if d.watch != nil && req.Handed.Head != "" {
+		if err := d.partCommittedAt(p, req.Handed.Head); err != nil {
 			return d.fail(err)
 		}
 	}
@@ -1136,7 +1137,7 @@ func Resume(mainRoot string, cfg *Config, req Request, old string, safety Safety
 			}
 		}
 	}
-	if d.req.Edit != nil && !atEdit && !atPick && !p.Applied && p.Index != req.HandedAt {
+	if d.req.Edit != nil && !atEdit && !atPick && !p.Applied && p.Index != req.Handed.Stop {
 		// A conflict no handover recorded, which a person reached with git
 		// alone and resolved. Which files it really conflicted on is
 		// rebuilt from the pick itself; only those are the person's. At the
@@ -1351,7 +1352,7 @@ func (d *driver) verifyFinished() error {
 	if d.req.Edit != nil && FinishedUnmoved(d.req.Path, d.req.Branch, d.old) {
 		return nil
 	}
-	total, err := withStepCommits(d.req.Path, d.req.Onto, d.req.Total, slices.Collect(maps.Keys(d.made)))
+	total, err := withStepCommits(d.req.Path, d.req.Onto, d.req.Handed.Total, slices.Collect(maps.Keys(d.made)))
 	if err != nil {
 		return err
 	}
@@ -1950,11 +1951,10 @@ func (d *driver) finish() (Result, error) {
 // left only tests of (emptied.go). It is a report: what cannot be read is
 // said and leaves the lists empty.
 func (d *driver) reportReplay() {
-	in := ReplayInput{Cutoff: d.req.base(), Old: d.old, Onto: d.req.Onto, New: d.res.NewTip, Plan: cmp.Or(d.res.Replay, d.req.ReportPlan)}
+	in := ReplayInput{Cutoff: d.req.base(), Old: d.old, Onto: d.req.Onto, New: d.res.NewTip, Plan: cmp.Or(d.res.Replay, d.req.Handed.Plan)}
 	if d.cfg != nil {
 		in.TestPaths = d.cfg.TestPaths
 	}
-	in.Line = d.req.ReportLine
 	if s := d.req.Stack; s != nil {
 		in.Line = &s.Line
 	}

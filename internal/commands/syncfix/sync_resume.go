@@ -630,6 +630,28 @@ func (r *resume) takeLock() error {
 	return nil
 }
 
+// plannedReplay is what the run planned, for the report of what the rebase
+// emptied. A run with no record was no stack, so it folded nothing. A fold
+// whose record has no plan, an older one, is nil: nobody knows what it folded.
+func plannedReplay(rec *wtsync.StackRecord, hasRec bool) *wtsync.ReplayPlan {
+	switch {
+	case hasRec && rec.Replay != nil:
+		return rec.Replay
+	case hasRec && rec.Autosquash:
+		return nil
+	}
+	return &wtsync.ReplayPlan{Folds: []string{}}
+}
+
+// handedFrom is the handover st records, with the run's plan.
+func handedFrom(st wtsync.State, plan *wtsync.ReplayPlan) wtsync.Handed {
+	h := wtsync.Handed{Total: st.Total, Stop: st.Stop, Head: st.Head, Layers: st.Layers, Unchecked: st.Unchecked, Plan: plan}
+	if st.Check != nil {
+		h.FailedCheck = st.Check.Commit
+	}
+	return h
+}
+
 // rebase drives the rebase on from where the handover left it.
 func (r *resume) rebase() (wtsync.Result, error) {
 	st, name := r.st, r.name
@@ -640,13 +662,9 @@ func (r *resume) rebase() (wtsync.Result, error) {
 	// plan file than with a refusal whose only remedy is undo.
 	req := wtsync.Request{
 		Path: r.target.Path, Branch: st.Branch, Trunk: st.Trunk,
-		Onto: st.Onto, Upstream: st.Upstream, Epoch: st.Epoch, Work: name, Again: st.Again, Total: st.Total,
-		Unavailable: r.unavailable, Answered: r.answered, HandedAt: st.Stop, HandedHead: st.Head,
+		Onto: st.Onto, Upstream: st.Upstream, Epoch: st.Epoch, Work: name, Again: st.Again,
+		Unavailable: r.unavailable, Answered: r.answered,
 	}
-	if c := st.Check; c != nil {
-		req.HandedCheck = c.Commit
-	}
-	req.UncheckedBefore = st.Unchecked
 	// The run's own mode, whatever the flags of this resume (it has none).
 	req.EachCommit = st.EachCommit
 	if st.Edit != nil {
@@ -655,21 +673,11 @@ func (r *resume) rebase() (wtsync.Result, error) {
 		req.Edit = st.Edit
 		req.Content = syncrun.EditContent(r.ctx.Repo.MainRoot, st.OldTip, syncrun.FoldPaths(r.cfg), st.Stopped)
 	}
-	// What the report of the commits the rebase emptied needs of the run:
-	// its stack and its plan, which every stack run records, per-layer steps
-	// or not. No record is no stack, so no fold; a record without a plan
-	// (an older one) is a plan nobody knows when it folded.
 	rec, hasRec, err := wtsync.ReadStackRecord(r.ctx.Repo.MainRoot, st.Epoch)
 	if err != nil {
 		return wtsync.Result{}, fmt.Errorf("%s: the stack's record: %w", name, err)
 	}
-	req.ReportPlan = &wtsync.ReplayPlan{Folds: []string{}}
-	if hasRec {
-		req.ReportLine, req.ReportPlan = &rec.Line, rec.Replay
-		if rec.Replay == nil && !rec.Autosquash {
-			req.ReportPlan = &wtsync.ReplayPlan{Folds: []string{}}
-		}
-	}
+	req.Handed = handedFrom(st, plannedReplay(rec, hasRec))
 	if hasRec && rec.Autosquash {
 		// A later stop at a fixup ahead of its context says so too, and
 		// the report keeps them.
@@ -701,10 +709,8 @@ func (r *resume) rebase() (wtsync.Result, error) {
 		}
 	}
 	req.Closes = len(r.noted) > 0 && r.doubt == ""
-	// A run with per-layer steps goes on as it was: the same layers, the
-	// same steps, and what its stops did before the handover.
 	if l := st.Layers; l != nil {
-		req.Resumed, req.Steps, req.ForceSteps = l, l.StepSelection(), l.ForceSteps
+		req.Steps, req.ForceSteps = l.StepSelection(), l.ForceSteps
 	}
 	r.confirmed = r.adopt == nil && !st.ByHand && wtsync.AtHandoverStop(r.target.Path, st)
 	// A resume that only settles the layers finds no sequencer to be at.
