@@ -157,3 +157,26 @@ func TestSyncStepsAllKeepsTheRecordedMode(t *testing.T) {
 		t.Errorf("checked %q, want %q\n%s", got, stepsTipChecks, human)
 	}
 }
+
+// steps --all leaves the line as it is, and runs each step at every layer all
+// the same, with nothing owed.
+func TestSyncStepsAllRunsAtTheLayersItLeavesAsTheyWere(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	steps := filepath.Join(t.TempDir(), "steps.log")
+	ctx, s := synccmdtest.StackLine(t, "defer:\n  - run: git log -1 --format=%s >> '"+steps+"'\n    paths: [nothing/**]\n    each: layer\n")
+	opts := synccmdtest.NoAgents()
+	opts.Steps = &synccmd.StepsOptions{All: true}
+	_, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts)
+	if err != nil {
+		t.Fatalf("steps --all: %v\n%s", err, human)
+	}
+	var want []string
+	for _, layer := range s.Layers {
+		subjects := s.Subjects[layer]
+		want = append(want, strings.ReplaceAll(subjects[len(subjects)-1], " ", "_"))
+	}
+	if got := ranAt(t, steps); !slices.Equal(got, want) {
+		t.Errorf("the step ran at %q, want each layer's tip %q\n%s", got, want, human)
+	}
+}
