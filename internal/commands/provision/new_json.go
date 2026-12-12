@@ -43,22 +43,22 @@ type Problem struct {
 
 // CreatePlan is what wt new and wt checkout --dry-run --json share.
 type CreatePlan struct {
-	Schema        int       `json:"schema"`
-	SchemaVersion string    `json:"schemaVersion"`
-	Command       string    `json:"command"`
-	Token         *string   `json:"token"`
-	TrunkSource   *string   `json:"trunkSource"`
-	Configured    bool      `json:"configured"`
-	Types         []string  `json:"types"`
-	DefaultType   *string   `json:"defaultType"`
-	Type          *string   `json:"type"`
-	Work          *string   `json:"work"`
-	Branch        *string   `json:"branch"`
-	Path          *string   `json:"path"`
-	Provision     bool      `json:"provision"`
-	BuildCommand  *string   `json:"buildCommand"`
-	Superset      bool      `json:"superset"`
-	Problems      []Problem `json:"problems"`
+	Schema        int                   `json:"schema"`
+	SchemaVersion string                `json:"schemaVersion"`
+	Command       string                `json:"command"`
+	Token         *string               `json:"token"`
+	TrunkSource   *string               `json:"trunkSource"`
+	Configured    bool                  `json:"configured"`
+	Types         jsonout.List[string]  `json:"types"`
+	DefaultType   *string               `json:"defaultType"`
+	Type          *string               `json:"type"`
+	Work          *string               `json:"work"`
+	Branch        *string               `json:"branch"`
+	Path          *string               `json:"path"`
+	Provision     bool                  `json:"provision"`
+	BuildCommand  *string               `json:"buildCommand"`
+	Superset      bool                  `json:"superset"`
+	Problems      jsonout.List[Problem] `json:"problems"`
 }
 
 // NewPlan is the one object wt new --dry-run --json prints.
@@ -106,7 +106,7 @@ type NewResult struct {
 	CreateResult
 	// Addresses is one entry per app with a domain; empty when there is none,
 	// or devports is absent or did not answer.
-	Addresses []devports.Address `json:"addresses"`
+	Addresses jsonout.List[devports.Address] `json:"addresses"`
 	// BaseSource is where the base came from, as in the plan; null when the
 	// run stopped before it planned.
 	BaseSource *string `json:"baseSource"`
@@ -130,20 +130,20 @@ type CreateStep struct {
 
 // CreateResult is the one object wt new --json and wt checkout --json print.
 type CreateResult struct {
-	Schema         int          `json:"schema"`
-	SchemaVersion  string       `json:"schemaVersion"`
-	Command        string       `json:"command"`
-	Outcome        string       `json:"outcome"`
-	Error          *string      `json:"error"`
-	Problems       []Problem    `json:"problems"`
-	Type           *string      `json:"type"`
-	Work           *string      `json:"work"`
-	Branch         *string      `json:"branch"`
-	Path           *string      `json:"path"`
-	Base           *string      `json:"base"`
-	ExpectedCommit *string      `json:"expectedCommit"`
-	Commit         *string      `json:"commit"`
-	Steps          []CreateStep `json:"steps"`
+	Schema         int                      `json:"schema"`
+	SchemaVersion  string                   `json:"schemaVersion"`
+	Command        string                   `json:"command"`
+	Outcome        string                   `json:"outcome"`
+	Error          *string                  `json:"error"`
+	Problems       jsonout.List[Problem]    `json:"problems"`
+	Type           *string                  `json:"type"`
+	Work           *string                  `json:"work"`
+	Branch         *string                  `json:"branch"`
+	Path           *string                  `json:"path"`
+	Base           *string                  `json:"base"`
+	ExpectedCommit *string                  `json:"expectedCommit"`
+	Commit         *string                  `json:"commit"`
+	Steps          jsonout.List[CreateStep] `json:"steps"`
 }
 
 func (p *CreatePlan) problem(code, format string, args ...any) {
@@ -154,8 +154,8 @@ func (p *CreatePlan) problem(code, format string, args ...any) {
 // configuration, and which provisioning steps these options would run.
 func basePlan(ctx *kit.Context, command string, opts NewOptions) CreatePlan {
 	p := CreatePlan{Schema: schema.MajorOf(command + "-plan"), SchemaVersion: schema.VersionOf(command + "-plan"), Command: command,
-		Types: append([]string{}, ctx.Config.Types...), DefaultType: jsonout.Strp(ctx.Config.DefaultType),
-		TrunkSource: ctx.TrunkSource(), Configured: ctx.Configured(), Problems: []Problem{}}
+		Types: ctx.Config.Types, DefaultType: jsonout.Strp(ctx.Config.DefaultType),
+		TrunkSource: ctx.TrunkSource(), Configured: ctx.Configured()}
 	switch {
 	case errors.Is(ctx.ConfigError, config.ErrNoConfig):
 		p.problem(jsonout.ProblemNoConfiguration, "%s", kit.OneLine(ctx.ConfigError.Error()))
@@ -446,7 +446,7 @@ func (j *CreateJournal) addressed(a []devports.Address) {
 // NewCreateJournal is a journal for command ("new" or "checkout") that
 // writes its object to out. Every step starts as not run.
 func NewCreateJournal(out io.Writer, command string) *CreateJournal {
-	res := CreateResult{Schema: schema.MajorOf(command), SchemaVersion: schema.VersionOf(command), Command: command, Problems: []Problem{}}
+	res := CreateResult{Schema: schema.MajorOf(command), SchemaVersion: schema.VersionOf(command), Command: command}
 	for _, s := range createSteps {
 		res.Steps = append(res.Steps, CreateStep{Step: s, Result: jsonout.StepNotRun})
 	}
@@ -688,11 +688,7 @@ func (j *CreateJournal) close(r *CreateResult, signalled bool, _ string) any {
 		return j.co
 	}
 	if r.Command == "new" {
-		a := j.addresses
-		if a == nil {
-			a = []devports.Address{}
-		}
-		return NewResult{CreateResult: *r, Addresses: a, BaseSource: j.baseSource}
+		return NewResult{CreateResult: *r, Addresses: j.addresses, BaseSource: j.baseSource}
 	}
 	return r
 }

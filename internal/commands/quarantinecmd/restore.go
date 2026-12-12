@@ -207,36 +207,36 @@ type RestoreProblem struct {
 
 // RestorePlanOutput is the one object wt restore --dry-run --json prints.
 type RestorePlanOutput struct {
-	Schema        int              `json:"schema"`
-	SchemaVersion string           `json:"schemaVersion"`
-	Command       string           `json:"command"`
-	Dir           string           `json:"dir"`
-	Repo          *string          `json:"repo"`
-	Checkout      *RestorePlace    `json:"checkout"`
-	Admin         *RestorePlace    `json:"admin"`
-	Head          *string          `json:"head"`
-	Branch        *RestoreBranch   `json:"branch"`
-	Locked        bool             `json:"locked"`
-	Orphan        *string          `json:"orphan"`
-	Problems      []RestoreProblem `json:"problems"`
-	Error         *string          `json:"error"`
+	Schema        int                          `json:"schema"`
+	SchemaVersion string                       `json:"schemaVersion"`
+	Command       string                       `json:"command"`
+	Dir           string                       `json:"dir"`
+	Repo          *string                      `json:"repo"`
+	Checkout      *RestorePlace                `json:"checkout"`
+	Admin         *RestorePlace                `json:"admin"`
+	Head          *string                      `json:"head"`
+	Branch        *RestoreBranch               `json:"branch"`
+	Locked        bool                         `json:"locked"`
+	Orphan        *string                      `json:"orphan"`
+	Problems      jsonout.List[RestoreProblem] `json:"problems"`
+	Error         *string                      `json:"error"`
 }
 
 // RestoreOutput is the one object wt restore --json prints.
 type RestoreOutput struct {
-	Schema        int               `json:"schema"`
-	SchemaVersion string            `json:"schemaVersion"`
-	Command       string            `json:"command"`
-	Dir           string            `json:"dir"`
-	Repo          *string           `json:"repo"`
-	Outcome       string            `json:"outcome"`
-	Error         *string           `json:"error"`
-	Checkout      *RestorePlace     `json:"checkout"`
-	Admin         *RestorePlace     `json:"admin"`
-	Branch        *RestoreBranch    `json:"branch"`
-	Unlocked      bool              `json:"unlocked"`
-	Steps         []quarantine.Step `json:"steps"`
-	Recovery      *string           `json:"recovery"`
+	Schema        int                           `json:"schema"`
+	SchemaVersion string                        `json:"schemaVersion"`
+	Command       string                        `json:"command"`
+	Dir           string                        `json:"dir"`
+	Repo          *string                       `json:"repo"`
+	Outcome       string                        `json:"outcome"`
+	Error         *string                       `json:"error"`
+	Checkout      *RestorePlace                 `json:"checkout"`
+	Admin         *RestorePlace                 `json:"admin"`
+	Branch        *RestoreBranch                `json:"branch"`
+	Unlocked      bool                          `json:"unlocked"`
+	Steps         jsonout.List[quarantine.Step] `json:"steps"`
+	Recovery      *string                       `json:"recovery"`
 }
 
 func restorePlace(pl quarantine.Place, at string) *RestorePlace {
@@ -254,7 +254,7 @@ func restoreBranchOf(r *quarantine.Record, action, occupiedBy string) *RestoreBr
 // restorePlanOutput is the plan as --json reports it.
 func restorePlanOutput(p quarantine.RestorePlan) RestorePlanOutput {
 	out := RestorePlanOutput{Schema: schema.MajorOf("restore-plan"), SchemaVersion: schema.VersionOf("restore-plan"), Command: "restore",
-		Dir: p.Dir, Locked: p.Locked, Orphan: jsonout.Strp(p.Orphan), Problems: []RestoreProblem{}}
+		Dir: p.Dir, Locked: p.Locked, Orphan: jsonout.Strp(p.Orphan)}
 	for _, pr := range p.Problems {
 		out.Problems = append(out.Problems, RestoreProblem(pr))
 	}
@@ -328,8 +328,7 @@ func restoreOutput(dir string, rp *repo.Repo, outcome string, res quarantine.Res
 		outcome = quarantine.OutcomeRefused
 	}
 	o := RestoreOutput{Schema: schema.MajorOf("restore"), SchemaVersion: schema.VersionOf("restore"), Command: "restore",
-		Dir: dir, Outcome: outcome, Unlocked: res.Unlocked, Steps: []quarantine.Step{},
-		Recovery: jsonout.Strp(recovery)}
+		Dir: dir, Outcome: outcome, Unlocked: res.Unlocked, Recovery: jsonout.Strp(recovery)}
 	if err != nil {
 		o.Error = jsonout.Strp(err.Error())
 	}
@@ -340,7 +339,7 @@ func restoreOutput(dir string, rp *repo.Repo, outcome string, res quarantine.Res
 		action, occupied := res.Action, res.OccupiedBy
 		if r.Restore != nil {
 			action, occupied = jsonout.Deref(r.Restore.Action), jsonout.Deref(r.Restore.OccupiedBy)
-			o.Steps = append(o.Steps, r.Restore.Steps...)
+			o.Steps = r.Restore.Steps
 		}
 		o.Branch = restoreBranchOf(r, action, occupied)
 	} else if rp != nil {

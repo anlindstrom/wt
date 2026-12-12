@@ -1,7 +1,7 @@
 // Package jsonout is the vocabulary every --json output shares: how it is
-// written, its optional strings, the problems, steps and outcomes it names,
-// the journal a run that changes things writes its one object through, and
-// the plan token --expect holds a run to.
+// written, its optional strings, its lists, the problems, steps and outcomes
+// it names, the journal a run that changes things writes its one object
+// through, and the plan token --expect holds a run to.
 package jsonout
 
 import (

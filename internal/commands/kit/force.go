@@ -85,7 +85,7 @@ func (f ForceSet) Has(g ForceSet) bool {
 
 // Names is the categories in f, in their listed order.
 func (f ForceSet) Names() []string {
-	names := []string{}
+	var names []string
 	for _, n := range forceNames {
 		if f&n.set != 0 {
 			names = append(names, n.name)

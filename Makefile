@@ -18,7 +18,7 @@ test-fast:
 # The packages whose tests build no git repository.
 UNIT := ./internal/config ./internal/find ./internal/naming ./internal/about \
 	./internal/quarantine ./internal/gittest ./internal/superset ./schema \
-	./internal/textwrap ./internal/jsonout ./internal/refpins ./internal/commands/testkit \
+	./internal/textwrap ./internal/jsonout/... ./internal/refpins ./internal/commands/testkit \
 	./internal/atomicfile
 
 test-unit:

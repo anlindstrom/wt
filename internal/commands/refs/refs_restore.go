@@ -428,14 +428,14 @@ type RefRestorePlanItem struct {
 // RestoreRefsPlanOutput is the one object wt refs restore --dry-run --json
 // prints.
 type RestoreRefsPlanOutput struct {
-	Schema        int                  `json:"schema"`
-	SchemaVersion string               `json:"schemaVersion"`
-	Command       string               `json:"command"`
-	Repo          *string              `json:"repo"`
-	RunID         string               `json:"runId"`
-	Token         *string              `json:"token"`
-	Error         *string              `json:"error"`
-	Items         []RefRestorePlanItem `json:"items"`
+	Schema        int                              `json:"schema"`
+	SchemaVersion string                           `json:"schemaVersion"`
+	Command       string                           `json:"command"`
+	Repo          *string                          `json:"repo"`
+	RunID         string                           `json:"runId"`
+	Token         *string                          `json:"token"`
+	Error         *string                          `json:"error"`
+	Items         jsonout.List[RefRestorePlanItem] `json:"items"`
 }
 
 // RefRestoreItem is what became of one pin, for --json.
@@ -449,16 +449,16 @@ type RefRestoreItem struct {
 
 // RestoreRefsResult is the one object wt refs restore --yes --json prints.
 type RestoreRefsResult struct {
-	Schema        int               `json:"schema"`
-	SchemaVersion string            `json:"schemaVersion"`
-	Command       string            `json:"command"`
-	Repo          *string           `json:"repo"`
-	RunID         string            `json:"runId"`
-	Token         *string           `json:"token"`
-	Outcome       string            `json:"outcome"`
-	Error         *string           `json:"error"`
-	Recovery      *string           `json:"recovery"`
-	Items         []*RefRestoreItem `json:"items"`
+	Schema        int                           `json:"schema"`
+	SchemaVersion string                        `json:"schemaVersion"`
+	Command       string                        `json:"command"`
+	Repo          *string                       `json:"repo"`
+	RunID         string                        `json:"runId"`
+	Token         *string                       `json:"token"`
+	Outcome       string                        `json:"outcome"`
+	Error         *string                       `json:"error"`
+	Recovery      *string                       `json:"recovery"`
+	Items         jsonout.List[*RefRestoreItem] `json:"items"`
 }
 
 const refsRestoreCommand = "refs restore"
@@ -472,7 +472,7 @@ func restorePlanItem(r restoreRow) RefRestorePlanItem {
 // changes nothing; a plan that cannot be made is one object too.
 func RestoreRefsPlanJSON(ctx *kit.Context, runID string, only []string, out, progress io.Writer) error {
 	o := RestoreRefsPlanOutput{Schema: schema.MajorOf("refs-restore-plan"), SchemaVersion: schema.VersionOf("refs-restore-plan"),
-		Command: refsRestoreCommand, RunID: runID, Items: []RefRestorePlanItem{}}
+		Command: refsRestoreCommand, RunID: runID}
 	var err error
 	if ctx == nil {
 		err = kit.ErrNotInRepo
@@ -514,7 +514,7 @@ type RestoreRefsJournal struct {
 func NewRefsRestoreJournal(out io.Writer, runID string) *RestoreRefsJournal {
 	j := &RestoreRefsJournal{rows: map[string]restoreRow{}, byID: map[string]*RefRestoreItem{}}
 	j.Journal = jsonout.NewJournal(out, RestoreRefsResult{Schema: schema.MajorOf("refs-restore"), SchemaVersion: schema.VersionOf("refs-restore"),
-		Command: refsRestoreCommand, RunID: runID, Items: []*RefRestoreItem{}},
+		Command: refsRestoreCommand, RunID: runID},
 		jsonout.JournalRules[RestoreRefsResult]{Error: func(r *RestoreRefsResult, err error) { r.Error = jsonout.Strp(err.Error()) },
 			Caught: j.caught, Close: closeRestoreRefs})
 	return j
@@ -549,7 +549,7 @@ func (j *RestoreRefsJournal) planned(p RestoreRefsPlan, token *string) {
 	j.Lock()
 	defer j.Unlock()
 	j.root, j.Res.Repo, j.Res.Token = p.Repo, jsonout.Strp(p.Repo), token
-	j.Res.Items = []*RefRestoreItem{}
+	j.Res.Items = nil
 	for _, r := range p.Rows {
 		it := &RefRestoreItem{RefRestorePlanItem: restorePlanItem(r), Result: RefNotRun}
 		switch {

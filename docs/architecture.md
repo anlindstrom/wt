@@ -128,7 +128,7 @@ None: `kit`.
 | `quarantine` | moving a worktree out of the way by renames only, with `recovery.json` as its journal |
 | `refpins` | the store under `refs/wt-swept/` |
 | `runlog` | the copy of what one `wt sync` invocation prints, and each locked worktree's pointer to it |
-| `jsonout` | the shared `--json` vocabulary: steps, outcomes, problems, the journal, the plan token |
+| `jsonout` | the shared `--json` vocabulary: steps, outcomes, problems, the list that is never null (`List`), the journal, the plan token |
 | `reposel` | roots, profiles and the repositories a `--all`, `--roots` or `--profile` command runs across |
 | `github` | pull requests through `gh`; writes nothing to GitHub, but `CheckoutInto` runs `gh pr checkout`, which changes the local checkout and sets up its branch, remote and push config |
 | `superset`, `devports`, `timemachine` | the optional outside tools, each bounded and silent when absent |
@@ -631,6 +631,8 @@ Codex sessions, tmutil (`testkit.FakeTmutil`) and devports
   `provision/provisiontest`, `retire/retiretest`, `refs/refstest`,
   `quarantinecmd/quarantinecmdtest`): fixtures that run one command family,
   for its tests and the packages above it. Only tests import them.
+- `internal/jsonout/jsonouttest`: `ListGaps`, which finds a `--json` list that
+  could print null where its schema does not allow it.
 - `cmd/wt` tests walk the command tree (help, examples parse, schema,
   completion); `test/*.bats` run the built binary.
 
@@ -655,6 +657,8 @@ run for which change: [testing.md](testing.md).
 - **A JSON field.** The struct in the command package (`syncrun/up_json.go`
   for runs, `synccmd/sync_json.go` for the overview, `jsonout` for shared
   parts), then the schema, its minor `x-version`, and json.md's section and
-  changelog.
+  changelog. A list is a `jsonout.List`, or a plain slice when its schema
+  allows null; a new output object is a root in its package's
+  `json_lists_test.go`, which checks that.
 - **A new command.** A file in `cmd/wt`, added in `newRootCmd`'s group; the
   work in the family's package; `--json` only with a schema.

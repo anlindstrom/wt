@@ -318,24 +318,24 @@ type RefPurgePin struct {
 
 // RefPurgeRunPlan is one run of a purge plan, for --json.
 type RefPurgeRunPlan struct {
-	RunID       string            `json:"runId"`
-	SweptAt     int64             `json:"sweptAt"`
-	Meta        *string           `json:"meta"`
-	Endpoint    *refpins.Endpoint `json:"endpoint"`
-	Refs        []RefPurgePin     `json:"refs"`
-	Unreachable []RefLost         `json:"unreachable"`
+	RunID       string                    `json:"runId"`
+	SweptAt     int64                     `json:"sweptAt"`
+	Meta        *string                   `json:"meta"`
+	Endpoint    *refpins.Endpoint         `json:"endpoint"`
+	Refs        jsonout.List[RefPurgePin] `json:"refs"`
+	Unreachable jsonout.List[RefLost]     `json:"unreachable"`
 }
 
 // PurgePlanOutput is the one object wt refs purge --dry-run --json prints.
 type PurgePlanOutput struct {
-	Schema        int               `json:"schema"`
-	SchemaVersion string            `json:"schemaVersion"`
-	Command       string            `json:"command"`
-	Repo          *string           `json:"repo"`
-	OlderThan     *string           `json:"olderThan"`
-	Token         *string           `json:"token"`
-	Error         *string           `json:"error"`
-	Runs          []RefPurgeRunPlan `json:"runs"`
+	Schema        int                           `json:"schema"`
+	SchemaVersion string                        `json:"schemaVersion"`
+	Command       string                        `json:"command"`
+	Repo          *string                       `json:"repo"`
+	OlderThan     *string                       `json:"olderThan"`
+	Token         *string                       `json:"token"`
+	Error         *string                       `json:"error"`
+	Runs          jsonout.List[RefPurgeRunPlan] `json:"runs"`
 }
 
 // RefPurgePinResult is what became of one pin, for --json.
@@ -347,9 +347,9 @@ type RefPurgePinResult struct {
 
 // RefPurgeRun is one run of a purge that ran, for --json.
 type RefPurgeRun struct {
-	RunID   string               `json:"runId"`
-	SweptAt int64                `json:"sweptAt"`
-	Refs    []*RefPurgePinResult `json:"refs"`
+	RunID   string                           `json:"runId"`
+	SweptAt int64                            `json:"sweptAt"`
+	Refs    jsonout.List[*RefPurgePinResult] `json:"refs"`
 	// Meta is the run's meta ref, nil when it had none; MetaDeleted says it
 	// is gone, read back.
 	Meta        *string `json:"meta"`
@@ -358,15 +358,15 @@ type RefPurgeRun struct {
 
 // PurgeResult is the one object wt refs purge --yes --json prints.
 type PurgeResult struct {
-	Schema        int           `json:"schema"`
-	SchemaVersion string        `json:"schemaVersion"`
-	Command       string        `json:"command"`
-	Repo          *string       `json:"repo"`
-	Token         *string       `json:"token"`
-	Outcome       string        `json:"outcome"`
-	Error         *string       `json:"error"`
-	Recovery      *string       `json:"recovery"`
-	Runs          []RefPurgeRun `json:"runs"`
+	Schema        int                       `json:"schema"`
+	SchemaVersion string                    `json:"schemaVersion"`
+	Command       string                    `json:"command"`
+	Repo          *string                   `json:"repo"`
+	Token         *string                   `json:"token"`
+	Outcome       string                    `json:"outcome"`
+	Error         *string                   `json:"error"`
+	Recovery      *string                   `json:"recovery"`
+	Runs          jsonout.List[RefPurgeRun] `json:"runs"`
 }
 
 const refsPurgeCommand = "refs purge"
@@ -379,7 +379,7 @@ func purgePin(s refpins.SweptRef) RefPurgePin {
 // nothing; a plan that cannot be made is one object too.
 func PurgePlanJSON(ctx *kit.Context, opts PurgeOptions, out, progress io.Writer) error {
 	o := PurgePlanOutput{Schema: schema.MajorOf("refs-purge-plan"), SchemaVersion: schema.VersionOf("refs-purge-plan"), Command: refsPurgeCommand,
-		OlderThan: jsonout.Strp(opts.OlderThan), Runs: []RefPurgeRunPlan{}}
+		OlderThan: jsonout.Strp(opts.OlderThan)}
 	var err error
 	if ctx == nil {
 		err = kit.ErrNotInRepo
@@ -391,8 +391,7 @@ func PurgePlanJSON(ctx *kit.Context, opts PurgeOptions, out, progress io.Writer)
 			o.Token = purgeRefsToken(plan)
 			plan.Render(progress)
 			for _, r := range plan.Runs {
-				run := RefPurgeRunPlan{RunID: r.RunID, SweptAt: r.At.Unix(), Refs: []RefPurgePin{},
-					Unreachable: append([]RefLost{}, r.Lost...), Endpoint: runEndpoint(r.SweptRun)}
+				run := RefPurgeRunPlan{RunID: r.RunID, SweptAt: r.At.Unix(), Unreachable: r.Lost, Endpoint: runEndpoint(r.SweptRun)}
 				if r.MetaOID != "" {
 					run.Meta = jsonout.Strp(refpins.MetaRef(r.RunID))
 				}
@@ -423,7 +422,7 @@ type PurgeJournal struct {
 func NewRefsPurgeJournal(out io.Writer) *PurgeJournal {
 	j := &PurgeJournal{byPin: map[string]*RefPurgePinResult{}}
 	j.Journal = jsonout.NewJournal(out, PurgeResult{Schema: schema.MajorOf("refs-purge"), SchemaVersion: schema.VersionOf("refs-purge"),
-		Command: refsPurgeCommand, Runs: []RefPurgeRun{}},
+		Command: refsPurgeCommand},
 		jsonout.JournalRules[PurgeResult]{Error: func(r *PurgeResult, err error) { r.Error = jsonout.Strp(err.Error()) },
 			Caught: j.caught, Close: closeRefsPurge})
 	return j
@@ -458,9 +457,9 @@ func (j *PurgeJournal) planned(p PurgePlan, token *string) {
 	j.Lock()
 	defer j.Unlock()
 	j.root, j.Res.Repo, j.Res.Token = p.Repo, jsonout.Strp(p.Repo), token
-	j.Res.Runs = []RefPurgeRun{}
+	j.Res.Runs = nil
 	for _, r := range p.Runs {
-		run := RefPurgeRun{RunID: r.RunID, SweptAt: r.At.Unix(), Refs: []*RefPurgePinResult{}}
+		run := RefPurgeRun{RunID: r.RunID, SweptAt: r.At.Unix()}
 		if r.MetaOID != "" {
 			run.Meta = jsonout.Strp(refpins.MetaRef(r.RunID))
 		}
@@ -601,10 +600,10 @@ type RefSweptRef struct {
 
 // RefSweptRun is one run, for wt refs swept --json.
 type RefSweptRun struct {
-	RunID    string            `json:"runId"`
-	SweptAt  int64             `json:"sweptAt"`
-	Endpoint *refpins.Endpoint `json:"endpoint"`
-	Refs     []RefSweptRef     `json:"refs"`
+	RunID    string                    `json:"runId"`
+	SweptAt  int64                     `json:"sweptAt"`
+	Endpoint *refpins.Endpoint         `json:"endpoint"`
+	Refs     jsonout.List[RefSweptRef] `json:"refs"`
 }
 
 // runEndpoint is the origin a run's meta names, nil for none.
@@ -617,19 +616,18 @@ func runEndpoint(r refpins.SweptRun) *refpins.Endpoint {
 
 // SweptOutput is the one object wt refs swept --json prints.
 type SweptOutput struct {
-	Schema        int           `json:"schema"`
-	SchemaVersion string        `json:"schemaVersion"`
-	Command       string        `json:"command"`
-	Repo          *string       `json:"repo"`
-	Error         *string       `json:"error"`
-	Runs          []RefSweptRun `json:"runs"`
+	Schema        int                       `json:"schema"`
+	SchemaVersion string                    `json:"schemaVersion"`
+	Command       string                    `json:"command"`
+	Repo          *string                   `json:"repo"`
+	Error         *string                   `json:"error"`
+	Runs          jsonout.List[RefSweptRun] `json:"runs"`
 }
 
 // Swept lists every run whose pins are there, oldest first: as JSON on
 // out with asJSON, else as a table.
 func Swept(ctx *kit.Context, asJSON bool, out io.Writer) error {
-	o := SweptOutput{Schema: schema.MajorOf("refs-swept"), SchemaVersion: schema.VersionOf("refs-swept"), Command: "refs swept",
-		Runs: []RefSweptRun{}}
+	o := SweptOutput{Schema: schema.MajorOf("refs-swept"), SchemaVersion: schema.VersionOf("refs-swept"), Command: "refs swept"}
 	var runs []refpins.SweptRun
 	var err error
 	if ctx == nil {
@@ -639,7 +637,7 @@ func Swept(ctx *kit.Context, asJSON bool, out io.Writer) error {
 		runs, err = refpins.ReadSwept(ctx.Repo.MainRoot)
 	}
 	for _, r := range runs {
-		run := RefSweptRun{RunID: r.RunID, SweptAt: r.At.Unix(), Endpoint: runEndpoint(r), Refs: []RefSweptRef{}}
+		run := RefSweptRun{RunID: r.RunID, SweptAt: r.At.Unix(), Endpoint: runEndpoint(r)}
 		for _, s := range r.Refs {
 			run.Refs = append(run.Refs, RefSweptRef{ID: s.ID(), Kind: s.Kind, Name: s.Name, Pin: s.Pin, Object: s.Object})
 		}

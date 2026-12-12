@@ -33,10 +33,10 @@ type FoldLookCheck struct {
 	TargetSubject *string `json:"targetSubject"`
 	Layer         string  `json:"layer"`
 	// Fixups is the fixup! and move! commits folded into Target.
-	Fixups []string `json:"fixups"`
+	Fixups jsonout.List[string] `json:"fixups"`
 	// AfterStep is the per-layer step a recheck follows.
-	AfterStep *string        `json:"afterStep"`
-	Steps     []FoldLookStep `json:"steps"`
+	AfterStep *string                    `json:"afterStep"`
+	Steps     jsonout.List[FoldLookStep] `json:"steps"`
 }
 
 // FoldLookStep is one step of a FoldLookCheck.
@@ -216,7 +216,7 @@ func foldLookChecks(res *wtsync.LineLook) []FoldLookCheck {
 	out := []FoldLookCheck{}
 	for _, v := range res.Visits {
 		c := FoldLookCheck{Kind: v.Kind, Target: strpOrNil(v.Target), TargetSubject: strpOrNil(v.TargetSubject), Layer: v.Layer,
-			Fixups: append([]string{}, v.Fixups...), AfterStep: strpOrNil(v.AfterStep), Steps: []FoldLookStep{}}
+			Fixups: v.Fixups, AfterStep: strpOrNil(v.AfterStep)}
 		for _, s := range v.Steps {
 			c.Steps = append(c.Steps, FoldLookStep{Run: s.Run, Result: s.Result, Why: strpOrNil(s.Why), Log: strpOrNil(s.Log)})
 		}

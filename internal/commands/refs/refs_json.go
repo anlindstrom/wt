@@ -15,43 +15,43 @@ const refsSweepCommand = "refs sweep"
 
 // RefItem is one row of wt refs sweep's plan, for --json.
 type RefItem struct {
-	ID            string   `json:"id"`
-	Kind          string   `json:"kind"`
-	Name          string   `json:"name"`
-	Pattern       string   `json:"pattern"`
-	Category      string   `json:"category"`
-	Selected      bool     `json:"selected"`
-	Tip           *string  `json:"tip"`
-	Object        string   `json:"object"`
-	Annotated     *bool    `json:"annotated"`
-	ContainedIn   *string  `json:"containedIn"`
-	UniqueCommits *int     `json:"uniqueCommits"`
-	Date          *int64   `json:"date"`
-	DateSource    *string  `json:"dateSource"`
-	Kept          []string `json:"kept"`
-	Subject       *string  `json:"subject"`
+	ID            string               `json:"id"`
+	Kind          string               `json:"kind"`
+	Name          string               `json:"name"`
+	Pattern       string               `json:"pattern"`
+	Category      string               `json:"category"`
+	Selected      bool                 `json:"selected"`
+	Tip           *string              `json:"tip"`
+	Object        string               `json:"object"`
+	Annotated     *bool                `json:"annotated"`
+	ContainedIn   *string              `json:"containedIn"`
+	UniqueCommits *int                 `json:"uniqueCommits"`
+	Date          *int64               `json:"date"`
+	DateSource    *string              `json:"dateSource"`
+	Kept          jsonout.List[string] `json:"kept"`
+	Subject       *string              `json:"subject"`
 }
 
 // PlanOutput is the one object wt refs sweep --dry-run --json prints.
 type PlanOutput struct {
-	Schema        int               `json:"schema"`
-	SchemaVersion string            `json:"schemaVersion"`
-	Command       string            `json:"command"`
-	Repo          *string           `json:"repo"`
-	Trunk         *string           `json:"trunk"`
-	TrunkSource   *string           `json:"trunkSource"`
-	Fetched       bool              `json:"fetched"`
-	Remote        bool              `json:"remote"`
-	Patterns      []string          `json:"patterns"`
-	KeepPatterns  []string          `json:"keepPatterns"`
-	Age           *string           `json:"age"`
-	Now           int64             `json:"now"`
-	Endpoint      *refpins.Endpoint `json:"endpoint"`
-	RunID         *string           `json:"runId"`
-	Token         *string           `json:"token"`
-	Error         *string           `json:"error"`
-	Problems      []RefProblem      `json:"problems"`
-	Items         []RefItem         `json:"items"`
+	Schema        int                      `json:"schema"`
+	SchemaVersion string                   `json:"schemaVersion"`
+	Command       string                   `json:"command"`
+	Repo          *string                  `json:"repo"`
+	Trunk         *string                  `json:"trunk"`
+	TrunkSource   *string                  `json:"trunkSource"`
+	Fetched       bool                     `json:"fetched"`
+	Remote        bool                     `json:"remote"`
+	Patterns      jsonout.List[string]     `json:"patterns"`
+	KeepPatterns  jsonout.List[string]     `json:"keepPatterns"`
+	Age           *string                  `json:"age"`
+	Now           int64                    `json:"now"`
+	Endpoint      *refpins.Endpoint        `json:"endpoint"`
+	RunID         *string                  `json:"runId"`
+	Token         *string                  `json:"token"`
+	Error         *string                  `json:"error"`
+	Problems      jsonout.List[RefProblem] `json:"problems"`
+	Items         jsonout.List[RefItem]    `json:"items"`
 }
 
 // RefResultItem is what became of one row, for --json.
@@ -73,27 +73,27 @@ type RefResultItem struct {
 
 // Result is the one object wt refs sweep --yes --json prints.
 type Result struct {
-	Schema        int              `json:"schema"`
-	SchemaVersion string           `json:"schemaVersion"`
-	Command       string           `json:"command"`
-	Repo          *string          `json:"repo"`
-	Trunk         *string          `json:"trunk"`
-	Fetched       bool             `json:"fetched"`
-	Remote        bool             `json:"remote"`
-	Token         *string          `json:"token"`
-	RunID         *string          `json:"runId"`
-	Outcome       string           `json:"outcome"`
-	Error         *string          `json:"error"`
-	Problems      []RefProblem     `json:"problems"`
-	Recovery      *string          `json:"recovery"`
-	Items         []*RefResultItem `json:"items"`
+	Schema        int                          `json:"schema"`
+	SchemaVersion string                       `json:"schemaVersion"`
+	Command       string                       `json:"command"`
+	Repo          *string                      `json:"repo"`
+	Trunk         *string                      `json:"trunk"`
+	Fetched       bool                         `json:"fetched"`
+	Remote        bool                         `json:"remote"`
+	Token         *string                      `json:"token"`
+	RunID         *string                      `json:"runId"`
+	Outcome       string                       `json:"outcome"`
+	Error         *string                      `json:"error"`
+	Problems      jsonout.List[RefProblem]     `json:"problems"`
+	Recovery      *string                      `json:"recovery"`
+	Items         jsonout.List[*RefResultItem] `json:"items"`
 }
 
 func refItem(r RefRow) RefItem {
 	it := RefItem{ID: r.ID, Kind: r.Kind, Name: r.Name, Pattern: r.Pattern, Category: r.Category,
 		Selected: r.Selected, Tip: jsonout.Strp(r.Tip), Object: r.Object, Annotated: r.Annotated,
 		ContainedIn: jsonout.Strp(r.ContainedIn), UniqueCommits: r.Unique, DateSource: jsonout.Strp(r.DateSource),
-		Kept: append([]string{}, r.Kept...), Subject: jsonout.Strp(r.Subject)}
+		Kept: r.Kept, Subject: jsonout.Strp(r.Subject)}
 	if r.DateSource != "" {
 		d := r.Date
 		it.Date = &d
@@ -102,8 +102,7 @@ func refItem(r RefRow) RefItem {
 }
 
 func newRefsPlanOutput() PlanOutput {
-	return PlanOutput{Schema: schema.MajorOf("refs-sweep-plan"), SchemaVersion: schema.VersionOf("refs-sweep-plan"), Command: refsSweepCommand,
-		Patterns: []string{}, KeepPatterns: []string{}, Problems: []RefProblem{}, Items: []RefItem{}}
+	return PlanOutput{Schema: schema.MajorOf("refs-sweep-plan"), SchemaVersion: schema.VersionOf("refs-sweep-plan"), Command: refsSweepCommand}
 }
 
 // SweepPlanJSON writes wt refs sweep --dry-run --json: every backup the
@@ -119,9 +118,7 @@ func SweepPlanJSON(ctx *kit.Context, opts Options, out, progress io.Writer) erro
 	plan, err := planRefs(ctx, opts, progress)
 	o.Repo, o.Trunk, o.TrunkSource = jsonout.Strp(plan.Repo), jsonout.Strp(plan.Trunk), plan.TrunkSource
 	o.Fetched, o.Remote, o.Age, o.Now = plan.Fetched, plan.Remote, jsonout.Strp(plan.Age), plan.Now
-	o.Patterns = append(o.Patterns, plan.Patterns...)
-	o.KeepPatterns = append(o.KeepPatterns, plan.KeepPatterns...)
-	o.Endpoint, o.Problems = plan.Endpoint, append(o.Problems, plan.Problems...)
+	o.Patterns, o.KeepPatterns, o.Endpoint, o.Problems = plan.Patterns, plan.KeepPatterns, plan.Endpoint, plan.Problems
 	if err == nil {
 		o.Token = refsToken(plan)
 		if err = plan.applyOnly(opts.Only); err == nil && len(plan.Selected()) > 0 {
@@ -169,7 +166,7 @@ type Journal struct {
 func NewRefsJournal(out io.Writer) *Journal {
 	j := &Journal{rows: map[string]RefRow{}, byID: map[string]*RefResultItem{}}
 	j.Journal = jsonout.NewJournal(out, Result{Schema: schema.MajorOf("refs-sweep"), SchemaVersion: schema.VersionOf("refs-sweep"),
-		Command: refsSweepCommand, Problems: []RefProblem{}, Items: []*RefResultItem{}},
+		Command: refsSweepCommand},
 		jsonout.JournalRules[Result]{Error: func(r *Result, err error) { r.Error = jsonout.Strp(err.Error()) },
 			Caught: j.caught, Close: closeRefs})
 	return j
@@ -211,8 +208,7 @@ func (j *Journal) planned(p Plan, token *string) {
 	}
 	j.Res.Repo, j.Res.Trunk, j.Res.Fetched, j.Res.Remote, j.Res.Token =
 		jsonout.Strp(p.Repo), jsonout.Strp(p.Trunk), p.Fetched, p.Remote, token
-	j.Res.Items = []*RefResultItem{}
-	j.Res.Problems = append([]RefProblem{}, p.Problems...)
+	j.Res.Items, j.Res.Problems = nil, p.Problems
 	for _, r := range p.Rows {
 		it := &RefResultItem{ID: r.ID, Kind: r.Kind, Name: r.Name, Category: r.Category, Selected: r.Selected,
 			Tip: jsonout.Strp(r.Tip), Object: r.Object, Result: RefNotRun}

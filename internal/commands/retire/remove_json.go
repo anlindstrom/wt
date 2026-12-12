@@ -46,16 +46,16 @@ func (t RemoveTarget) locate(ctx *kit.Context) (repo.Worktree, error) {
 
 // RemoveBranchPlan is the branch checked out in the worktree, for --json.
 type RemoveBranchPlan struct {
-	Name        string             `json:"name"`
-	Tip         *string            `json:"tip"`
-	Merge       string             `json:"merge"`
-	Base        *string            `json:"base"`
-	Ahead       int                `json:"ahead"`
-	PullRequest *int               `json:"pullRequest"`
-	Outcome     string             `json:"outcome"`
-	KeepAs      *string            `json:"keepAs"`
-	StaleRoutes []RemoveStaleRoute `json:"staleRoutes"`
-	Reason      *string            `json:"reason"`
+	Name        string                         `json:"name"`
+	Tip         *string                        `json:"tip"`
+	Merge       string                         `json:"merge"`
+	Base        *string                        `json:"base"`
+	Ahead       int                            `json:"ahead"`
+	PullRequest *int                           `json:"pullRequest"`
+	Outcome     string                         `json:"outcome"`
+	KeepAs      *string                        `json:"keepAs"`
+	StaleRoutes jsonout.List[RemoveStaleRoute] `json:"staleRoutes"`
+	Reason      *string                        `json:"reason"`
 }
 
 // RemoveSession is an agent session working in the checkout; Kind is
@@ -112,39 +112,39 @@ type ReapedProcess struct {
 
 // RemovePlanOutput is the one object wt remove --dry-run --json prints.
 type RemovePlanOutput struct {
-	Schema          int               `json:"schema"`
-	SchemaVersion   string            `json:"schemaVersion"`
-	Command         string            `json:"command"`
-	Repo            *string           `json:"repo"`
-	Trunk           *string           `json:"trunk"`
-	TrunkSource     *string           `json:"trunkSource"`
-	Token           *string           `json:"token"`
-	Error           *string           `json:"error"`
-	Path            *string           `json:"path"`
-	AdminDir        *string           `json:"adminDir"`
-	Head            *string           `json:"head"`
-	Detached        bool              `json:"detached"`
-	Branch          *RemoveBranchPlan `json:"branch"`
-	Bases           []SweepBase       `json:"bases"`
-	Dirty           bool              `json:"dirty"`
-	StatusError     *string           `json:"statusError"`
-	HiddenFiles     []string          `json:"hiddenFiles"`
-	MovedSubmodules []string          `json:"movedSubmodules"`
-	HasSubmodules   bool              `json:"hasSubmodules"`
-	NestedWorktrees []string          `json:"nestedWorktrees"`
-	Operation       *string           `json:"operation"`
-	Sessions        []RemoveSession   `json:"sessions"`
-	SessionsError   *string           `json:"sessionsError"`
-	Lock            *RemoveLock       `json:"lock"`
-	Unreachable     []RemoveLost      `json:"unreachable"`
-	ReachError      *string           `json:"reachError"`
-	Quarantine      *string           `json:"quarantine"`
-	KeepSuperset    bool              `json:"keepSuperset"`
-	Processes       []RemoveProcess   `json:"processes"`
-	ProcessesError  *string           `json:"processesError"`
-	Force           bool              `json:"force"`
-	ForceWith       []string          `json:"forceWith"`
-	Problems        []RemoveProblem   `json:"problems"`
+	Schema          int                         `json:"schema"`
+	SchemaVersion   string                      `json:"schemaVersion"`
+	Command         string                      `json:"command"`
+	Repo            *string                     `json:"repo"`
+	Trunk           *string                     `json:"trunk"`
+	TrunkSource     *string                     `json:"trunkSource"`
+	Token           *string                     `json:"token"`
+	Error           *string                     `json:"error"`
+	Path            *string                     `json:"path"`
+	AdminDir        *string                     `json:"adminDir"`
+	Head            *string                     `json:"head"`
+	Detached        bool                        `json:"detached"`
+	Branch          *RemoveBranchPlan           `json:"branch"`
+	Bases           jsonout.List[SweepBase]     `json:"bases"`
+	Dirty           bool                        `json:"dirty"`
+	StatusError     *string                     `json:"statusError"`
+	HiddenFiles     jsonout.List[string]        `json:"hiddenFiles"`
+	MovedSubmodules jsonout.List[string]        `json:"movedSubmodules"`
+	HasSubmodules   bool                        `json:"hasSubmodules"`
+	NestedWorktrees jsonout.List[string]        `json:"nestedWorktrees"`
+	Operation       *string                     `json:"operation"`
+	Sessions        jsonout.List[RemoveSession] `json:"sessions"`
+	SessionsError   *string                     `json:"sessionsError"`
+	Lock            *RemoveLock                 `json:"lock"`
+	Unreachable     jsonout.List[RemoveLost]    `json:"unreachable"`
+	ReachError      *string                     `json:"reachError"`
+	Quarantine      *string                     `json:"quarantine"`
+	KeepSuperset    bool                        `json:"keepSuperset"`
+	Processes       jsonout.List[RemoveProcess] `json:"processes"`
+	ProcessesError  *string                     `json:"processesError"`
+	Force           bool                        `json:"force"`
+	ForceWith       jsonout.List[string]        `json:"forceWith"`
+	Problems        jsonout.List[RemoveProblem] `json:"problems"`
 }
 
 // RemoveStep is one effect of the removal, as the result reports it.
@@ -161,37 +161,37 @@ type RemoveStep struct {
 // RemoveQuarantine is the folder a quarantine moved the worktree into, and
 // how far it got, read from the folder and its recovery.json.
 type RemoveQuarantine struct {
-	Dir           string            `json:"dir"`
-	CheckoutMoved bool              `json:"checkoutMoved"`
-	AdminMoved    bool              `json:"adminMoved"`
-	RecoveryFile  string            `json:"recoveryFile"`
-	Steps         []quarantine.Step `json:"steps"`
+	Dir           string                        `json:"dir"`
+	CheckoutMoved bool                          `json:"checkoutMoved"`
+	AdminMoved    bool                          `json:"adminMoved"`
+	RecoveryFile  string                        `json:"recoveryFile"`
+	Steps         jsonout.List[quarantine.Step] `json:"steps"`
 }
 
 // RemoveOutput is the one object wt remove --yes --json prints.
 type RemoveOutput struct {
-	Schema         int                `json:"schema"`
-	SchemaVersion  string             `json:"schemaVersion"`
-	Command        string             `json:"command"`
-	Repo           *string            `json:"repo"`
-	Trunk          *string            `json:"trunk"`
-	TrunkSource    *string            `json:"trunkSource"`
-	Token          *string            `json:"token"`
-	Outcome        string             `json:"outcome"`
-	Error          *string            `json:"error"`
-	Problems       []RemoveProblem    `json:"problems"`
-	Path           *string            `json:"path"`
-	Branch         *string            `json:"branch"`
-	Tip            *string            `json:"tip"`
-	KeepAs         *string            `json:"keepAs"`
-	StaleRoutes    []RemoveStaleRoute `json:"staleRoutes"`
-	Steps          []RemoveStep       `json:"steps"`
-	Forced         []string           `json:"forced"`
-	Quarantine     *RemoveQuarantine  `json:"quarantine"`
-	RestoreCommand []string           `json:"restoreCommand"`
-	Recovery       *string            `json:"recovery"`
-	RunID          *string            `json:"runId"`
-	Reaped         []ReapedProcess    `json:"reaped"`
+	Schema         int                            `json:"schema"`
+	SchemaVersion  string                         `json:"schemaVersion"`
+	Command        string                         `json:"command"`
+	Repo           *string                        `json:"repo"`
+	Trunk          *string                        `json:"trunk"`
+	TrunkSource    *string                        `json:"trunkSource"`
+	Token          *string                        `json:"token"`
+	Outcome        string                         `json:"outcome"`
+	Error          *string                        `json:"error"`
+	Problems       jsonout.List[RemoveProblem]    `json:"problems"`
+	Path           *string                        `json:"path"`
+	Branch         *string                        `json:"branch"`
+	Tip            *string                        `json:"tip"`
+	KeepAs         *string                        `json:"keepAs"`
+	StaleRoutes    jsonout.List[RemoveStaleRoute] `json:"staleRoutes"`
+	Steps          jsonout.List[RemoveStep]       `json:"steps"`
+	Forced         jsonout.List[string]           `json:"forced"`
+	Quarantine     *RemoveQuarantine              `json:"quarantine"`
+	RestoreCommand []string                       `json:"restoreCommand"`
+	Recovery       *string                        `json:"recovery"`
+	RunID          *string                        `json:"runId"`
+	Reaped         jsonout.List[ReapedProcess]    `json:"reaped"`
 }
 
 // removeToken names a plan: the repository, trunk and the bases' commits,
@@ -270,7 +270,7 @@ func blockingOf(p Plan) []RemoveProblem {
 }
 
 func removeProblems(problems []problem) []RemoveProblem {
-	out := []RemoveProblem{}
+	var out []RemoveProblem
 	for _, pr := range problems {
 		rp := RemoveProblem{Code: pr.code, Message: pr.text, Force: pr.force != 0}
 		if pr.force != 0 {
@@ -317,9 +317,9 @@ func removePlanOutput(ctx *kit.Context, p Plan, token string) RemovePlanOutput {
 		}
 	}
 	o.Dirty, o.StatusError = p.Dirty, jsonout.Strp(p.StatusError)
-	o.HiddenFiles = append(o.HiddenFiles, p.Hidden...)
-	o.MovedSubmodules = append(o.MovedSubmodules, p.Moved...)
-	o.NestedWorktrees = append(o.NestedWorktrees, p.Nested...)
+	o.HiddenFiles = p.Hidden
+	o.MovedSubmodules = p.Moved
+	o.NestedWorktrees = p.Nested
 	if _, err := os.Lstat(filepath.Join(p.Path, ".gitmodules")); err == nil {
 		o.HasSubmodules = true
 	}
@@ -360,7 +360,7 @@ func removePlanOutput(ctx *kit.Context, p Plan, token string) RemovePlanOutput {
 
 // removeProcesses is processes as --json lists them.
 func removeProcesses(procs []agents.Process, reap bool) []RemoveProcess {
-	out := []RemoveProcess{}
+	var out []RemoveProcess
 	for _, p := range procs {
 		out = append(out, RemoveProcess{PID: p.PID, Command: p.Command(), Reap: reap})
 	}
@@ -369,7 +369,7 @@ func removeProcesses(procs []agents.Process, reap bool) []RemoveProcess {
 
 // reapedProcesses is what --reap did, as --json reports it.
 func reapedProcesses(reaped []agents.Reaped) []ReapedProcess {
-	out := []ReapedProcess{}
+	var out []ReapedProcess
 	for _, r := range reaped {
 		out = append(out, ReapedProcess{PID: r.PID, Command: r.Command(), Result: r.Result})
 	}
@@ -377,10 +377,7 @@ func reapedProcesses(reaped []agents.Reaped) []ReapedProcess {
 }
 
 func emptyRemovePlan() RemovePlanOutput {
-	return RemovePlanOutput{Schema: schema.MajorOf("remove-plan"), SchemaVersion: schema.VersionOf("remove-plan"), Command: "remove",
-		Bases: []SweepBase{}, HiddenFiles: []string{}, MovedSubmodules: []string{}, NestedWorktrees: []string{},
-		Sessions: []RemoveSession{}, Unreachable: []RemoveLost{}, Processes: []RemoveProcess{}, ForceWith: []string{},
-		Problems: []RemoveProblem{}}
+	return RemovePlanOutput{Schema: schema.MajorOf("remove-plan"), SchemaVersion: schema.VersionOf("remove-plan"), Command: "remove"}
 }
 
 // RemovePlanJSON writes wt remove --dry-run --json: the plan, its problems
@@ -532,8 +529,7 @@ func (j *RemoveJournal) Interrupted(inFlight, recovery string) {
 func removeOutput(ctx *kit.Context, plan *Plan, token, runID string, started bool, res *RemoveResult, err error,
 	recovery string) RemoveOutput {
 	o := RemoveOutput{Schema: schema.MajorOf("remove"), SchemaVersion: schema.VersionOf("remove"), Command: "remove",
-		StaleRoutes: []RemoveStaleRoute{}, Token: jsonout.Strp(token), Problems: []RemoveProblem{}, Forced: []string{}, Recovery: jsonout.Strp(recovery),
-		Reaped: []ReapedProcess{}}
+		Token: jsonout.Strp(token), Recovery: jsonout.Strp(recovery)}
 	if res != nil {
 		o.Reaped = reapedProcesses(res.Reaped)
 	}
@@ -571,13 +567,13 @@ func removeOutput(ctx *kit.Context, plan *Plan, token, runID string, started boo
 	o.StaleRoutes = staleRoutesOf(plan.Stale)
 	worktree := WorktreeKept
 	if dir := plan.Quarantine; dir != "" {
-		q := &RemoveQuarantine{Dir: dir, RecoveryFile: filepath.Join(dir, quarantine.FileName), Steps: []quarantine.Step{}}
+		q := &RemoveQuarantine{Dir: dir, RecoveryFile: filepath.Join(dir, quarantine.FileName)}
 		// A move is its directory, by identity, in the quarantine: not
 		// whatever else is at that name. The record is written after the
 		// last check, so from there on a quarantine has changed something —
 		// a lock, pins — that wt restore takes back, moved or not.
 		if r, lerr := quarantine.Load(dir); lerr == nil {
-			q.Steps = append(q.Steps, r.Steps...)
+			q.Steps = r.Steps
 			q.CheckoutMoved = quarantine.Locate(r.Checkout) == quarantine.InQuarantine
 			q.AdminMoved = quarantine.Locate(r.Admin) == quarantine.InQuarantine
 			o.Quarantine = q
@@ -695,7 +691,7 @@ type RemoveStaleRoute struct {
 }
 
 func staleRoutesOf(routes []StaleRoute) []RemoveStaleRoute {
-	out := []RemoveStaleRoute{}
+	var out []RemoveStaleRoute
 	for _, r := range routes {
 		out = append(out, RemoveStaleRoute{Ref: r.Ref, Via: r.Via, Refspec: jsonout.Strp(r.Refspec), Forces: r.Forces, Dropped: r.Dropped})
 	}

@@ -55,18 +55,18 @@ type ownerResult struct {
 	Lines         *wtsync.LineSpan `json:"lines"`
 	Edited        bool             `json:"edited"`
 	// Owners is newest first.
-	Owners  []ownedLines      `json:"owners"`
-	Unowned []wtsync.LineSpan `json:"unowned"`
-	Into    *ownerInto        `json:"into"`
-	Refusal *string           `json:"refusal"`
+	Owners  jsonout.List[ownedLines]      `json:"owners"`
+	Unowned jsonout.List[wtsync.LineSpan] `json:"unowned"`
+	Into    *ownerInto                    `json:"into"`
+	Refusal *string                       `json:"refusal"`
 }
 
 type ownedLines struct {
 	lineCommitRef
 	// FoldsInto is, for an owner that is itself a fixup, the commit the fold
 	// makes it part of.
-	FoldsInto *lineCommitRef    `json:"foldsInto"`
-	Lines     []wtsync.LineSpan `json:"lines"`
+	FoldsInto *lineCommitRef                `json:"foldsInto"`
+	Lines     jsonout.List[wtsync.LineSpan] `json:"lines"`
 }
 
 type ownerInto struct {
@@ -99,8 +99,7 @@ func RefuseOwner(w io.Writer, opts OwnerOptions, err error) error {
 }
 
 func newOwnerResult(opts OwnerOptions) ownerResult {
-	res := ownerResult{Schema: schema.MajorOf("sync-owner"), SchemaVersion: schema.VersionOf("sync-owner"), Command: "sync owner",
-		Owners: []ownedLines{}, Unowned: []wtsync.LineSpan{}}
+	res := ownerResult{Schema: schema.MajorOf("sync-owner"), SchemaVersion: schema.VersionOf("sync-owner"), Command: "sync owner"}
 	if opts.Work != "" {
 		res.Work = &opts.Work
 	}
@@ -204,7 +203,7 @@ func readOwner(ctx *kit.Context, opts OwnerOptions, res *ownerResult) error {
 		}
 		res.Owners = append(res.Owners, owned)
 	}
-	res.Unowned = append(res.Unowned, unowned...)
+	res.Unowned = unowned
 	if opts.Into == "" {
 		return nil
 	}

@@ -163,13 +163,13 @@ type Info struct {
 
 // List is `wt session list --json`.
 type List struct {
-	Schema        int     `json:"schema"`
-	SchemaVersion string  `json:"schemaVersion"`
-	Command       string  `json:"command"`
-	Sessions      []Info  `json:"sessions"`
-	SessionsError *string `json:"sessionsError"`
-	CodexError    *string `json:"codexError"`
-	Error         *string `json:"error"`
+	Schema        int                `json:"schema"`
+	SchemaVersion string             `json:"schemaVersion"`
+	Command       string             `json:"command"`
+	Sessions      jsonout.List[Info] `json:"sessions"`
+	SessionsError *string            `json:"sessionsError"`
+	CodexError    *string            `json:"codexError"`
+	Error         *string            `json:"error"`
 }
 
 // Send is `wt session send --json`.
@@ -390,8 +390,7 @@ func ListRun(ctx *kit.Context, o ListOptions) error {
 		a, err := ctx.ListCodexSessions()
 		codexDone <- codexRead{a, err}
 	}()
-	out := List{Schema: schema.MajorOf("session-list"), SchemaVersion: schema.VersionOf("session-list"), Command: "session list",
-		Sessions: []Info{}}
+	out := List{Schema: schema.MajorOf("session-list"), SchemaVersion: schema.VersionOf("session-list"), Command: "session list"}
 	env := o.environment()
 	var infos []Info
 	var sessionsErr, err error
@@ -413,9 +412,7 @@ func ListRun(ctx *kit.Context, o ListOptions) error {
 	} else {
 		_, infos, sessionsErr, err = worktreeSessions(ctx, o.Pattern, o.Err, merged, env)
 	}
-	if infos != nil {
-		out.Sessions = infos
-	}
+	out.Sessions = infos
 	switch {
 	case err != nil:
 		out.Error = jsonout.Strp(kit.OneLine(err.Error()))

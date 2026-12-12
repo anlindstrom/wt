@@ -246,24 +246,24 @@ type PurgeProblem struct {
 
 // PurgePlanOutput is the one object wt purge --dry-run --json prints.
 type PurgePlanOutput struct {
-	Schema        int            `json:"schema"`
-	SchemaVersion string         `json:"schemaVersion"`
-	Command       string         `json:"command"`
-	Dir           string         `json:"dir"`
-	Repo          *string        `json:"repo"`
-	State         *string        `json:"state"`
-	Token         *string        `json:"token"`
-	Worktree      *string        `json:"worktree"`
-	Branch        *string        `json:"branch"`
-	CreatedAt     *string        `json:"createdAt"`
-	Entries       []string       `json:"entries"`
-	Bytes         *int64         `json:"bytes"`
-	Pins          []PurgePinPlan `json:"pins"`
-	Unreachable   []PurgeLost    `json:"unreachable"`
-	ReachError    *string        `json:"reachError"`
-	RepoGone      bool           `json:"repositoryGone"`
-	Problems      []PurgeProblem `json:"problems"`
-	Error         *string        `json:"error"`
+	Schema        int                        `json:"schema"`
+	SchemaVersion string                     `json:"schemaVersion"`
+	Command       string                     `json:"command"`
+	Dir           string                     `json:"dir"`
+	Repo          *string                    `json:"repo"`
+	State         *string                    `json:"state"`
+	Token         *string                    `json:"token"`
+	Worktree      *string                    `json:"worktree"`
+	Branch        *string                    `json:"branch"`
+	CreatedAt     *string                    `json:"createdAt"`
+	Entries       jsonout.List[string]       `json:"entries"`
+	Bytes         *int64                     `json:"bytes"`
+	Pins          jsonout.List[PurgePinPlan] `json:"pins"`
+	Unreachable   jsonout.List[PurgeLost]    `json:"unreachable"`
+	ReachError    *string                    `json:"reachError"`
+	RepoGone      bool                       `json:"repositoryGone"`
+	Problems      jsonout.List[PurgeProblem] `json:"problems"`
+	Error         *string                    `json:"error"`
 }
 
 // PurgePinResult is one pin and what became of it, for --json.
@@ -283,19 +283,19 @@ const (
 
 // PurgeOutput is the one object wt purge --yes --json prints.
 type PurgeOutput struct {
-	Schema        int              `json:"schema"`
-	SchemaVersion string           `json:"schemaVersion"`
-	Command       string           `json:"command"`
-	Dir           string           `json:"dir"`
-	Repo          *string          `json:"repo"`
-	State         *string          `json:"state"`
-	Token         *string          `json:"token"`
-	Outcome       string           `json:"outcome"`
-	Error         *string          `json:"error"`
-	Problems      []PurgeProblem   `json:"problems"`
-	Pins          []PurgePinResult `json:"pins"`
-	FolderDeleted bool             `json:"folderDeleted"`
-	Recovery      *string          `json:"recovery"`
+	Schema        int                          `json:"schema"`
+	SchemaVersion string                       `json:"schemaVersion"`
+	Command       string                       `json:"command"`
+	Dir           string                       `json:"dir"`
+	Repo          *string                      `json:"repo"`
+	State         *string                      `json:"state"`
+	Token         *string                      `json:"token"`
+	Outcome       string                       `json:"outcome"`
+	Error         *string                      `json:"error"`
+	Problems      jsonout.List[PurgeProblem]   `json:"problems"`
+	Pins          jsonout.List[PurgePinResult] `json:"pins"`
+	FolderDeleted bool                         `json:"folderDeleted"`
+	Recovery      *string                      `json:"recovery"`
 }
 
 // purgeCommand names wt purge in its --json output, by the spelling it had
@@ -304,9 +304,8 @@ const purgeCommand = "quarantine purge"
 
 func purgePlanOutput(p quarantine.PurgePlan) PurgePlanOutput {
 	o := PurgePlanOutput{Schema: schema.MajorOf("quarantine-purge-plan"), SchemaVersion: schema.VersionOf("quarantine-purge-plan"), Command: purgeCommand,
-		Dir: p.Dir, State: jsonout.Strp(p.State), Token: purgeToken(p), Entries: []string{}, Pins: []PurgePinPlan{},
-		Unreachable: []PurgeLost{}, ReachError: jsonout.Strp(p.ReachError), RepoGone: p.RepoGone, Problems: purgeProblems(p)}
-	o.Entries = append(o.Entries, p.Entries...)
+		Dir: p.Dir, State: jsonout.Strp(p.State), Token: purgeToken(p), Entries: p.Entries,
+		ReachError: jsonout.Strp(p.ReachError), RepoGone: p.RepoGone, Problems: purgeProblems(p)}
 	if p.Bytes >= 0 {
 		n := p.Bytes
 		o.Bytes = &n
@@ -330,7 +329,7 @@ func purgePlanOutput(p quarantine.PurgePlan) PurgePlanOutput {
 }
 
 func purgeProblems(p quarantine.PurgePlan) []PurgeProblem {
-	out := []PurgeProblem{}
+	var out []PurgeProblem
 	for _, pr := range p.Problems {
 		out = append(out, PurgeProblem(pr))
 	}
@@ -421,7 +420,7 @@ func purgeOutput(dir string, p quarantine.PurgePlan, outcome string, err error, 
 	}
 	o := PurgeOutput{Schema: schema.MajorOf("quarantine-purge"), SchemaVersion: schema.VersionOf("quarantine-purge"), Command: purgeCommand,
 		Dir: dir, State: jsonout.Strp(p.State), Token: purgeToken(p), Outcome: outcome, Problems: purgeProblems(p),
-		Pins: []PurgePinResult{}, Recovery: jsonout.Strp(recovery)}
+		Recovery: jsonout.Strp(recovery)}
 	if err != nil {
 		o.Error = jsonout.Strp(err.Error())
 		if errors.Is(err, errPurgePlanChanged) || errors.Is(err, quarantine.ErrPurgeChanged) {
