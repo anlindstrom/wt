@@ -33,13 +33,29 @@ func readIfThere(t *testing.T, path string) string {
 	return string(b)
 }
 
-func runEditor(t *testing.T, script, list string) string {
+// stripBothWays is what the script of plainEditorKeeping makes of list, and
+// fails where withoutStops does otherwise.
+func stripBothWays(t *testing.T, list, keep string) string {
 	t.Helper()
-	edited, _, err := runScript(t, t.TempDir(), script, list)
+	var script strings.Builder
+	plainEditorKeeping(&script, keep)
+	edited, _, err := runScript(t, t.TempDir(), script.String(), list)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got, want := withoutStops(parseCommands([]byte(list)), keep), linesOf(edited); !slices.Equal(got, want) {
+		t.Errorf("withoutStops's list:\n%s\nthe script's:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
 	return edited
+}
+
+// linesOf is the commands of list, less the comments and blank lines that git
+// passes over.
+func linesOf(list string) (lines []string) {
+	for _, c := range parseCommands([]byte(list)) {
+		lines = append(lines, c.line)
+	}
+	return lines
 }
 
 // editTodoBothWays is what the script of todoEditor makes of list, or its
@@ -69,11 +85,7 @@ func editTodoBothWays(t *testing.T, p todoPlan, list string) (edited, refusal st
 	if copied != edited || marker != p.edit {
 		t.Errorf("the script's copy:\n%s\nof:\n%s\nedit marker %q, want %q", copied, edited, marker, p.edit)
 	}
-	var want []string
-	for _, c := range parseCommands([]byte(edited)) {
-		want = append(want, c.line)
-	}
-	if !slices.Equal(lines, want) {
+	if want := linesOf(edited); !slices.Equal(lines, want) {
 		t.Errorf("applyTo's list:\n%s\nthe script's:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
 	return edited, ""
@@ -228,6 +240,17 @@ func TestTodoPlanKeepsAGroupTogetherAcrossACommentAndABlankLine(t *testing.T) {
 	t.Parallel()
 	got, _ := todoPlan{foldEnd: fullE}.applyTo(parseCommands([]byte("pick aaa1111\nfixup bbb2222\n# a note\n\nfixup ccc3333\n")))
 	want := []string{"pick aaa1111", "fixup bbb2222", "fixup ccc3333", "fixup " + fullE + " # " + foldEndSubject}
+	if !slices.Equal(got, want) {
+		t.Errorf("list %q, want %q", got, want)
+	}
+}
+
+// git hands a list over in full words, and one on disk can have letters.
+func TestTodoPlanReadsTheLettersOfAPersonsList(t *testing.T) {
+	t.Parallel()
+	list := parseCommands([]byte("p aaa1111 one\nf bbb2222\nb\np ccc3333 three\nb\n"))
+	got, _ := todoPlan{liftPlan: liftPlan{marks: []string{fullC}}, checks: []string{fullB}, final: true}.applyTo(list)
+	want := []string{"p aaa1111 one", "f bbb2222", "break", "break", "break", "edit ccc3333 three", "break"}
 	if !slices.Equal(got, want) {
 		t.Errorf("list %q, want %q", got, want)
 	}

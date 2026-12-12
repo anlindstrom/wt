@@ -1,9 +1,6 @@
 package wtsync
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 // A pick to check gets a break after it, after its edit when it is also
 // marked, and none when it is dropped; the plain editor takes them out again.
@@ -15,9 +12,7 @@ func TestTodoEditorPutsABreakAfterEachPickToCheck(t *testing.T) {
 	if got != want {
 		t.Errorf("list:\n%s\nwant:\n%s", got, want)
 	}
-	var b strings.Builder
-	plainEditor(&b)
-	if got := runEditor(t, b.String(), got); got != "pick aaa1111 one\npick ccc3333 three\n" {
+	if got := stripBothWays(t, got, ""); got != "pick aaa1111 one\npick ccc3333 three\n" {
 		t.Errorf("plain list:\n%s", got)
 	}
 }
@@ -34,9 +29,7 @@ func TestTodoEditorMarksAndDropsTheGivenPicks(t *testing.T) {
 	if got != want {
 		t.Errorf("marked list:\n%s\nwant:\n%s", got, want)
 	}
-	var b strings.Builder
-	plainEditor(&b)
-	if got := runEditor(t, b.String(), got); got != "pick aaa1111 one\npick ccc3333 three\n# a comment\n\nexec true\n" {
+	if got := stripBothWays(t, got, ""); got != "pick aaa1111 one\npick ccc3333 three\n# a comment\n\nexec true\n" {
 		t.Errorf("plain list:\n%s", got)
 	}
 	// A pick with no subject after its id, and an id that is a prefix of

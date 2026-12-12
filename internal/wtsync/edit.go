@@ -152,23 +152,17 @@ func EditKeptRef(branch string, epoch int64) string {
 	return fmt.Sprintf("%s%s/%d", EditKeptPrefix, branch, epoch)
 }
 
-// editMarkerPath is where the sequence editor notes the commit of the edit,
-// in the sequencer's own directory, so that git's abort or finish removes it
-// with the rest and StripMarks keeps that one edit in the list.
-func editMarkerPath(wtPath string) (string, error) {
+// editMarker is the file beside git's list that names the commit of the edit
+// (startWithList): StripMarks keeps that one edit in the list. git's abort or finish removes it
+// with the rest of the sequencer's directory.
+const editMarker = "wt-sync-edit"
+
+func readEditMarker(wtPath string) (string, error) {
 	dir, err := rebaseDir(wtPath)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "wt-sync-edit"), nil
-}
-
-func readEditMarker(wtPath string) (string, error) {
-	path, err := editMarkerPath(wtPath)
-	if err != nil {
-		return "", err
-	}
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(filepath.Join(dir, editMarker))
 	if os.IsNotExist(err) {
 		return "", nil
 	}

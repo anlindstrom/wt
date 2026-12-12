@@ -63,16 +63,25 @@ var rebaseConfig = []string{
 	// which removes them from ls-files -u before any strategy sees them and
 	// before a handover can record what it staged.
 	"-c", "rerere.autoupdate=false",
+	// A person told to take the run's break and edit lines out of the list is to
+	// find them by those words.
+	"-c", "rebase.abbreviateCommands=false",
 	// The run edits the sequencer's list to stop around the picks that may
-	// need a version lift and to leave out the picks trunk already carries,
-	// matching each by the word pick and its id: no abbreviated command, no
+	// need a version lift and to leave out the picks trunk already carries: no
 	// autosquash reordering what the simulation replayed in order, and no
 	// check refusing a list a pick was taken out of. The ids keep the
 	// repository's own abbreviation, which is what a conflict marker a person
 	// resolves by hand shows too.
-	"-c", "rebase.abbreviateCommands=false",
 	"-c", "rebase.autoSquash=false",
 	"-c", "rebase.missingCommitsCheck=ignore",
+	// git's default. A person's own can print a relative date, and the list
+	// would then differ between the two starts of startEdited.
+	"-c", "rebase.instructionFormat=%s",
+}
+
+// rebaseCommand is git rebase with args, under rebaseConfig.
+func rebaseCommand(args ...string) []string {
+	return slices.Concat(rebaseConfig, []string{"rebase"}, args)
 }
 
 // Preflight decides from a triage assessment whether a run may start. The
@@ -665,10 +674,10 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 	// The picks that may need a version lift are the ones changing a file a
 	// lifting rule claims. Around each the sequencer's list gets a break
 	// before and an edit in place of the pick, so the run sees HEAD before
-	// the pick is applied and stops after it. The list is git's own, edited
-	// by a script git runs as the sequence editor: --interactive is what
-	// makes git ask for one. --empty=drop keeps what a plain rebase does with
-	// a pick that becomes empty, which --interactive alone would stop at.
+	// the pick is applied and stops after it. The list is git's own, edited:
+	// --interactive is what has git ask for that. --empty=drop keeps what a
+	// plain rebase does with a pick that becomes empty, which --interactive
+	// alone would stop at.
 	// A commit trunk already carries patch for patch is left out of the
 	// list, as a plain rebase leaves it out — unless it changes a lifted
 	// file, when the whole list is asked for (--reapply-cherry-picks), that
@@ -696,9 +705,7 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 	plan.edit, plan.final = d.editMarks()
 	plan.moves, plan.sources = d.moves, d.calls.sources
 	if req.Stack != nil {
-		if plan.stack, err = stackMarksFor(req); err != nil {
-			return early(err)
-		}
+		plan.stack = stackMarksFor(req)
 		if o := req.Stack.Reorder; o != nil {
 			plan.order, plan.markers = o.Line.Commits, o.Markers
 		}
@@ -712,20 +719,7 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 			plan.folds = &foldList{after: req.Stack.Folds.listedAfter(req.Stack.Line.Commits, skip), skip: skip}
 		}
 	}
-	env := sequencerEnv
-	refused := ""
-	if plan.edits() {
-		var b strings.Builder
-		todoEditor(&b, plan)
-		script, cleanup, err := writeScript(b.String())
-		if err != nil {
-			return early(err)
-		}
-		defer cleanup()
-		env = append(slices.Clone(sequencerEnv), "GIT_SEQUENCE_EDITOR="+shellQuote(script))
-		refused = foldsRefused(script)
-	}
-	args := append(append([]string{}, rebaseConfig...), "rebase", "--interactive", "--empty=drop")
+	args := []string{"--interactive", "--empty=drop"}
 	if plan.reapply {
 		args = append(args, "--reapply-cherry-picks")
 	}
@@ -738,57 +732,79 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 	} else {
 		args = append(args, req.Onto)
 	}
-	if d.log != nil && os.Getenv("WT_SYNC_TRACE") != "" {
-		fmt.Fprintf(d.log, "  $ git %s\n", strings.Join(args, " "))
-	}
-	_, err = gitEnv(req.Path, env, nil, args...)
 	if req.Stack == nil {
 		// No fold is planned in a rebase that is not of a stack.
 		d.res.Replay = &ReplayPlan{Folds: []string{}}
 	}
-	if why, rerr := foldRefusal(req.Path, refused); rerr != nil {
-		return d.fail(rerr)
-	} else if why != "" {
-		return d.fail(errors.New(why))
+	var todo string
+	var gitErr error
+	if plan.edits() {
+		todo, gitErr, err = d.startEdited(plan, args)
+	} else {
+		gitErr = d.startRebase(sequencerEnv, args...)
 	}
-	if req.Stack != nil {
-		// The editor has run by now, whatever the rebase came to after it:
-		// what it wrote is the plan every layer is checked against.
-		todo, rerr := os.ReadFile(plan.stack.copy)
-		_ = git.RemoveUnlessInterrupted(plan.stack.copy)
-		if rerr != nil {
-			// The editor leaves the list only when it ran: a list wt does
-			// not edit has no layer to plan, and a rebase git refused to
-			// start is drive's to report. One that started, finished or
-			// stopped, has no plan for its layers without the list.
-			if busy, _ := RebaseInProgress(req.Path); plan.edits() && (err == nil || busy) {
-				return d.fail(fmt.Errorf("the rebase's list could not be read back: %w", rerr))
-			}
-		}
-		if rerr == nil {
-			if d.res.Layers, rerr = planLayers(req.Path, req.Epoch, req.Stack.Line, string(todo)); rerr != nil {
-				return d.fail(rerr)
-			}
-			if d.res.Forks, rerr = planForks(req.Path, req.Epoch, req.Stack.Line, req.Stack.Forks, string(todo)); rerr != nil {
-				return d.fail(rerr)
-			}
-			// Read only for the report: a failure is noted and leaves the
-			// plan unknown, and never changes what the rebase does.
-			planReplay := replayPlanOf
-			if req.planReplay != nil {
-				planReplay = req.planReplay
-			}
-			if d.res.Replay, rerr = planReplay(req.Path, req.Stack.Line, string(todo)); rerr != nil {
-				d.noteUnread(rerr)
-				d.res.Replay = nil
-			}
-			if d.res.Replay != nil {
-				d.res.Replay.Observed = true
-				d.watch = newFoldWatch(d.res.Replay)
-			}
+	if err == nil && exited(gitErr) {
+		if busy, berr := RebaseInProgress(req.Path); berr == nil && !busy {
+			err = fmt.Errorf("rebase: %w", gitErr)
 		}
 	}
-	return d.drive(err)
+	if err != nil {
+		return d.neverBegan(err)
+	}
+	if req.Stack != nil && todo != "" {
+		if err := d.planStackResult(todo); err != nil {
+			return d.fail(err)
+		}
+	}
+	return d.drive(gitErr)
+}
+
+// neverBegan ends a run whose rebase did not begin, for err. Where what is
+// checked out has moved, it is a person's to keep: nothing is put back, and the
+// safety ref the run wrote goes, as there is nothing to recover.
+func (d *driver) neverBegan(err error) (Result, error) {
+	refusal := d.checkedOut()
+	if refusal == nil {
+		return d.fail(err)
+	}
+	// A start killed at its deadline can leave a rebase for a person to end.
+	busy, berr := RebaseInProgress(d.req.Path)
+	if d.req.Safety.Ref != "" || busy || berr != nil {
+		return d.res, refusal
+	}
+	if err := dropRef(d.mainRoot, d.res.Safety.Ref); err != nil {
+		return d.res, errors.Join(refusal, err)
+	}
+	d.res.Safety = Safety{}
+	return d.res, refusal
+}
+
+// planStackResult reads from todo, the list the rebase of a stack goes by, what
+// every layer and fork is checked against.
+func (d *driver) planStackResult(todo string) error {
+	req := d.req
+	var err error
+	if d.res.Layers, err = planLayers(req.Path, req.Epoch, req.Stack.Line, todo); err != nil {
+		return err
+	}
+	if d.res.Forks, err = planForks(req.Path, req.Epoch, req.Stack.Line, req.Stack.Forks, todo); err != nil {
+		return err
+	}
+	// Read only for the report: a failure is noted and leaves the plan
+	// unknown, and never changes what the rebase does.
+	planReplay := replayPlanOf
+	if req.planReplay != nil {
+		planReplay = req.planReplay
+	}
+	if d.res.Replay, err = planReplay(req.Path, req.Stack.Line, todo); err != nil {
+		d.noteUnread(err)
+		d.res.Replay = nil
+	}
+	if d.res.Replay != nil {
+		d.res.Replay.Observed = true
+		d.watch = newFoldWatch(d.res.Replay)
+	}
+	return nil
 }
 
 // planFold refuses a fold that cannot be made, before any ref is written, and
@@ -836,27 +852,12 @@ func (d *driver) checkedOut() error {
 	return fmt.Errorf("%s; nothing is rebased: run it again", why)
 }
 
-// foldRefusal is why the sequence editor refused git's list, as the file at
-// path says it; "" when there is no such file.
-func foldRefusal(dir, path string) (string, error) {
-	if path == "" {
-		return "", nil
-	}
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("why the rebase's list was refused could not be read: %w", err)
-	}
-	f := strings.Fields(string(b))
+// foldRefusal puts the refusal of todoPlan.applyTo in words.
+func foldRefusal(dir, refusal string) error {
+	f := strings.Fields(refusal)
 	if len(f) == 1 && f[0] == "order" {
-		return "git's list is not the list the reorder planned: the line changed; run the look again", nil
+		return errors.New("git's list is not the list the reorder planned: the line changed; run the look again")
 	}
-	if len(f) != 3 {
-		return "", fmt.Errorf("why the rebase's list was refused does not read: %q", b)
-	}
-	// The list abbreviates ids, and so may what the editor took from it.
 	named := func(id string) string {
 		if id == "-" {
 			return "no commit"
@@ -864,24 +865,16 @@ func foldRefusal(dir, path string) (string, error) {
 		return git.ShortID(id, 7)
 	}
 	subject, _ := gitEnv(dir, nil, nil, "log", "-1", "--format=%s", f[0]) // only names it
-	return fmt.Sprintf("git would fold %s %q behind %s, which the run analysed behind %s: what a fixup names changed; run the look again",
-		named(f[0]), oneLinePlan(subject), named(f[2]), named(f[1])), nil
+	return fmt.Errorf("git would fold %s %q behind %s, which the run analysed behind %s: what a fixup names changed; run the look again",
+		named(f[0]), oneLinePlan(subject), named(f[2]), named(f[1]))
 }
 
 // stackMarksFor is the markers a rebase of a stack held on the line puts in
-// its list, and where the editor leaves a copy of that list.
-func stackMarksFor(req Request) (stackMarks, error) {
-	gitDir, err := GitDir(req.Path)
-	if err != nil {
-		return stackMarks{}, err
-	}
-	copyPath := filepath.Join(gitDir, "wt-sync-stack-todo")
-	if err := git.RemoveUnlessInterrupted(copyPath); err != nil {
-		return stackMarks{}, err
-	}
+// its list.
+func stackMarksFor(req Request) stackMarks {
 	line := req.Stack.Line
 	marks := stackMarks{prefix: StackMapPrefix + strconv.FormatInt(req.Epoch, 10) + "/", top: len(line.Layers),
-		layerOf: line.layerOf(), copy: copyPath}
+		layerOf: line.layerOf()}
 	if forks := req.Stack.Forks; len(forks) > 0 {
 		pos := map[string]int{}
 		for i, c := range line.Commits {
@@ -898,7 +891,7 @@ func stackMarksFor(req Request) (stackMarks, error) {
 			}
 		}
 	}
-	return marks, nil
+	return marks
 }
 
 // liftPlan is what the run does to the sequencer's list: marks is the picks
@@ -951,25 +944,6 @@ func liftOf(patterns []string, commits []commitPaths) liftPlan {
 		plan.drops = nil
 	}
 	return plan
-}
-
-// writeScript writes a sequence editor to a private directory and returns
-// its path and what removes it. git runs it once, for the one command it is
-// handed to; nothing reads it after.
-func writeScript(body string) (string, func(), error) { return writeScriptIn(tempDir, body) }
-
-// writeScriptIn is writeScript in a directory temp makes.
-func writeScriptIn(temp func(pattern string) (string, func(), error), body string) (string, func(), error) {
-	dir, cleanup, err := temp("wtsync-todo-")
-	if err != nil {
-		return "", nil, err
-	}
-	path := filepath.Join(dir, "edit-todo.sh")
-	if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
-		cleanup()
-		return "", nil, err
-	}
-	return path, cleanup, nil
 }
 
 // shellQuote quotes s for the shell git runs an editor through.
@@ -1212,140 +1186,6 @@ func forgetBefore(wtPath string) error {
 		return err
 	}
 	return atomicfile.Remove(path)
-}
-
-// markTodo rewrites the rest of the sequencer's list through git's own
-// --edit-todo: a break before and an edit in place of every pick that may
-// need a version lift, the picks trunk already carries taken out, and a
-// break after every pick to check. A list with nothing to mark, drop or
-// check is left alone.
-func (d *driver) markTodo() error {
-	lift, err := planLift(d.req.Path, d.cfg, d.req.target(), d.req.Branch)
-	if err != nil {
-		return err
-	}
-	if err := d.planChecks(); err != nil {
-		return err
-	}
-	d.liftMarks = lift.marks
-	plan := todoPlan{liftPlan: lift, checks: d.calls.commits, tips: atTips(d.req.EachCommit), targets: d.req.EachCommit == EachTargets, sources: d.calls.sources}
-	plan.stops, plan.tail = d.layerStops()
-	plan.edit, plan.final = d.editMarks()
-	if plan.open, plan.due, plan.folded, err = d.stoppedGroup(); err != nil {
-		return err
-	}
-	if plan.carry, err = d.tipCarry(); err != nil {
-		return err
-	}
-	if d.req.Stack != nil && d.req.Stack.Autosquash {
-		if plan.foldEnd, plan.openFolds, err = d.foldsLeft(); err != nil {
-			return err
-		}
-	}
-	if !plan.edits() {
-		return nil
-	}
-	var b strings.Builder
-	todoEditor(&b, plan)
-	return byRun.editTodo(d.req.Path, b.String())
-}
-
-// foldsLeft is, for a list with a fold still to run, the commit that closes a
-// group and the folds of the open group already run; "" for a list with none.
-func (d *driver) foldsLeft() (end string, open int, err error) {
-	dir, err := rebaseDir(d.req.Path)
-	if err != nil {
-		return "", 0, err
-	}
-	// The lists as they are: the closing line says the group is closed, and one
-	// left to run is written again.
-	list := func(name string) ([]seqCommand, error) {
-		data, err := os.ReadFile(filepath.Join(dir, name))
-		return parseCommands(data), err
-	}
-	todo, err := list(todoList)
-	if err != nil || !slices.ContainsFunc(todo, seqCommand.isFold) {
-		return "", 0, err
-	}
-	done, err := list(doneList)
-	if err != nil {
-		return "", 0, err
-	}
-	if end, err = foldEnd(d.req.Path); err != nil {
-		return "", 0, err
-	}
-	return end, openFolds(done), nil
-}
-
-// StripMarks takes the run's own stops out of the rest of a rebase's list:
-// every break dropped, every edit a pick, the list a plain rebase would
-// have, so that a person's own git rebase --continue does not stop where
-// the run would have. A list with no such line, or no rebase in progress,
-// is left alone. It runs wherever the run lets go of a rebase mid-way: a
-// handover, a resume that fails, an interrupt.
-func StripMarks(wtPath string) error { return byRun.stripMarks(wtPath) }
-
-// StripMarksOnExit is StripMarks for the handler of a signal.
-func StripMarksOnExit(wtPath string) error { return byHandler.stripMarks(wtPath) }
-
-// listEditor is who edits a rebase's list: the run, or the handler of the
-// signal that stopped it. The handler is given no temporary directory after
-// CloseTempDirs, and no git that writes after git.Interrupt, so it has a
-// directory of its own, which it removes before it exits, and says so to git.
-type listEditor struct {
-	tempDir        func(pattern string) (string, func(), error)
-	afterInterrupt bool
-}
-
-var (
-	byRun     = listEditor{tempDir: tempDir}
-	byHandler = listEditor{tempDir: handlerTempDir, afterInterrupt: true}
-)
-
-func (e listEditor) stripMarks(wtPath string) error {
-	dir, err := rebaseDir(wtPath)
-	if err != nil {
-		return err
-	}
-	todo, err := readCommands(dir, todoList)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !slices.ContainsFunc(todo, func(c seqCommand) bool { return c.name == "break" || c.name == "edit" }) {
-		return nil
-	}
-	// The edit --edit asked for is a person's stop, not the run's: it stays.
-	keep, err := readEditMarker(wtPath)
-	if err != nil {
-		return err
-	}
-	var b strings.Builder
-	plainEditorKeeping(&b, keep)
-	return e.editTodo(wtPath, b.String())
-}
-
-// MarksLeft is what a person is told when the run's stops could not be taken
-// out of a list it is leaving to them.
-func MarksLeft(err error) string {
-	return fmt.Sprintf("the rebase's list still carries the run's own break and edit lines (%v): take them out with git rebase --edit-todo before continuing by hand, or wt sync resume handles them", err)
-}
-
-// editTodo runs git's --edit-todo with script as the sequence editor.
-func (e listEditor) editTodo(wtPath, script string) error {
-	path, cleanup, err := writeScriptIn(e.tempDir, script)
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-	env := append(slices.Clone(sequencerEnv), "GIT_SEQUENCE_EDITOR="+shellQuote(path))
-	args := append(append([]string{}, rebaseConfig...), "rebase", "--edit-todo")
-	if _, err := execGit(git.Opts{Dir: wtPath, Env: env, AfterInterrupt: e.afterInterrupt}, args...); err != nil {
-		return fmt.Errorf("editing the rebase's list: %w", err)
-	}
-	return nil
 }
 
 func (d *driver) verifyFinished() error {

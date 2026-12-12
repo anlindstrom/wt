@@ -241,11 +241,22 @@ leaves out.
 start a rebase (`Request.validateStart`; `Resume` and `Adopt` ask
 `Request.validate`) and a worktree that is no longer on the branch at the tip
 it read (`driver.checkedOut`), writes the
-safety ref (`WriteSafety`), plans version lifts and checks, writes the rebase's todo with
-its own marks, runs `git rebase --interactive --empty=drop --no-update-refs
---no-gpg-sign`, and `driver.drive` loops: at each stop the strategies resolve
+safety ref (`WriteSafety`), plans version lifts and checks, starts `git rebase
+--interactive --empty=drop --no-update-refs --no-gpg-sign` with its own marks in
+the list, and `driver.drive` loops: at each stop the strategies resolve
 what they own; a stop nobody owns becomes a handover (`driver.handover`);
 `driver.finish` ends it. Git's own files for a rebase are read in `sequencer.go`.
+
+wt edits the rebase's list in its own process: `todo.go` says what goes in
+(`todoPlan`), `todo_edit.go` does it (`applyTo`) and takes it out again
+(`withoutStops`), and `todo_git.go` has git take the list. Git alone can make the
+first list, so `driver.startEdited` starts the rebase twice. The first start
+copies the list out and fails, which leaves nothing behind. The editor of the
+second takes the edited list if git's is still the same, and notes the commit of
+an `--edit` in `wt-sync-edit`. The list of a stopped rebase is on disk and is
+copied back through `--edit-todo`: `driver.markTodo` in a resume, `StripMarks`
+where the run lets go.
+
 Which commits are checked and which layer steps run is decided by `check_calls.go`
 and `Deferred.isDue`, for the driver and for `wtsync.RewriteDue`, which predicts
 a run's checks and steps before it starts. The tail after a finished rebase (deferred steps
@@ -614,7 +625,7 @@ In each worktree's own git dir (`.git/worktrees/<name>/`):
 | `wt-sync-run.json` | `runlog`, on each lock taken | `wt sync wait` |
 | `wt-sync-run-pending.json` | `runlog`, for a run about to work there that holds no lock yet; removed when it takes the lock, left by one that never does, replaced once that run is over | `wt sync wait` |
 | `wt-sync-plan.md`, `wt-sync-state.json` | a handover | the person; resume and undo |
-| `wt-sync-stack-todo`, `wt-sync-fold-index` | a stack run, while it runs | the run itself |
+| `wt-sync-fold-index` | a stack run, while it runs | the run itself |
 
 Inside the rebase's own directory, so git's abort removes them:
 `wt-sync-layer-end` (what the last layer end left: where that layer and the

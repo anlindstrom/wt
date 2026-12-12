@@ -384,10 +384,8 @@ func TestTodoEditorReordersPicksAndDropsOrderCommits(t *testing.T) {
 		"a pick gone":       "pick aaa1111 one\npick bbb2222 bump\n",
 	} {
 		_, refusal := editTodoBothWays(t, plan, other)
-		refused := filepath.Join(t.TempDir(), "refused")
-		gittest.WriteFile(t, refused, refusal)
-		if why, err := foldRefusal(t.TempDir(), refused); err != nil || !strings.Contains(why, "list the reorder planned") {
-			t.Errorf("%s: why %q, err %v", name, why, err)
+		if err := foldRefusal(t.TempDir(), refusal); !strings.Contains(err.Error(), "list the reorder planned") {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

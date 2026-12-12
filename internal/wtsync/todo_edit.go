@@ -6,11 +6,8 @@ import (
 	"strings"
 )
 
-// applyTo makes the edit of todoEditor's script to list, git's own. A refusal,
-// which foldRefusal puts in words, leaves git's list as it is. A comment or a
-// blank line inside a group ends it for the script, and is passed over here.
-// The script also writes the list's copy and, for an edit run, the edit marker
-// stripMarks reads: those are the caller's to write once nothing is refused.
+// applyTo is list, git's own, as the run goes by it, or why it is not the list
+// p was made for, which foldRefusal puts in words.
 func (p todoPlan) applyTo(list []seqCommand) (edited []string, refusal string) {
 	if p.folds != nil {
 		if refusal = p.folds.refusalOf(list); refusal != "" {
@@ -124,7 +121,10 @@ func (w *todoWriter) add(c seqCommand) {
 		}
 	case c.isLayerEnd():
 		w.endLayer(c.line)
-	case c.isForkMark(), c.name == "break":
+	case c.name == "break":
+		w.endGroup()
+		w.write("break")
+	case c.isForkMark():
 		w.endGroup()
 		w.write(c.line)
 	default:
@@ -159,8 +159,7 @@ func (w *todoWriter) writePick(c seqCommand) {
 		w.write("break")
 	}
 	if lifts || c.names(w.plan.edit) {
-		_, rest, _ := strings.Cut(c.line, " ")
-		w.write("edit " + rest)
+		w.write(c.as("edit"))
 	} else {
 		w.write(c.line)
 	}
@@ -270,4 +269,20 @@ func (w *todoWriter) write(line string) { w.lines = append(w.lines, line) }
 
 func (w *todoWriter) endsInBreak() bool {
 	return len(w.lines) > 0 && w.lines[len(w.lines)-1] == "break"
+}
+
+// withoutStops is list without the run's own stops, as a plain rebase would
+// have it: no break, and every edit a pick but that of keep, a full id, which
+// is a person's stop.
+func withoutStops(list []seqCommand, keep string) (lines []string) {
+	for _, c := range list {
+		switch {
+		case c.name == "break":
+		case c.name == "edit" && !c.names(keep):
+			lines = append(lines, c.as("pick"))
+		default:
+			lines = append(lines, c.line)
+		}
+	}
+	return lines
 }

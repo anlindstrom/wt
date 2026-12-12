@@ -1,9 +1,6 @@
 package wtsync
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 const (
 	fullA = "aaa1111111111111111111111111111111111111"
@@ -29,9 +26,7 @@ func TestTodoEditorPutsALayerMarkerAfterEachLayersLastPick(t *testing.T) {
 		t.Errorf("list:\n%s\nwant:\n%s", got, want)
 	}
 	// The plain list a person continues keeps the markers.
-	var b strings.Builder
-	plainEditor(&b)
-	if again := runEditor(t, b.String(), got); again != got {
+	if again := stripBothWays(t, got, ""); again != got {
 		t.Errorf("plain list:\n%s", again)
 	}
 }
@@ -97,9 +92,7 @@ func TestTodoEditorStopsAtTheEditAndThePlainListKeepsIt(t *testing.T) {
 	if got != want {
 		t.Errorf("list:\n%s\nwant:\n%s", got, want)
 	}
-	var b strings.Builder
-	plainEditorKeeping(&b, fullB)
-	if plain := runEditor(t, b.String(), got); plain != "pick aaa1111 one\nedit bbb2222 two\npick ccc3333 three\n# Rebase\n" {
+	if plain := stripBothWays(t, got, fullB); plain != "pick aaa1111 one\nedit bbb2222 two\npick ccc3333 three\n# Rebase\n" {
 		t.Errorf("plain list:\n%s", plain)
 	}
 	// Resumed, a list whose edit was kept gets its check break back.

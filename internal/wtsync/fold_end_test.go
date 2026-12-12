@@ -26,12 +26,11 @@ func TestResumeOfARunWithoutAutosquashLeavesTheFoldsOfItsListAlone(t *testing.T)
 	commit("t")
 	commit("one")
 	commit("two")
-	script, cleanup, err := writeScript("#!/bin/sh\nawk 'NR==1{print; print \"break\"; next} /^pick/{sub(/^pick/,\"fixup\")} {print}' \"$1\" > \"$1.n\" && mv \"$1.n\" \"$1\"\n")
+	env, err := sequenceEditor(t.TempDir(), `awk 'NR==1{print; print "break"; next} /^pick/{sub(/^pick/,"fixup")} {print}' "$1" > "$1.n" && mv "$1.n" "$1"`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cleanup()
-	if _, err := gitEnv(dir, []string{"GIT_SEQUENCE_EDITOR=" + shellQuote(script)}, nil, "rebase", "-q", "-i", "--force-rebase", "main"); err != nil {
+	if _, err := gitEnv(dir, env, nil, "rebase", "-q", "-i", "--force-rebase", "main"); err != nil {
 		t.Fatal(err)
 	}
 	rebase, err := rebaseDir(dir)

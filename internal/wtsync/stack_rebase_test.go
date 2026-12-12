@@ -288,32 +288,3 @@ func TestApplyDropsTakesOnlyCertainDropsOfAConfirmedRebase(t *testing.T) {
 	}
 	same("drops wt is not certain of", got)
 }
-
-// A rebase of a line that stops with its list gone has no plan for the
-// layers, and a resume could only refuse it: the rebase is put back.
-func TestRebaseOfALinePutsBackAStopWhoseListCannotBeReadBack(t *testing.T) {
-	t.Parallel()
-	s := stackLine(t, "conflicts: []\n")
-	cfg, err := LoadFromTrunk(s.Dir, "main")
-	if err != nil {
-		t.Fatal(err)
-	}
-	line, err := ReadLine(s.Dir, gittest.StackTmp, "origin/main", nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The copy of the list goes once the rebase has started.
-	gittest.WriteExecutable(t, filepath.Join(s.Dir, ".git", "hooks", "post-checkout"),
-		"#!/bin/sh\nrm -f \"$(git rev-parse --absolute-git-dir)/wt-sync-stack-todo\"\n")
-	tmp := s.Paths[gittest.StackTmp]
-	req := Request{Path: tmp, Branch: gittest.StackTmp, Trunk: "origin/main", Onto: "origin/main", Epoch: 43,
-		Stack: &StackRequest{Line: line}}
-	var log bytes.Buffer
-	res, err := Rebase(s.Dir, cfg, req, &log)
-	if err == nil || !strings.Contains(err.Error(), "could not be read back") || !res.Restored {
-		t.Fatalf("err %v, restored %v, left %+v, layers %d\n%s", err, res.Restored, res.Left, len(res.Layers), log.String())
-	}
-	if got := gitIn(t, tmp, "rev-parse", "HEAD"); got != s.Tips[gittest.StackTmp] {
-		t.Errorf("the line is at %s, want put back at %s", got, s.Tips[gittest.StackTmp])
-	}
-}
