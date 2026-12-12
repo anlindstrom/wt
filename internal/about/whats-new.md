@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-12 10:30 — wt sync steps --all says why it does not use the recorded base
+
+When the run that left the steps owed could not read the branch it left, no range is recorded.
+`wt sync steps` refused that and said so, but with `--all` it went on from another base without a reason.
+It now gives the same reason there.
+
 ## 2026-12-12 09:20 — A GitHub remote whose user name is an email address is read right
 
 With a remote such as `https://me@example.com@github.com/acme/server`, wt took `example.com@github.com` for
