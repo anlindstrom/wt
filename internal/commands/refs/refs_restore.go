@@ -88,7 +88,7 @@ func PlanRefsRestore(ctx *kit.Context, runID string) (RestoreRefsPlan, error) {
 		return p, ErrNoRun(runID)
 	}
 	run := runs[i]
-	var origin *refpins.RemoteRefs
+	var onOrigin map[string]git.RemoteRef
 	var today *refpins.Endpoint
 	var todayErr error
 	resolved := false
@@ -113,17 +113,15 @@ func PlanRefsRestore(ctx *kit.Context, runID string) (RestoreRefsPlan, error) {
 			continue
 		}
 		if refpins.RemoteKind(s.Kind) {
-			if origin == nil {
-				rr, err := refpins.ReadRemoteRefs(p.Repo, today.Raw, kit.NetworkTimeout)
-				if err != nil {
+			if onOrigin == nil {
+				if onOrigin, err = refpins.ReadRemoteRefs(p.Repo, today.Raw, kit.NetworkTimeout); err != nil {
 					return p, err
 				}
-				origin = &rr
 			}
-			switch now, ok := origin.Values[s.Ref()]; {
+			switch now, ok := onOrigin[s.Ref()]; {
 			case !ok:
 				row.Action = RestoreCreate
-			case now == s.Object:
+			case now.ID == s.Object:
 				row.Action = RestoreNone
 			default:
 				row.Action = RestoreRemoteOccupied

@@ -321,36 +321,20 @@ func DeleteRefAt(mainRoot, ref, oid string) error {
 	return err
 }
 
-// RemoteRefs is what origin has under refs/heads/ and refs/tags/, from one
-// ls-remote: each ref's own value, and the commit an annotated tag peels to.
-type RemoteRefs struct {
-	Values map[string]string
-	Peeled map[string]string
-}
-
-// ReadRemoteRefs asks origin, at url, for its branches and tags, giving up
-// after timeout; zero is git.GitTimeout.
-func ReadRemoteRefs(mainRoot, url string, timeout time.Duration) (RemoteRefs, error) {
-	out, err := git.RunTimeout(mainRoot, timeout, "ls-remote", url)
+// ReadRemoteRefs is origin's branches and tags, at url, by full ref name. It
+// gives up after timeout; zero is git.GitTimeout.
+func ReadRemoteRefs(mainRoot, url string, timeout time.Duration) (map[string]git.RemoteRef, error) {
+	refs, err := git.LsRemote(mainRoot, url, timeout)
 	if err != nil {
-		return RemoteRefs{}, fmt.Errorf("could not list origin's refs: %s", git.Reason(err))
+		return nil, fmt.Errorf("could not list origin's refs: %s", git.Reason(err))
 	}
-	r := RemoteRefs{Values: map[string]string{}, Peeled: map[string]string{}}
-	for _, line := range strings.Split(out, "\n") {
-		oid, ref, ok := strings.Cut(line, "\t")
-		if !ok {
-			continue
+	byName := map[string]git.RemoteRef{}
+	for _, r := range refs {
+		if strings.HasPrefix(r.Name, "refs/heads/") || strings.HasPrefix(r.Name, "refs/tags/") {
+			byName[r.Name] = r
 		}
-		if !strings.HasPrefix(ref, "refs/heads/") && !strings.HasPrefix(ref, "refs/tags/") {
-			continue
-		}
-		if base, peeled := strings.CutSuffix(ref, "^{}"); peeled {
-			r.Peeled[base] = oid
-			continue
-		}
-		r.Values[ref] = oid
 	}
-	return r, nil
+	return byName, nil
 }
 
 // RemoteValue is what origin, at url, holds at one ref now; ok is false

@@ -6,6 +6,7 @@
 package refs
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -460,14 +461,14 @@ func sortContainers(c []container) {
 // candidates, and the containers a remote backup is measured against —
 // origin's own refs, since other clones cannot see a branch here.
 func readOriginRefs(ctx *kit.Context, url string, patterns []config.RefPattern) ([]refCandidate, []container, error) {
-	rr, err := refpins.ReadRemoteRefs(ctx.Repo.MainRoot, url, kit.NetworkTimeout)
+	onOrigin, err := refpins.ReadRemoteRefs(ctx.Repo.MainRoot, url, kit.NetworkTimeout)
 	if err != nil {
 		return nil, nil, err
 	}
 	trunk := ctx.Config.MainBranch
 	var cands []refCandidate
 	var conts []container
-	for ref, oid := range rr.Values {
+	for ref, r := range onOrigin {
 		kind, name := refpins.RefRemoteBranch, strings.TrimPrefix(ref, "refs/heads/")
 		order := 1
 		if strings.HasPrefix(ref, "refs/tags/") {
@@ -475,14 +476,10 @@ func readOriginRefs(ctx *kit.Context, url string, patterns []config.RefPattern) 
 		} else if name == trunk {
 			order = 0
 		}
-		tip := oid
-		peeled, annotated := rr.Peeled[ref]
-		if annotated {
-			tip = peeled
-		}
+		tip := cmp.Or(r.Peeled, r.ID)
 		if _, ok := config.MatchRefPattern(patterns, name); ok {
-			cands = append(cands, refCandidate{kind: kind, name: name, ref: ref, object: oid, tip: tip,
-				annotated: annotated})
+			cands = append(cands, refCandidate{kind: kind, name: name, ref: ref, object: r.ID, tip: tip,
+				annotated: r.Peeled != ""})
 			continue
 		}
 		conts = append(conts, container{name: "origin:" + ref, tip: tip, order: order})
