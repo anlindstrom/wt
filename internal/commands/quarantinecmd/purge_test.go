@@ -16,6 +16,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/retire"
 	"github.com/anlindstrom/wt/internal/commands/retire/retiretest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
+	"github.com/anlindstrom/wt/internal/gittest"
 	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/quarantine"
 )
@@ -443,9 +444,15 @@ func TestPurgeComparesFoldersNotSpellings(t *testing.T) {
 	PurgeRefused(t, ctx, upper, quarantine.ProblemRegistered)
 }
 
-// A pin git cannot read is not taken for one that is gone.
+// A pin git cannot read is not taken for one that is gone, whatever language
+// git says so in.
 func TestPurgeRefusesAPinItCannotRead(t *testing.T) {
-	t.Parallel()
+	// In its own process: sets the language.
+	if gittest.OwnProcess(t) {
+		return
+	}
+	t.Setenv("LC_ALL", "")
+	t.Setenv("LANG", "de_DE.UTF-8")
 	ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/broken-pin", false)
 	r := testkit.LoadRecord(t, dir)
 	testkit.MustWrite(t, filepath.Join(ctx.Repo.MainRoot, ".git", *r.Pins.Head), "garbage\n")

@@ -10,6 +10,12 @@ When a worktree was switched to a branch at another commit just before its rebas
 `--json` said `needsRecovery` and named a `wt sync undo` that had nothing to undo. The row now says `restored`,
 with no recovery.
 
+## 2026-12-12 12:30 — wt purge reads a broken pin in any language
+
+A pin git cannot read refuses `wt purge`. With git set to another language than English, wt took such a pin for
+one already gone, and went on. It is now refused in any language, and so is a purge when git cannot say where
+the git dir is.
+
 ## 2026-12-12 12:27 — wt sweep --move-to stops when the git dir cannot be read
 
 The folder `--move-to` names may not lie inside the git dir. When git could not say where that is, the check was
