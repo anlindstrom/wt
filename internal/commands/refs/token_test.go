@@ -78,7 +78,8 @@ func TestRestoreTokenCoversTheEndpoint(t *testing.T) {
 func TestRefsPurgeTokenCoversEveryPlanField(t *testing.T) {
 	t.Parallel()
 	p := PurgePlan{Repo: "/r", Runs: []purgeRun{{SweptRun: refpins.SweptRun{RunID: "run", MetaOID: "m",
-		Refs: []refpins.SweptRef{{Pin: "refs/wt-swept/run/heads/a", Object: "o"}}},
+		Refs:   []refpins.SweptRef{{Pin: "refs/wt-swept/run/heads/a", Object: "o"}},
+		Strays: []refpins.StrayRef{{Ref: "refs/wt-swept/run/config/b", OID: "c"}}},
 		Lost: []RefLost{{ID: "refs/heads/a", Count: 1}}}}}
 	tok := purgeRefsTokenOf(p)
 	gaps := jsonout.TokenGaps(tok, PurgePlan{}, "", map[string]string{
@@ -89,6 +90,7 @@ func TestRefsPurgeTokenCoversEveryPlanField(t *testing.T) {
 		"Runs.Meta": "MetaOID is the meta's blob",
 	})...)
 	gaps = append(gaps, jsonout.TokenGaps(tok, RefLost{}, "Runs.Lost.", nil)...)
+	gaps = append(gaps, jsonout.TokenGaps(tok, refpins.StrayRef{}, "Runs.Strays.", nil)...)
 	gaps = append(gaps, jsonout.TokenGaps(tok, refpins.SweptRef{}, "Runs.Refs.", map[string]string{
 		"Runs.Refs.RunID": "the pin names it",
 		"Runs.Refs.Kind":  "the pin names it",

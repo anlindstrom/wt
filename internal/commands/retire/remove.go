@@ -1414,8 +1414,8 @@ func (p Plan) remove(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 	}
 	result, msg, err := p.branchStep(ctx)
 	res.Branch = result
-	if result == quarantine.BranchDeleted && p.deps.pins != nil {
-		res.Pin = refpins.PinOf(p.deps.pins.RunID, refpins.RefBranch, p.Branch)
+	if p.deps.pins != nil {
+		res.Pin = refpins.PinHolding(ctx.Repo.MainRoot, p.deps.pins.RunID, p.Branch, p.Tip)
 	}
 	if rec != nil {
 		if jerr := rec.RecordBranch(result, err); jerr != nil {
@@ -1424,8 +1424,11 @@ func (p Plan) remove(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 		}
 	}
 	restore := ""
-	if rec != nil {
+	switch {
+	case rec != nil:
 		restore = fmt.Sprintf("  wt restore %s puts it back\n", p.Quarantine)
+	case res.Pin != "":
+		restore = fmt.Sprintf("  %s puts the branch back\n", strings.Join(refpins.RestoreFromRun(p.deps.pins.RunID, p.Branch), " "))
 	}
 	switch result {
 	case quarantine.BranchFailed:
@@ -1446,10 +1449,7 @@ func (p Plan) remove(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 		fmt.Fprintf(w, "  delete it later with: git branch -d %s\n", p.KeepAs)
 	}
 	fmt.Fprintf(w, "%s", restore)
-	switch l, ok := p.lost(LostBranch); {
-	case res.Pin != "":
-		fmt.Fprintf(w, "  %s puts the branch back\n", strings.Join(refpins.RestoreFromRun(p.deps.pins.RunID, p.Branch), " "))
-	case ok && p.Outcome == BranchDeleted:
+	if l, ok := p.lost(LostBranch); ok && res.Pin == "" && p.Outcome == BranchDeleted {
 		fmt.Fprintf(w, "  %s restores its commits\n", p.restoreHint(l))
 	}
 	return res, nil
@@ -1521,7 +1521,10 @@ func (p Plan) branchStep(ctx *kit.Context) (result, msg string, err error) {
 		}
 		if err := del(); err != nil {
 			var inUse *repo.BranchInUseError
+			var configStayed *repo.BranchConfigStayedError
 			switch {
+			case errors.As(err, &configStayed):
+				return quarantine.BranchFailed, "", err
 			case errors.As(err, &inUse):
 				return quarantine.BranchKept, "", &keptError{cause: inUse, msg: fmt.Sprintf(
 					"branch %s is merged into %s but was kept: %s is using it", p.Branch, p.Base, inUse.Path)}

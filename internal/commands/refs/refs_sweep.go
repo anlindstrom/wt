@@ -932,7 +932,7 @@ func (p Plan) apply(ctx *kit.Context, runID string, j *Journal, w io.Writer) err
 		if refpins.RemoteKind(r.Kind) {
 			st = sweepRemoteRef(root, p.Endpoint.Raw, r, pin)
 		} else {
-			st = sweepLocalRef(ctx, r, pin)
+			st = sweepLocalRef(ctx, r, runID)
 		}
 		j.settle(r.ID, st)
 		switch {
@@ -969,10 +969,9 @@ type refState struct {
 }
 
 // sweepLocalRef pins and deletes one ref here in a single transaction, at
-// the object the plan read, and drops a branch's config after it, as git
-// branch -D does.
-func sweepLocalRef(ctx *kit.Context, r RefRow, pin string) refState {
-	root := ctx.Repo.MainRoot
+// the object the plan read. A branch's config is pinned with it.
+func sweepLocalRef(ctx *kit.Context, r RefRow, runID string) refState {
+	root, pin := ctx.Repo.MainRoot, refpins.PinOf(runID, r.Kind, r.Name)
 	now, ok, err := refpins.RefValue(root, r.Ref)
 	switch {
 	case err != nil:
@@ -983,7 +982,7 @@ func sweepLocalRef(ctx *kit.Context, r RefRow, pin string) refState {
 		return refState{kept: "it moved after the plan was made"}
 	}
 	if r.Kind == refpins.RefBranch {
-		err = refpins.MoveBranch(ctx.Repo, r.Name, r.Object, pin, "wt refs sweep", nil)
+		err = refpins.MoveBranch(ctx.Repo, runID, r.Name, r.Object, "wt refs sweep", nil)
 		var inUse *repo.BranchInUseError
 		switch {
 		case errors.As(err, &inUse):

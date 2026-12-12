@@ -19,11 +19,25 @@ reports is what is on disk. Only a purge's file deletion and a cache clone alrea
 wt exits. A clean-up that is stuck ends by itself after a minute, and a second Ctrl-C ends
 `wt sync fixup --by-owner` as it ends the rest.
 
+## 2026-12-12 10:05 — wt refs restore brings a branch's upstream and push destination back
+
+A branch `wt sweep`, `wt remove` or `wt refs sweep` deletes now has its config pinned with it, and
+`wt refs restore` puts it back: the upstream, the destination `wt sync push-to` recorded and the rest.
+Config set for that branch since the sweep stays as it is, and the plan says so; `--json` has it as `config`
+on each item. Branches pinned before this come back as they did, without their config.
+
 ## 2026-12-12 10:01 — wt sync --onto stops when git cannot check the target
 
 `--onto` refuses a branch that is a layer of the stack being rebased. When git failed on that question, wt
 took it for "not a layer" and went on. It now stops before anything moves, with what git said; so it does for
 `--upstream`, and a side branch held because the line's tip could not be checked says that is why.
+
+## 2026-12-12 10:01 — wt says when a deleted branch's config stayed behind
+
+When `wt sweep`, `wt remove` or `wt refs sweep` deletes a branch and git cannot remove its config section
+(another git holds the config's lock, say), the branch is reported as partly done, with the command that
+clears the section. It used to say nothing, and a new branch of that name took over the old one's upstream
+and push destination.
 
 ## 2026-12-12 09:58 — A branch git calls broken is no longer taken for one that is not there
 

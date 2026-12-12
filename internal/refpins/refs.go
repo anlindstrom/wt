@@ -1,7 +1,8 @@
 // Package refpins keeps what wt refs sweep, wt sweep and wt remove put aside
-// under refs/wt-swept/: one folder per run, a pin per ref and the run's
-// metadata. It is a store below the commands: they pass in the wt version a
-// run records and how long a network call may take.
+// under refs/wt-swept/: one folder per run, a pin per ref, the config of each
+// branch beside its pin, and the run's metadata. It is a store below the
+// commands: they pass in the wt version a run records and how long a network
+// call may take.
 package refpins
 
 import (
@@ -97,6 +98,10 @@ func runTime(runID string) (time.Time, bool) {
 // the object it holds.
 type SweptRef struct {
 	RunID, Kind, Name, Pin, Object string
+	// ConfigOID is the blob at ConfigRef, "" for a branch that had no config,
+	// or that an older wt pinned. Restoring says RestoringRef is there.
+	ConfigOID string
+	Restoring bool
 }
 
 // ID is how --json and --only name the ref.
@@ -105,8 +110,9 @@ func (s SweptRef) ID() string { return RefID(s.Kind, s.Name) }
 // Ref is the ref the pin holds, on the side it lives.
 func (s SweptRef) Ref() string { return refOf(s.Kind, s.Name) }
 
-// parsePin reads a pin's path: its run, kind and short name. False for a
-// ref under refs/wt-swept/ that wt did not write.
+// parsePin reads a pin's path: its run, kind and short name. False for any
+// other ref under refs/wt-swept/, a run's meta and a branch's config among
+// them.
 func parsePin(pin string) (SweptRef, bool) {
 	rest, ok := strings.CutPrefix(pin, SweptPrefix)
 	if !ok {
@@ -138,16 +144,18 @@ type SweptRun struct {
 	// none or it cannot be read. MetaOID is the blob, "" when there is none.
 	Meta    *RunMeta
 	MetaOID string
+	// Strays is the config and restoring refs whose branch pin is gone.
+	Strays []StrayRef
 }
 
-// ReadSwept is every run with pins or a meta left, oldest first, and each
+// ReadSwept is every run with anything left, oldest first, and each
 // run's pins in ref order.
 func ReadSwept(mainRoot string) ([]SweptRun, error) {
 	lines, err := git.Lines(mainRoot, "for-each-ref", "--format=%(refname)%00%(objectname)", SweptPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("could not read the pins under %s: %w", SweptPrefix, err)
 	}
-	byRun := map[string]*SweptRun{}
+	byRun, beside := map[string]*SweptRun{}, map[string][]StrayRef{}
 	var runs []*SweptRun
 	run := func(id string) *SweptRun {
 		r := byRun[id]
@@ -165,6 +173,11 @@ func ReadSwept(mainRoot string) ([]SweptRun, error) {
 			run(id).MetaOID = oid
 			continue
 		}
+		if id, ok := configRun(ref); ok {
+			run(id) // a run with nothing else left is still listed
+			beside[id] = append(beside[id], StrayRef{Ref: ref, OID: oid})
+			continue
+		}
 		s, ok := parsePin(ref)
 		if !ok {
 			continue
@@ -176,6 +189,7 @@ func ReadSwept(mainRoot string) ([]SweptRun, error) {
 	sort.Slice(runs, func(i, j int) bool { return runs[i].RunID < runs[j].RunID })
 	out := make([]SweptRun, 0, len(runs))
 	for _, r := range runs {
+		r.attachConfig(beside[r.RunID])
 		if r.MetaOID != "" {
 			if m, err := readMeta(mainRoot, r.MetaOID); err == nil {
 				r.Meta = m
@@ -258,15 +272,11 @@ type RunMeta struct {
 
 // WriteMeta creates a run's meta, only where nothing is.
 func WriteMeta(mainRoot string, m RunMeta) error {
-	data, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	blob, err := git.Exec(git.Opts{Dir: mainRoot, Stdin: bytes.NewReader(data)}, "hash-object", "-w", "--stdin")
+	blob, err := writeBlob(mainRoot, m)
 	if err != nil {
 		return fmt.Errorf("could not write the run's meta: %s", git.Reason(err))
 	}
-	if err := UpdateRefs(mainRoot, "wt refs sweep", "create "+MetaRef(m.RunID)+" "+strings.TrimSpace(string(blob))); err != nil {
+	if err := UpdateRefs(mainRoot, "wt refs sweep", "create "+MetaRef(m.RunID)+" "+blob); err != nil {
 		return fmt.Errorf("could not write the run's meta: %s", git.Reason(err))
 	}
 	return nil
@@ -274,15 +284,30 @@ func WriteMeta(mainRoot string, m RunMeta) error {
 
 // readMeta reads a meta blob.
 func readMeta(mainRoot, oid string) (*RunMeta, error) {
-	out, err := git.Exec(git.Opts{Dir: mainRoot}, "cat-file", "blob", oid)
-	if err != nil {
-		return nil, err
-	}
 	var m RunMeta
-	if err := json.Unmarshal(out, &m); err != nil {
+	if err := readBlob(mainRoot, oid, &m); err != nil {
 		return nil, err
 	}
 	return &m, nil
+}
+
+// writeBlob stores v as a JSON blob and returns its id.
+func writeBlob(mainRoot string, v any) (string, error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return "", err
+	}
+	out, err := git.Exec(git.Opts{Dir: mainRoot, Stdin: bytes.NewReader(data)}, "hash-object", "-w", "--stdin")
+	return strings.TrimSpace(string(out)), err
+}
+
+// readBlob reads a blob writeBlob stored into v.
+func readBlob(mainRoot, oid string, v any) error {
+	out, err := git.Exec(git.Opts{Dir: mainRoot}, "cat-file", "blob", oid)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(out, v)
 }
 
 // RunTaken reports that something is under refs/wt-swept/<runId>/ already.
@@ -319,6 +344,20 @@ func UpdateRefs(mainRoot, message string, lines ...string) error {
 func DeleteRefAt(mainRoot, ref, oid string) error {
 	_, err := git.Run(mainRoot, "update-ref", "--no-deref", "-m", "wt refs", "-d", ref, oid)
 	return err
+}
+
+// DeletePin deletes a pin and the config pinned with it in one transaction,
+// only while both hold what s read. with is further update-ref commands of
+// that transaction: the pin goes only when they succeed.
+func DeletePin(mainRoot string, s SweptRef, with ...string) error {
+	lines := append([]string{"delete " + s.Pin + " " + s.Object}, with...)
+	if s.ConfigOID != "" {
+		lines = append(lines, "delete "+ConfigRef(s.RunID, s.Name)+" "+s.ConfigOID)
+	}
+	if s.Restoring {
+		lines = append(lines, "delete "+RestoringRef(s.RunID, s.Name))
+	}
+	return UpdateRefs(mainRoot, "wt refs", lines...)
 }
 
 // ReadRemoteRefs is origin's branches and tags, at url, by full ref name. It
@@ -580,11 +619,20 @@ func BeginRun(mainRoot, runID string, at time.Time, endpoint *Endpoint, wtVersio
 		WtVersion: wtVersion})
 }
 
-// MoveBranch pins branch name at pin and deletes it, in one transaction and
-// only at tip; the rest, and afterRef, are repo.RetireBranch's.
-func MoveBranch(r *repo.Repo, name, tip, pin, message string, afterRef func(name string) error) error {
-	return r.RetireBranch(name, func() error {
-		return UpdateRefs(r.MainRoot, message, "create "+pin+" "+tip, "delete refs/heads/"+name+" "+tip)
+// MoveBranch pins branch name in run runID, its config section beside the
+// pin, and deletes it, in one transaction and only at tip; the rest, and
+// afterRef, are repo.RetireBranch's.
+func MoveBranch(r *repo.Repo, runID, name, tip, message string, afterRef func(name string) error) error {
+	return r.RetireBranch(name, func(section []repo.ConfigEntry) error {
+		lines := []string{"create " + PinOf(runID, RefBranch, name) + " " + tip, "delete refs/heads/" + name + " " + tip}
+		if len(section) > 0 {
+			config, err := pinConfig(r.MainRoot, runID, name, section)
+			if err != nil {
+				return err
+			}
+			lines = append(lines, config)
+		}
+		return UpdateRefs(r.MainRoot, message, lines...)
 	}, afterRef)
 }
 
@@ -618,8 +666,7 @@ func (b *BranchPins) Move(r *repo.Repo, name, tip string) (string, error) {
 			return "", err
 		}
 	}
-	pin := PinOf(b.RunID, RefBranch, name)
-	return pin, MoveBranch(r, name, tip, pin, b.Command, b.AfterRef)
+	return PinOf(b.RunID, RefBranch, name), MoveBranch(r, b.RunID, name, tip, b.Command, b.AfterRef)
 }
 
 // begin mints the run and writes its meta. An id another run holds is

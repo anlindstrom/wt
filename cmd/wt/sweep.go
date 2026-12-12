@@ -72,9 +72,9 @@ func newSweepCmd() *cobra.Command {
 			"was open, is kept and says so; each worktree is read once more right\n" +
 			"before it goes. Each branch it deletes is moved into a pin under\n" +
 			"refs/wt-swept/<run>/, one run per sweep, which wt refs swept lists:\n" +
-			"wt refs restore <run> puts the branches back (not their upstream\n" +
-			"setting), wt refs purge <run> deletes them for good. A worktree moved\n" +
-			"with --move-to has its branch pinned with it instead.\n\n" +
+			"wt refs restore <run> puts the branches back with their config, wt\n" +
+			"refs purge <run> deletes them for good. A worktree moved with\n" +
+			"--move-to has its branch pinned with it instead.\n\n" +
 			"On a terminal, commit subjects are cut to fit its width. Piped, they\n" +
 			"are printed whole.\n\n" +
 			"--all, --roots or --profile sweep many repositories from anywhere: each\n" +

@@ -3,6 +3,7 @@ package refs_test
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -127,17 +128,26 @@ func TestRefsRestorePutsBack(t *testing.T) {
 	if err != nil || p.Token == nil || !strings.HasPrefix(*p.Token, "rr1-") {
 		t.Fatalf("%v %+v", err, p)
 	}
-	actions := map[string]string{}
+	actions, configs := map[string]string{}, map[string]string{}
 	for _, it := range p.Items {
-		actions[it.ID] = it.Action
+		actions[it.ID], configs[it.ID] = it.Action, jsonout.Deref(it.Config)
 	}
 	if actions["refs/heads/safe/old"] != refs.RestoreCreate || actions["refs/heads/safe/contained"] != refs.RestoreOccupied ||
 		actions["refs/tags/safe-tag"] != refs.RestoreCreate {
 		t.Fatalf("actions = %v", actions)
 	}
+	if want := map[string]string{"refs/heads/safe/old": refs.ConfigNone, "refs/heads/safe/contained": "",
+		"refs/tags/safe-tag": refs.ConfigNone}; !maps.Equal(configs, want) {
+		t.Errorf("configs = %v, want %v: none but for the branch that stays swept", configs, want)
+	}
 	res, err := refstest.RestoreJSON(t, ctx, run, refs.RestoreRefsOptions{Expect: *p.Token})
 	if err != nil || res.Outcome != jsonout.OutcomeDone {
 		t.Fatalf("%v %+v", err, res)
+	}
+	for _, it := range res.Items {
+		if jsonout.Deref(it.Config) != configs[it.ID] {
+			t.Errorf("%s: the plan says config %q, the run %v", it.ID, configs[it.ID], it.Config)
+		}
 	}
 	if got := testkit.GitOut(t, main, "rev-parse", "refs/heads/safe/old"); got != old.Object {
 		t.Errorf("safe/old back at %s, want %s", got, old.Object)
@@ -146,7 +156,8 @@ func TestRefsRestorePutsBack(t *testing.T) {
 		t.Error("the annotated tag must come back as the tag object")
 	}
 	pins := testkit.GitOut(t, main, "for-each-ref", "--format=%(refname)", refpins.SweptPrefix+run+"/")
-	if pins != refpins.SweptPrefix+run+"/heads/safe/contained\n"+refpins.SweptPrefix+run+"/meta" {
+	if pins != refpins.ConfigRef(run, "safe/contained")+"\n"+refpins.PinOf(run, refpins.RefBranch, "safe/contained")+"\n"+
+		refpins.MetaRef(run) {
 		t.Errorf("pins left: %q", pins)
 	}
 	if _, err := refstest.RestorePlanJSON(t, ctx, run, []string{"refs/heads/safe/contained"}); err == nil {
@@ -330,7 +341,7 @@ func TestRefsRestoreNoneKeepsThePinOfARefThatWent(t *testing.T) {
 		t.Fatalf("%v %+v", err, plan.Rows)
 	}
 	testkit.GitIn(t, main, "branch", "-D", "safe/old")
-	st := refs.RestoreRef(main, "", plan.Rows[0])
+	st := refs.RestoreRef(ctx.Repo, "", plan.Rows[0])
 	if st.Kept == "" || st.PinDeleted {
 		t.Errorf("state = %+v", st)
 	}

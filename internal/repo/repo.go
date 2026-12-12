@@ -546,7 +546,7 @@ func (r *Repo) OriginHead() (branch string, ok bool, err error) {
 //
 // The rest is RetireBranch's.
 func (r *Repo) DeleteBranchAt(name, tip string, afterRef func(name string) error) error {
-	return r.RetireBranch(name, func() error {
+	return r.RetireBranch(name, func([]ConfigEntry) error {
 		_, err := git.Run(r.MainRoot, "update-ref", "-d", "refs/heads/"+name, tip)
 		return err
 	}, afterRef)
@@ -554,7 +554,8 @@ func (r *Repo) DeleteBranchAt(name, tip string, afterRef func(name string) error
 
 // RetireBranch deletes branch name with del, which deletes its ref only at
 // the tip the caller read, and then removes the branch's config section, as
-// `git branch -D` would.
+// `git branch -D` would. del is given that section, to pin it. A section
+// that could not be removed is a *BranchConfigStayedError.
 //
 // A branch a worktree is using is refused with a *BranchInUseError before del
 // runs: del is an update-ref, which unlike `git branch -D` will take a branch
@@ -563,7 +564,7 @@ func (r *Repo) DeleteBranchAt(name, tip string, afterRef func(name string) error
 // answer as nobody using it. afterRef, when set, runs between the ref and the
 // config, and an error from it ends the delete there, as a crash would; nil
 // but in tests.
-func (r *Repo) RetireBranch(name string, del func() error, afterRef func(name string) error) error {
+func (r *Repo) RetireBranch(name string, del func(section []ConfigEntry) error, afterRef func(name string) error) error {
 	users, err := r.BranchUsers()
 	if err != nil {
 		return err
@@ -571,7 +572,11 @@ func (r *Repo) RetireBranch(name string, del func() error, afterRef func(name st
 	if use, ok := users[name]; ok {
 		return &BranchInUseError{Path: use.Path, By: use.By}
 	}
-	if err := del(); err != nil {
+	section, err := r.BranchConfig(name)
+	if err != nil {
+		return fmt.Errorf("could not read the config of branch %s: %s", name, git.Reason(err))
+	}
+	if err := del(section); err != nil {
 		return err
 	}
 	if afterRef != nil {
@@ -579,8 +584,12 @@ func (r *Repo) RetireBranch(name string, del func() error, afterRef func(name st
 			return err
 		}
 	}
-	// A branch with no config has no section to remove; that is not a failure.
-	_, _ = git.Run(r.MainRoot, "config", "--remove-section", "branch."+name)
+	if len(section) == 0 {
+		return nil
+	}
+	if _, err := git.Run(r.MainRoot, "config", "--remove-section", "branch."+name); err != nil {
+		return &BranchConfigStayedError{Branch: name, Cause: err}
+	}
 	return nil
 }
 

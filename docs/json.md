@@ -163,8 +163,8 @@ generating types from it:
 | `<dir>/recovery.json` | [`schema/recovery.v1.json`](../schema/recovery.v1.json) | 1.2.1 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/recovery.v1.json` |
 | `wt refs purge --yes --json` | [`schema/refs-purge.v1.json`](../schema/refs-purge.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-purge.v1.json` |
 | `wt refs purge --dry-run --json` | [`schema/refs-purge-plan.v1.json`](../schema/refs-purge-plan.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-purge-plan.v1.json` |
-| `wt refs restore <runId> --yes --json` | [`schema/refs-restore.v1.json`](../schema/refs-restore.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-restore.v1.json` |
-| `wt refs restore <runId> --dry-run --json` | [`schema/refs-restore-plan.v1.json`](../schema/refs-restore-plan.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-restore-plan.v1.json` |
+| `wt refs restore <runId> --yes --json` | [`schema/refs-restore.v1.json`](../schema/refs-restore.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-restore.v1.json` |
+| `wt refs restore <runId> --dry-run --json` | [`schema/refs-restore-plan.v1.json`](../schema/refs-restore-plan.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-restore-plan.v1.json` |
 | `wt refs sweep --yes --json` | [`schema/refs-sweep.v1.json`](../schema/refs-sweep.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-sweep.v1.json` |
 | `wt refs sweep --dry-run --json` | [`schema/refs-sweep-plan.v1.json`](../schema/refs-sweep-plan.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-sweep-plan.v1.json` |
 | `wt refs swept --json` | [`schema/refs-swept.v1.json`](../schema/refs-swept.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-swept.v1.json` |
@@ -1044,7 +1044,7 @@ unknown.
 | `items[].worktreeRemoved` | boolean | yes | Whether the worktree is gone now. |
 | `items[].branchDeleted` | boolean | yes | Whether the branch is gone now. |
 | `items[].pin` | string \| null, matching `^refs/wt-swept/` | yes | Since 1.4.0. The ref the deleted branch was moved into, refs/wt-swept/<runId>/heads/<branch>, read back holding tip; null when the branch was not moved there. |
-| `items[].restoreCommand` | array of string \| null, at least 1 items | yes | When the branch was deleted: the argv that puts it back, not its upstream setting: ["wt", "refs", "restore", runId, "--only", "refs/heads/<branch>", "--yes"] for a pinned branch, ["wt", "restore", dir] for the branch of a worktree moved to a folder. Run it in repo. Null when the branch is there, or gone with no pin. Before 1.4.0 it was ["git", "-C", repo, "branch", branch, tip]; that form is gone. |
+| `items[].restoreCommand` | array of string \| null, at least 1 items | yes | When the branch was deleted: the argv that puts it back: ["wt", "refs", "restore", runId, "--only", "refs/heads/<branch>", "--yes"] for a pinned branch, ["wt", "restore", dir] for the branch of a worktree moved to a folder. Run it in repo. Null when the branch is there, or gone with no pin. Before 1.4.0 it was ["git", "-C", repo, "branch", branch, tip]; that form is gone. |
 | `items[].quarantine` | object \| null | yes | Since 1.1.0. For a worktree the run moved, or tried to move, into the quarantine; null otherwise. Read from the folder after the row. dir is its own folder (wt restore <dir> puts it back); checkoutMoved and adminMoved say which of the two moves are done. |
 | `items[].quarantine.dir` | string | yes | This worktree's folder in the quarantine; wt restore <dir> puts it back. |
 | `items[].quarantine.checkoutMoved` | boolean | yes | Its checkout is in <dir>/checkout now. |
@@ -1087,8 +1087,9 @@ Since 1.4.0 a sweep deletes no branch outright. Each one it deletes — a
 `delete` row's, and a `remove` row's once its worktree is gone — is moved into
 `refs/wt-swept/<runId>/heads/<branch>` the way `wt refs sweep` moves a backup:
 the run's meta blob is written first, then each branch goes in one atomic
-`update-ref` transaction that creates the pin at the planned tip and deletes the
-branch at that tip, then its `branch.<name>.*` config. One sweep is one run,
+`update-ref` transaction that creates the pin at the planned tip, pins the
+branch's `branch.<name>.*` config beside it and deletes the branch at that tip,
+then that section goes from the config. One sweep is one run,
 begun at the first branch it moves: a sweep that moves none has `runId` null and
 leaves nothing under `refs/wt-swept/`. `wt refs swept` lists the run,
 `wt refs restore <runId>` puts the branches back, and `wt refs purge <runId>`
@@ -1570,7 +1571,11 @@ selected row, reading it once more right before:
   `object`, delete the ref at `object`. Either both happen or neither; a ref
   that moved since the plan is `kept`. A branch checked out since the plan is
   `kept`. A branch's `branch.<name>.*` config goes with it, as with `git branch
-  -D`; a restore does not bring the upstream back.
+  -D`, and the same transaction pins it at `refs/wt-swept/<runId>/config/<name>`,
+  where a restore finds it. The section itself is removed after the transaction:
+  a run killed in between leaves it, and a new branch of that name has it. A
+  section git cannot remove makes the row `failed`, its `reason` naming the
+  command that clears it.
 - **on origin**, `git fetch origin +<ref>:<pin>`, then, only if the pin is at
   `object`, `git push --force-with-lease=<ref>:<object> origin :<ref>`, then
   `git ls-remote` reads it back. A pin at anything else is dropped and the row
@@ -1638,7 +1643,7 @@ just those; an id the run does not have, or one whose name is taken, refuses.
 | `command` | `"refs restore"` | yes |  |
 | `repo` | string \| null | yes | The main checkout; null outside a repository. |
 | `runId` | string | yes | The run id as given, also when it is not a run id (then error says so). |
-| `token` | string \| null, matching `^rr1-[0-9a-f]{32}$` | yes | rr1-…: names the plan; pass it to --yes --expect. It covers the repository, the run, each pin with its object and action, and, when a remote ref can go back and origin resolves to one URL now, that URL's digest. Null when nothing can go back, or on error. |
+| `token` | string \| null, matching `^rr1-[0-9a-f]{32}$` | yes | rr1-…: names the plan; pass it to --yes --expect. It covers the repository, the run, each pin with its object, action and pinned config, and, when a remote ref can go back and origin resolves to one URL now, that URL's digest. Null when nothing can go back, or on error. |
 | `error` | string \| null | yes | Why no plan could be made: a run id that is not one, a run with nothing under refs/wt-swept/<runId>/, or --only refused. |
 | `items` | array of object | yes | The refs the run pinned, each with its id, kind, name, pin, object, action and whether it is selected. |
 | `items[].id` | string | yes | refs/heads/<name> or refs/tags/<name> here; origin:refs/heads/<name> or origin:refs/tags/<name> on origin. --only takes it, one id per flag and never split: a ref name may contain a comma. |
@@ -1646,12 +1651,13 @@ just those; an id the run does not have, or one whose name is taken, refuses.
 | `items[].name` | string | yes | The short name of the ref. |
 | `items[].pin` | string | yes | The pin under refs/wt-swept/ that holds the object. |
 | `items[].object` | string, matching `^[0-9a-f]{40}([0-9a-f]{24})?$` | yes | The ref's own value: the tag object of an annotated tag, else the tip. |
-| `items[].action` | `"create"` \| `"none"` \| `"occupied"` \| `"remoteOccupied"` \| `"pinGone"` \| `"endpointChanged"` \| `"endpointUnknown"` | yes | create: the name is free; it is made at object. none: it is already there at object; only the pin goes. occupied: the name holds another object here. remoteOccupied: origin has something there. endpointChanged: a remote ref, and origin no longer resolves to the URLs the run recorded in its meta. endpointUnknown: a remote ref, and the run has no meta. pinGone: the pin is not there any more; a pin that goes between the plan and the run is reported as kept, its reason starting pinGone. |
+| `items[].action` | `"create"` \| `"none"` \| `"occupied"` \| `"remoteOccupied"` \| `"pinGone"` \| `"endpointChanged"` \| `"endpointUnknown"` | yes | create: the name is free; it is made at object. none: it is already there at object; it is not made, and the pin goes. occupied: the name holds another object here. remoteOccupied: origin has something there. endpointChanged: a remote ref, and origin no longer resolves to the URLs the run recorded in its meta. endpointUnknown: a remote ref, and the run has no meta. pinGone: the pin is not there any more; a pin that goes between the plan and the run is reported as kept, its reason starting pinGone. |
 | `items[].selected` | boolean | yes | A restore with this plan acts on it: every row whose action is create or none, or what --only names. |
+| `items[].config` | `"none"` \| `"restored"` \| `"kept"` \| `null` | yes | What a restore would do with the branch's config. none: no config was pinned with it. restored: all the pinned config goes back. kept: config set for the branch since the sweep is kept, so not all of it goes back. Null for a row that is not selected. |
 <!-- json-docs:end -->
 
 `action` is `create` (the name is free: the ref is made at `object`), `none` (it
-is there at `object` already: only the pin goes), `occupied` (the name holds
+is there at `object` already: it is not made, and the pin goes), `occupied` (the name holds
 something else here), `remoteOccupied` (origin has something there) or `pinGone`
 (the pin is not there), and for a remote ref `endpointChanged` (origin's one
 URL, resolved as the sweep does, no longer has the digest the run's meta
@@ -1660,18 +1666,34 @@ meta). A pin that moves or goes between the plan and the run is `kept`, its
 `reason` starting `pinGone`. Local refs are not affected by the endpoint. `selected` is every row whose action
 is `create` or `none`, or what `--only` names.
 
+`config` is what becomes of the config section pinned with a branch: `none`
+(none was pinned: a tag, one of origin's refs, a branch that had no config or
+was pinned by a wt that left it out), `restored` (all of it goes back) or `kept`
+(config set for the branch since the sweep is kept, so some or all of what was
+pinned does not go back). It is null for a row that is not selected, and the token
+covers it.
+
 ## `wt refs restore <runId> --yes --json` — the result
 
 Here each ref is one `update-ref --stdin` transaction: create the ref at
-`object` (only where it is not), delete the pin at `object`. On origin it is
+`object` (only where it is not), delete the pin at `object`. A branch with
+pinned config takes two. The first makes it and marks it at
+`refs/wt-swept/<runId>/restoring/<name>`; its config is put back; the second
+deletes the pin, the pinned config and the mark, only while the branch is still
+at `object`. A restore that fails or stops in between leaves all three, and the
+next one plans `none` and finishes. A setting made since the sweep is never
+overwritten: a branch the restore made, now or before it stopped, gets the keys
+nobody set, and one somebody else made keeps its section whole once anything in
+it was set since; `config` says which came back, as in the plan,
+and is null for a row that was not restored. On origin it is
 `git push --force-with-lease=<ref>: origin <pin>:<ref>` (only where origin has
 nothing), then `git ls-remote` must show the ref at `object`, and only then is
 the pin deleted, at its own value. A push that was rejected, timed out or was
 interrupted, or a read-back that does not show it, keeps the pin (`failed`); a
 later restore that finds origin holding the ref at `object` plans `none` and
-only drops the pin. A branch comes back without its upstream setting. A run
-whose pins are all restored leaves nothing under `refs/wt-swept/<runId>/`: its
-meta goes once its last pin does.
+only drops the pin. A branch pinned by a wt that left its config out comes
+back without its upstream setting. A run whose pins are all restored leaves
+nothing under `refs/wt-swept/<runId>/`: its meta goes once its last pin does.
 `--expect <token>` refuses unless the plan made now has that token. The human
 output goes to stderr; a handled SIGINT or SIGTERM writes the object too.
 
@@ -1693,8 +1715,9 @@ output goes to stderr; a handled SIGINT or SIGTERM writes the object too.
 | `items[].name` | string | yes | The short name of the ref. |
 | `items[].pin` | string | yes | The pin under refs/wt-swept/ that holds the object. |
 | `items[].object` | string, matching `^[0-9a-f]{40}([0-9a-f]{24})?$` | yes | The ref's own value: the tag object of an annotated tag, else the tip. |
-| `items[].action` | `"create"` \| `"none"` \| `"occupied"` \| `"remoteOccupied"` \| `"pinGone"` \| `"endpointChanged"` \| `"endpointUnknown"` | yes | create: the name is free; it is made at object. none: it is already there at object; only the pin goes. occupied: the name holds another object here. remoteOccupied: origin has something there. endpointChanged: a remote ref, and origin no longer resolves to the URLs the run recorded in its meta. endpointUnknown: a remote ref, and the run has no meta. pinGone: the pin is not there any more; a pin that goes between the plan and the run is reported as kept, its reason starting pinGone. |
+| `items[].action` | `"create"` \| `"none"` \| `"occupied"` \| `"remoteOccupied"` \| `"pinGone"` \| `"endpointChanged"` \| `"endpointUnknown"` | yes | create: the name is free; it is made at object. none: it is already there at object; it is not made, and the pin goes. occupied: the name holds another object here. remoteOccupied: origin has something there. endpointChanged: a remote ref, and origin no longer resolves to the URLs the run recorded in its meta. endpointUnknown: a remote ref, and the run has no meta. pinGone: the pin is not there any more; a pin that goes between the plan and the run is reported as kept, its reason starting pinGone. |
 | `items[].selected` | boolean | yes | Whether the restore takes it: every row whose action is create or none, or exactly what --only names. |
+| `items[].config` | `"none"` \| `"restored"` \| `"kept"` \| `null` | yes | What became of the branch's config. none: no config was pinned with it. restored: all the pinned config is back. kept: config set for the branch since the sweep is kept, so not all of it is back. Null for a row whose result is not restored. |
 | `items[].result` | `"restored"` \| `"kept"` \| `"failed"` \| `"notRun"` \| `"interrupted"` \| `"notSelected"` | yes | restored: the ref is at object and the pin is gone. kept: left alone on purpose (reason says). failed: tried and not finished. notRun: the run ended before it. interrupted: a signal caught it. notSelected: not selected. |
 | `items[].reason` | string \| null | yes | Why, for kept and failed. |
 | `items[].restored` | boolean | yes | The ref holds object, read back after the row. |
@@ -1740,8 +1763,9 @@ run stopped before it moved anything) is purged like any other.
 Each pin is deleted only while it holds `object`; once every pin of a run is
 gone, the run's pins are read again and, with none left, its meta goes last, at
 the value read. A pin that appeared meanwhile (a sweep still running under that
-id) keeps the meta. The human output goes to
-stderr; a handled SIGINT or SIGTERM writes the object too.
+id) keeps the meta. A branch's pinned config goes with its pin, and config whose
+pin is gone already goes with the run; neither is a row of its own, and `error`
+says why when the latter could not be deleted. The human output goes to stderr; a handled SIGINT or SIGTERM writes the object too.
 
 <!-- json-docs:begin refs-purge -->
 | Field | Type | Required | Description |
@@ -1752,7 +1776,7 @@ stderr; a handled SIGINT or SIGTERM writes the object too.
 | `repo` | string \| null | yes | The main checkout; null outside a repository. |
 | `token` | string \| null, matching `^rp1-[0-9a-f]{32}$` | yes | The token of the plan the purge went by. |
 | `outcome` | `"purged"` \| `"refused"` \| `"partial"` \| `"interrupted"` | yes | purged: every pin planned is gone. refused: nothing was deleted (error says why). partial: some pins are gone, some not; running it again finishes it. interrupted: a signal ended the run. |
-| `error` | string \| null | yes | Why the run stopped before deleting anything. |
+| `error` | string \| null | yes | Why the run stopped before deleting anything, or why pinned config whose pin is gone, which has no row, could not be deleted. |
 | `recovery` | string \| null | yes | For interrupted: what wt printed. |
 | `runs` | array of object | yes | Each run, with its runId, sweptAt, refs, meta and metaDeleted (read back); each ref has pin, id, object, result and reason. |
 | `runs[].runId` | string, matching `^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4,32}$` | yes | The run's id. |
@@ -1769,9 +1793,8 @@ stderr; a handled SIGINT or SIGTERM writes the object too.
 
 ## `wt refs swept --json` — the runs
 
-Every run with pins or a meta still under `refs/wt-swept/`, oldest first. A run
-that wrote its meta and was stopped before it moved anything is listed with no
-refs. It changes nothing.
+Every run with anything still under `refs/wt-swept/`, oldest first. A run that
+wrote its meta and was stopped before it moved anything is listed with no refs. It changes nothing.
 
 <!-- json-docs:begin refs-swept -->
 | Field | Type | Required | Description |
@@ -3785,3 +3808,4 @@ change made it.
 | `sync` 1.24.0 | `fold.mayRepoint` also names a layer below every fold target where the last run left a step owed that can commit or fold, and the layers above it up to the lowest target; they were in `fold.unchanged`, though the run can move them |
 | `sync` 1.25.0, `sync-run` 2.8.0 | `locked` among the `state` values of a layer and of a side branch: another run's live lock is on its worktree, and a run holds it. The look of a fold lists such a layer in `fold.held`, where it listed it in `fold.repointed`. With no new field in `sync-run`: a fold of a line with layers that is refused for a fixup's target or a `move!` commit is `refused` with `error` set, its worktree `notRun` and its [`stack`](#stack--a-stack-held-on-one-line) null, as a line with no layer already was; the worktree was `restored` with the refusal as its `reason` |
 | `restore-plan` 1.2.0, `quarantine-purge-plan` 1.1.0, `quarantine-purge` 1.1.0 | the problem code `busy`: a removal, a restore or a purge is working on the folder, so the plan reads nothing else in it and refuses |
+| `refs-restore-plan` 1.1.0, `refs-restore` 1.1.0 | `config` on each item: what a restore does with the config pinned with a deleted branch, `none`, `restored` or `kept`; null for a row that is not restored |

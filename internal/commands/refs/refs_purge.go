@@ -163,7 +163,11 @@ func purgeRefsTokenOf(p PurgePlan) *jsonout.Token {
 	for _, r := range p.Runs {
 		t.Str("Runs.RunID", r.RunID).Str("Runs.MetaOID", r.MetaOID)
 		for _, s := range r.Refs {
-			t.Str("Runs.Refs.Pin", s.Pin).Str("Runs.Refs.Object", s.Object)
+			t.Str("Runs.Refs.Pin", s.Pin).Str("Runs.Refs.Object", s.Object).Str("Runs.Refs.ConfigOID", s.ConfigOID).
+				Bool("Runs.Refs.Restoring", s.Restoring)
+		}
+		for _, s := range r.Strays {
+			t.Str("Runs.Strays.Ref", s.Ref).Str("Runs.Strays.OID", s.OID)
 		}
 		for _, l := range r.Lost {
 			t.Str("Runs.Lost.ID", l.ID).Int("Runs.Lost.Count", int64(l.Count))
@@ -236,7 +240,7 @@ func Purge(ctx *kit.Context, opts PurgeOptions, w io.Writer) (err error) {
 			if _, there, rerr := refpins.RefValue(root, s.Pin); rerr == nil && !there {
 				res = j.settle(root, s.Pin, RefPurgeAbsent, nil)
 			} else {
-				derr = refpins.DeleteRefAt(root, s.Pin, s.Object)
+				derr = refpins.DeletePin(root, s)
 				res = j.settle(root, s.Pin, "", derr)
 			}
 			if res != RefPurgeDeleted && res != RefPurgeAbsent {
@@ -244,14 +248,22 @@ func Purge(ctx *kit.Context, opts PurgeOptions, w io.Writer) (err error) {
 				fmt.Fprintf(w, "- kept %s: %s\n", s.Pin, git.Reason(errOr(derr, "not deleted")))
 			}
 		}
+		for _, s := range r.Strays {
+			derr := refpins.DeleteRefAt(root, s.Ref, s.OID)
+			j.strayDone(s.Ref, derr)
+			if derr != nil {
+				left++
+				fmt.Fprintf(w, "- kept %s: %s\n", s.Ref, git.Reason(derr))
+			}
+		}
 		// The meta goes last, so a run whose pins are not all gone can still
 		// be restored to the origin it came from.
 		if left == 0 && r.MetaOID != "" {
 			// Read again: a sweep still running under this id adds pins
 			// after its meta, and those need the meta to go back.
-			if pins, perr := runPins(root, r.RunID); perr != nil || pins > 0 {
+			if more, rerr := runHasRefs(root, r.RunID); rerr != nil || more {
 				left++
-				fmt.Fprintf(w, "- kept %s: the run has pins the plan did not list\n", refpins.MetaRef(r.RunID))
+				fmt.Fprintf(w, "- kept %s: the run has refs the plan did not list\n", refpins.MetaRef(r.RunID))
 			} else if derr := refpins.DeleteRefAt(root, refpins.MetaRef(r.RunID), r.MetaOID); derr != nil {
 				left++
 				fmt.Fprintf(w, "- kept %s: %s\n", refpins.MetaRef(r.RunID), git.Reason(derr))
@@ -269,19 +281,10 @@ func Purge(ctx *kit.Context, opts PurgeOptions, w io.Writer) (err error) {
 	return nil
 }
 
-// runPins counts the pins under a run now, its meta aside.
-func runPins(root, runID string) (int, error) {
-	lines, err := git.Lines(root, "for-each-ref", "--format=%(refname)", refpins.SweptPrefix+runID+"/")
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, l := range lines {
-		if l != refpins.MetaRef(runID) {
-			n++
-		}
-	}
-	return n, nil
+// runHasRefs is whether a run holds any ref now, its meta aside.
+func runHasRefs(root, runID string) (bool, error) {
+	refs, err := git.Lines(root, "for-each-ref", "--format=%(refname)", refpins.SweptPrefix+runID+"/")
+	return slices.ContainsFunc(refs, func(ref string) bool { return ref != refpins.MetaRef(runID) }), err
 }
 
 func errOr(err error, why string) error {
@@ -300,6 +303,9 @@ func (p PurgePlan) Render(w io.Writer) {
 			rows = append(rows, []string{"  " + s.ID(), git.ShortID(s.Object, 12)})
 		}
 		_ = kit.PrintTable(w, rows)
+		for _, s := range r.Strays {
+			fmt.Fprintf(w, "  %s, whose pin is gone\n", s.Ref)
+		}
 		for _, l := range r.Lost {
 			fmt.Fprintf(w, "  lost: %s on %s become unreachable; gc takes them\n", kit.CommitsWord(l.Count), l.ID)
 		}
@@ -367,6 +373,8 @@ type PurgeResult struct {
 	Error         *string                   `json:"error"`
 	Recovery      *string                   `json:"recovery"`
 	Runs          jsonout.List[RefPurgeRun] `json:"runs"`
+	// strayDeleted is whether a ref with no row in Runs went.
+	strayDeleted bool
 }
 
 const refsPurgeCommand = "refs purge"
@@ -495,6 +503,25 @@ func (j *PurgeJournal) metaDone(root, runID string) {
 	})
 }
 
+// strayDone records what became of config with no pin, which has no row: why
+// it could not be deleted is the object's error.
+func (j *PurgeJournal) strayDone(ref string, err error) {
+	if j == nil {
+		return
+	}
+	j.Edit(func(res *PurgeResult) {
+		if err == nil {
+			res.strayDeleted = true
+			return
+		}
+		why := ref + " was not deleted: " + git.Reason(err)
+		if res.Error != nil {
+			why = *res.Error + "; " + why
+		}
+		res.Error = &why
+	})
+}
+
 func (j *PurgeJournal) start(pin string) {
 	if j == nil {
 		return
@@ -552,7 +579,7 @@ func closeRefsPurge(r *PurgeResult, signalled bool, recovery string) any {
 		r.Outcome, r.Recovery = jsonout.OutcomeInterrupted, jsonout.Strp(recovery)
 		return r
 	}
-	done, changed := true, false
+	done, changed := true, r.strayDeleted
 	for _, run := range r.Runs {
 		if run.Meta != nil && !run.MetaDeleted {
 			done = false
