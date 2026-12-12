@@ -418,7 +418,7 @@ func planForks(dir string, epoch int64, line Line, forks []string, todo string) 
 // its plan, as CheckLayers checks every layer's: why is "" and tip the
 // marker's commit when it holds, and otherwise says what is wrong.
 func CheckMarker(dir, head, onto string, p LayerPlan) (tip, why string, err error) {
-	tip, ok, err := refTip(dir, p.Ref)
+	tip, ok, err := resolveRev(dir, p.Ref)
 	if err != nil {
 		return "", "", err
 	}

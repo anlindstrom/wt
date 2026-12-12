@@ -151,8 +151,12 @@ func rebasesCheck(worktrees []repo.Worktree, gitDirs map[string]string) (Check, 
 
 // trunkCheck reports whether origin/<trunk> resolves in the object store. A
 // git that could not answer reads the same way as a ref that is not there:
-// either way the next move is a fetch.
+// either way the next move is a fetch. A broken ref is named, since a fetch
+// does not mend it.
 func trunkCheck(onto string, st ontoState) Check {
+	if errors.Is(st.err, git.ErrBrokenRef) {
+		return Check{Name: "trunk", OK: false, Blocking: true, Unknown: true, Detail: st.err.Error()}
+	}
 	if st.err != nil || !st.resolves {
 		return Check{Name: "trunk", OK: false, Blocking: true, Unknown: st.err != nil, Detail: "run git fetch origin"}
 	}
@@ -331,22 +335,6 @@ func activeHook(dir, name string) bool {
 	return info.Mode()&0o111 != 0
 }
 
-// refResolves reports whether ref names something in the object store.
-// `git cat-file -e <ref>:<path>` exits non-zero both when path is missing
-// from a good ref and when ref itself is bad (128 either way on the git
-// version this was tested against, not the 1-vs-other split the naive
-// reading suggests, and distinguishable only by parsing the stderr text) so
-// ref is checked on its own first instead. A git that gives no answer, one
-// the deadline cut off say, is an error rather than a ref that does not
-// resolve.
-func refResolves(mainRoot, ref string) (bool, error) {
-	_, code, err := gitEnvAllow(mainRoot, nil, nil, 1, "rev-parse", "--verify", "--quiet", ref)
-	if err != nil {
-		return false, err
-	}
-	return code == 0, nil
-}
-
 // ontoState is whether onto resolves in the object store, read once and
 // handed to every check that needs it. A git that gave no answer keeps its
 // error, which is not the same finding as a ref that is not there.
@@ -355,9 +343,11 @@ type ontoState struct {
 	err      error
 }
 
-// ontoAt asks once whether onto resolves.
+// ontoAt asks once whether onto resolves. A check of a path in it needs to
+// know: git cat-file -e <onto>:<path> exits 128 both for a path that is not
+// there and for an onto that is not.
 func ontoAt(mainRoot, onto string) ontoState {
-	resolves, err := refResolves(mainRoot, onto)
+	_, resolves, err := resolveRev(mainRoot, onto)
 	return ontoState{resolves: resolves, err: err}
 }
 

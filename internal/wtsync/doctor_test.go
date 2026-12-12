@@ -308,6 +308,21 @@ func TestDoctorFlagsLFSAsAnErrorWhenTrunkDoesNotResolve(t *testing.T) {
 	}
 }
 
+func TestDoctorNamesABrokenTrunkRef(t *testing.T) {
+	t.Parallel()
+	dir, _, _ := runRepo(t, nil, nil)
+	gittestWrite(t, filepath.Join(dir, ".git", "refs", "remotes", "origin", "main"), "garbage\n")
+	checks, err := Doctor(dir, "main", nil, DoctorOptions{Now: time.Now(), Keep: 30 * 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"trunk", "submodules", "lfs"} {
+		if c := findCheck(t, checks, name); c.OK || !strings.Contains(c.Detail, "refs/remotes/origin/main is broken") {
+			t.Errorf("%+v, want the broken ref named", c)
+		}
+	}
+}
+
 // A git that does not answer is reported as a failed check that says so,
 // never read as a trunk that does not resolve or as a path that is absent.
 func TestDoctorTreeChecksReportAGitThatDoesNotAnswer(t *testing.T) {

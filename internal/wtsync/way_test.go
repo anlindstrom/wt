@@ -49,6 +49,8 @@ func TestWayOutCoversEverySituation(t *testing.T) {
 			[]string{force + " bump", "safety ref"}, []string{resume, abort, add}},
 		{"G: interrupted after the rebase", Way{Moved: true},
 			[]string{"the rebase stands", force + " bump"}, []string{resume, abort}},
+		{"L: the run's ref is broken", Way{Unreadable: true},
+			[]string{force + " bump puts the old tip back", "safety ref"}, []string{resume, abort}},
 		{"H: a completed run", Way{Result: true, Safety: "a1d198b"},
 			[]string{undo + " bump puts it back (was a1d198b)"}, []string{force, resume, abort}},
 		{"I: one commit inside", Way{Plan: true, Rebasing: true, Inside: 1},

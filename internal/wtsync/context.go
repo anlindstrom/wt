@@ -949,7 +949,7 @@ func stopGaps(dir string, blobs blobCache, all []lineCommit, j, i int, tree stri
 	var read []gapHunk
 	var whole laterFile
 	blob := func(rev string) (string, error) {
-		id, _, err := blobAt(dir, rev)
+		id, _, err := resolveRev(dir, rev)
 		return id, err
 	}
 	for _, path := range conflicted {
@@ -1313,25 +1313,13 @@ func entryMode(dir, rev, path string) (string, error) {
 	if lerr != nil {
 		// ls-tree fails alike for a rev that is not there and a tree it
 		// cannot read.
-		if _, there, err := blobAt(dir, rev+"^{object}"); err != nil || !there {
+		if _, there, err := resolveRev(dir, rev+"^{object}"); err != nil || !there {
 			return "", err
 		}
 		return "", lerr
 	}
 	mode, _, _ := strings.Cut(out, " ")
 	return mode, nil
-}
-
-// blobAt is the id of what rev names (a path in a commit or a tree, an
-// entry of the index); ok is false when nothing is there. A git that fails
-// is an error, never an absence.
-func blobAt(dir, rev string) (id string, ok bool, err error) {
-	// An absent path is exit 1 under --quiet.
-	out, code, err := gitEnvAllow(dir, nil, nil, 1, "rev-parse", "--verify", "--quiet", rev)
-	if err != nil || code != 0 {
-		return "", false, err
-	}
-	return out, true, nil
 }
 
 // has is whether path in tree holds lines, one after the other.
@@ -1627,7 +1615,7 @@ func DroppedGaps(wtPath, fixup string, drops []HunkDrop, gaps []ContextGap) ([]C
 // back only when its own change writes that blob.
 func binaryDrop(wtPath, fixup, oldTip, p, at string, later []string, names map[string][]string, rp string) (*HunkDrop, string, error) {
 	blob := func(rev string) (string, error) {
-		id, _, err := blobAt(wtPath, rev)
+		id, _, err := resolveRev(wtPath, rev)
 		return id, err
 	}
 	mine, err := blob(fixup + ":" + p)

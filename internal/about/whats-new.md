@@ -4,6 +4,18 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-12 12:42 — wt sync doctor names a broken trunk ref
+
+When the ref of trunk on origin was broken, `wt sync doctor` told you to fetch, which does not mend it. It now
+names the ref.
+
+## 2026-12-12 12:41 — wt sync undo names a broken ref of the run
+
+When the ref that says where a run left a branch was broken, `wt sync undo` said the branch had moved. It now
+names that ref and refuses, unless the branch is still where the run found it. `--force` goes past it and keeps
+what the branch has now under a safety ref. Past a broken ref of a fast-forward it still ends with an error, as
+wt cannot tell which commit to take out of the branch's reflog.
+
 ## 2026-12-12 12:40 — wt names a broken local trunk
 
 In a repository with no configuration whose local trunk ref is broken, and whose trunk was not fetched, wt said

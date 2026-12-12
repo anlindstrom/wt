@@ -451,7 +451,7 @@ func keepSnapshot(mainRoot, base, sha, msg string) (string, error) {
 		if n > 1 {
 			ref = fmt.Sprintf("%s-%d", base, n)
 		}
-		tip, ok, err := refTip(mainRoot, ref)
+		tip, ok, err := resolveRev(mainRoot, ref)
 		if err != nil {
 			return "", err
 		}

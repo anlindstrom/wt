@@ -1,6 +1,7 @@
 package wtsync
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -129,6 +130,24 @@ func TestDeleteSafetyAlsoDropsTheRunsResultRef(t *testing.T) {
 	}
 	if all, err := ListSafety(dir); err != nil || len(all) != 0 {
 		t.Fatalf("the safety ref is still listed: %+v %v", all, err)
+	}
+}
+
+// No git deletes a broken ref. It stays, and does not keep the run's other
+// refs from going with the safety ref.
+func TestDeleteSafetyLeavesOnlyABrokenRef(t *testing.T) {
+	t.Parallel()
+	dir := linearRepo(t, nil, []map[string]string{{"a.txt": "a2\n"}})
+	tip := gitIn(t, dir, "rev-parse", "feature")
+	if err := WriteRun(dir, 5, []Pin{{Branch: "feature", Safety: tip, Result: tip, Forward: tip}}); err != nil {
+		t.Fatal(err)
+	}
+	gittestWrite(t, filepath.Join(dir, ".git", forwardRef("feature", 5)), "garbage\n")
+	if err := DeleteSafety(dir, Safety{Branch: "feature", Epoch: 5, Ref: SafetyRef("feature", 5), Tip: tip}); err != nil {
+		t.Fatal(err)
+	}
+	if left := gitIn(t, dir, "for-each-ref", "--format=%(refname)", SafetyPrefix, ResultPrefix); left != "" {
+		t.Errorf("left: %s", left)
 	}
 }
 

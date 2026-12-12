@@ -307,6 +307,12 @@ func isAncestor(dir, ancestor, descendant string) (bool, error) {
 	return yes, worded(err)
 }
 
+// resolveRev is git.Resolve with runGit's wording.
+func resolveRev(dir, rev string) (id string, ok bool, err error) {
+	id, ok, err = git.Resolve(dir, rev)
+	return id, ok, worded(err)
+}
+
 // commonDir is git.CommonDir with runGit's wording.
 func commonDir(dir string) (string, error) {
 	common, err := git.CommonDir(dir)

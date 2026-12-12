@@ -564,17 +564,7 @@ func CheckLayers(dir, head, onto string, plans []LayerPlan) ([]LayerTip, error) 
 func DropStackMap(dir string, plans []LayerPlan) error {
 	var errs []error
 	for _, p := range plans {
-		tip, ok, err := refTip(dir, p.Ref)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if !ok {
-			continue
-		}
-		if _, err := gitEnv(dir, nil, nil, "update-ref", "-d", p.Ref, tip); err != nil {
-			errs = append(errs, err)
-		}
+		errs = append(errs, dropRef(dir, p.Ref))
 	}
 	return errors.Join(errs...)
 }
@@ -757,7 +747,7 @@ func reconcileDropped(dir, onto, newTip string, plans []LayerPlan, edit *EditSto
 	got := slices.Clone(plans)
 	from, droppedBelow, addedBelow := onto, 0, 0
 	for i, p := range plans {
-		tip, ok, err := refTip(dir, p.Ref)
+		tip, ok, err := resolveRev(dir, p.Ref)
 		if err != nil || !ok {
 			return plans, err
 		}
@@ -1151,7 +1141,7 @@ func ApplyAdded(dir, onto, tip string, plans []LayerPlan, fixes []CheckFix) ([]L
 	}
 	got := slices.Clone(plans)
 	for i, p := range got {
-		marker, ok, err := refTip(dir, p.Ref)
+		marker, ok, err := resolveRev(dir, p.Ref)
 		if err != nil {
 			return nil, err
 		}

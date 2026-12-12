@@ -28,6 +28,9 @@ type Way struct {
 	Foreign  bool   // the rebase in progress is not the one the handover describes
 	Restart  bool   // the stop cannot be continued as it stands: undo, then run again
 	Again    string // what starts the run again; "" for wt sync rebase <work>
+	// Unreadable: the ref saying where the run left the branch is broken, so
+	// nothing tells what is there from what the run made: undo needs --force.
+	Unreadable bool
 }
 
 // HandoverWay reads where a worktree's handover stands, touching nothing:
@@ -140,6 +143,9 @@ func WayOut(w Way) string {
 		// there. A run refuses while the plan is there, so undo clears it
 		// first.
 		return fmt.Sprintf("the handed-over rebase was aborted, not finished: %s clears its plan, then %s starts again", undo, rebase)
+	case w.Unreadable:
+		// L: where the run left the branch is not known.
+		return fmt.Sprintf("%s puts the old tip back and keeps what is there now under a safety ref", force)
 	case w.Moved && !w.Plan && !w.Result:
 		// G: interrupted after the rebase and before the result was pinned.
 		return fmt.Sprintf("the rebase stands; %s puts it back", force)

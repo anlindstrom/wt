@@ -1,11 +1,14 @@
 package wtsync
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/anlindstrom/wt/internal/git"
 )
 
 // SafetyPrefix is where a run pins the tip it is about to rewrite. A plain
@@ -141,18 +144,9 @@ func WriteResult(mainRoot, branch, tip string, epoch int64) error {
 	return nil
 }
 
-// ResultTip reads the result ref of one branch in one run. for-each-ref
-// exits zero with empty output for a ref that is not there, so an absent
-// ref is not confused with a git failure.
+// ResultTip reads the result ref of one branch in one run.
 func ResultTip(mainRoot, branch string, epoch int64) (string, bool, error) {
-	out, err := gitEnv(mainRoot, nil, nil, "for-each-ref", "--format=%(objectname)", resultRef(branch, epoch))
-	if err != nil {
-		return "", false, err
-	}
-	if out == "" {
-		return "", false, nil
-	}
-	return out, true, nil
+	return resolveRev(mainRoot, resultRef(branch, epoch))
 }
 
 // Pin is one branch's refs for a run: where the branch was before it
@@ -187,19 +181,18 @@ func WriteRun(mainRoot string, epoch int64, pins []Pin) error {
 }
 
 // DeleteSafety drops one safety ref, and the result and fast-forward refs of
-// the same run when there are any: they pin history the same run superseded.
+// the same run when there are any, in one transaction: they pin history the
+// same run superseded.
 func DeleteSafety(mainRoot string, s Safety) error {
-	if _, err := gitEnv(mainRoot, nil, nil, "update-ref", "-d", s.Ref, s.Tip); err != nil {
-		return err
+	deletions := "delete " + s.Ref + " " + s.Tip + "\n"
+	for _, ref := range []string{forwardRef(s.Branch, s.Epoch), resultRef(s.Branch, s.Epoch)} {
+		deletion, err := deletionOf(mainRoot, ref)
+		if err != nil {
+			return err
+		}
+		deletions += deletion
 	}
-	if err := dropRef(mainRoot, forwardRef(s.Branch, s.Epoch)); err != nil {
-		return err
-	}
-	tip, ok, err := ResultTip(mainRoot, s.Branch, s.Epoch)
-	if err != nil || !ok {
-		return err
-	}
-	_, err = gitEnv(mainRoot, nil, nil, "update-ref", "-d", resultRef(s.Branch, s.Epoch), tip)
+	_, err := gitEnv(mainRoot, nil, strings.NewReader(deletions), "update-ref", "--stdin")
 	return err
 }
 
@@ -210,30 +203,31 @@ func forwardRef(branch string, epoch int64) string {
 
 // ForwardTip reads the commit a run fast-forwarded branch to, when it did.
 func ForwardTip(mainRoot, branch string, epoch int64) (string, bool, error) {
-	return refTip(mainRoot, forwardRef(branch, epoch))
+	return resolveRev(mainRoot, forwardRef(branch, epoch))
 }
 
-// refTip reads one ref by its exact name; an absent one is not an error.
-func refTip(mainRoot, ref string) (string, bool, error) {
-	out, err := gitEnv(mainRoot, nil, nil, "for-each-ref", "--format=%(refname) %(objectname)", ref)
-	if err != nil {
-		return "", false, err
+// deletionOf is update-ref's command to delete ref where it is now, "" when
+// there is nothing to delete. No git command deletes a broken ref, only
+// removing its file does, so one is left: it keeps no commit.
+func deletionOf(mainRoot, ref string) (string, error) {
+	tip, ok, err := resolveRev(mainRoot, ref)
+	if errors.Is(err, git.ErrBrokenRef) {
+		return "", nil
 	}
-	for _, line := range strings.Split(out, "\n") {
-		if name, tip, _ := strings.Cut(line, " "); name == ref {
-			return tip, true, nil
-		}
-	}
-	return "", false, nil
-}
-
-// dropRef deletes one ref when it is there.
-func dropRef(mainRoot, ref string) error {
-	tip, ok, err := refTip(mainRoot, ref)
 	if err != nil || !ok {
+		return "", err
+	}
+	return "delete " + ref + " " + tip + "\n", nil
+}
+
+// dropRef deletes one ref when it is there; a broken one is left, as
+// deletionOf says.
+func dropRef(mainRoot, ref string) error {
+	deletion, err := deletionOf(mainRoot, ref)
+	if err != nil || deletion == "" {
 		return err
 	}
-	_, err = gitEnv(mainRoot, nil, nil, "update-ref", "-d", ref, tip)
+	_, err = gitEnv(mainRoot, nil, strings.NewReader(deletion), "update-ref", "--stdin")
 	return err
 }
 
@@ -255,7 +249,7 @@ func Disown(mainRoot, branch string, epoch int64) error {
 	if err := dropReflog(mainRoot, branch, tip, epoch); err != nil {
 		return err
 	}
-	if result, ok, err := ResultTip(mainRoot, branch, epoch); err != nil {
+	if result, ok, err := ResultTip(mainRoot, branch, epoch); err != nil && !errors.Is(err, git.ErrBrokenRef) {
 		return err
 	} else if ok && result == tip {
 		if err := dropRef(mainRoot, resultRef(branch, epoch)); err != nil {

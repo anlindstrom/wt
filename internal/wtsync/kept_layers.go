@@ -61,7 +61,7 @@ func keepLayerMap(mainRoot, ref, head string, rec *StackRecord, plans []LayerPla
 }
 
 func createRef(mainRoot, ref, sha string) error {
-	tip, ok, err := refTip(mainRoot, ref)
+	tip, ok, err := resolveRev(mainRoot, ref)
 	if err != nil {
 		return err
 	}
