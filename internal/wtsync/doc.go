@@ -67,7 +67,9 @@
 //   - rebase.go: Preflight, Rebase and Resume; the driver's loop (drive), a
 //     stop's lift (liftStop), finish, handover and restore, and
 //     VerifyFinished.
-//   - todo.go: todoPlan, what the run does to the sequencer's list.
+//   - todo.go: todoPlan, what the run does to the sequencer's list, and the
+//     script that does it (todoEditor). todo_edit.go is the same edit in Go
+//     (todoPlan.applyTo), which no run calls yet.
 //   - each_commit.go: the each_commit checks, planned onto commits, run at
 //     them, and what a failed or missing one leaves unchecked.
 //   - check_calls.go: which commits call for a check and what is checked at a

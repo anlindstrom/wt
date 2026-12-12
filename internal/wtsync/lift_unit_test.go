@@ -1,9 +1,6 @@
 package wtsync
 
 import (
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -235,28 +232,6 @@ func TestSequenceEditorMarksAndDropsTheGivenPicks(t *testing.T) {
 	if got := runEditor(t, b.String(), "pick aaa1111\npick aaa2222 other\n"); got != "break\nedit aaa1111\npick aaa2222 other\n" {
 		t.Errorf("bare and near ids:\n%s", got)
 	}
-}
-
-func runEditor(t *testing.T, script, list string) string {
-	t.Helper()
-	dir := t.TempDir()
-	todo := filepath.Join(dir, "git-rebase-todo")
-	if err := os.WriteFile(todo, []byte(list), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	path, cleanup, err := writeScript(script)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanup()
-	if out, err := exec.Command("sh", path, todo).CombinedOutput(); err != nil {
-		t.Fatalf("editor: %v\n%s", err, out)
-	}
-	got, err := os.ReadFile(todo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(got)
 }
 
 func TestLiftNoteNamesEveryLine(t *testing.T) {
