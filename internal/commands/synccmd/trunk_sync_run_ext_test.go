@@ -16,28 +16,35 @@ func TestUpFastForwardsLocalTrunkAfterItsFetch(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a sync run over real repositories and worktrees")
 	}
-	f := synccmdtest.NewTrunkFixture(t)
-	opts := f.WithWork(t)
-	before := f.Local(t)
-	remote := f.AdvanceOrigin(t, 2)
-	testkit.GitIn(t, f.Main, "update-ref", "refs/remotes/origin/main", before) // as if never fetched
+	for name, token := range map[string]bool{"no token": false, "its plan's token": true} {
+		t.Run(name, func(t *testing.T) {
+			f := synccmdtest.NewTrunkFixture(t)
+			opts := f.WithWork(t)
+			before := f.Local(t)
+			remote := f.AdvanceOrigin(t, 2)
+			if token {
+				opts.Expect = *synccmdtest.PlanOfWork(t, f.Ctx, "x").Token
+			}
+			testkit.GitIn(t, f.Main, "update-ref", "refs/remotes/origin/main", before) // as if never fetched
 
-	r, human, err := synccmdtest.UpOut(t, f.Ctx, "x", opts)
-	if err != nil {
-		t.Fatalf("up: %v\n%s", err, human)
-	}
-	if !strings.Contains(human, "local main  ") || !strings.Contains(human, "fast-forwarded to origin/main") {
-		t.Fatalf("no line about local main:\n%s", human)
-	}
-	if got := f.Local(t); got != remote {
-		t.Fatalf("local main at %s, want origin's %s", got, remote)
-	}
-	ts := r.TrunkSync
-	if ts == nil || !ts.FastForwarded || ts.SkippedReason != nil || *ts.Local != remote || *ts.RemoteAhead != 2 {
-		t.Fatalf("trunkSync = %+v", ts)
-	}
-	if len(r.Worktrees) != 1 || r.Worktrees[0].Result != syncrun.ResultRebased {
-		t.Fatalf("worktrees = %+v, want x rebased", r.Worktrees)
+			r, human, err := synccmdtest.UpOut(t, f.Ctx, "x", opts)
+			if err != nil {
+				t.Fatalf("up: %v\n%s", err, human)
+			}
+			if !strings.Contains(human, "local main  ") || !strings.Contains(human, "fast-forwarded to origin/main") {
+				t.Fatalf("no line about local main:\n%s", human)
+			}
+			if got := f.Local(t); got != remote {
+				t.Fatalf("local main at %s, want origin's %s", got, remote)
+			}
+			ts := r.TrunkSync
+			if ts == nil || !ts.FastForwarded || ts.SkippedReason != nil || *ts.Local != remote || *ts.RemoteAhead != 2 {
+				t.Fatalf("trunkSync = %+v", ts)
+			}
+			if len(r.Worktrees) != 1 || r.Worktrees[0].Result != syncrun.ResultRebased {
+				t.Fatalf("worktrees = %+v, want x rebased", r.Worktrees)
+			}
+		})
 	}
 }
 

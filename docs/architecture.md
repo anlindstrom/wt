@@ -173,7 +173,7 @@ run, `--dry-run`, `--dry-run --json` and `--json`. The plain run is
 the spec into type, work and branch, `ctx.Scheme().Dir` gives the path, and,
 without `--base`, `new_base.go` fetches trunk (`fetchTrunk`), picks local trunk
 or `origin/<trunk>` (`chooseTrunkBase`) and moves local trunk up only when no
-worktree has it (`bringTrunkUp`); `AddAndProvision` runs `ctx.Repo.AddWorktree`, excludes the folder from Time
+worktree has it (`bringTrunkUp`, over `repo.FastForwardBranch`); `AddAndProvision` runs `ctx.Repo.AddWorktree`, excludes the folder from Time
 Machine, then `setup` (developer config copied, caches cloned, `provision.sh`,
 submodules, the build command) and `supersetws.Register`. `wt checkout` is the
 same with `provision.Checkout` and `CheckoutAdd` putting the worktree on an
@@ -218,8 +218,10 @@ leaves out.
 1. usage checks (`--each-commit`, `--onto`, `--alone`, `--stack`, `--layer`
    patterns via `wtsync.CheckLayerPatterns`), and `declare` reads the
    declaration;
-2. `--expect` against the overview's token; `syncTrunk` fetches and
-   fast-forwards local trunk when safe;
+2. `--expect` against the overview's token; local trunk is fast-forwarded
+   when safe, here or at the later step `trunkMoment`
+   (`synccmd/trunk_moment.go`) names for a run that can still be refused for
+   its token or its line;
 3. with nothing named, `selectReady` takes the ready worktrees;
    `selectBranches`, `readStack`, `readOwed`;
 4. `triage` asks the one question (idle sessions, more than one worktree);
@@ -294,8 +296,8 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    (`each: layer`, `fold: owner`) run at each layer's tip inside the rebase.
    `--autosquash` folds fixups; `--each-commit=targets` checks at each layer
    tip and each fold target. A fold also takes a line with no layer branch
-   (`layerlessRefusal` says what it does not); local trunk then waits for the
-   checks under the lock, which read the layers, side branches and own remote
+   (`layerlessRefusal` says what it does not); local trunk then waits
+   (`trunkUnderLock`) for the checks under the lock, which read the layers, side branches and own remote
    again (`changedSinceRead`).
 4. **Finish.** `syncrun.FinishLayers` reads the stack's record, which the
    run or resume amends, and calls `syncrun.checkAndMoveLayers`
@@ -494,8 +496,8 @@ wt's job is to move branches without losing anything. Every change keeps these:
   whose lock is live (`wtsync.HeldFor`), and take it themselves while they change
   one (`wtsync.AcquireAs`): the lock records which took it (`LockBy`), and theirs
   is live only while its process runs. The lock covers the worktrees a run rebases and the
-  layers it moves; local trunk's fast-forward runs before any lock, under its
-  own checks (`syncrun` `trunk_sync.go`: trunk checked out nowhere, or in a
+  layers it moves; local trunk's fast-forward is not under it, and has its
+  own checks (`repo.FastForwardBranch`: trunk checked out nowhere, or in a
   clean checkout with nothing in progress and no busy session).
 - **Held layers stay put.** A layer is held (`LayerHolder.Holds`) when its
   worktree is dirty, rebasing or bisecting, a session is busy or idle in it, a
@@ -522,10 +524,12 @@ wt's job is to move branches without losing anything. Every change keeps these:
   drove itself and to the planned order (`wtsync.VerifyOrder`), before any layer
   moves or anything is pushed.
 - **The command layer writes no ref or checkout.** Moves go through wtsync,
-  behind its guards; `internal/commands/git_writes_test.go` fails on a call
+  behind its guards, and fast-forwards through `repo` (`FastForwardBranch` for
+  trunk, `FastForwardCheckout` for a branch's own remote);
+  `internal/commands/git_writes_test.go` fails on a call
   of `internal/git` in a non-test file there unless its subcommand is on the
   test's list of reads or the site is on its allowlist, which names each one
-  and its guard (trunk's fast-forward, an own remote's, a checkout in a
+  and its guard (a checkout in a
   worktree wt just made, the fetches into remote-tracking refs and pins, the
   leased pushes of `wt refs`). A subcommand the test was never told of fails.
 - **Undo restores refs and the files checked out on them.** It resets each

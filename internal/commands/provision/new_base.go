@@ -9,6 +9,7 @@ import (
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/repo"
 )
 
 // Where wt new's base commit comes from, as the plan and the result say it.
@@ -123,34 +124,25 @@ func (c baseChoice) cutFrom() string {
 	return c.Ref
 }
 
-// bringTrunkUp moves local trunk to origin's when it is behind and safe to
-// move, as wt sync does: the worktrees are read again immediately before the
-// write, and anything using trunk (a checkout, a bisect, a stopped rebase
-// that will move it) leaves it where it is; the write is update-ref with the
-// commit that was compared as the old value, so a trunk that moved since is
-// not overwritten. It says what it did, or why not, in one line.
+// bringTrunkUp moves local trunk to origin's when it is behind and no worktree
+// is using it. It says what it did, or why not, in one line.
 func bringTrunkUp(ctx *kit.Context, c baseChoice, w io.Writer) {
 	if !c.behind || c.local == "" {
 		return
 	}
 	trunk := ctx.Config.MainBranch
-	users, err := ctx.Repo.BranchUsers()
-	if err != nil {
-		fmt.Fprintf(w, "local %s left where it is: the worktrees could not be listed (%s)\n", trunk, git.Reason(err))
-		return
+	ff := ctx.Repo.FastForwardBranch(trunk, c.local, c.Commit, repo.FastForwardOptions{
+		Apply:   true,
+		Message: "wt new: fast-forward to " + c.Ref,
+	})
+	switch {
+	case ff.Moved:
+		fmt.Fprintf(w, "fast-forwarded local %s to %s\n", trunk, c.Ref)
+	case ff.Skip == repo.SkipInUse && ff.Use.By != "":
+		fmt.Fprintf(w, "local %s is held by the %s in %s and left where it is\n", trunk, ff.Use.By, ff.Use.Path)
+	case ff.Skip == repo.SkipInUse:
+		fmt.Fprintf(w, "local %s is checked out at %s and left where it is\n", trunk, ff.Use.Path)
+	default:
+		fmt.Fprintf(w, "local %s left where it is: it could not be fast-forwarded (%s)\n", trunk, ff.Detail)
 	}
-	if use, ok := users[trunk]; ok {
-		if use.By != "" {
-			fmt.Fprintf(w, "local %s is held by the %s in %s and left where it is\n", trunk, use.By, use.Path)
-		} else {
-			fmt.Fprintf(w, "local %s is checked out at %s and left where it is\n", trunk, use.Path)
-		}
-		return
-	}
-	if _, err := git.Run(ctx.Repo.MainRoot, "update-ref", "-m", "wt new: fast-forward to "+c.Ref,
-		"refs/heads/"+trunk, c.Commit, c.local); err != nil {
-		fmt.Fprintf(w, "local %s left where it is: it could not be fast-forwarded (%s)\n", trunk, git.Reason(err))
-		return
-	}
-	fmt.Fprintf(w, "fast-forwarded local %s to %s\n", trunk, c.Ref)
 }
