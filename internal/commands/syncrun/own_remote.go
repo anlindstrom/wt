@@ -1,6 +1,7 @@
 package syncrun
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -410,15 +411,10 @@ func OwnHeld(o wtsync.OwnRemote) string {
 }
 
 // FastForwardOwn moves a branch that is behind its own remote up to the
-// remote's commit, in its checkout, with the run's lock held: git merge
-// --ff-only, which touches nothing when it cannot. HEAD is checked first,
-// since merge moves whatever HEAD is on.
+// remote's commit, in its checkout, with the run's lock held.
 func FastForwardOwn(path, branch, commit string) error {
-	if _, on := repo.OnBranch(path, branch); !on {
-		return fmt.Errorf("%s is no longer on %s", path, branch)
-	}
-	if _, err := git.Run(path, "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", commit); err != nil {
-		return fmt.Errorf("%s", mergeRefusal(err))
+	if err := repo.FastForwardCheckout(path, branch, commit); err != nil {
+		return errors.New(mergeRefusal(err))
 	}
 	return nil
 }
