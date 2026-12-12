@@ -53,6 +53,10 @@ func TestRedacted(t *testing.T) {
 		"https::https://tok@host/r":          "https::https://host/r",
 		"https://host/path@x":                "https://host/path@x",
 		"/tmp/a@b":                           "/tmp/a@b",
+		"a@b":                                "b",
+		"/tmp/a://u@host/o/r":                "/tmp/a://u@host/o/r",
+		"https://host?q=@other/o/r":          "https://host?q=@other/o/r",
+		"ssh://git@[::1]:22/o/r":             "ssh://[::1]:22/o/r",
 		"user:pw@[::1]:repo":                 "[::1]:repo",
 		"user:pw@[fe80::1]:o/r":              "[fe80::1]:o/r",
 		"1x::https://tok@host/r":             "1x::https://host/r",
@@ -81,9 +85,66 @@ func TestSameRepository(t *testing.T) {
 		{"/srv/git/r.git", "/srv/git/r.git", true},
 		{"/srv/git/r.git", "/srv/git/r", false},
 		{"/srv/git/r.git", "git@host:srv/git/r.git", false},
+		{"https://a@b@host/o/r", "https://host/o/r", true},
+		{"ssh://git@[::1]:22/o/r", "https://[::1]/o/r", true},
+		{"https::https://tok@host/o/r", "https://host/o/r", true},
+		{"://host/o/r", "https://host/o/r", false},
+		{"file:////host/o/r", "https://host/o/r", false},
+		// Known misreadings of malformed URLs, unchanged from before.
+		{"/tmp/a://u@host/o/r", "https://host/o/r", true},
+		{"https://host?q=@other/o/r", "https://other/o/r", true},
+		{"user:pw@host:o/r", "https://host/o/r", false},
 	} {
 		if got := SameRepository(c.a, c.b); got != c.want {
 			t.Errorf("SameRepository(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+func TestHostAndPath(t *testing.T) {
+	for _, c := range []struct {
+		url, host, path string // both "" when it lacks one
+	}{
+		{"https://GitHub.com/o/r.git", "github.com", "o/r.git"},
+		{"ssh://git@host:22/o/r", "host", "o/r"},
+		{"git@host:o/r", "host", "o/r"},
+		{"git@host:/o/r", "host", "o/r"},
+		{"https://me@example.com@host/o/r", "host", "o/r"},
+		{"ssh://git@[::1]:22/o/r", "[::1]", "o/r"},
+		{"https://host/", "", ""},
+		{"https://host", "", ""},
+		{"file:///srv/o/r", "", ""},
+		{"file:////host/o/r", "", ""},
+		{"://host/o/r", "", ""},
+		{"/srv/o/r", "", ""},
+		// Known misreadings of malformed URLs, unchanged from before.
+		{"/tmp/a://u@host/o/r", "host", "o/r"},
+		{"https://host?q=@other/o/r", "other", "o/r"},
+		{"user:pw@host:o/r", "user", "pw@host:o/r"},
+	} {
+		host, path, ok := HostAndPath(c.url)
+		if host != c.host || path != c.path || ok != (c.host != "") {
+			t.Errorf("HostAndPath(%q) = %q, %q, %v, want %q, %q", c.url, host, path, ok, c.host, c.path)
+		}
+	}
+}
+
+func TestIsLocalPath(t *testing.T) {
+	for url, want := range map[string]bool{
+		"/srv/git/r.git":    true,
+		"../r":              true,
+		"backup":            true,
+		"a@b":               true,
+		"/tmp/a:b":          true,
+		"./a:b":             true,
+		"host:o/r":          false,
+		"git@host:o/r":      false,
+		"https://host/o/r":  false,
+		"file:///srv/o/r":   false,
+		"/tmp/a://host/o/r": false,
+	} {
+		if got := IsLocalPath(url); got != want {
+			t.Errorf("IsLocalPath(%q) = %v, want %v", url, got, want)
 		}
 	}
 }
