@@ -122,6 +122,7 @@ None: `kit`.
 | `wtsync` | the sync engine: parsing `.wt-sync.yaml` (`Parse`, `LoadFromRef`), the simulation (`SimulateRebase`, `Assess`), the strategies, the rebase driver (`Rebase`, `Resume`), stacks (`ReadLine`, `ReadHolder`), steps (`RunDeferred`, `each_commit.go`), safety refs, the lock, the handover, `Undo`, `Doctor` |
 | `repo` | discovers a repository and its worktrees; every fact comes from git, never from a path's shape |
 | `git` | a thin wrapper over the git CLI, and the reaper that stops what wt started when wt is killed |
+| `giturl` | git remote URLs read as text: which carry a secret (`HasCredentials`), how one is printed (`Redacted`), whether two name one repository (`SameRepository`), the host and path of one (`HostAndPath`) and whether one is a path on this machine (`IsLocalPath`) |
 | `config` | `bin/worktree/worktree.conf` (or `worktree.toml`) and the user's `~/.config/wt/config.toml` |
 | `naming` | work name ↔ branch ↔ path (`Scheme.Branch`, `Scheme.Dir`); by default the path tail is the branch name, but a branch suffix or type names of its own (`WORKTREE_BRANCH_SUFFIX`, `type_names`) make them differ: `feature/login` can live at `feat_wt/login` |
 | `agents` | the Claude and Codex sessions and other processes in a worktree, and stopping them |
@@ -145,17 +146,17 @@ for `RenameKeepingPush`:
 | `about` | `textwrap` |
 | `agents` | `git`, `repo` |
 | `config` | `naming` |
-| `github` | `git` |
+| `github` | `git`, `giturl` |
 | `quarantine` | `git`, `repo`, `wtsync`, `schema` |
-| `refpins` | `git`, `repo` |
+| `refpins` | `git`, `giturl`, `repo` |
 | `repo` | `config`, `git` |
 | `reposel` | `config`, `repo` |
 | `runlog` | `atomicfile`, `wtsync` |
 | `superset` | `git` |
 | `timemachine` | `git` |
-| `wtsync` | `agents`, `atomicfile`, `config`, `git`, `repo` |
+| `wtsync` | `agents`, `atomicfile`, `config`, `git`, `giturl`, `repo` |
 
-None: `atomicfile`, `colour`, `devports`, `find`, `git`, `jsonout`, `naming`, `textwrap`.
+None: `atomicfile`, `colour`, `devports`, `find`, `git`, `giturl`, `jsonout`, `naming`, `textwrap`.
 <!-- imports:end -->
 
 Outside `internal/`: `schema/` embeds the JSON Schemas (`schema.All`), `shell/`
@@ -347,7 +348,7 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    push, a layer the run left unchanged is not level with its remote branch
    (`unsentLayer`, as the later push checks it), or a remote's push URL is no
    longer the one recorded. After a
-   transport failure it reads the pushed refs back (`wtsync.RemoteRefs`)
+   transport failure it reads the pushed refs back (`wtsync.RemoteBranchTips`)
    before saying where each branch is. The push and the read-back go to the
    endpoint URL the record holds, not the remote's name, and wt moves the
    remote-tracking refs itself.

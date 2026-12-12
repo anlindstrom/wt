@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/giturl"
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
@@ -238,11 +239,11 @@ func ResolveEndpoint(mainRoot string) (*Endpoint, error) {
 		return nil, fmt.Errorf("%w (%d fetch and %d push URLs)", ErrRemoteAmbiguous, len(fetch), len(push))
 	}
 	u := fetch[0]
-	if HasCredentials(u) {
+	if giturl.HasCredentials(u) {
 		return nil, ErrRemoteCredentials
 	}
 	sum := sha256.Sum256([]byte(u))
-	return &Endpoint{URL: Redacted(u), Digest: "sha256:" + hex.EncodeToString(sum[:]), Raw: u}, nil
+	return &Endpoint{URL: giturl.Redacted(u), Digest: "sha256:" + hex.EncodeToString(sum[:]), Raw: u}, nil
 }
 
 // RunMeta is what a run writes before it moves anything, as a blob at
@@ -320,48 +321,32 @@ func DeleteRefAt(mainRoot, ref, oid string) error {
 	return err
 }
 
-// RemoteRefs is what origin has under refs/heads/ and refs/tags/, from one
-// ls-remote: each ref's own value, and the commit an annotated tag peels to.
-type RemoteRefs struct {
-	Values map[string]string
-	Peeled map[string]string
-}
-
-// ReadRemoteRefs asks origin, at url, for its branches and tags, giving up
-// after timeout; zero is git.GitTimeout.
-func ReadRemoteRefs(mainRoot, url string, timeout time.Duration) (RemoteRefs, error) {
-	out, err := git.RunTimeout(mainRoot, timeout, "ls-remote", url)
+// ReadRemoteRefs is origin's branches and tags, at url, by full ref name. It
+// gives up after timeout; zero is git.GitTimeout.
+func ReadRemoteRefs(mainRoot, url string, timeout time.Duration) (map[string]git.RemoteRef, error) {
+	refs, err := git.LsRemote(mainRoot, url, timeout)
 	if err != nil {
-		return RemoteRefs{}, fmt.Errorf("could not list origin's refs: %s", git.Reason(err))
+		return nil, fmt.Errorf("could not list origin's refs: %s", git.Reason(err))
 	}
-	r := RemoteRefs{Values: map[string]string{}, Peeled: map[string]string{}}
-	for _, line := range strings.Split(out, "\n") {
-		oid, ref, ok := strings.Cut(line, "\t")
-		if !ok {
-			continue
+	byName := map[string]git.RemoteRef{}
+	for _, r := range refs {
+		if strings.HasPrefix(r.Name, "refs/heads/") || strings.HasPrefix(r.Name, "refs/tags/") {
+			byName[r.Name] = r
 		}
-		if !strings.HasPrefix(ref, "refs/heads/") && !strings.HasPrefix(ref, "refs/tags/") {
-			continue
-		}
-		if base, peeled := strings.CutSuffix(ref, "^{}"); peeled {
-			r.Peeled[base] = oid
-			continue
-		}
-		r.Values[ref] = oid
 	}
-	return r, nil
+	return byName, nil
 }
 
 // RemoteValue is what origin, at url, holds at one ref now; ok is false
 // when it has no such ref.
 func RemoteValue(mainRoot, url, ref string, timeout time.Duration) (string, bool, error) {
-	out, err := git.RunTimeout(mainRoot, timeout, "ls-remote", url, ref)
+	refs, err := git.LsRemote(mainRoot, url, timeout, ref)
 	if err != nil {
 		return "", false, fmt.Errorf("could not ask origin about %s: %s", ref, git.Reason(err))
 	}
-	for _, line := range strings.Split(out, "\n") {
-		if oid, name, ok := strings.Cut(line, "\t"); ok && name == ref {
-			return oid, true, nil
+	for _, r := range refs {
+		if r.Name == ref {
+			return r.ID, true, nil
 		}
 	}
 	return "", false, nil

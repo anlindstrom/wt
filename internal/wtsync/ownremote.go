@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
+	"github.com/anlindstrom/wt/internal/giturl"
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
@@ -540,7 +541,7 @@ func (o *Own) dest(branch string) ownDest {
 		d.unknown = d.remote + " is a mirror remote"
 	case len(r.pushURLs) > 1:
 		d.unknown = fmt.Sprintf("%s has %d push URLs", d.remote, len(r.pushURLs))
-	case len(r.pushURLs) == 1 && (len(r.fetchURLs) == 0 || !sameRepository(r.pushURLs[0], r.fetchURLs[0])):
+	case len(r.pushURLs) == 1 && (len(r.fetchURLs) == 0 || !giturl.SameRepository(r.pushURLs[0], r.fetchURLs[0])):
 		d.unknown = d.remote + " pushes to another URL than it fetches from"
 	}
 	return d
@@ -705,43 +706,6 @@ func containsString(list []string, s string) bool {
 		}
 	}
 	return false
-}
-
-// sameRepository reports two URLs that name one repository: the same text,
-// or the same host and path under two transports, which is what
-// pushInsteadOf makes of a remote fetched over https and pushed over ssh.
-func sameRepository(a, b string) bool {
-	return a == b || (repositoryKey(a) != "" && repositoryKey(a) == repositoryKey(b))
-}
-
-// repositoryKey is host/path of a network URL, without scheme, user, port,
-// a trailing slash or .git; "" for a local path, which only its own text
-// equals.
-func repositoryKey(url string) string {
-	var rest string
-	if i := strings.Index(url, "://"); i > 0 {
-		rest = url[i+3:]
-	} else if host, path, ok := strings.Cut(url, ":"); ok && !strings.Contains(host, "/") && host != "" {
-		// scp-like: user@host:path
-		rest = host + "/" + strings.TrimPrefix(path, "/")
-	} else {
-		return ""
-	}
-	host, path, ok := strings.Cut(rest, "/")
-	if !ok {
-		return ""
-	}
-	if i := strings.LastIndex(host, "@"); i >= 0 {
-		host = host[i+1:]
-	}
-	if i := strings.LastIndex(host, ":"); i >= 0 && !strings.Contains(host[i:], "]") {
-		host = host[:i]
-	}
-	path = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(path, "/"), ".git"), "/")
-	if host == "" || path == "" {
-		return ""
-	}
-	return strings.ToLower(host) + "/" + path
 }
 
 // OwnAsk is one branch's own-remote ref, as a fetch asks a remote for it.

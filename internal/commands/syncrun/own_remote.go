@@ -203,19 +203,17 @@ func onRemote(root string, timeout time.Duration, own *wtsync.Own, remote string
 	if len(asks) == 0 {
 		return nil, nil
 	}
-	args := []string{"ls-remote", "--heads", remote}
-	for _, a := range asks {
-		args = append(args, a.RemoteRef)
+	names := make([]string, len(asks))
+	for i, a := range asks {
+		names[i] = a.RemoteRef
 	}
-	out, err := git.RunTimeout(root, timeout, args...)
+	refs, err := git.LsRemoteHeads(root, remote, timeout, names...)
 	if err != nil {
 		return nil, err
 	}
 	there := map[string]bool{}
-	for _, line := range strings.Split(out, "\n") {
-		if _, ref, ok := strings.Cut(line, "\t"); ok {
-			there[ref] = true
-		}
+	for _, r := range refs {
+		there[r.Name] = true
 	}
 	var has []wtsync.OwnAsk
 	for _, a := range asks {

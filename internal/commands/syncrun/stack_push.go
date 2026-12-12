@@ -685,7 +685,7 @@ func reconcile(ctx *kit.Context, w io.Writer, remote, endpoint string, group []s
 	for i, it := range group {
 		names[i] = it.RemoteBranch
 	}
-	got, rerr := wtsync.RemoteRefs(ctx.Repo.MainRoot, endpoint, names, kit.NetworkTimeout)
+	got, rerr := wtsync.RemoteBranchTips(ctx.Repo.MainRoot, endpoint, names, kit.NetworkTimeout)
 	if rerr != nil {
 		fmt.Fprintf(w, "  ✗ the push to %s failed (%s) and %s could not be read back (%s): whether it moved anything is unknown; check with git ls-remote %s\n",
 			remote, pushReason(perr), remote, pushReason(rerr), remote)

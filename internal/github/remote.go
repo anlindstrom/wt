@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/giturl"
 )
 
 // Remote is a GitHub repository some checkout points at.
@@ -103,46 +104,12 @@ func isGitHub(host string) bool {
 	return host == "github.com" || strings.Contains(host, "github")
 }
 
-// parseURL reads the host and owner/repo out of a git remote URL, in the
-// three spellings git accepts: scp-like ssh, a URL with a scheme, and a local
-// path, which is not GitHub and comes back as not ok.
+// parseURL reads the host and owner/repo out of a git remote URL; ok is false
+// when it has no such pair.
 func parseURL(url string) (host, slug string, ok bool) {
-	url = strings.TrimSpace(url)
-	if rest, found := cutScheme(url); found {
-		// //[user@]host[:port]/owner/repo
-		rest = strings.TrimPrefix(rest, "//")
-		authority, path, cut := strings.Cut(rest, "/")
-		if !cut {
-			return "", "", false
-		}
-		return hostOf(authority), trimSlug(path), trimSlug(path) != ""
-	}
-	// [user@]host:owner/repo
-	authority, path, cut := strings.Cut(url, ":")
-	if !cut || strings.Contains(authority, "/") {
-		return "", "", false
-	}
-	return hostOf(authority), trimSlug(path), trimSlug(path) != ""
-}
-
-// cutScheme drops a leading "<scheme>://", reporting whether there was one.
-func cutScheme(url string) (rest string, found bool) {
-	i := strings.Index(url, "://")
-	if i < 0 {
-		return url, false
-	}
-	return url[i+len("://"):], true
-}
-
-// hostOf drops the user and the port from an authority.
-func hostOf(authority string) string {
-	if _, after, ok := strings.Cut(authority, "@"); ok {
-		authority = after
-	}
-	if before, _, ok := strings.Cut(authority, ":"); ok {
-		authority = before
-	}
-	return strings.ToLower(authority)
+	host, path, ok := giturl.HostAndPath(url)
+	slug = trimSlug(path)
+	return host, slug, ok && slug != ""
 }
 
 // trimSlug reduces a URL path to owner/repo: no leading slash, no .git, and
