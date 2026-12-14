@@ -377,13 +377,13 @@ func TestSyncResumeSaysWhatAFinishedByHandRebaseDidNotRecheck(t *testing.T) {
 	}
 }
 
-// The case that stranded a real worktree (forms-required-asterisks,
-// 2026-09-13): a contested stop handed over, resolved by hand and finished
-// with git rebase --continue, with a deferred step due and the handover
-// still there. The sidecar is rewritten in the shape that worktree held —
-// no head, no strategy answers, every file the person's — so this also
-// exercises the old-sidecar path. Resume recognises the finished rebase,
-// runs the deferred step, pins the result and ends the handover.
+// The case that stranded a real worktree: a contested stop handed over,
+// resolved by hand and finished with git rebase --continue, with a
+// deferred step due and the handover still there. The sidecar is rewritten
+// in the shape that worktree held — no head, no strategy answers, every
+// file the person's — so this also exercises the old-sidecar path. Resume
+// recognises the finished rebase, runs the deferred step, pins the result
+// and ends the handover.
 func TestSyncResumeFinishesARebaseFinishedByHandAndRunsTheDeferredSteps(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
