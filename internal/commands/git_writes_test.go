@@ -41,7 +41,7 @@ var gitWriteAllowlist = []struct {
 	{"admin/pr.go", "checkoutPullRef", "checkout", 1, "git checkout <branch> in a worktree wt created a moment before, so it holds nothing to lose"},
 	{"admin/pr.go", "checkoutPullRef", "fetch", 1, "fetch of refs/pull/<n>/head into the pull request's local branch, not forced: git creates the branch or fast-forwards it, and refuses one that diverged or is checked out, as the gh checkout it stands in for does"},
 	{"admin/pr.go", "divergedFromPR", "fetch", 1, "fetch of refs/pull/<n>/head with no destination, --refmap= and --no-write-fetch-head: it brings commits and writes no ref"},
-	{"provision/new_base.go", "fetchTrunk", "fetch", 1, "fetch of origin's trunk: writes its remote-tracking ref and FETCH_HEAD, no local branch and no checkout"},
+	{"provision/new_base.go", "fetchBranch", "fetch", 1, "fetch of one of origin's branches into refs/remotes/origin/<branch> (--refmap=), and the tags git follows: no local branch and no checkout"},
 	{"retire/sweep.go", "SweepFetch", "fetch", 1, "fetch --prune of origin's branches into refs/remotes/origin/ only (--refmap=, --no-tags): no local branch and no checkout"},
 	{"synccmd/onto.go", "fetchOnto", "fetch", 1, "forced fetch into one ref remoteSource found under refs/remotes/, by the remote's own refspec: a remote-tracking ref, which a fetch overwrites anyway"},
 	{"refs/refs_sweep.go", "sweepRemoteRef", "fetch", 1, "fetch of one of origin's refs into its pin under the run's own refs/wt-swept/<run>/, a name minted for this run; no local branch and no checkout"},
