@@ -76,7 +76,8 @@ carry are shims that call `wt`.
    `addresses`. For a checkout another tool made, run
    `wt adopt <path> --relocate`. Claude Code's `WorktreeCreate` and `WorktreeRemove`
    hook events can be routed through `wt hook claude-create` and
-   `wt hook claude-remove`.
+   `wt hook claude-remove`, and T3 Code's through
+   [`wt t3 enable`](#t3-codes-worktrees).
 4. **Remove with `wt remove`.** Deleting the folder or running `git worktree remove`
    leaves the branch behind with nothing deciding its fate. `wt remove` accepts a work
    name, branch, path or `.`; `--yes` skips the question, and without a terminal it
@@ -199,9 +200,37 @@ states the machine is in.
 T3 Code puts every worktree it makes under one directory for all repositories:
 `worktreesDirectory` in `~/.t3/userdata/settings.json`, or `~/.t3/worktrees`
 when that is empty (`$T3CODE_HOME` replaces `~/.t3`). Below it comes a folder
-named after the repository's main checkout, then one per worktree. T3 has no
-setting per project and passes git no path of its own, so the layout cannot
-be made wt's.
+named after the repository's main checkout, then one per worktree. T3 picks the
+path whoever makes the worktree, so the layout cannot be made wt's.
+
+**`wt t3 enable` has T3 make them through wt.** T3 runs the command a project's
+`t3.json` names under `worktreeLayout.create` in place of its own
+`git worktree add`, from 0.1.12 on. The command is `wt hook t3-create`, and it
+puts the checkout at T3's path on T3's branch. What wt adds:
+
+- A new branch is cut as `wt new` cuts one: the base is fetched, and the newer
+  of the local branch and origin's is taken. Local trunk is brought up too.
+- The folder is out of Time Machine.
+- A folder that went missing comes back provisioned, with the branch as it was.
+- The base is noted under `branch.<name>.t3-merge-base`, where T3 looks for what
+  to diff against and where to send a pull request. It notes that for its own
+  worktrees and not for one a command made.
+
+T3 runs the command only after a person has approved its exact text in the app,
+per project and machine, and for an agent only from a thread in Full access.
+Until then, and wherever `wt` is missing, T3 makes **no** worktree: it does not
+fall back to its own. That is why `wt t3 enable` keeps `t3.json` out of git, in
+`.git/info/exclude`, and why every machine needs its own `wt t3 enable`.
+`git clean -x` in the main checkout deletes the file, and T3 then makes its own
+worktrees again; `wt doctor` says which it is.
+
+wt names no `worktreeLayout.remove`. T3 removes the checkout itself and keeps
+the branch, which it needs to bring a thread back; `wt remove` would rename an
+unmerged one. `wt sweep` clears the merged ones.
+
+T3 still makes the worktree itself, without the command, for a pull request's
+thread and for one that checks out a branch that exists. The setup script below
+provisions those.
 
 The folder is named after the temporary branch the worktree starts on,
 `t3/<8 hex>`, as `t3-<8 hex>`. After the thread's first message T3 renames the
@@ -213,8 +242,8 @@ by their directory alone and marks them `t`, on the temporary branch as well.
 `wt doctor` passes them, `wt setup` provisions them in place, and `wt migrate`
 warns before it moves one, because the thread keeps the old path.
 
-T3 provisions its worktrees through wt when its settings carry a setup script
-that runs on worktree creation and waits for it:
+T3 provisions its worktrees through wt, those it makes itself included, when its
+settings carry a setup script that runs on worktree creation and waits for it:
 
 ```json
 "defaultProjectScripts": [{
@@ -226,7 +255,10 @@ that runs on worktree creation and waits for it:
 
 Only the global `defaultProjectScripts` and a project's entry in
 `projectSettingsOverrides` are run: the `scripts` T3 saves on a project record
-are not read, and `t3.json` is not either.
+are not read, nor are those in `t3.json`. Its output shows in the thread, so
+`wt hook t3-create` leaves a new worktree's provisioning to the global one when
+that is `wt setup` and no project has scripts of its own, and provisions the
+worktree itself when not.
 
 T3 deletes worktrees on a schedule, on merge or when a thread is deleted only
 when its worktree cleanup is turned on, which it is not until you do. A

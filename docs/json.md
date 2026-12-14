@@ -265,6 +265,7 @@ tools, no keeper. An id may repeat, once per finding, such as one
 | `config.parse`, `config.file`, `config.user`, `config.trunk`, `config.branchSuffix`, `config.typeNames` | the repository's configuration (`config.file`: none, running on detected defaults), your own settings, and that trunk exists |
 | `tools.<name>` | each of `REQUIRED_BINS` on the PATH |
 | `superset.cli`, `superset.host`, `superset.project`, `superset.staleStatus` | the Superset integration |
+| `t3.layout` | what T3 Code makes this repository's worktrees with, where a `t3.json` says |
 | `github.cli`, `github.login`, `github.cache` | gh, its login, and whether the pull request cache can be written |
 | `timemachine.tmutil`, `timemachine.excluded` | Time Machine exclusions |
 | `worktrees.nested`, `worktrees.layout`, `worktrees.unmanaged`, `worktrees.list` | where each worktree sits (`worktrees.list`: git could not list them) |

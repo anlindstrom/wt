@@ -40,6 +40,12 @@ func (r *Repo) AddConfig(key, value string) error {
 	return err
 }
 
+// SetBranchConfig gives branch name's key the one value.
+func (r *Repo) SetBranchConfig(name, key, value string) error {
+	_, err := git.Run(r.MainRoot, "config", "--local", "--replace-all", "branch."+name+"."+key, value)
+	return err
+}
+
 // BranchConfigStayedError is a branch that was deleted while its config
 // section could not be removed.
 type BranchConfigStayedError struct {

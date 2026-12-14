@@ -78,7 +78,7 @@ pull request number is resolved by `kit.Find` through `findPR`
 | Package | Owns |
 |---|---|
 | `kit` | what every command shares: `Context` (repo, config, user config, warnings), finding worktrees from `<work>` and `<pattern>`, the GitHub client and its cache, tables, signal handling, `NotePending` and `NoteLock` for the run log |
-| `provision` | `wt new`, `checkout`, `setup`, `init`, `config`, `port`, and the provisioning a new worktree gets |
+| `provision` | `wt new`, `checkout`, `setup`, `init`, `config`, `port`, `hook t3-create`, and the provisioning a new worktree gets |
 | `retire` | `wt remove` and `wt sweep`: take a worktree away, or quarantine it, once nothing in it would be lost |
 | `quarantinecmd` | `wt restore` and `wt purge`, which end a quarantine |
 | `refs` | `wt refs sweep`, `swept`, `restore`, `purge`: the pin store under `refs/wt-swept/` |
@@ -88,7 +88,7 @@ pull request number is resolved by `kit.Find` through `findPR`
 | `syncwait` | `wt sync wait`: follows a run's log; reads only |
 | `synckeep`, `synckeep/keepstate` | `wt sync keep`, the launchd keeper; `keepstate` is its state file, lock and job, below `synccmd` so the overview can read them |
 | `session` | `wt session` and `wt attach` |
-| `admin` | `wt doctor`, `migrate`, `adopt`, `pr`, `hook`, `repos` |
+| `admin` | `wt doctor`, `migrate`, `adopt`, `pr`, `hook claude-*`, `repos`, `t3` |
 | `supersetws` | registering a worktree as a Superset workspace, and deleting it |
 | `commands` (the root package) | `wt list` and `wt status`, and the tests that cross command packages |
 
@@ -179,7 +179,9 @@ worktree has it (`bringTrunkUp`, over `repo.FastForwardBranch`); `AddAndProvisio
 Machine, then `setup` (developer config copied, caches cloned, `provision.sh`,
 submodules, the build command) and `supersetws.Register`. `wt checkout` is the
 same with `provision.Checkout` and `CheckoutAdd` putting the worktree on an
-existing branch. The JSON forms plan with `PlanNew` / `PlanCheckout`, and
+existing branch. `wt hook t3-create` (`provision/t3.go`) puts T3 Code's branch
+at T3 Code's path with the same parts, and `t3Base` applies trunk's rule to
+whichever base T3 names. The JSON forms plan with `PlanNew` / `PlanCheckout`, and
 `--expect` compares the plan's token before anything is made; every side effect
 reports through a `CreateJournal`.
 

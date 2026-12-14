@@ -12,62 +12,78 @@ import (
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
-// Where wt new's base commit comes from, as the plan and the result say it.
+// Where a new branch's base commit comes from, as the plan and the result say it.
 const (
-	// BaseLocal is the local trunk branch.
+	// BaseLocal is the local branch.
 	BaseLocal = "local"
-	// BaseRemote is origin/<trunk>, because local trunk is behind it.
+	// BaseRemote is origin/<branch>, because the local one is behind it.
 	BaseRemote = "remote"
 	// BaseGiven is what --base named.
 	BaseGiven = "base"
 )
 
-// trunkFetchTimeout bounds wt new's fetch of trunk. It is wt sync's.
-const trunkFetchTimeout = 45 * time.Second
+// baseFetchTimeout bounds the fetch of a base. It is wt sync's for trunk.
+const baseFetchTimeout = 45 * time.Second
 
-// baseChoice is where wt new cuts from when --base is not given: the newer
-// of local trunk and origin/<trunk>, as last fetched.
+// baseChoice is what a new branch is cut from.
 type baseChoice struct {
 	// Ref is what the worktree is cut from, Source where that is.
 	Ref, Source string
+	// Branch is the branch Ref is, here or on origin; empty when Ref is
+	// another kind of commit.
+	Branch string
 	// Note is the line that names the base, with the reason when it is not
-	// local trunk, and Commit the commit it names.
+	// the local branch, and Commit the commit it names.
 	Note, Commit string
-	// local is local trunk's commit as it was compared, the old value the
-	// fast-forward is guarded by; empty when there is no local trunk.
+	// local is the local branch's commit as it was compared, the old value
+	// trunk's fast-forward is guarded by; empty when there is no local one.
 	local string
-	// behind is set when Ref is origin/<trunk> and local trunk exists, an
-	// ancestor of it: local trunk could be brought up to it.
+	// behind is set when Ref is origin/<branch> and the local branch exists,
+	// an ancestor of it: it could be brought up to it.
 	behind bool
 }
 
-// fetchTrunk fetches trunk from origin, as wt sync does: the same remote,
-// the same ref, the same timeout. It does nothing for --base, --no-fetch or a
-// repository with no origin, and it returns the line to print when the fetch
-// failed, which does not stop wt new: it goes on with what was last fetched.
+// fetchTrunk fetches trunk for wt new. It does nothing for --base or
+// --no-fetch, and returns the line to print when the fetch failed.
 func fetchTrunk(ctx *kit.Context, opts NewOptions) string {
-	trunk := ctx.Config.MainBranch
-	if opts.Base != "" || opts.NoFetch || trunk == "" || !ctx.Repo.HasRemote("origin") {
+	if opts.Base != "" || opts.NoFetch {
 		return ""
 	}
-	if _, err := git.RunTimeout(ctx.Repo.MainRoot, trunkFetchTimeout, "fetch", "--quiet", "origin", trunk); err != nil {
+	return fetchBranch(ctx, ctx.Config.MainBranch)
+}
+
+// fetchBranch fetches one branch of origin's. The refspec is explicit and the
+// refmap empty, as SweepFetch's, so origin/<branch> is the only branch it
+// writes whatever remote.origin.fetch maps; tags come along as git has them. It does nothing in a repository with no
+// origin, and it returns the line to print when the fetch failed, which stops
+// nobody: the caller goes on with what was last fetched.
+func fetchBranch(ctx *kit.Context, branch string) string {
+	if branch == "" || !ctx.Repo.HasRemote("origin") {
+		return ""
+	}
+	if _, err := git.RunTimeout(ctx.Repo.MainRoot, baseFetchTimeout, "fetch", "--quiet", "--refmap=",
+		"origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch); err != nil {
 		return fmt.Sprintf("fetch of origin %s failed (%s); going on with origin/%s as last fetched",
-			trunk, kit.FetchReason(err), trunk)
+			branch, kit.FetchReason(err), branch)
 	}
 	return ""
 }
 
-// chooseTrunkBase reads local trunk and origin/<trunk> as they are now and
-// picks the base. A ref git cannot read leaves local trunk, as wt new always
-// did, for the plan's own check of it to refuse.
+// chooseTrunkBase is what wt new cuts from when --base is not given.
 func chooseTrunkBase(ctx *kit.Context) baseChoice {
-	trunk := ctx.Config.MainBranch
-	c := baseChoice{Ref: trunk, Source: BaseLocal}
-	if trunk == "" {
+	return chooseNewer(ctx, ctx.Config.MainBranch)
+}
+
+// chooseNewer picks the newer of the local branch and origin/<branch>, as
+// last fetched: the local one unless it is behind. A ref git cannot read
+// leaves the local one, for the caller's own check of it to refuse.
+func chooseNewer(ctx *kit.Context, branch string) baseChoice {
+	c := baseChoice{Ref: branch, Source: BaseLocal, Branch: branch}
+	if branch == "" {
 		return c
 	}
-	local, lok, lerr := ctx.Repo.ResolveRef("refs/heads/" + trunk)
-	remote, rok, rerr := ctx.Repo.ResolveRef("refs/remotes/origin/" + trunk)
+	local, lok, lerr := ctx.Repo.ResolveRef("refs/heads/" + branch)
+	remote, rok, rerr := ctx.Repo.ResolveRef("refs/remotes/origin/" + branch)
 	c.local = local
 	if lerr != nil || rerr != nil || (!rok && !lok) {
 		c.Commit = local
@@ -75,30 +91,30 @@ func chooseTrunkBase(ctx *kit.Context) baseChoice {
 	}
 	if !rok {
 		c.Commit = local
-		c.Note = fmt.Sprintf("cut from %s @ %s", trunk, git.ShortID(local, 10))
+		c.Note = fmt.Sprintf("cut from %s @ %s", branch, git.ShortID(local, 10))
 		return c
 	}
-	remoteRef := "origin/" + trunk
+	remoteRef := "origin/" + branch
 	short := git.ShortID
 	if !lok {
-		return baseChoice{Ref: remoteRef, Source: BaseRemote, Commit: remote,
-			Note: fmt.Sprintf("there is no local %s; cut from %s @ %s", trunk, remoteRef, short(remote, 10))}
+		return baseChoice{Ref: remoteRef, Source: BaseRemote, Branch: branch, Commit: remote,
+			Note: fmt.Sprintf("there is no local %s; cut from %s @ %s", branch, remoteRef, short(remote, 10))}
 	}
 	c.Commit = local
 	if local == remote {
-		c.Note = fmt.Sprintf("cut from %s @ %s", trunk, short(local, 10))
+		c.Note = fmt.Sprintf("cut from %s @ %s", branch, short(local, 10))
 		return c
 	}
 	ahead, behind, ok := countsBetween(ctx, local, remote)
 	switch {
 	case !ok || behind == 0:
-		c.Note = fmt.Sprintf("cut from %s @ %s", trunk, short(local, 10))
+		c.Note = fmt.Sprintf("cut from %s @ %s", branch, short(local, 10))
 	case ahead == 0:
-		return baseChoice{Ref: remoteRef, Source: BaseRemote, Commit: remote, behind: true, local: local,
-			Note: fmt.Sprintf("local %s is %d behind %s; cut from %s @ %s", trunk, behind, remoteRef, remoteRef, short(remote, 10))}
+		return baseChoice{Ref: remoteRef, Source: BaseRemote, Branch: branch, Commit: remote, behind: true, local: local,
+			Note: fmt.Sprintf("local %s is %d behind %s; cut from %s @ %s", branch, behind, remoteRef, remoteRef, short(remote, 10))}
 	default:
 		c.Note = fmt.Sprintf("warning: local %s is %d ahead and %d behind %s; cut from %s @ %s",
-			trunk, ahead, behind, remoteRef, trunk, short(local, 10))
+			branch, ahead, behind, remoteRef, branch, short(local, 10))
 	}
 	return c
 }
@@ -133,7 +149,7 @@ func bringTrunkUp(ctx *kit.Context, c baseChoice, w io.Writer) {
 	trunk := ctx.Config.MainBranch
 	ff := ctx.Repo.FastForwardBranch(trunk, c.local, c.Commit, repo.FastForwardOptions{
 		Apply:   true,
-		Message: "wt new: fast-forward to " + c.Ref,
+		Message: "wt: fast-forward to " + c.Ref,
 	})
 	switch {
 	case ff.Moved:
