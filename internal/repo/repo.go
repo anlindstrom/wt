@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -675,6 +676,28 @@ func (r *Repo) AddExistingWorktree(path, branch string) error {
 		return err
 	}
 	_, err := git.Run(r.MainRoot, "worktree", "add", path, branch)
+	return err
+}
+
+// ReplaceMissingWorktree is AddExistingWorktree where git still lists a
+// worktree at path whose folder is gone or empty. That takes --force, which
+// would also make up for a branch that is gone or check one out a second time,
+// so both are refused first. git itself refuses a locked worktree.
+func (r *Repo) ReplaceMissingWorktree(path, branch string) error {
+	if exists, err := r.LookupBranch(branch); err != nil {
+		return err
+	} else if !exists {
+		return fmt.Errorf("git still lists a worktree at %s, and branch %s is gone; `git worktree prune` clears it", path, branch)
+	}
+	all, err := r.Worktrees()
+	if err != nil {
+		return err
+	}
+	others := slices.DeleteFunc(all, func(wt Worktree) bool { return SamePath(wt.Path, path) })
+	if use, held := others.Users()[branch]; held {
+		return fmt.Errorf("branch %s is %w", branch, &BranchInUseError{Path: use.Path, By: use.By})
+	}
+	_, err = git.Run(r.MainRoot, "worktree", "add", "--force", path, branch)
 	return err
 }
 

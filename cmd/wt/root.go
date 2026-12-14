@@ -97,7 +97,7 @@ func newRootCmd(args ...string) *cobra.Command {
 	add(groupTrunk, newUpCmd(), newSyncCmd())
 	add(groupTidy, newMigrateCmd(), newAdoptCmd(), newSetupCmd(), newRemoveCmd(), newSweepCmd(),
 		newRestoreCmd(), newPurgeCmd(), newRefsCmd())
-	add(groupRepo, newInitCmd(), newConfigCmd(), newDoctorCmd(), newSchemaCmd(), newShellLayerCmd(), newAboutCmd(), newVersionCmd())
+	add(groupRepo, newInitCmd(), newConfigCmd(), newT3Cmd(), newDoctorCmd(), newSchemaCmd(), newShellLayerCmd(), newAboutCmd(), newVersionCmd())
 	root.AddCommand(newBranchStripCmd(), newHookCmd())
 	root.PersistentFlags().Var(&colorMode, "color", "colour help and status words: auto, always or never")
 	root.PersistentFlags().Lookup("color").DefValue = "auto"

@@ -84,7 +84,7 @@ The command packages, and what each holds:
 | `internal/commands/kit` | `Context`, Open/Locate, runs across repositories (`Bulk`, `AcrossRepos`) and the one question they ask, GitHub glue and its cache, the Time Machine exclusion, tables, the signal watch |
 | `internal/commands/testkit` | fixtures and fakes the tests share; `testkit.Main` is the TestMain of every command package but kit |
 | `internal/commands/session` | wt session, wt attach |
-| `internal/commands/provision` | wt new, checkout, setup, init, config, port |
+| `internal/commands/provision` | wt new, checkout, setup, init, config, port, hook t3-create |
 | `internal/commands/supersetws` | registering a worktree as a Superset workspace, and deleting that workspace once wt removes the worktree |
 | `internal/commands/retire` | wt remove, wt sweep: they make quarantines and pin the branches they delete |
 | `internal/commands/quarantinecmd` | wt restore, wt purge: they end a quarantine; the store is `internal/quarantine` |
@@ -93,7 +93,7 @@ The command packages, and what each holds:
 | `internal/commands/synccmd` | wt sync, wt up, wt sync rebase, push-to, doctor |
 | `internal/commands/syncfix` | wt sync resume, wt sync undo |
 | `internal/commands/synckeep` | wt sync keep; `keepstate` beneath it holds the keeper's state, lock and launchd job |
-| `internal/commands/admin` | wt doctor, migrate, adopt, pr, hook, repos |
+| `internal/commands/admin` | wt doctor, migrate, adopt, pr, hook claude-*, repos, t3 |
 
 The `<pkg>test` packages (provisiontest, retiretest, refstest,
 quarantinecmdtest, synccmdtest) hold the fixtures of one family for the

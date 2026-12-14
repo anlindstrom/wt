@@ -4,6 +4,13 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-14 10:08 — T3 Code can make its worktrees through wt
+
+`wt t3 enable` in a repository has T3 Code run wt for a new thread's worktree: its branch is cut from a freshly
+fetched trunk, as `wt new` cuts one, and a folder that went missing comes back provisioned. T3 still picks the
+path and the name. Approve the command in T3 once per project and machine; until you do, T3 makes no worktree
+there. `wt t3 disable` undoes it, and `wt doctor` says which it is.
+
 ## 2026-12-12 14:38 — wt sync keeps a commit made while the rebase starts
 
 When git refused to start a rebase, `wt sync` put the branch back where it had found it, and took a commit made

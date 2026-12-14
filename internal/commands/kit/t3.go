@@ -7,10 +7,85 @@ import (
 	"strings"
 )
 
+// t3Settings is the part of T3 Code's settings wt reads.
+type t3Settings struct {
+	WorktreesDirectory    string `json:"worktreesDirectory"`
+	DefaultProjectScripts []struct {
+		Command             string `json:"command"`
+		RunOnWorktreeCreate bool   `json:"runOnWorktreeCreate"`
+	} `json:"defaultProjectScripts"`
+	// The scripts of single projects, by T3's project id: the current setting
+	// and the one before it. Folded is false while projects may still hold
+	// scripts in T3's database.
+	ProjectSettingsOverrides map[string]map[string]json.RawMessage `json:"projectSettingsOverrides"`
+	ProjectScriptOverrides   map[string]json.RawMessage            `json:"projectScriptOverrides"`
+	ProjectSettingsFolded    bool                                  `json:"projectSettingsFolded"`
+}
+
+// t3DataDir is T3 Code's data directory: $T3CODE_HOME or ~/.t3. Empty when
+// no home directory is known.
+func t3DataDir() string {
+	if base := os.Getenv("T3CODE_HOME"); strings.TrimSpace(base) != "" {
+		return base
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".t3")
+}
+
+// readT3Settings reads <data>/userdata/settings.json; a file that is not
+// there or does not parse is T3's defaults.
+func readT3Settings() t3Settings {
+	raw, err := os.ReadFile(filepath.Join(t3DataDir(), "userdata", "settings.json")) //nolint:gosec // T3's own data directory, named as T3 names it
+	if err != nil {
+		return t3Settings{}
+	}
+	var settings t3Settings
+	if json.Unmarshal(raw, &settings) != nil {
+		return t3Settings{}
+	}
+	return settings
+}
+
+// T3Installed reports whether T3 Code has run on this machine.
+func T3Installed() bool {
+	dir := t3DataDir()
+	if dir == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(dir, "userdata"))
+	return err == nil
+}
+
+// T3RunsSetup reports whether T3 Code is known to provision its new worktrees
+// through wt: the script it runs on worktree creation, the first one marked
+// so, is the one docs/worktree-conventions.md gives, and no project has scripts of its own. Which project an
+// override is for only T3's database says, so one anywhere is a no, and a
+// worktree may then be provisioned twice but never not at all.
+func T3RunsSetup() bool {
+	settings := readT3Settings()
+	if !settings.ProjectSettingsFolded || len(settings.ProjectScriptOverrides) > 0 {
+		return false
+	}
+	for _, project := range settings.ProjectSettingsOverrides {
+		if _, ok := project["defaultProjectScripts"]; ok {
+			return false
+		}
+	}
+	for _, script := range settings.DefaultProjectScripts {
+		if script.RunOnWorktreeCreate {
+			command := strings.Join(strings.Fields(script.Command), " ")
+			return command == "wt setup --source t3" || command == "wt setup"
+		}
+	}
+	return false
+}
+
 // t3WorktreesDir is the directory T3 Code creates worktrees under, read the
-// way T3 reads it: its data directory is $T3CODE_HOME or ~/.t3, and the
-// worktreesDirectory in <data>/userdata/settings.json moves the worktrees out
-// of <data>/worktrees, with a leading ~ for the home directory. T3 keeps no
+// way T3 reads it: worktreesDirectory in its settings, with a leading ~ for
+// the home directory, moves the worktrees out of <data>/worktrees. T3 keeps no
 // setting per project, so one directory holds every repository's, each in a
 // folder named after its main checkout. Empty when no home directory is
 // known, or the setting is not an absolute path, which T3 refuses too.
@@ -19,22 +94,8 @@ func t3WorktreesDir() string {
 	if err != nil || home == "" {
 		return ""
 	}
-	base := os.Getenv("T3CODE_HOME")
-	if strings.TrimSpace(base) == "" {
-		base = filepath.Join(home, ".t3")
-	}
-	dir := filepath.Join(base, "worktrees")
-	raw, err := os.ReadFile(filepath.Join(base, "userdata", "settings.json")) //nolint:gosec // T3's own data directory, named as T3 names it
-	if err != nil {
-		return dir
-	}
-	var settings struct {
-		WorktreesDirectory string `json:"worktreesDirectory"`
-	}
-	if json.Unmarshal(raw, &settings) != nil {
-		return dir
-	}
-	setting := strings.TrimSpace(settings.WorktreesDirectory)
+	dir := filepath.Join(t3DataDir(), "worktrees")
+	setting := strings.TrimSpace(readT3Settings().WorktreesDirectory)
 	switch {
 	case setting == "":
 		return dir
