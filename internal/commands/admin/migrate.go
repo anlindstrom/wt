@@ -146,8 +146,8 @@ func planMigrate(ctx *kit.Context, wt repo.Worktree, dest string, opts MigrateOp
 		Branch:    wt.Branch,
 		NewBranch: sch.Branch(typ, work),
 		Work:      work,
-		Superset:  naming.UnderSuperset(wt.Path, sch.Parent, sch.Repo, ctx.Config.TypeSuffix),
-		T3:        sch.UnderT3(wt.Path),
+		Superset:  sch.ToolLayout(wt.Path) == naming.Superset,
+		T3:        sch.ToolLayout(wt.Path) == naming.T3,
 		InCwd:     kit.StandingIn(ctx.Cwd, wt.Path),
 	}
 	if dirty, err := repo.Dirty(p.From, false); err != nil {

@@ -91,26 +91,16 @@ func setup(ctx *kit.Context, target string, opts SetupOptions, w io.Writer, j *C
 }
 
 // reportLayout names the directory that was provisioned, and the layout it is
-// in when that is not wt's own. Setup never moves a worktree — it provisions
-// whatever it is pointed at, where it stands — but saying nothing left the
-// caller of `wt setup` from a Superset workspace with a path they had not
-// chosen and no explanation of who chose it.
+// in when that is not wt's own, so a person who did not choose the path
+// learns who did. Setup never moves a worktree.
 func reportLayout(ctx *kit.Context, target string, w io.Writer) {
 	fmt.Fprintf(w, "  %s\n", target)
 	sch := ctx.Scheme()
 	typ, work, layout, ok := sch.ClassifyBranch(target, ctx.Repo.BranchAt(target))
-	if !ok {
-		if sch.UnderT3(target) {
-			fmt.Fprintln(w, "  T3 Code's layout — provisioned where T3 put it; setup never moves a worktree")
-		}
-		return
-	}
-	switch layout {
-	case naming.Superset:
-		fmt.Fprintln(w, "  Superset's layout — provisioned where Superset put it; setup never moves a worktree")
-	case naming.T3:
-		fmt.Fprintln(w, "  T3 Code's layout — provisioned where T3 put it; setup never moves a worktree")
-	case naming.Foreign:
+	switch owner := layout.Owner(); {
+	case owner != "":
+		fmt.Fprintf(w, "  %[1]s's layout — provisioned where %[1]s put it; setup never moves a worktree\n", owner)
+	case layout == naming.Foreign && ok:
 		fmt.Fprintf(w, "  not a layout wt recognises — provisioned where it is; `wt migrate %s/%s` moves it\n",
 			typ, work)
 	}

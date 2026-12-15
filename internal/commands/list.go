@@ -90,11 +90,9 @@ func List(ctx *kit.Context, opts ListOptions, w io.Writer, width int) error {
 		mark := ""
 		if !n.IsMain {
 			work = "-"
-			layout := naming.Foreign
+			layout := sch.ToolLayout(n.Path)
 			if n.Work != "" {
 				work, layout = n.Work, sch.Classify(n.Path, n.Type, n.Work)
-			} else if sch.UnderT3(n.Path) {
-				layout = naming.T3
 			}
 			seen[layout] = true
 			mark = layoutMark(layout)
