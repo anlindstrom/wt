@@ -1285,3 +1285,15 @@ func TestSweepKeepsAWorktreeThatBecameDirtyDuringTheSweep(t *testing.T) {
 		t.Errorf("say it was kept: %v\n%s", err, buf.String())
 	}
 }
+
+// A worktree whose directory became Orca's after the plan is kept, and the
+// line says whose it is now, not that the main checkout took it.
+func TestSweepSaysWhenOrcaTookAWorktreeAfterThePlan(t *testing.T) {
+	t.Parallel()
+	b := SweepBranch{Branch: repo.Branch{Name: "someone/fix-login"}, Worktree: "/w/fix-login", KeptCodes: []string{KeptOrcaWorkspace}}
+	fresh := SweepPlan{CheckedOut: []SweepBranch{b}}
+	_, why := fresh.worktreeChangedFrom(nil, SweepWorktree{SweepBranch: SweepBranch{Branch: b.Branch, Worktree: b.Worktree}})
+	if !strings.Contains(why, "Orca") {
+		t.Errorf("got %q, want Orca named", why)
+	}
+}
