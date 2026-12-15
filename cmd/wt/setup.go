@@ -26,15 +26,15 @@ func newSetupCmd() *cobra.Command {
 			"worktree whose provisioning failed, or to provision one made by hand.\n\n" +
 			"On macOS the worktree's folder is excluded from Time Machine first,\n" +
 			"as wt new does.\n\n" +
-			"--source names what ran setup: superset today, and any tool that\n" +
-			"provisions worktrees through wt tomorrow. Setup prints it and does\n" +
-			"nothing else with it yet; it is where a source's own steps before or\n" +
-			"after provisioning will hang.",
+			"--source names what ran setup, such as superset, t3 or orca: the\n" +
+			"setup hook of a tool that makes its own worktrees runs\n" +
+			"`wt setup --source <tool>` in each new one. Setup prints it and does\n" +
+			"nothing else with it.",
 		Example: "  wt setup                    # provision the worktree you are in\n" +
 			"  wt setup ../myrepo          # take developer config from there instead\n" +
 			"  wt setup --no-build         # everything except build initialisation\n" +
 			"  wt setup --no-cache         # without cloning the build caches\n" +
-			"  wt setup --source superset  # name what ran it; changes nothing yet",
+			"  wt setup --source orca      # as Orca's setup hook runs it",
 		Args: cobra.MaximumNArgs(1),
 		RunE: withContext(func(cmd *cobra.Command, args []string, ctx *kit.Context) error {
 			opts := provision.SetupOptions{SkipBuild: skipBuild, NoCache: noCache, Source: source}
@@ -45,7 +45,7 @@ func newSetupCmd() *cobra.Command {
 		}),
 	}
 	addProvisionFlags(cmd, &skipBuild, &noCache, nil, nil)
-	cmd.Flags().StringVar(&source, "source", "", "what ran setup, such as superset; printed, changes nothing yet")
+	cmd.Flags().StringVar(&source, "source", "", "what ran setup, such as superset, t3 or orca; printed, changes nothing")
 	return cmd
 }
 
