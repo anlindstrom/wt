@@ -302,6 +302,9 @@ type planFacts struct {
 	QuarantineError string
 	// KeepSuperset leaves the Superset workspace alone.
 	KeepSuperset bool
+	// Holder is the tool whose directory the worktree is in, Foreign where
+	// none's is. Orca removes its worktrees, and their branches, itself.
+	Holder naming.Layout
 	// Processes are the processes working in the checkout that wt does not
 	// spare (agents.ScanProcesses says which it spares); ProcessesError is
 	// why they could not be found. Reap ends them before the checkout goes;
@@ -484,6 +487,8 @@ func planFor(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions) Plan {
 		MainBranch: ctx.Config.MainBranch, Force: opts.Force.Implied(), KeepSuperset: opts.KeepSuperset,
 		Reap: opts.Reap, keepBusy: opts.keepBusy},
 		deps: planDeps{who: ctx, relist: func() ([]agents.Agent, error) { return opts.relistAgents(ctx) }}}
+	p.Holder = ctx.Scheme().ToolLayout(p.Path)
+	ctx.WarnOrcaRead()
 	listed, agentsErr := opts.Agents, opts.AgentsErr
 	if listed == nil && agentsErr == nil {
 		if listed, agentsErr = ctx.ListAgents(); listed == nil {
@@ -1205,6 +1210,10 @@ func (p Plan) Render(w io.Writer) {
 		fmt.Fprintln(w, "  nothing will be removed")
 		fmt.Fprintln(w)
 		return
+	}
+	if p.Holder == naming.Orca {
+		fmt.Fprintln(w, "  ! this is Orca's layout: its workspace holds this path, and Orca removes")
+		fmt.Fprintln(w, "    the worktree and its branch itself; remove the workspace in Orca instead")
 	}
 	for _, pr := range p.problems() {
 		// A held lock has its own words on the line below.

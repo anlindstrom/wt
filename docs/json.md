@@ -169,7 +169,7 @@ generating types from it:
 | `wt refs sweep --dry-run --json` | [`schema/refs-sweep-plan.v1.json`](../schema/refs-sweep-plan.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-sweep-plan.v1.json` |
 | `wt refs swept --json` | [`schema/refs-swept.v1.json`](../schema/refs-swept.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-swept.v1.json` |
 | `wt remove <work> --yes --json` | [`schema/remove.v1.json`](../schema/remove.v1.json) | 1.8.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove.v1.json` |
-| `wt remove <work> --dry-run --json` | [`schema/remove-plan.v1.json`](../schema/remove-plan.v1.json) | 1.8.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove-plan.v1.json` |
+| `wt remove <work> --dry-run --json` | [`schema/remove-plan.v1.json`](../schema/remove-plan.v1.json) | 1.9.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove-plan.v1.json` |
 | `wt restore <dir> --json` | [`schema/restore.v1.json`](../schema/restore.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/restore.v1.json` |
 | `wt restore <dir> --dry-run --json` | [`schema/restore-plan.v1.json`](../schema/restore-plan.v1.json) | 1.2.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/restore-plan.v1.json` |
 | `wt session list --json` | [`schema/session-list.v1.json`](../schema/session-list.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/session-list.v1.json` |
@@ -3345,6 +3345,7 @@ worktree, the main checkout), with the worktree fields null.
 | `reachError` | string \| null | yes | Why that could not be worked out; the removal refuses. |
 | `quarantine` | string \| null | yes | With --move-to <dir>: the folder, absolute. |
 | `keepSuperset` | boolean | yes | Since 1.1.0. --keep-superset was given: the worktree's Superset workspace is left, and Superset is not asked anything. The token covers it. |
+| `holder` | `"superset"` \| `"t3"` \| `"orca"` \| `null` | yes | Since 1.9.0. The tool whose directory the worktree is in, which stores its path: superset, t3 or orca; null for wt's own layout and any other path. Orca removes its worktrees, and their branches, itself, so the plan's text warns for orca. The token covers it. |
 | `processes` | array of object | yes | Since 1.5.0. The processes working in the checkout, or in a directory inside it, that wt does not spare: a dev server, a watcher, a language server. Spared and never listed: another user's processes, any with a controlling terminal, wt itself with its children and ancestors, and agent processes, Claude's and Codex's, the caller's own included. Empty when there are none, or when they could not be found (processesError says why). Removal ends them only with --reap; the token covers them then. reap is true with --reap, which ends it before the checkout goes, and false without, when it is left running. |
 | `processes[].pid` | integer, at least 2 | yes |  |
 | `processes[].command` | string | yes | Its command line as ps shows it, arguments joined with spaces. |
@@ -3814,3 +3815,4 @@ change made it.
 | `refs-restore-plan` 1.1.0, `refs-restore` 1.1.0 | `config` on each item: what a restore does with the config pinned with a deleted branch, `none`, `restored` or `kept`; null for a row that is not restored |
 | `refs-restore-plan` 1.2.0, `refs-restore` 1.2.0 | `broken` among the `action` values of an item: the ref at its name here is broken, so the row is not `selected`; it was `create` |
 | `sweep-plan` 1.10.0 | the `kept` code `orcaWorkspace`: a worktree Orca made, in its own directory, is no longer removed by `wt sweep` as merged; it is an `inUse` item |
+| `remove-plan` 1.9.0 | `holder`: the tool whose directory the worktree is in, `superset`, `t3` or `orca`, or null; the plan warns before removing one of Orca's |

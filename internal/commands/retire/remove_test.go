@@ -16,6 +16,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/provision/provisiontest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/gittest"
+	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
@@ -730,5 +731,69 @@ func TestRemoveKeepsABranchThatMovedAfterTheFinalCheck(t *testing.T) {
 	}
 	if !errors.Is(err, ErrMovedSincePlan) || !refusedToDelete(err) {
 		t.Errorf("a sweep would not count the kept branch as refused on purpose: %v", err)
+	}
+}
+
+// Orca stores the path of each worktree it makes and removes the worktree
+// and its branch itself: the plan says so before anything goes.
+func TestRemoveWarnsBeforeRemovingAnOrcaWorktree(t *testing.T) {
+	// Not parallel: testkit.Orca sets HOME.
+	main := testkit.CommittedRepo(t, testkit.MinimalConf)
+	home := testkit.Orca(t, "", "")
+	path := filepath.Join(home, "orca", "workspaces", "demo", "fix-login")
+	testkit.GitIn(t, main, "worktree", "add", "-q", "-b", "someone/fix-login", path)
+	ctx, _ := kit.Open(main, io.Discard)
+
+	var buf bytes.Buffer
+	if err := RemoveAt(ctx, path, RemoveOptions{Confirm: func(Plan) bool { return false }}, &buf); err != nil {
+		t.Fatalf("RemoveAt: %v", err)
+	}
+	out := buf.String()
+	warning := strings.Index(out, "! this is Orca's layout")
+	if warning < 0 {
+		t.Fatalf("want the workspace warning:\n%s", out)
+	}
+	if warning > strings.Index(out, "the checkout will be deleted") {
+		t.Errorf("the warning must come before what it warns about:\n%s", out)
+	}
+	if p, _ := RemovePlanOf(t, ctx, path, RemoveOptions{}); jsonout.Deref(p.Holder) != "orca" {
+		t.Errorf("holder = %v, want orca", p.Holder)
+	}
+}
+
+// Orca's settings that cannot be read, or were read without its latest
+// changes, may hide that a worktree is Orca's: the removal says so before it
+// asks.
+func TestRemoveWarnsWhenOrcasSettingsCannotBeReadInFull(t *testing.T) {
+	cases := map[string]struct {
+		spoil func(t *testing.T, db string)
+		says  string
+	}{
+		"unreadable": {func(t *testing.T, db string) { testkit.OrcaSQL(t, db, "create table other (x);") },
+			"cannot read Orca's settings"},
+		"read without the log": {func(t *testing.T, db string) {
+			testkit.OrcaSQL(t, db, "create table profile_state_documents (domain text, payload text);")
+			testkit.OrcaRunning(t)
+			testkit.OrcaSqliteFails(t, true)
+		}, "may not be seen"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, db := testkit.OrcaHome(t)
+			c.spoil(t, db)
+			main := testkit.CommittedRepo(t, testkit.MinimalConf)
+			path := filepath.Join(t.TempDir(), "fix-login")
+			testkit.GitIn(t, main, "worktree", "add", "-q", "-b", "someone/fix-login", path)
+			ctx, _ := kit.Open(main, io.Discard)
+			var warned bytes.Buffer
+			ctx.WarnTo(&warned)
+
+			if err := RemoveAt(ctx, path, RemoveOptions{Confirm: func(Plan) bool { return false }}, io.Discard); err != nil {
+				t.Fatalf("RemoveAt: %v", err)
+			}
+			if !strings.Contains(warned.String(), c.says) {
+				t.Errorf("want the warning saying %q, got %q", c.says, warned.String())
+			}
+		})
 	}
 }
