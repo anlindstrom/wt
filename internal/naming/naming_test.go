@@ -65,12 +65,16 @@ func TestClassifyNamesTheLayoutAPathFollows(t *testing.T) {
 		{"superset", "/src/demo_wt/demo/feat_wt/login", Superset},
 		{"superset, another work", "/src/demo_wt/demo/feat_wt/5f2c8e10/local-cache", Superset},
 		{"t3", "/t3_wt/demo/t3-0aedd242", T3},
+		{"orca", "/orca/workspaces/demo/fix-login", Orca},
+		{"orca's earlier folder", "/old/orca/fix-login", Orca},
+		{"below orca's folder", "/orca/workspaces/demo/fix-login/sub", Foreign},
 		{"pre-migration", "/src/demo-login", Foreign},
 		{"unrelated", "/elsewhere/login", Foreign},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			sch := Scheme{Parent: "/src", Repo: "demo", Suffix: "_wt", T3Root: "/t3_wt/demo"}
+			sch := Scheme{Parent: "/src", Repo: "demo", Suffix: "_wt", T3Root: "/t3_wt/demo",
+				OrcaRoots: []string{"/orca/workspaces/demo", "/old/orca"}}
 			if got := sch.Classify(c.path, "feat", "login"); got != c.want {
 				t.Errorf("Classify(%q) = %v, want %v", c.path, got, c.want)
 			}
@@ -167,10 +171,11 @@ func TestParseSpec(t *testing.T) {
 }
 
 // A tool's worktree is recognised by where it sits, not by the work it
-// holds: Superset mints names wt cannot parse, and T3 names a folder after
-// something other than the branch.
+// holds: Superset mints names wt cannot parse, and T3 and Orca name a folder
+// after something other than the branch.
 func TestToolLayoutNamesTheToolWhoseDirectoryHoldsAPath(t *testing.T) {
-	sch := Scheme{Parent: "/p", Repo: "myrepo", Suffix: "_wt", T3Root: "/home/t3_wt/myrepo"}
+	sch := Scheme{Parent: "/p", Repo: "myrepo", Suffix: "_wt", T3Root: "/home/t3_wt/myrepo",
+		OrcaRoots: []string{"/home/orca/workspaces/myrepo", "/p"}}
 	cases := []struct {
 		path string
 		want Layout
@@ -183,6 +188,8 @@ func TestToolLayoutNamesTheToolWhoseDirectoryHoldsAPath(t *testing.T) {
 		{"/home/t3_wt/myrepo", Foreign},
 		{"/home/t3_wt/myrepo/t3-0aedd242/sub", Foreign},
 		{"/home/t3_wt/myrepo-other/t3-0aedd242", Foreign},
+		{"/home/orca/workspaces/myrepo/fix-login", Orca},
+		{"/p/fix-login", Orca},
 		{"/p/myrepo", Foreign},
 		{"/p/myrepo_wt/feat_wt/login", Foreign},
 	}

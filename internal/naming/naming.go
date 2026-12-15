@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -42,6 +43,9 @@ type Scheme struct {
 	// T3Root is the directory T3 Code puts this repository's worktrees in,
 	// <worktrees directory>/<Repo>, or empty where it is not known.
 	T3Root string
+	// OrcaRoots are the directories Orca puts this repository's worktrees
+	// in, the current one first, or none where that is not known.
+	OrcaRoots []string
 }
 
 // Vocab is a repository's type vocabulary: the types it works in, and the word
@@ -153,6 +157,8 @@ func (s Scheme) ToolLayout(path string) Layout {
 		// t3-<hex>, and renames only the branch, so the folder never gives
 		// the work name and the test is the directory alone.
 		return T3
+	case slices.ContainsFunc(s.OrcaRoots, func(root string) bool { return folderOf(root, path) }):
+		return Orca
 	}
 	return Foreign
 }
@@ -277,6 +283,10 @@ const (
 	// T3 stores it on the thread that works there, so like Superset's it is
 	// left where it is.
 	T3
+	// Orca is the path Orca creates, one folder below one of its workspace
+	// directories. Orca stores it on its workspace, and removes the worktree
+	// and its branch itself.
+	Orca
 )
 
 // Owner is the tool that made a worktree in this layout and holds its path,
@@ -287,6 +297,8 @@ func (l Layout) Owner() string {
 		return "Superset"
 	case T3:
 		return "T3 Code"
+	case Orca:
+		return "Orca"
 	default:
 		return ""
 	}
@@ -300,6 +312,8 @@ func (l Layout) String() string {
 		return "superset"
 	case T3:
 		return "t3"
+	case Orca:
+		return "orca"
 	default:
 		return "foreign"
 	}

@@ -90,6 +90,32 @@ func TestListMarksSupersetLayoutApartFromForeignOnes(t *testing.T) {
 	}
 }
 
+// Orca makes each worktree in a folder of its own directory and stores the
+// path on its workspace: a mark of its own, not the "!" that invites a
+// migrate, whether or not wt can read the branch.
+func TestListMarksOrcasLayout(t *testing.T) {
+	// Not parallel: testkit.Orca sets HOME.
+	main := testkit.CommittedRepo(t, testkit.MinimalConf)
+	home := testkit.Orca(t, "", "")
+	workspaces := filepath.Join(home, "orca", "workspaces", "demo")
+	testkit.GitIn(t, main, "worktree", "add", "-q", "-b", "feat_wt/thing", filepath.Join(workspaces, "thing"))
+	testkit.GitIn(t, main, "worktree", "add", "-q", "-b", "someone/fix-login", filepath.Join(workspaces, "fix-login"))
+
+	ctx, _ := kit.Open(main, io.Discard)
+	var buf bytes.Buffer
+	if err := List(ctx, ListOptions{}, &buf, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, branch := range []string{"feat_wt/thing", "someone/fix-login"} {
+		if line := lineContaining(t, buf.String(), branch); !strings.HasPrefix(line, "o ") {
+			t.Errorf("want the Orca mark: %q", line)
+		}
+	}
+	if !strings.Contains(buf.String(), "o  Orca's layout") {
+		t.Errorf("want a legend explaining the mark:\n%s", buf.String())
+	}
+}
+
 func TestListExplainsTheForeignMark(t *testing.T) {
 	t.Parallel()
 	main, _ := testkit.RepoWithWorktree(t, func(parent string) string {

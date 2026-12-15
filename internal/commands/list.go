@@ -45,8 +45,9 @@ type ListOptions struct {
 
 // List prints every worktree of the repository, in whatever layout it is in.
 // Anything not at the canonical path is marked, and the two marks mean
-// different things: "s" is Superset's layout and "t" T3 Code's, which are
-// deliberate and must be left alone, while "!" is a layout nothing owns and `wt migrate` can move.
+// different things: "s" is Superset's layout, "t" T3 Code's and "o" Orca's,
+// which are deliberate and must be left alone, while "!" is a layout nothing
+// owns and `wt migrate` can move.
 // The PR and SESSION columns are printed only when a worktree has one, and
 // on a terminal the SESSION column only when every row still fits its width:
 // a listing never wraps a row for the column's sake.
@@ -81,7 +82,7 @@ func List(ctx *kit.Context, opts ListOptions, w io.Writer, width int) error {
 		header = []string{"", "WORK", "BRANCH", "PR", "PATH"}
 	}
 	rows := [][]string{header}
-	var seen [4]bool
+	seen := map[naming.Layout]bool{}
 	for _, n := range names {
 		work, branch := "(main)", n.Branch
 		if branch == "" {
@@ -135,6 +136,9 @@ func List(ctx *kit.Context, opts ListOptions, w io.Writer, width int) error {
 	}
 	if seen[naming.T3] {
 		legend = append(legend, "t  T3 Code's layout — its thread holds this path; leave it where it is")
+	}
+	if seen[naming.Orca] {
+		legend = append(legend, "o  Orca's layout — its workspace holds this path, and Orca removes it; leave it to Orca")
 	}
 	if seen[naming.Foreign] {
 		legend = append(legend,
@@ -259,6 +263,8 @@ func layoutMark(l naming.Layout) string {
 		return "s"
 	case naming.T3:
 		return "t"
+	case naming.Orca:
+		return "o"
 	case naming.Foreign:
 		return "!"
 	default:

@@ -146,7 +146,7 @@ func doctor(ctx *kit.Context, f *kit.Findings, withRepos bool) error {
 		switch layout {
 		case naming.Canonical:
 			f.OK("worktrees.layout", "%s", wt.Path)
-		case naming.Superset, naming.T3:
+		case naming.Superset, naming.T3, naming.Orca:
 			// Not a problem: the tool that made it stores the path, so a
 			// migrate would break what holds it.
 			f.OK("worktrees.layout", "%s (%s's layout)", wt.Path, layout.Owner())

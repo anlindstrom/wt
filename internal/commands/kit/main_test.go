@@ -28,6 +28,7 @@ func TestMain(m *testing.M) {
 	}
 	FindGitHub = func() (github.CLI, bool) { return github.CLI{}, false }
 	FindTmutil = func() (timemachine.Tmutil, bool) { return timemachine.Tmutil{}, false }
+	OrcaDataDir = func() string { return "" }
 	none := func() ([]agents.Agent, error) { return nil, nil }
 	MachineAgents = Agents{List: none, Required: none, Codex: none,
 		Claude:    func(time.Duration) ([]agents.Agent, bool, error) { return nil, false, nil },

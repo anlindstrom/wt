@@ -61,6 +61,30 @@ func TestDoctorAcceptsT3sLayout(t *testing.T) {
 	}
 }
 
+// Orca makes its worktrees in its own directory, named after the workspace,
+// and stores the path: not a problem, whatever the branch is called.
+func TestDoctorAcceptsOrcasLayout(t *testing.T) {
+	// Not parallel: testkit.Orca sets HOME.
+	main := testkit.CommittedRepo(t, testkit.MinimalConf)
+	home := testkit.Orca(t, "", "")
+	workspaces := filepath.Join(home, "orca", "workspaces", "demo")
+	testkit.GitIn(t, main, "worktree", "add", "-q", "-b", "feat_wt/thing", filepath.Join(workspaces, "thing"))
+	testkit.GitIn(t, main, "worktree", "add", "-q", "-b", "someone/fix-login", filepath.Join(workspaces, "fix-login"))
+	ctx, _ := kit.Open(main, io.Discard)
+
+	var buf bytes.Buffer
+	problems, err := Doctor(ctx, &buf)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	if problems != 0 {
+		t.Errorf("Orca's layout reported as %d problem(s):\n%s", problems, buf.String())
+	}
+	if n := strings.Count(buf.String(), "Orca's layout"); n != 2 {
+		t.Errorf("want both worktrees named Orca's layout, got %d:\n%s", n, buf.String())
+	}
+}
+
 // A pre-migration checkout is the case the migrate advice was written for:
 // nothing else holds the path, so moving it is safe and still recommended.
 func TestDoctorStillReportsAForeignLayout(t *testing.T) {

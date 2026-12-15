@@ -39,6 +39,7 @@ func Main(m *testing.M, fakes ...func()) {
 	kit.FindGitHub = func() (github.CLI, bool) { return github.CLI{}, false }
 	kit.MachineAgents = NoAgents
 	kit.FindTmutil = NoTmutil
+	kit.OrcaDataDir = NoOrca
 	// A test that reads the real process table waits a minute for ps: it
 	// answers in well under a second, but a machine running several test
 	// suites at once has taken more than the 10 s wt gives it.
