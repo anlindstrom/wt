@@ -109,6 +109,7 @@ func doctor(ctx *kit.Context, f *kit.Findings, withRepos bool) error {
 
 	doctorSuperset(ctx, f)
 	doctorT3(ctx, f)
+	doctorOrca(ctx, f)
 	kit.DoctorGitHub(ctx, f)
 	kit.DoctorTimeMachine(ctx, f)
 
@@ -136,8 +137,8 @@ func doctor(ctx *kit.Context, f *kit.Findings, withRepos bool) error {
 				f.OK("worktrees.layout", "%s (%s, on %q)", wt.Path, work, wt.Branch)
 				continue
 			}
-			if sch.UnderT3(wt.Path) {
-				f.OK("worktrees.layout", "%s (T3 Code's layout, on %q)", wt.Path, wt.Branch)
+			if layout != naming.Foreign {
+				f.OK("worktrees.layout", "%s (%s's layout, on %q)", wt.Path, layout.Owner(), wt.Branch)
 				continue
 			}
 			f.Note("worktrees.unmanaged", kit.CheckOK, "%s is on %q, not managed by wt", wt.Path, wt.Branch)
@@ -146,14 +147,10 @@ func doctor(ctx *kit.Context, f *kit.Findings, withRepos bool) error {
 		switch layout {
 		case naming.Canonical:
 			f.OK("worktrees.layout", "%s", wt.Path)
-		case naming.Superset:
-			// Not a problem: Superset puts every workspace here and stores the
-			// absolute path, so a migrate would break the workspace.
-			f.OK("worktrees.layout", "%s (Superset's layout)", wt.Path)
-		case naming.T3:
-			// Not a problem either: T3 Code puts every worktree under its
-			// own directory and its thread holds the path.
-			f.OK("worktrees.layout", "%s (T3 Code's layout)", wt.Path)
+		case naming.Superset, naming.T3, naming.Orca:
+			// Not a problem: the tool that made it stores the path, so a
+			// migrate would break what holds it.
+			f.OK("worktrees.layout", "%s (%s's layout)", wt.Path, layout.Owner())
 		default:
 			migrate := fmt.Sprintf("wt migrate %s/%s", typ, work)
 			f.Fail("worktrees.layout", "%s is not at its canonical path (%s); run: %s",

@@ -11,6 +11,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/supersetws"
 	"github.com/anlindstrom/wt/internal/jsonout"
+	"github.com/anlindstrom/wt/internal/naming"
 	"github.com/anlindstrom/wt/internal/quarantine"
 	"github.com/anlindstrom/wt/internal/refpins"
 	"github.com/anlindstrom/wt/internal/repo"
@@ -140,6 +141,7 @@ type RemovePlanOutput struct {
 	ReachError      *string                     `json:"reachError"`
 	Quarantine      *string                     `json:"quarantine"`
 	KeepSuperset    bool                        `json:"keepSuperset"`
+	Holder          *string                     `json:"holder"`
 	Processes       jsonout.List[RemoveProcess] `json:"processes"`
 	ProcessesError  *string                     `json:"processesError"`
 	Force           bool                        `json:"force"`
@@ -247,7 +249,8 @@ func hashRemove(t *jsonout.Token, ctx *kit.Context, p Plan) *jsonout.Token {
 			Str("Unreachable.Path", l.Path)
 	}
 	t.Str("ReachError", p.ReachError).Str("Quarantine", p.Quarantine).List("Force", p.Force.Names()...).
-		Bool("superset", supersetws.Enabled(ctx)).Bool("KeepSuperset", p.KeepSuperset)
+		Bool("superset", supersetws.Enabled(ctx)).Bool("KeepSuperset", p.KeepSuperset).
+		Str("Holder", p.Holder.String())
 	// The processes it ends, when it ends any: a tool that read the plan
 	// agreed to those. Without --reap they are left alone and do not count.
 	t.Bool("Reap", p.Reap)
@@ -353,6 +356,9 @@ func removePlanOutput(ctx *kit.Context, p Plan, token string) RemovePlanOutput {
 	// past — which only bare --force promises.
 	o.Force, o.ForceWith = p.Force == kit.ForceAll, p.Force.Names()
 	o.KeepSuperset = p.KeepSuperset
+	if p.Holder != naming.Foreign {
+		o.Holder = jsonout.Strp(p.Holder.String())
+	}
 	o.Processes, o.ProcessesError = removeProcesses(p.Processes, p.Reap), jsonout.Strp(p.ProcessesError)
 	o.Problems = problemsOf(p)
 	return o

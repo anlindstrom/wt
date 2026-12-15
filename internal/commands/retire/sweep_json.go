@@ -67,6 +67,9 @@ const (
 	// cut from trunk and never moved, which trunk contains without anything
 	// having been merged.
 	KeptNotStarted = "notStarted"
+	// KeptOrcaWorkspace is a worktree Orca made: Orca stores its path and
+	// removes it, and its branch, itself.
+	KeptOrcaWorkspace = "orcaWorkspace"
 	// KeptProcesses is processes running in the worktree, which a sweep
 	// without --reap leaves alone; KeptProcessesUnknown is not being able
 	// to tell, which keeps it with --reap too.

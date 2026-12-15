@@ -77,11 +77,13 @@ carry are shims that call `wt`.
    `wt adopt <path> --relocate`. Claude Code's `WorktreeCreate` and `WorktreeRemove`
    hook events can be routed through `wt hook claude-create` and
    `wt hook claude-remove`, and T3 Code's through
-   [`wt t3 enable`](#t3-codes-worktrees).
+   [`wt t3 enable`](#t3-codes-worktrees). Orca makes its own; its setup hook
+   [runs `wt setup`](#orcas-worktrees).
 4. **Remove with `wt remove`.** Deleting the folder or running `git worktree remove`
    leaves the branch behind with nothing deciding its fate. `wt remove` accepts a work
    name, branch, path or `.`; `--yes` skips the question, and without a terminal it
    never asks. Merged branches left without a worktree are for `wt sweep`.
+   Orca's worktrees are Orca's to remove.
 5. **Move with `wt migrate`.** The move is git's own, so uncommitted work goes with
    it, but anything holding the old absolute path does not follow: IDE projects,
    running dev servers, terminal sessions, Herdr and Superset workspaces. Reopen those
@@ -139,6 +141,7 @@ carry are shims that call `wt`.
 | none | `<repo>_wt/<type>_wt/<work>` | Nothing. |
 | `s` | Superset's: `<repo>_wt/<repo>/<type>_wt/<work>` | Leave it where it is. Superset stores the absolute path of every workspace, so a move leaves its workspace pointing at nothing. `wt setup` provisions it in place. |
 | `t` | T3 Code's: `<T3 worktrees directory>/<repo>/<folder>` | Leave it where it is. T3 stores the path on the thread that works there, so a move leaves the thread pointing at nothing. `wt setup` provisions it in place. |
+| `o` | Orca's: `<Orca workspace directory>/<repo>/<workspace>` | Leave it to Orca. Orca stores the path on its workspace, and deletes the worktree and its branch itself: `wt sweep` keeps it, and `wt remove` and `wt migrate` warn first. `wt setup` provisions it in place. |
 | `!` | Anything else: a legacy `../<repo>-<work>` checkout, one inside the repo, or plain `git worktree add` somewhere | `wt migrate <work, branch or path>` moves it into place and renames the branch to match. |
 
 A worktree's name comes from its branch where the branch follows the
@@ -264,6 +267,62 @@ T3 deletes worktrees on a schedule, on merge or when a thread is deleted only
 when its worktree cleanup is turned on, which it is not until you do. A
 worktree wt makes and a thread is then bound to, through `existing_worktree`,
 stays in wt's layout.
+
+## Orca's worktrees
+
+Orca makes every worktree itself, fetching first and running
+`git worktree add` from the repository's base ref. Unlike T3 Code it runs no
+command in its place, so wt cannot make them; a worktree `wt new` made is,
+to Orca, one made outside it, which it hides until told to show those. Each goes in a folder named after the
+workspace, with `/` and anything else but letters, digits, `.`, `_` and `-`
+turned to `-`, directly in Orca's directory for the repository:
+
+- the repository's `worktreeBasePath`, relative to its main checkout when it
+  is not absolute, or else
+- the global `workspaceDir`, `~/orca/workspaces` until changed,
+
+with a folder named after the main checkout in between while `nestWorkspaces`
+is on, as it is until turned off: `~/orca/workspaces/<repo>/<workspace>`. A
+worktree made before the directory was changed stays where it was, and Orca
+and wt both still recognise it there. The branch is the workspace name, or the
+one typed under **Advanced**, after a prefix that is the git user name unless
+changed.
+
+wt reads those settings read-only from Orca's state, a SQLite database in its
+data directory (`~/Library/Application Support/orca` on macOS, `~/.config/orca`
+on Linux), with the system's `sqlite3`. With no `profile-state.db-wal` beside
+the database, the database holds everything and wt opens it immutable, which
+writes nothing. With one, Orca is writing, and wt opens it read-only to see
+the log; then, and only when `profile-state.db-shm` is missing, sqlite3
+creates that file beside it. Where that read-only open fails, wt reads the
+database immutable, without the log, and so may miss Orca's latest changes.
+Where the state cannot be read at all, wt recognises the default directory
+only. `wt doctor`, `wt sweep`, `wt remove` and `wt migrate` say when either
+happened. Where Orca has never run, nothing is Orca's.
+
+`wt list` marks these worktrees `o`, on whatever branch. `wt doctor` passes
+them, `wt setup` provisions them in place, and `wt migrate` warns before it
+moves one. **Orca deletes the worktree and its branch itself**, when the
+workspace is deleted in Orca or by its cleanup rules, so neither `wt remove`
+nor `wt sweep` is needed for them: `wt sweep` keeps a merged one and says Orca
+removes it, and `wt remove` warns before it removes one; its `--dry-run
+--json` plan names the tool in `holder`.
+
+Orca runs a setup script in each new worktree, in a Setup terminal. The script in a committed `orca.yaml` is read
+from the new worktree, so one kept out of git never reaches it; the local hook
+in Orca's **Settings → Repository** is wt's route. Put this in it:
+
+```sh
+wt setup --source orca
+```
+
+With a local hook and no command source chosen, Orca runs the local hook
+alone; **Run both** runs `orca.yaml`'s first, and **orca.yaml only** ignores
+the local hook. Setup runs on creation unless the repository is set to ask or
+to skip it. `wt doctor` reads these settings and says whether Orca runs
+`wt setup` in each new worktree, and why not when it does not. `wt` must be on
+the PATH Orca gives the Setup terminal: `~/.local/bin`, where the installer
+puts it, always is.
 
 ## Pull requests come in through `gh`
 

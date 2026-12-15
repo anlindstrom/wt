@@ -109,3 +109,26 @@ func TestSetupTextIsUnchangedByStepReporting(t *testing.T) {
 		})
 	}
 }
+
+// Orca runs `wt setup --source orca` in the worktree it has just made: setup
+// provisions it there and says whose layout it is in.
+func TestSetupProvisionsOrcasWorktreeWhereItIs(t *testing.T) {
+	// Not parallel: testkit.Orca sets HOME.
+	home := testkit.Orca(t, "", "")
+	ctx := ProvisionFixture(t, -1, "", false)
+	target := filepath.Join(home, "orca", "workspaces", "demo", "fix-login")
+	testkit.GitIn(t, ctx.Repo.MainRoot, "worktree", "add", "-q", "-b", "someone/fix-login", target)
+
+	var buf bytes.Buffer
+	if err := Setup(ctx, target, SetupOptions{SkipBuild: true, Source: "orca"}, &buf); err != nil {
+		t.Fatalf("Setup: %v\n%s", err, buf.String())
+	}
+	if got := testkit.MustRead(t, filepath.Join(target, ".env")); got != "SECRET=1" {
+		t.Errorf(".env in the worktree = %q", got)
+	}
+	for _, want := range []string{"Setup run by orca", "Orca's layout — provisioned where Orca put it"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("want %q in:\n%s", want, buf.String())
+		}
+	}
+}

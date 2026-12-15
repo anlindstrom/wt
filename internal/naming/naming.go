@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -42,6 +43,9 @@ type Scheme struct {
 	// T3Root is the directory T3 Code puts this repository's worktrees in,
 	// <worktrees directory>/<Repo>, or empty where it is not known.
 	T3Root string
+	// OrcaRoots are the directories Orca puts this repository's worktrees
+	// in, the current one first, or none where that is not known.
+	OrcaRoots []string
 }
 
 // Vocab is a repository's type vocabulary: the types it works in, and the word
@@ -131,39 +135,52 @@ func (s Scheme) Container() string {
 
 // Classify reports which layout path follows for the given piece of work.
 func (s Scheme) Classify(path, typ, work string) Layout {
-	switch path {
-	case s.Dir(typ, work):
+	if path == s.Dir(typ, work) {
 		return Canonical
-	case SupersetDir(s.Parent, s.Repo, typ, work, s.dirSuffix()):
-		return Superset
 	}
-	if s.UnderT3(path) {
+	return s.ToolLayout(path)
+}
+
+// ToolLayout is the layout of the tool whose worktree directory holds path,
+// or Foreign where no tool's does and for the main checkout. It is the one
+// answer to which tool a path belongs to, and it needs no branch, so it also
+// recognises a worktree whose branch wt cannot parse.
+func (s Scheme) ToolLayout(path string) Layout {
+	path = filepath.Clean(path)
+	switch {
+	case path == filepath.Join(s.Parent, s.Repo):
+		return Foreign
+	case strings.HasPrefix(path, supersetRoot(s.Parent, s.Repo, s.dirSuffix())+string(filepath.Separator)):
+		return Superset
+	case folderOf(s.T3Root, path):
+		// T3 names each folder after the temporary branch it starts on,
+		// t3-<hex>, and renames only the branch, so the folder never gives
+		// the work name and the test is the directory alone.
 		return T3
+	case slices.ContainsFunc(s.OrcaRoots, func(root string) bool { return folderOf(root, path) }):
+		return Orca
 	}
 	return Foreign
 }
 
-// UnderT3 reports whether a path is one of T3 Code's worktrees of this
-// repository. T3 names each folder after the temporary branch it starts on,
-// t3-<hex>, and renames only the branch, so the folder never gives the work
-// name and the test is the directory alone. It needs no branch either, which
-// recognises a worktree still on that temporary branch.
-func (s Scheme) UnderT3(path string) bool {
-	if s.T3Root == "" {
+// folderOf reports whether path is a folder directly in root; never when
+// root is not known.
+func folderOf(root, path string) bool {
+	if root == "" {
 		return false
 	}
-	rest, found := strings.CutPrefix(filepath.Clean(path), filepath.Clean(s.T3Root)+string(filepath.Separator))
+	rest, found := strings.CutPrefix(path, filepath.Clean(root)+string(filepath.Separator))
 	return found && rest != "" && !strings.Contains(rest, string(filepath.Separator))
 }
 
 // ClassifyBranch reads a worktree's branch and path together: the type and work
 // name the branch carries, and the layout its path follows for them. ok is
-// false for a branch outside the convention, which leaves the path nothing to
-// be classified against.
+// false for a branch outside the convention; the layout is then the tool's
+// whose directory holds the path, or Foreign.
 func (s Scheme) ClassifyBranch(path, branch string) (typ, work string, l Layout, ok bool) {
 	typ, work, ok = s.Parse(branch)
 	if !ok {
-		return "", "", Foreign, false
+		return "", "", s.ToolLayout(path), false
 	}
 	return typ, work, s.Classify(path, typ, work), true
 }
@@ -239,28 +256,13 @@ func StripPrefix(branch, suffix string) string {
 	return branch
 }
 
-// SupersetDir returns the path Superset builds for a piece of work. Like every
-// path here it takes the folders' suffix, never a branch's. It differs
-// from the canonical one by a repeated repository name, because Superset joins
-// its per-project worktree base directory with <repo>/<branch> and that base is
-// already <parent>/<repo><suffix>. No setting on either side removes the extra
+// supersetRoot is the directory Superset puts every worktree of a
+// repository under, <parent>/<repo><suffix>/<repo>. Superset joins its
+// per-project worktree base directory with <repo>/<branch>, and that base is
+// already <parent>/<repo><suffix>; no setting on either side removes the extra
 // segment, so the two tools cannot be made to agree on one path.
-func SupersetDir(parent, repoName, typ, work, suffix string) string {
-	return filepath.Join(SupersetRoot(parent, repoName, suffix), typ+suffix, work)
-}
-
-// SupersetRoot is the directory Superset puts every worktree of a repository
-// under.
-func SupersetRoot(parent, repoName, suffix string) string {
+func supersetRoot(parent, repoName, suffix string) string {
 	return filepath.Join(parent, RepoDirName(repoName, suffix), repoName)
-}
-
-// UnderSuperset reports whether a path lies inside Superset's tree. Classify
-// answers the same question for one piece of work; this one needs no work
-// name, so it also recognises the worktrees whose branch wt cannot parse.
-func UnderSuperset(path, parent, repoName, suffix string) bool {
-	root := SupersetRoot(parent, repoName, suffix)
-	return strings.HasPrefix(filepath.Clean(path), root+string(filepath.Separator))
 }
 
 // Layout names the shape a worktree's path follows.
@@ -281,7 +283,26 @@ const (
 	// T3 stores it on the thread that works there, so like Superset's it is
 	// left where it is.
 	T3
+	// Orca is the path Orca creates, one folder below one of its workspace
+	// directories. Orca stores it on its workspace, and removes the worktree
+	// and its branch itself.
+	Orca
 )
+
+// Owner is the tool that made a worktree in this layout and holds its path,
+// "" for wt's own layout and for Foreign.
+func (l Layout) Owner() string {
+	switch l {
+	case Superset:
+		return "Superset"
+	case T3:
+		return "T3 Code"
+	case Orca:
+		return "Orca"
+	default:
+		return ""
+	}
+}
 
 func (l Layout) String() string {
 	switch l {
@@ -291,6 +312,8 @@ func (l Layout) String() string {
 		return "superset"
 	case T3:
 		return "t3"
+	case Orca:
+		return "orca"
 	default:
 		return "foreign"
 	}

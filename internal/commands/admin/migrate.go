@@ -48,12 +48,10 @@ type MigratePlan struct {
 	Dirty     bool
 	// StatusError is why the worktree's status could not be read.
 	StatusError string
-	// Superset records that the old path is inside the tree Superset owns,
-	// where a stored workspace path will be left pointing at nothing.
-	Superset bool
-	// T3 records that the old path is one of T3 Code's worktrees, whose
-	// thread will be left pointing at nothing.
-	T3 bool
+	// Holder is the tool whose layout the old path is in — Superset, T3 or
+	// Orca — which stores that path and will be left pointing at nothing;
+	// Foreign where it is no tool's.
+	Holder naming.Layout
 	// Sessions are the agent sessions working inside the worktree, and
 	// SessionsError why they could not be listed.
 	Sessions      agents.Sessions
@@ -146,10 +144,10 @@ func planMigrate(ctx *kit.Context, wt repo.Worktree, dest string, opts MigrateOp
 		Branch:    wt.Branch,
 		NewBranch: sch.Branch(typ, work),
 		Work:      work,
-		Superset:  naming.UnderSuperset(wt.Path, sch.Parent, sch.Repo, ctx.Config.TypeSuffix),
-		T3:        sch.UnderT3(wt.Path),
+		Holder:    sch.ToolLayout(wt.Path),
 		InCwd:     kit.StandingIn(ctx.Cwd, wt.Path),
 	}
+	ctx.WarnOrcaRead()
 	if dirty, err := repo.Dirty(p.From, false); err != nil {
 		p.StatusError = kit.OneLine(err.Error())
 	} else {
@@ -370,15 +368,17 @@ func (p MigratePlan) Render(w io.Writer) {
 	fmt.Fprintln(w)
 
 	// Before the move, and therefore during a dry run — after it, the warning
-	// is a post-mortem. Superset stores the absolute path of every workspace
-	// it makes, so a migrate leaves that workspace pointing at nothing.
-	if p.Superset {
+	// is a post-mortem.
+	switch p.Holder {
+	case naming.Superset:
 		fmt.Fprintln(w, "! this is Superset's layout: its workspace holds this path and will")
 		fmt.Fprintln(w, "  not follow the move. Re-point or recreate the workspace afterwards.")
-	}
-	if p.T3 {
+	case naming.T3:
 		fmt.Fprintln(w, "! this is T3 Code's layout: its thread holds this path and will not")
 		fmt.Fprintln(w, "  follow the move. Start a new thread on the new path afterwards.")
+	case naming.Orca:
+		fmt.Fprintln(w, "! this is Orca's layout: its workspace holds this path and will not")
+		fmt.Fprintln(w, "  follow the move, and removing that workspace in Orca may delete the branch.")
 	}
 	if p.From != p.To {
 		fmt.Fprintln(w, "  note: tools holding the old absolute path (IDE workspaces, running dev")

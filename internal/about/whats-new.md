@@ -4,6 +4,14 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-15 19:41 — wt works beside Orca's worktrees
+
+`wt list` marks the worktrees Orca makes `o`, wherever Orca's settings put them; `wt doctor` passes them and
+`wt setup` provisions them in place. Orca deletes them and their branches itself, so `wt sweep` leaves them to it,
+and `wt remove` and `wt migrate` warn first. Put `wt setup --source orca` in Orca's local setup hook to provision
+each new one; `wt doctor` says whether Orca runs it. Any worktree in Superset's tree now counts as Superset's,
+so `wt doctor` passes one whose branch was renamed instead of asking to migrate it.
+
 ## 2026-12-14 10:08 — T3 Code can make its worktrees through wt
 
 `wt t3 enable` in a repository has T3 Code run wt for a new thread's worktree: its branch is cut from a freshly

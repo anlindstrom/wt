@@ -19,6 +19,7 @@ import (
 	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/github"
 	"github.com/anlindstrom/wt/internal/jsonout"
+	"github.com/anlindstrom/wt/internal/naming"
 	"github.com/anlindstrom/wt/internal/quarantine"
 	"github.com/anlindstrom/wt/internal/refpins"
 	"github.com/anlindstrom/wt/internal/repo"
@@ -264,6 +265,8 @@ func PlanSweep(ctx *kit.Context, bases []repo.TrunkBase, list func() ([]agents.A
 
 	p := SweepPlan{Bases: bases, MainRoot: ctx.Repo.MainRoot, Reap: reap}
 	keep := config.CompileRefPatterns(ctx.UserConfig().RefKeepPatterns)
+	sch := ctx.Scheme()
+	ctx.WarnOrcaRead()
 	var candidates []SweepBranch
 	for _, b := range branches {
 		if ProtectedBranch(b.Name, ctx.Config.MainBranch, originHead) {
@@ -294,6 +297,10 @@ func PlanSweep(ctx *kit.Context, bases []repo.TrunkBase, list func() ([]agents.A
 				sb.Work = kit.WorktreeName(ctx, b.Name, sb.Worktree)
 			}
 			sb.KeptCodes = []string{KeptDeliberateBackup}
+			p.CheckedOut = append(p.CheckedOut, sb)
+		case sb.done() && sch.ToolLayout(sb.Worktree) == naming.Orca:
+			sb.Work = kit.WorktreeName(ctx, b.Name, sb.Worktree)
+			sb.KeptCodes = []string{KeptOrcaWorkspace}
 			p.CheckedOut = append(p.CheckedOut, sb)
 		case sb.done() && sb.Worktree != "":
 			sb.Work = kit.WorktreeName(ctx, b.Name, sb.Worktree)
@@ -561,6 +568,8 @@ func (p SweepPlan) keptBecause(b SweepBranch) string {
 		return "a deliberate backup (ref_keep_patterns); git branch -d " + b.Name + " to take it by hand"
 	case slices.Contains(b.KeptCodes, KeptNotStarted):
 		return "nothing was committed on it yet, so it is not merged work; wt remove " + target + " to take it by hand"
+	case slices.Contains(b.KeptCodes, KeptOrcaWorkspace):
+		return "Orca's workspace: Orca removes it and its branch; remove the workspace in Orca"
 	case b.HeldBy != "":
 		return "held by the " + b.HeldBy + " in " + b.Worktree + "; finish or abort it there, then sweep again"
 	case repo.SamePath(b.Worktree, p.MainRoot):
@@ -667,6 +676,8 @@ func (p SweepPlan) worktreeChangedFrom(ctx *kit.Context, was SweepWorktree) (Pla
 		switch {
 		case slices.Contains(b.KeptCodes, KeptDeliberateBackup):
 			return Plan{}, "it became a deliberate backup (ref_keep_patterns) after the plan was made"
+		case slices.Contains(b.KeptCodes, KeptOrcaWorkspace):
+			return Plan{}, "Orca's workspace holds it now: Orca removes it and its branch"
 		case b.Kept != "":
 			return Plan{}, b.Kept
 		case b.HeldBy != "":

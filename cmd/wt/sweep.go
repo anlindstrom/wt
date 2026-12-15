@@ -51,7 +51,8 @@ func newSweepCmd() *cobra.Command {
 			"  deleted       merged, and in use in no worktree\n" +
 			"  in use        merged, but its worktree is not safe to remove, and\n" +
 			"                each row says why (dirty, a session in it, a held lock,\n" +
-			"                nothing committed on it yet),\n" +
+			"                nothing committed on it yet, one of Orca's, which Orca\n" +
+			"                removes itself),\n" +
 			"                or a bisect or rebase there holds it (finish or abort\n" +
 			"                that, then sweep again). A worktree left detached at\n" +
 			"                a merged tip is listed here too, with the wt remove\n" +

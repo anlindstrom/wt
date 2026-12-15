@@ -77,7 +77,7 @@ pull request number is resolved by `kit.Find` through `findPR`
 
 | Package | Owns |
 |---|---|
-| `kit` | what every command shares: `Context` (repo, config, user config, warnings), finding worktrees from `<work>` and `<pattern>`, the GitHub client and its cache, tables, signal handling, `NotePending` and `NoteLock` for the run log |
+| `kit` | what every command shares: `Context` (repo, config, user config, warnings), finding worktrees from `<work>` and `<pattern>`, the GitHub client and its cache, tables, signal handling, `NotePending` and `NoteLock` for the run log, and where T3 Code and Orca put their worktrees, read from their own settings (`t3.go`, `orca.go`) |
 | `provision` | `wt new`, `checkout`, `setup`, `init`, `config`, `port`, `hook t3-create`, and the provisioning a new worktree gets |
 | `retire` | `wt remove` and `wt sweep`: take a worktree away, or quarantine it, once nothing in it would be lost |
 | `quarantinecmd` | `wt restore` and `wt purge`, which end a quarantine |
@@ -124,7 +124,7 @@ None: `kit`.
 | `git` | a thin wrapper over the git CLI, typed answers to a few of its questions (`ask.go`, `remote.go`), the stop a signal makes (`interrupt.go`: `Interrupt`, and `UnlessInterrupted` for a change wt makes without a command), what counts as a writing command (`writes.go`), and the reaper that stops what wt started when wt is killed |
 | `giturl` | git remote URLs read as text: which carry a secret (`HasCredentials`), how one is printed (`Redacted`), whether two name one repository (`SameRepository`), the host and path of one (`HostAndPath`) and whether one is a path on this machine (`IsLocalPath`) |
 | `config` | `bin/worktree/worktree.conf` (or `worktree.toml`) and the user's `~/.config/wt/config.toml` |
-| `naming` | work name ↔ branch ↔ path (`Scheme.Branch`, `Scheme.Dir`); by default the path tail is the branch name, but a branch suffix or type names of its own (`WORKTREE_BRANCH_SUFFIX`, `type_names`) make them differ: `feature/login` can live at `feat_wt/login` |
+| `naming` | work name ↔ branch ↔ path (`Scheme.Branch`, `Scheme.Dir`); by default the path tail is the branch name, but a branch suffix or type names of its own (`WORKTREE_BRANCH_SUFFIX`, `type_names`) make them differ: `feature/login` can live at `feat_wt/login`. `Scheme.Classify` and `ToolLayout` name the layout a path is in: wt's, Superset's, T3 Code's, Orca's or none |
 | `agents` | the Claude and Codex sessions and other processes in a worktree, and stopping them |
 | `quarantine` | moving a worktree out of the way by renames only, with `recovery.json` as its journal |
 | `refpins` | the store under `refs/wt-swept/` |

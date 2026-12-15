@@ -56,6 +56,7 @@ type Context struct {
 	// Roots, when set, are the directories Find scans for other
 	// repositories in place of Roots'; nil but in tests.
 	Roots []string
+	orca  *orcaCache
 }
 
 // The warning topics. One line per topic per invocation, so a command that
@@ -65,6 +66,7 @@ const (
 	WarnGitHub     = "github"
 	WarnDetected   = "detected config"
 	WarnTrunkFetch = "trunk fetch"
+	WarnOrca       = "orca"
 )
 
 // WarnTo gives the context somewhere to put its warnings, as Open does, and
@@ -134,7 +136,7 @@ func Open(cwd string, warn io.Writer) (*Context, error) {
 	// keys. WarnTo says which it was, once, on stderr, and `wt doctor` counts
 	// it as a problem.
 	u, userErr := config.LoadUser()
-	ctx := &Context{Repo: r, Config: c, User: u, UserError: userErr, Cwd: cwd}
+	ctx := &Context{Repo: r, Config: c, User: u, UserError: userErr, Cwd: cwd, orca: &orcaCache{}}
 	ctx.WarnTo(warn)
 	return ctx, nil
 }
@@ -144,21 +146,24 @@ func Open(cwd string, warn io.Writer) (*Context, error) {
 // carry. Every conversion between a piece of work, its branch and its path is
 // made through it.
 func (c *Context) Scheme() naming.Scheme {
-	return scheme(c.Repo, c.Config, c.UserConfig())
+	return c.schemeOf(c.Repo, c.Config)
 }
 
-// scheme pairs a repository with the configuration read for it and the person
-// running wt, which is all a Scheme is.
-func scheme(r *repo.Repo, c *config.Config, u *config.User) naming.Scheme {
-	suffix, _ := c.BranchSuffixFor(u)
-	names, _ := c.TypeNamesFor(u)
+// schemeOf pairs a repository with the configuration read for it, the person
+// running wt and the tools that make worktrees beside it, which is all a
+// Scheme is. c may be nil.
+func (c *Context) schemeOf(r *repo.Repo, cfg *config.Config) naming.Scheme {
+	u := c.UserConfig()
+	suffix, _ := cfg.BranchSuffixFor(u)
+	names, _ := cfg.TypeNamesFor(u)
 	return naming.Scheme{
 		Parent:    r.Parent,
 		Repo:      r.Name,
 		Suffix:    suffix,
-		DirSuffix: c.TypeSuffix,
-		Vocab:     naming.Vocab{Types: c.Types, Names: names},
+		DirSuffix: cfg.TypeSuffix,
+		Vocab:     naming.Vocab{Types: cfg.Types, Names: names},
 		T3Root:    t3Root(r.Name),
+		OrcaRoots: c.orcaRoots(r.MainRoot),
 	}
 }
 
@@ -291,7 +296,7 @@ func TryOpenLenient(cwd string, w io.Writer) (*Context, error) {
 			trunk.applyTo(c)
 		}
 		fmt.Fprintf(w, "wt: using partial configuration for %s: %v\n", r.Name, err)
-		return &Context{Repo: r, Config: c, ConfigError: err, User: u, UserError: userErr, Cwd: cwd}, nil
+		return &Context{Repo: r, Config: c, ConfigError: err, User: u, UserError: userErr, Cwd: cwd, orca: &orcaCache{}}, nil
 	}
-	return &Context{Repo: r, Config: c, User: u, UserError: userErr, Cwd: cwd}, nil
+	return &Context{Repo: r, Config: c, User: u, UserError: userErr, Cwd: cwd, orca: &orcaCache{}}, nil
 }

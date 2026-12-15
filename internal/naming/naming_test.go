@@ -55,14 +55,6 @@ func TestParseSpecInfersTheTypeFromABareName(t *testing.T) {
 	}
 }
 
-func TestSupersetDirInsertsTheRepositoryName(t *testing.T) {
-	got := SupersetDir("/src", "demo", "feat", "login", "_wt")
-	want := "/src/demo_wt/demo/feat_wt/login"
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
 func TestClassifyNamesTheLayoutAPathFollows(t *testing.T) {
 	cases := []struct {
 		name string
@@ -71,13 +63,18 @@ func TestClassifyNamesTheLayoutAPathFollows(t *testing.T) {
 	}{
 		{"canonical", "/src/demo_wt/feat_wt/login", Canonical},
 		{"superset", "/src/demo_wt/demo/feat_wt/login", Superset},
+		{"superset, another work", "/src/demo_wt/demo/feat_wt/5f2c8e10/local-cache", Superset},
 		{"t3", "/t3_wt/demo/t3-0aedd242", T3},
+		{"orca", "/orca/workspaces/demo/fix-login", Orca},
+		{"orca's earlier folder", "/old/orca/fix-login", Orca},
+		{"below orca's folder", "/orca/workspaces/demo/fix-login/sub", Foreign},
 		{"pre-migration", "/src/demo-login", Foreign},
 		{"unrelated", "/elsewhere/login", Foreign},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			sch := Scheme{Parent: "/src", Repo: "demo", Suffix: "_wt", T3Root: "/t3_wt/demo"}
+			sch := Scheme{Parent: "/src", Repo: "demo", Suffix: "_wt", T3Root: "/t3_wt/demo",
+				OrcaRoots: []string{"/orca/workspaces/demo", "/old/orca"}}
 			if got := sch.Classify(c.path, "feat", "login"); got != c.want {
 				t.Errorf("Classify(%q) = %v, want %v", c.path, got, c.want)
 			}
@@ -118,9 +115,13 @@ func TestClassifyBranchReadsBranchAndPathTogether(t *testing.T) {
 		t.Errorf("superset path: got %v %v", layout, ok)
 	}
 	// A branch outside the convention leaves the path nothing to be measured
-	// against, so it is not reported as misplaced.
+	// against, so it is not reported as misplaced; a tool's directory still
+	// says whose it is.
 	if _, _, layout, ok := sch.ClassifyBranch("/elsewhere/login", "main"); ok || layout != Foreign {
 		t.Errorf("unparseable branch: got %v %v", layout, ok)
+	}
+	if _, _, layout, ok := sch.ClassifyBranch("/src/demo_wt/demo/5f2c8e10", "5f2c8e10"); ok || layout != Superset {
+		t.Errorf("unparseable branch in Superset's tree: got %v %v", layout, ok)
 	}
 }
 
@@ -169,50 +170,35 @@ func TestParseSpec(t *testing.T) {
 	}
 }
 
-// A worktree in Superset's tree has to be recognised by where it sits, not by
-// the work it holds: Superset also mints names wt cannot parse, and those are
-// exactly the ones somebody wants to migrate.
-func TestUnderSuperset(t *testing.T) {
-	const parent, repo, suffix = "/p", "myrepo", "_wt"
+// A tool's worktree is recognised by where it sits, not by the work it
+// holds: Superset mints names wt cannot parse, and T3 and Orca name a folder
+// after something other than the branch.
+func TestToolLayoutNamesTheToolWhoseDirectoryHoldsAPath(t *testing.T) {
+	sch := Scheme{Parent: "/p", Repo: "myrepo", Suffix: "_wt", T3Root: "/home/t3_wt/myrepo",
+		OrcaRoots: []string{"/home/orca/workspaces/myrepo", "/p"}}
 	cases := []struct {
 		path string
-		want bool
+		want Layout
 	}{
-		{"/p/myrepo_wt/myrepo/feat_wt/login", true},
-		{"/p/myrepo_wt/myrepo/feat_wt/5f2c8e10/local-cache", true},
-		{"/p/myrepo_wt/feat_wt/login", false},
-		{"/p/myrepo-login", false},
-		{"/p/myrepo_wt/myrepo", false},
+		{"/p/myrepo_wt/myrepo/feat_wt/login", Superset},
+		{"/p/myrepo_wt/myrepo/feat_wt/5f2c8e10/local-cache", Superset},
+		{"/p/myrepo_wt/myrepo", Foreign},
+		{"/home/t3_wt/myrepo/t3-0aedd242", T3},
+		{"/home/t3_wt/myrepo/t3-0aedd242/", T3},
+		{"/home/t3_wt/myrepo", Foreign},
+		{"/home/t3_wt/myrepo/t3-0aedd242/sub", Foreign},
+		{"/home/t3_wt/myrepo-other/t3-0aedd242", Foreign},
+		{"/home/orca/workspaces/myrepo/fix-login", Orca},
+		{"/p/fix-login", Orca},
+		{"/p/myrepo", Foreign},
+		{"/p/myrepo_wt/feat_wt/login", Foreign},
 	}
 	for _, c := range cases {
-		if got := UnderSuperset(c.path, parent, repo, suffix); got != c.want {
-			t.Errorf("UnderSuperset(%q) = %v, want %v", c.path, got, c.want)
+		if got := sch.ToolLayout(c.path); got != c.want {
+			t.Errorf("ToolLayout(%q) = %v, want %v", c.path, got, c.want)
 		}
 	}
-}
-
-// T3 Code names a worktree's folder after the temporary branch it starts on
-// and renames only the branch, so its worktrees are recognised by the
-// directory alone: one folder below the root, whatever branch it is on.
-func TestUnderT3(t *testing.T) {
-	sch := Scheme{Parent: "/p", Repo: "myrepo", Suffix: "_wt", T3Root: "/home/t3_wt/myrepo"}
-	cases := []struct {
-		path string
-		want bool
-	}{
-		{"/home/t3_wt/myrepo/t3-0aedd242", true},
-		{"/home/t3_wt/myrepo/t3-0aedd242/", true},
-		{"/home/t3_wt/myrepo", false},
-		{"/home/t3_wt/myrepo/t3-0aedd242/sub", false},
-		{"/home/t3_wt/myrepo-other/t3-0aedd242", false},
-		{"/p/myrepo_wt/feat_wt/login", false},
-	}
-	for _, c := range cases {
-		if got := sch.UnderT3(c.path); got != c.want {
-			t.Errorf("UnderT3(%q) = %v, want %v", c.path, got, c.want)
-		}
-	}
-	if (Scheme{}).UnderT3("/home/t3_wt/myrepo/t3-0aedd242") {
+	if (Scheme{Parent: "/p", Repo: "myrepo"}).ToolLayout("/home/t3_wt/myrepo/t3-0aedd242") != Foreign {
 		t.Error("a scheme with no T3 root recognised a T3 worktree")
 	}
 }
@@ -309,8 +295,8 @@ func TestRepoDirNameKeepsTheDefaultSuffixWhenThereIsNone(t *testing.T) {
 		if got := RepoDirName("demo", suffix); got != want {
 			t.Errorf("RepoDirName(demo, %q) = %q, want %q", suffix, got, want)
 		}
-		if got := SupersetRoot("/src", "demo", suffix); got != filepath.Join("/src", want, "demo") {
-			t.Errorf("SupersetRoot(%q) = %q", suffix, got)
+		if got := supersetRoot("/src", "demo", suffix); got != filepath.Join("/src", want, "demo") {
+			t.Errorf("supersetRoot(%q) = %q", suffix, got)
 		}
 	}
 }

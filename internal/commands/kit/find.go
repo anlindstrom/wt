@@ -102,7 +102,7 @@ func Find(ctx *Context, pattern string) ([]find.Scored, error) {
 		if ctx != nil && r.MainRoot == ctx.Repo.MainRoot {
 			continue
 		}
-		cands, err := candidates(r, schemeFor(r, ctx.UserConfig()), false)
+		cands, err := candidates(r, ctx.schemeFor(r), false)
 		if err != nil {
 			continue
 		}
@@ -120,12 +120,12 @@ func Find(ctx *Context, pattern string) ([]find.Scored, error) {
 // the defaults when it has no readable configuration — a repo wt does not
 // manage still has worktrees worth finding. The person's own branch suffix
 // travels with them, since it is the same person reading these names.
-func schemeFor(r *repo.Repo, u *config.User) naming.Scheme {
-	c, _, err := loadFor(r)
+func (c *Context) schemeFor(r *repo.Repo) naming.Scheme {
+	cfg, _, err := loadFor(r)
 	if err != nil {
-		c = &config.Config{TypeSuffix: config.DefaultTypeSuffix, BranchSuffix: config.DefaultTypeSuffix}
+		cfg = &config.Config{TypeSuffix: config.DefaultTypeSuffix, BranchSuffix: config.DefaultTypeSuffix}
 	}
-	return scheme(r, c, u)
+	return c.schemeOf(r, cfg)
 }
 
 func candidates(r *repo.Repo, sch naming.Scheme, local bool) ([]find.Candidate, error) {

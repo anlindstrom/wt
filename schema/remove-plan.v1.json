@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove-plan.v1.json",
-  "x-version": "1.8.0",
+  "x-version": "1.9.0",
   "title": "wt remove <work> --dry-run --json",
   "description": "What `wt remove <work>` would do, and the token that holds a later removal to it. Printed by `wt remove <work> --dry-run --json`, and by `wt remove <work> --json` without --yes, as the only thing on stdout; nothing is changed. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
@@ -220,6 +220,21 @@
     "keepSuperset": {
       "type": "boolean",
       "description": "Since 1.1.0. --keep-superset was given: the worktree's Superset workspace is left, and Superset is not asked anything. The token covers it."
+    },
+    "holder": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "enum": [
+            "superset",
+            "t3",
+            "orca"
+          ]
+        }
+      ],
+      "description": "Since 1.9.0. The tool whose directory the worktree is in, which stores its path: superset, t3 or orca; null for wt's own layout and any other path. Orca removes its worktrees, and their branches, itself, so the plan's text warns for orca. The token covers it."
     },
     "processes": {
       "type": "array",
@@ -615,6 +630,7 @@
     "reachError",
     "quarantine",
     "keepSuperset",
+    "holder",
     "processes",
     "processesError",
     "force",

@@ -443,6 +443,32 @@ func TestMigrateWarnsBeforeMovingASupersetWorktree(t *testing.T) {
 	}
 }
 
+// Orca stores the path of every worktree it makes, and removes the worktree
+// and its branch itself, so moving one leaves its workspace pointing at
+// nothing: said before the move, in a dry run too.
+func TestMigrateWarnsBeforeMovingAnOrcaWorktree(t *testing.T) {
+	// Not parallel: testkit.Orca sets HOME.
+	main := testkit.CommittedRepo(t, testkit.MinimalConf)
+	home := testkit.Orca(t, "", "")
+	testkit.WorktreeAt(t, main, "fix_wt/legacy", filepath.Join(home, "orca", "workspaces", "demo", "legacy"))
+	ctx, _ := kit.Open(main, io.Discard)
+
+	var buf bytes.Buffer
+	opts := noSessions()
+	opts.DryRun = true
+	if _, err := Migrate(ctx, "fix/legacy", "", opts, &buf); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	out := buf.String()
+	warning := strings.Index(out, "! this is Orca's layout")
+	if warning < 0 {
+		t.Fatalf("want the workspace warning:\n%s", out)
+	}
+	if warning > strings.Index(out, "would move") {
+		t.Errorf("the warning must come before what it warns about:\n%s", out)
+	}
+}
+
 // --dry-run must show exactly what would happen and change nothing. This is the
 // safety valve for worktrees carrying real work: you look before you leap.
 func TestMigrateDryRunChangesNothing(t *testing.T) {

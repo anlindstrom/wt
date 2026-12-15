@@ -169,7 +169,7 @@ generating types from it:
 | `wt refs sweep --dry-run --json` | [`schema/refs-sweep-plan.v1.json`](../schema/refs-sweep-plan.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-sweep-plan.v1.json` |
 | `wt refs swept --json` | [`schema/refs-swept.v1.json`](../schema/refs-swept.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-swept.v1.json` |
 | `wt remove <work> --yes --json` | [`schema/remove.v1.json`](../schema/remove.v1.json) | 1.8.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove.v1.json` |
-| `wt remove <work> --dry-run --json` | [`schema/remove-plan.v1.json`](../schema/remove-plan.v1.json) | 1.8.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove-plan.v1.json` |
+| `wt remove <work> --dry-run --json` | [`schema/remove-plan.v1.json`](../schema/remove-plan.v1.json) | 1.9.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove-plan.v1.json` |
 | `wt restore <dir> --json` | [`schema/restore.v1.json`](../schema/restore.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/restore.v1.json` |
 | `wt restore <dir> --dry-run --json` | [`schema/restore-plan.v1.json`](../schema/restore-plan.v1.json) | 1.2.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/restore-plan.v1.json` |
 | `wt session list --json` | [`schema/session-list.v1.json`](../schema/session-list.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/session-list.v1.json` |
@@ -177,7 +177,7 @@ generating types from it:
 | `wt session stop --json` | [`schema/session-stop.v1.json`](../schema/session-stop.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/session-stop.v1.json` |
 | `wt status --json` | [`schema/status.v1.json`](../schema/status.v1.json) | 1.12.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/status.v1.json` |
 | `wt sweep --yes --json` | [`schema/sweep.v1.json`](../schema/sweep.v1.json) | 1.5.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep.v1.json` |
-| `wt sweep --dry-run --json` | [`schema/sweep-plan.v1.json`](../schema/sweep-plan.v1.json) | 1.9.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep-plan.v1.json` |
+| `wt sweep --dry-run --json` | [`schema/sweep-plan.v1.json`](../schema/sweep-plan.v1.json) | 1.10.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep-plan.v1.json` |
 | `wt sync --json` | [`schema/sync.v1.json`](../schema/sync.v1.json) | 1.25.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync.v1.json` |
 | `wt sync fixup --json` | [`schema/sync-fixup.v1.json`](../schema/sync-fixup.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-fixup.v1.json` |
 | `wt sync move --json` | [`schema/sync-move.v1.json`](../schema/sync-move.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-move.v1.json` |
@@ -249,8 +249,8 @@ with git's words: `unknown` where git did not answer in time, else `fail`.
 Run outside any repository without `--repo`, `wt doctor` checks the roots and
 profiles.
 
-`unknown` means wt could not tell: gh, Superset, tmutil, Docker, launchd or
-git did not answer in time, or failed to say; a trunk git could not look up is
+`unknown` means wt could not tell: gh, Superset, tmutil, Docker, launchd,
+git or Orca's settings did not answer in time, or failed to say; a trunk git could not look up is
 `config.trunk` `unknown`. The two forms can differ there: a
 Superset that does not answer in a repository with `SUPERSET_REGISTER=on` is a
 problem in the text form and `unknown`, not `fail`, here.
@@ -266,6 +266,7 @@ tools, no keeper. An id may repeat, once per finding, such as one
 | `tools.<name>` | each of `REQUIRED_BINS` on the PATH |
 | `superset.cli`, `superset.host`, `superset.project`, `superset.staleStatus` | the Superset integration |
 | `t3.layout` | what T3 Code makes this repository's worktrees with, where a `t3.json` says |
+| `orca.setup` | whether Orca runs `wt setup` in each new worktree of this repository, as its settings say: `unknown` where they cannot be read |
 | `github.cli`, `github.login`, `github.cache` | gh, its login, and whether the pull request cache can be written |
 | `timemachine.tmutil`, `timemachine.excluded` | Time Machine exclusions |
 | `worktrees.nested`, `worktrees.layout`, `worktrees.unmanaged`, `worktrees.list` | where each worktree sits (`worktrees.list`: git could not list them) |
@@ -947,7 +948,7 @@ is still one object, with `error` set and no items, and a non-zero exit.
 | `items[].pullRequest.state` | `"OPEN"` \| `"MERGED"` \| `"CLOSED"` | yes | OPEN, MERGED or CLOSED, as GitHub says. |
 | `items[].pullRequest.base` | string \| null | yes | The branch the pull request targets. |
 | `items[].pullRequest.url` | string \| null | yes | The pull request's URL. |
-| `items[].kept` | array of `"dirty"` \| `"statusUnknown"` \| `"detached"` \| `"session"` \| `"sessionsUnknown"` \| `"lockHeld"` \| `"directoryMissing"` \| `"heldByRebase"` \| `"heldByBisect"` \| `"mainCheckout"` \| `"branchNotDeletable"` \| `"notMerged"` \| `"operation"` \| `"hiddenChanges"` \| `"headUnreachable"` \| `"reachUnknown"` \| `"submoduleUnreachable"` \| `"nestedWorktree"` \| `"processes"` \| `"processesUnknown"` \| `"deliberateBackup"` \| `"syncRun"` \| `"notStarted"` | yes | Why it is kept, every reason that applies; empty for remove and delete. processes (since 1.6.0): without --reap, processes still run in its worktree (listed in processes). processesUnknown (since 1.6.0): the processes in it could not be found, or told apart from agent sessions. deliberateBackup (since 1.7.0): the branch name matches ref_keep_patterns, so the branch is not deleted and its worktree, if any, is not removed. syncRun (since 1.8.0): a wt sync run, another removal or wt migrate holds the worktree (its wt-sync.lock is live, or cannot be read). notStarted (since 1.9.0): the branch has a worktree and no commit of its own; it has not moved since it was cut from trunk, or was only moved onto commits trunk already had, so trunk contains it without anything having been merged. |
+| `items[].kept` | array of `"dirty"` \| `"statusUnknown"` \| `"detached"` \| `"session"` \| `"sessionsUnknown"` \| `"lockHeld"` \| `"directoryMissing"` \| `"heldByRebase"` \| `"heldByBisect"` \| `"mainCheckout"` \| `"branchNotDeletable"` \| `"notMerged"` \| `"operation"` \| `"hiddenChanges"` \| `"headUnreachable"` \| `"reachUnknown"` \| `"submoduleUnreachable"` \| `"nestedWorktree"` \| `"processes"` \| `"processesUnknown"` \| `"deliberateBackup"` \| `"syncRun"` \| `"notStarted"` \| `"orcaWorkspace"` | yes | Why it is kept, every reason that applies; empty for remove and delete. processes (since 1.6.0): without --reap, processes still run in its worktree (listed in processes). processesUnknown (since 1.6.0): the processes in it could not be found, or told apart from agent sessions. deliberateBackup (since 1.7.0): the branch name matches ref_keep_patterns, so the branch is not deleted and its worktree, if any, is not removed. syncRun (since 1.8.0): a wt sync run, another removal or wt migrate holds the worktree (its wt-sync.lock is live, or cannot be read). notStarted (since 1.9.0): the branch has a worktree and no commit of its own; it has not moved since it was cut from trunk, or was only moved onto commits trunk already had, so trunk contains it without anything having been merged. orcaWorkspace (since 1.10.0): the worktree is one Orca made, in its own directory; Orca stores its path and removes it, and its branch, itself. |
 | `items[].reason` | string | yes | The row as wt sweep prints it: why it goes, or why it stays and what to do. |
 | `items[].ahead` | integer \| null, at least 0 | yes | For upstreamGone: commits the first base lacks. |
 | `items[].subject` | string \| null | yes | The tip's commit subject. |
@@ -988,6 +989,7 @@ is still one object, with `error` set and no items, and a non-zero exit.
 | `notMerged` | for `upstreamGone`: trunk lacks its commits |
 | `deliberateBackup` | since 1.7.0: the branch name matches `ref_keep_patterns` (default `backup/*` `backup-*` `*-backup`), so the branch is not deleted and its worktree, if any, is not removed |
 | `notStarted` | since 1.9.0: the branch has a worktree and no commit of its own: it has not moved since it was cut from trunk (every entry of its reflog is at its tip, a rename included, and that tip is on trunk's first-parent line), or was only moved onto commits trunk already had (each reflog entry is at a commit on the first-parent line of trunk as trunk's own reflog has it at that entry's time, as after a rebase onto a newer trunk), so trunk contains it without anything having been merged. A branch whose commits trunk was fast-forwarded to is not one: it is merged. `wt remove` takes it |
+| `orcaWorkspace` | since 1.10.0: the worktree is one Orca made, in its own directory. Orca stores its path and removes it, and its branch, itself, so sweep leaves it to Orca |
 | `operation` | a rebase, merge, cherry-pick, revert or bisect is in progress there |
 | `hiddenChanges` | files `git status` is told not to look at (assume-unchanged, skip-worktree) |
 | `headUnreachable` | its HEAD holds commits that no ref or other worktree would |
@@ -3344,6 +3346,7 @@ worktree, the main checkout), with the worktree fields null.
 | `reachError` | string \| null | yes | Why that could not be worked out; the removal refuses. |
 | `quarantine` | string \| null | yes | With --move-to <dir>: the folder, absolute. |
 | `keepSuperset` | boolean | yes | Since 1.1.0. --keep-superset was given: the worktree's Superset workspace is left, and Superset is not asked anything. The token covers it. |
+| `holder` | `"superset"` \| `"t3"` \| `"orca"` \| `null` | yes | Since 1.9.0. The tool whose directory the worktree is in, which stores its path: superset, t3 or orca; null for wt's own layout and any other path. Orca removes its worktrees, and their branches, itself, so the plan's text warns for orca. The token covers it. |
 | `processes` | array of object | yes | Since 1.5.0. The processes working in the checkout, or in a directory inside it, that wt does not spare: a dev server, a watcher, a language server. Spared and never listed: another user's processes, any with a controlling terminal, wt itself with its children and ancestors, and agent processes, Claude's and Codex's, the caller's own included. Empty when there are none, or when they could not be found (processesError says why). Removal ends them only with --reap; the token covers them then. reap is true with --reap, which ends it before the checkout goes, and false without, when it is left running. |
 | `processes[].pid` | integer, at least 2 | yes |  |
 | `processes[].command` | string | yes | Its command line as ps shows it, arguments joined with spaces. |
@@ -3812,3 +3815,5 @@ change made it.
 | `restore-plan` 1.2.0, `quarantine-purge-plan` 1.1.0, `quarantine-purge` 1.1.0 | the problem code `busy`: a removal, a restore or a purge is working on the folder, so the plan reads nothing else in it and refuses |
 | `refs-restore-plan` 1.1.0, `refs-restore` 1.1.0 | `config` on each item: what a restore does with the config pinned with a deleted branch, `none`, `restored` or `kept`; null for a row that is not restored |
 | `refs-restore-plan` 1.2.0, `refs-restore` 1.2.0 | `broken` among the `action` values of an item: the ref at its name here is broken, so the row is not `selected`; it was `create` |
+| `sweep-plan` 1.10.0 | the `kept` code `orcaWorkspace`: a worktree Orca made, in its own directory, is no longer removed by `wt sweep` as merged; it is an `inUse` item |
+| `remove-plan` 1.9.0 | `holder`: the tool whose directory the worktree is in, `superset`, `t3` or `orca`, or null; the plan warns before removing one of Orca's |
