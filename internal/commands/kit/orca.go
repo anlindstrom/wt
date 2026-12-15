@@ -278,3 +278,55 @@ func (c *Context) orcaRoots(mainRoot string) []string {
 	}
 	return roots
 }
+
+// OrcaSetup is whether Orca runs `wt setup` in each new worktree of this
+// repository, through the local setup hook docs/worktree-conventions.md
+// gives. Gap is why it is not known to, "" when it does; InOrca is false
+// where Orca does not work in this repository, Err why its settings could
+// not be read, and Stale a read that may miss its latest changes.
+type OrcaSetup struct {
+	Gap    string
+	InOrca bool
+	Stale  bool
+	Err    error
+}
+
+// OrcaSetup reads whether Orca provisions this repository's new worktrees
+// through wt.
+func (c *Context) OrcaSetup() OrcaSetup {
+	read := c.orcaState()
+	if err := c.OrcaUnread(); err != nil {
+		return OrcaSetup{Err: err}
+	}
+	r, ok := read.state.repo(c.Repo.MainRoot)
+	if !ok {
+		return OrcaSetup{Stale: read.stale}
+	}
+	var hook orcaHookSettings
+	if r.HookSettings != nil {
+		hook = *r.HookSettings
+	}
+	setup := OrcaSetup{InOrca: true, Stale: read.stale}
+	switch {
+	case !runsWtSetup(hook.Scripts.Setup):
+		setup.Gap = "its local setup hook does not run `wt setup`"
+	case hook.CommandSourcePolicy != "" && hook.CommandSourcePolicy != "local-only" && hook.CommandSourcePolicy != "run-both":
+		setup.Gap = "it runs orca.yaml's setup script, not the local hook"
+	case hook.SetupRunPolicy == "ask":
+		setup.Gap = "it asks before running setup"
+	case hook.SetupRunPolicy == "skip-by-default":
+		setup.Gap = "it skips setup unless asked"
+	}
+	return setup
+}
+
+// runsWtSetup reports whether a line of script is `wt setup`, with or
+// without arguments.
+func runsWtSetup(script string) bool {
+	for line := range strings.SplitSeq(script, "\n") {
+		if words := strings.Fields(line); len(words) >= 2 && words[0] == "wt" && words[1] == "setup" {
+			return true
+		}
+	}
+	return false
+}

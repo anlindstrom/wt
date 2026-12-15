@@ -249,8 +249,8 @@ with git's words: `unknown` where git did not answer in time, else `fail`.
 Run outside any repository without `--repo`, `wt doctor` checks the roots and
 profiles.
 
-`unknown` means wt could not tell: gh, Superset, tmutil, Docker, launchd or
-git did not answer in time, or failed to say; a trunk git could not look up is
+`unknown` means wt could not tell: gh, Superset, tmutil, Docker, launchd,
+git or Orca's settings did not answer in time, or failed to say; a trunk git could not look up is
 `config.trunk` `unknown`. The two forms can differ there: a
 Superset that does not answer in a repository with `SUPERSET_REGISTER=on` is a
 problem in the text form and `unknown`, not `fail`, here.
@@ -266,6 +266,7 @@ tools, no keeper. An id may repeat, once per finding, such as one
 | `tools.<name>` | each of `REQUIRED_BINS` on the PATH |
 | `superset.cli`, `superset.host`, `superset.project`, `superset.staleStatus` | the Superset integration |
 | `t3.layout` | what T3 Code makes this repository's worktrees with, where a `t3.json` says |
+| `orca.setup` | whether Orca runs `wt setup` in each new worktree of this repository, as its settings say: `unknown` where they cannot be read |
 | `github.cli`, `github.login`, `github.cache` | gh, its login, and whether the pull request cache can be written |
 | `timemachine.tmutil`, `timemachine.excluded` | Time Machine exclusions |
 | `worktrees.nested`, `worktrees.layout`, `worktrees.unmanaged`, `worktrees.list` | where each worktree sits (`worktrees.list`: git could not list them) |

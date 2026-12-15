@@ -109,6 +109,7 @@ func doctor(ctx *kit.Context, f *kit.Findings, withRepos bool) error {
 
 	doctorSuperset(ctx, f)
 	doctorT3(ctx, f)
+	doctorOrca(ctx, f)
 	kit.DoctorGitHub(ctx, f)
 	kit.DoctorTimeMachine(ctx, f)
 
