@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -453,11 +452,7 @@ const NoSafePush = "no safe push: "
 // dir, beside the stack records, named by the branch (escaped, as a branch
 // name may hold slashes).
 func pushRecordPath(mainRoot, branch string) (string, error) {
-	common, err := commonDir(mainRoot)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(common, "wt-sync-push", url.PathEscape(branch)+".json"), nil
+	return recordPath(mainRoot, pushRecordDir, branch)
 }
 
 // lockPushRecords waits for the flock every write of a push record holds, on
@@ -673,15 +668,15 @@ func ForgetPushRecordOfRun(mainRoot string, epoch int64) error {
 		return err
 	}
 	defer unlock()
-	path, err := pushRecordPath(mainRoot, "x")
+	branches, err := recordNames(mainRoot, pushRecordDir)
 	if err != nil {
 		return err
 	}
-	files, err := filepath.Glob(filepath.Join(filepath.Dir(path), "*.json"))
-	if err != nil {
-		return err
-	}
-	for _, f := range files {
+	for _, branch := range branches {
+		f, err := pushRecordPath(mainRoot, branch)
+		if err != nil {
+			return err
+		}
 		b, err := os.ReadFile(f)
 		if err != nil {
 			return err

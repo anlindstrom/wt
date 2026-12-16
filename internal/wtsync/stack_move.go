@@ -277,11 +277,7 @@ type StackRecord struct {
 }
 
 func stackRecordPath(mainRoot string, epoch int64) (string, error) {
-	common, err := commonDir(mainRoot)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(common, "wt-sync-stack", strconv.FormatInt(epoch, 10)+".json"), nil
+	return recordPath(mainRoot, stackRecordDir, strconv.FormatInt(epoch, 10))
 }
 
 // RunContext is a fold's context gaps, as its run read them.

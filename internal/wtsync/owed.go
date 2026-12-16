@@ -3,7 +3,6 @@ package wtsync
 import (
 	"encoding/json"
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -55,11 +54,7 @@ func (o *Owed) StepSet() map[string]bool {
 }
 
 func owedPath(mainRoot, branch string) (string, error) {
-	common, err := commonDir(mainRoot)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(common, "wt-sync-owed", url.PathEscape(branch)+".json"), nil
+	return recordPath(mainRoot, owedDir, branch)
 }
 
 // WriteOwed records o for its branch, atomically; with no steps it removes
