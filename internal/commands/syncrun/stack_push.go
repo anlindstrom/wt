@@ -103,7 +103,7 @@ type StackPushed struct {
 // LineLeftOutWhy is why a stack push leaves the line's own branch out, and the
 // flag that includes it.
 func LineLeftOutWhy(bp wtsync.BranchPush, work string) string {
-	return fmt.Sprintf("pushing it would create %s/%s on %s; %s, or --push-line on the run, pushes it", bp.Remote, bp.RemoteBranch, bp.Remote, stackPushCommand(work, "--push-line"))
+	return fmt.Sprintf("pushing it would create %s/%s on %s; %s, or --push-line on the run, pushes it", bp.Remote, bp.RemoteBranch, bp.Remote, wtsync.StackPushCommand(work, "--push-line"))
 }
 
 // stackItem is one branch that goes into a stack's push.
@@ -514,7 +514,7 @@ func (run *StackRun) unkeptRecord(ctx *kit.Context) string {
 		return ""
 	}
 	return "this run could not be added to the record of what earlier runs left unpushed (" + strings.Join(rec.Owed(), ", ") +
-		"), so pushing only this run's branches could leave theirs behind on the remote; " + undoCommand(run.work) + " puts this run back, and " + stackPushCommand(run.work) + " then pushes the record"
+		"), so pushing only this run's branches could leave theirs behind on the remote; " + wtsync.UndoCommand(run.work) + " puts this run back, and " + wtsync.StackPushCommand(run.work) + " then pushes the record"
 }
 
 // unchangedOffRemote is why a layer the run left unchanged stops the push of
@@ -527,7 +527,7 @@ func (run *StackRun) unchangedOffRemote(ctx *kit.Context) string {
 			continue
 		}
 		pl := wtsync.PushLayer{Branch: l.Branch, Result: wtsync.MoveUnchanged, Tip: l.OldTip}
-		way := "push " + l.Branch + " first, then " + stackPushCommand(run.work)
+		way := "push " + l.Branch + " first, then " + wtsync.StackPushCommand(run.work)
 		if why := unsentLayer(ctx, own, pl, "where this run left it", "the run left it unchanged, so it was already off its remote branch before it", way); why != "" {
 			return why
 		}
@@ -555,7 +555,7 @@ func checkEndpoints(main string, remotes map[string][]stackItem) error {
 // afterRebase is what a failed push of a run's branches says of the local
 // ones.
 func afterRebase(work string) string {
-	return fmt.Sprintf("every local branch stays where the rebase put it; %s puts back the line and every layer moved", undoCommand(work))
+	return fmt.Sprintf("every local branch stays where the rebase put it; %s puts back the line and every layer moved", wtsync.UndoCommand(work))
 }
 
 // saySeveralRemotes says that a push to more than one remote is not one

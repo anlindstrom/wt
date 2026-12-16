@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -218,6 +217,10 @@ func (r *PushRecord) Awaiting() []AwaitedLayer {
 	}
 	return out
 }
+
+// KeptLayers reports a run that kept what it did with every layer of the
+// line, which a push needs to show the record holds every moved layer.
+func (run PushRun) KeptLayers() bool { return run.LayersRead }
 
 func (run PushRun) moved(branch string) bool {
 	return slices.ContainsFunc(run.Layers, func(l PushLayer) bool { return l.Branch == branch && l.Result == MoveMoved })
@@ -453,11 +456,7 @@ const NoSafePush = "no safe push: "
 // dir, beside the stack records, named by the branch (escaped, as a branch
 // name may hold slashes).
 func pushRecordPath(mainRoot, branch string) (string, error) {
-	common, err := commonDir(mainRoot)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(common, "wt-sync-push", url.PathEscape(branch)+".json"), nil
+	return recordPath(mainRoot, pushRecordDir, branch)
 }
 
 // lockPushRecords waits for the flock every write of a push record holds, on
@@ -673,15 +672,15 @@ func ForgetPushRecordOfRun(mainRoot string, epoch int64) error {
 		return err
 	}
 	defer unlock()
-	path, err := pushRecordPath(mainRoot, "x")
+	branches, err := recordNames(mainRoot, pushRecordDir)
 	if err != nil {
 		return err
 	}
-	files, err := filepath.Glob(filepath.Join(filepath.Dir(path), "*.json"))
-	if err != nil {
-		return err
-	}
-	for _, f := range files {
+	for _, branch := range branches {
+		f, err := pushRecordPath(mainRoot, branch)
+		if err != nil {
+			return err
+		}
 		b, err := os.ReadFile(f)
 		if err != nil {
 			return err

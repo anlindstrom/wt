@@ -601,14 +601,14 @@ wt's job is to move branches without losing anything. Every change keeps these:
 
 In the repository's common git dir (the main checkout's `.git`):
 
-| File | Written by | Read by |
-|---|---|---|
-| `wt-sync-logs/` (a log and its `.end` per invocation) | `runlog` | `wt sync wait` |
-| `wt-sync-stack/<epoch>.json`, `<epoch>.alone` | a stack run: the record of its layer moves, and the mark of an `--alone` run that moves no layer (`syncrun.MarkAlone`) | `FinishLayers`, resume, undo |
-| `wt-sync-push/<branch>.json` | a stack run left unpushed (`syncrun.KeepStackPush`): the line's recorded leases and tips for a later push, keyed by the line's branch (escaped) | `wt sync push --stack` only; removed by it (also `--forget`) and by undo, and added to by the next run of the line: one contribution per unpushed run. `--unrecorded` writes one for the length of its push |
-| `wt-sync-owed/<branch>.json` | a run whose steps failed or were owed, with the run's `--each-commit` mode | the next run (an owed layer step still runs at an unchanged layer), `wt sync steps` (keeps the mode), resume |
-| `wt-sync-keep.json`, `.log`, `.lock`, `.err` | `wt sync keep` (`keepstate`, launchd) | the overview, `wt sync keep status`, doctor |
-| `wt-pr-cache.json` | `kit` | `wt list`, `wt sweep` |
+| File | Format | Written by | Read by |
+|---|---|---|---|
+| `wt-sync-logs/` (a log and its `.end` per invocation) | none | `runlog` | `wt sync wait` |
+| `wt-sync-stack/<epoch>.json`, `<epoch>.alone` | 1 (`StackFormat`); the `.alone` mark none | a stack run: the record of its layer moves, and the mark of an `--alone` run that moves no layer (`syncrun.MarkAlone`) | `FinishLayers`, resume, undo |
+| `wt-sync-push/<branch>.json` | 1, and per run `layersRead` | a stack run left unpushed (`syncrun.KeepStackPush`): the line's recorded leases and tips for a later push, keyed by the line's branch (escaped) | `wt sync push --stack` only; removed by it (also `--forget`) and by undo, and added to by the next run of the line: one contribution per unpushed run. `--unrecorded` writes one for the length of its push |
+| `wt-sync-owed/<branch>.json` | 1 | a run whose steps failed or were owed, with the run's `--each-commit` mode | the next run (an owed layer step still runs at an unchanged layer), `wt sync steps` (keeps the mode), resume |
+| `wt-sync-keep.json`, `.log`, `.lock`, `.err` | none | `wt sync keep` (`keepstate`, launchd) | the overview, `wt sync keep status`, doctor |
+| `wt-pr-cache.json` | none (a cache, with a `version` of its own) | `kit` | `wt list`, `wt sweep` |
 
 The handover's `wt-sync-state.json`, the stack record, the push record, the
 owed record and a rebase's `wt-sync-layer-end` each carry `format`
@@ -617,25 +617,36 @@ they were created with, whichever build rewrites them; the writers of the others
 set it.
 A read refuses a format above the one its build writes (`NewerError`), so an
 older build never reads a newer record in part or writes it back in its own
-shape; a record with no `format` is one written before formats were kept.
+shape.
+
+A record with no `format` was written before formats were kept (v0.21.0), and
+so was a push record's run with no `layersRead`, with a moved layer left out
+that has no `own`, or with a lease that has no `seen`: a run this build adds to
+an older push record gives the record its format, so the format does not tell
+a run's age. A rebase holding `wt-sync-layer-start` was stopped by an older wt
+too. Those are read through v0.26.0 and refused by the release after it.
+`wt doctor` and `wt sync doctor` name each one still there, with what finishes
+or drops its run (`wtsync.OlderRecords`; each record's test is its `Older`
+method).
 
 In each worktree's own git dir (`.git/worktrees/<name>/`):
 
-| File | Written by | Read by |
-|---|---|---|
-| `wt-sync.lock` | a run, a removal, `wt migrate` (`wtsync.AcquireAs`) | every other run, removal and migrate, `wt sync wait`, doctor |
-| `wt-sync-run.json` | `runlog`, on each lock taken | `wt sync wait` |
-| `wt-sync-run-pending.json` | `runlog`, for a run about to work there that holds no lock yet; removed when it takes the lock, left by one that never does, replaced once that run is over | `wt sync wait` |
-| `wt-sync-plan.md`, `wt-sync-state.json` | a handover | the person; resume and undo |
-| `wt-sync-fold-index` | a stack run, while it runs | the run itself |
+| File | Format | Written by | Read by |
+|---|---|---|---|
+| `wt-sync.lock` | none | a run, a removal, `wt migrate` (`wtsync.AcquireAs`) | every other run, removal and migrate, `wt sync wait`, doctor |
+| `wt-sync-run.json` | none | `runlog`, on each lock taken | `wt sync wait` |
+| `wt-sync-run-pending.json` | none | `runlog`, for a run about to work there that holds no lock yet; removed when it takes the lock, left by one that never does, replaced once that run is over | `wt sync wait` |
+| `wt-sync-plan.md`, `wt-sync-state.json` | the state 1 (`StateFormat`); the plan none | a handover | the person; resume and undo |
+| `wt-sync-fold-index` | none | a stack run, while it runs | the run itself |
 
 Inside the rebase's own directory, so git's abort removes them:
-`wt-sync-layer-end` (what the last layer end left: where that layer and the
-next one start and the layer state, which a resume's stack record also keeps past the
-rebase's end), `wt-sync-folding` (what a layer's steps did to HEAD, a step's
-commit recorded before it is made), `wt-sync-before`, `wt-sync-edit`,
-`wt-sync-amended`. A rebase an older wt stopped has `wt-sync-layer-start` in
-place of `wt-sync-layer-end`, and it is still read.
+`wt-sync-layer-end` (format 1; what the last layer end left: where that layer
+and the next one start and the layer state, which a resume's stack record also
+keeps past the rebase's end), `wt-sync-folding` (what a layer's steps did to
+HEAD, a step's commit recorded before it is made), `wt-sync-before`,
+`wt-sync-edit`, `wt-sync-amended`, none with a format. A rebase an older wt
+stopped has `wt-sync-layer-start` in place of `wt-sync-layer-end`, and it is
+still read.
 
 Refs: `refs/wt-sync/`, `refs/wt-sync-result/`, `refs/wt-sync-ff/`,
 `refs/wt-sync-kept/`, `refs/wt-stack-map/`, `refs/wt-stack-fork/`,

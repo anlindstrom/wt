@@ -43,7 +43,7 @@ func ReadOwing(ctx *kit.Context, w io.Writer, work, branch, lineTip string) Owin
 	o := Owing{epoch: owed.Epoch, found: lineTip}
 	if o.moved = movedSinceRecorded(main, rec, lineTip); o.moved != "" {
 		o.moved += "; what is owed is not cleared and nothing of the line is pushed: " +
-			undoCommand(work) + " puts the run back, or " + forgetAndRunAgain(work)
+			wtsync.UndoCommand(work) + " puts the run back, or " + forgetAndRunAgain(work)
 		fmt.Fprintf(w, "  ✗ %s\n", o.moved)
 	}
 	return o
@@ -133,7 +133,7 @@ func owedWhy(main string, rec *wtsync.PushRecord) string {
 		}
 	}
 	return fmt.Sprintf("%s still owed%s: %s; %s runs %s, then push again",
-		kit.Count(len(steps), "step"), of, strings.Join(steps, ", "), stepsCommand(rec.Work), itOrThem(len(steps)))
+		kit.Count(len(steps), "step"), of, strings.Join(steps, ", "), wtsync.StackStepsCommand(rec.Work), itOrThem(len(steps)))
 }
 
 // movedSinceRecorded is why the line is not where rec's runs left it, ""
