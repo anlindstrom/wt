@@ -120,3 +120,37 @@ func TestDoctorNamesAStackRecordAnOlderWtWrote(t *testing.T) {
 		t.Errorf("named after the resume:\n%s", got)
 	}
 }
+
+// A stack record an older wt wrote whose run left no handover is named with
+// the undo that puts the line back, and that undo takes it away.
+func TestDoctorNamesAStackRecordWithNoHandoverWithItsUndo(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	ctx, s := synccmdtest.StackLine(t, "conflicts: []\n")
+	main, tmp := ctx.Repo.MainRoot, s.Paths[gittest.StackTmp]
+	if _, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, synccmdtest.NoAgents()); err == nil || !strings.Contains(err.Error(), "needs you") {
+		t.Fatalf("err %v, want a handover\n%s", err, human)
+	}
+	gitDir, err := wtsync.GitDir(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testkit.GitIn(t, tmp, "rebase", "--abort")
+	if err := wtsync.RemovePlan(gitDir); err != nil {
+		t.Fatal(err)
+	}
+	testkit.OlderRecord(t, testkit.StackRecordPath(main, 99))
+	want := "99.json: the record of run 99 on " + gittest.StackTmp + ", from an older wt; a wt after v0.26.0 refuses it: wt sync undo " + gittest.StackTmp + " puts the line back"
+	if got := synccmdtest.OlderRecords(t, ctx); !strings.Contains(got, want) {
+		t.Fatalf("doctor lacks %q:\n%s", want, got)
+	}
+	var out bytes.Buffer
+	if err := SyncUndo(ctx, gittest.StackTmp, UndoOptions{}, &out); err != nil {
+		t.Fatalf("undo: %v\n%s", err, out.String())
+	}
+	if got := synccmdtest.OlderRecords(t, ctx); got != "" {
+		t.Errorf("named after the undo:\n%s", got)
+	}
+}
