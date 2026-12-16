@@ -33,6 +33,16 @@ func layerEndPath(wtPath string) (string, error) {
 	return filepath.Join(dir, "wt-sync-layer-end"), nil
 }
 
+// layerStartPath is the note an older wt kept, in a rebase it stopped, in
+// place of the layer end's.
+func layerStartPath(wtPath string) (string, error) {
+	dir, err := rebaseDir(wtPath)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "wt-sync-layer-start"), nil
+}
+
 // readLayerEnd reads the note; nil when no layer end of the rebase ran.
 func readLayerEnd(wtPath string) (*layerEndNote, error) {
 	path, err := layerEndPath(wtPath)
@@ -230,11 +240,11 @@ func (d *driver) layerStart(n int) (string, error) {
 // olderLayerStarts is the note of where each layer starts that a rebase an
 // older wt stopped keeps in place of the layer end's note.
 func olderLayerStarts(wtPath string) (map[int]string, error) {
-	dir, err := rebaseDir(wtPath)
+	path, err := layerStartPath(wtPath)
 	if err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(filepath.Join(dir, "wt-sync-layer-start"))
+	b, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
