@@ -24,8 +24,9 @@ import (
 // ListOptions tunes List.
 type ListOptions struct {
 	// NoPR leaves the pull requests out. The column costs one gh call on the
-	// first listing — around 0.6s, against 0.02s for the rest of it — and
-	// nothing on the listings the cache answers.
+	// first listing — around 0.6s, against about 0.3s for the rest of a
+	// listing of twenty worktrees, their git statuses included — and nothing
+	// on the listings the cache answers.
 	NoPR bool
 	// Refresh asks GitHub even when the cached answer is still young.
 	Refresh bool
@@ -41,6 +42,11 @@ type ListOptions struct {
 	// Routes is the live devports routes a listing shares with others, as
 	// Sessions is; nil reads them here.
 	Routes *devports.Snapshot
+	// SortByChange orders the worktrees by when their HEAD commit was
+	// written, newest first, under the main checkout.
+	SortByChange bool
+	// Now is the time the CHANGED column counts from; zero is the listing's.
+	Now time.Time
 }
 
 // List prints every worktree of the repository, in whatever layout it is in.
@@ -52,38 +58,45 @@ type ListOptions struct {
 // on a terminal the SESSION column only when every row still fits its width:
 // a listing never wraps a row for the column's sake.
 func List(ctx *kit.Context, opts ListOptions, w io.Writer, width int) error {
-	names, err := kit.WorkNames(ctx)
+	names, commits, err := listedWorktrees(ctx, opts.SortByChange)
 	if err != nil {
 		return err
 	}
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
 	sch := ctx.Scheme()
-	// Started before the pull requests are asked for, so the two waits
-	// overlap.
+	paths := make([]string, len(names))
+	for i, n := range names {
+		paths[i] = n.Path
+	}
+	// The sessions and the statuses are started before the pull requests are
+	// asked for, so the three waits overlap.
 	read := opts.Sessions
 	if read == nil && !opts.NoSessions {
 		read = session.ReadClaudeSessions(ctx, session.SessionsDeadline)
 	}
+	checkoutsRead := make(chan []checkout, 1)
+	go func() { checkoutsRead <- readCheckouts(paths) }()
 	var prs map[string]string
 	var cached time.Time
 	if !opts.NoPR {
 		prs, cached = listPRs(ctx, names, opts.Refresh)
 	}
-	paths := make([]string, len(names))
-	for i, n := range names {
-		paths[i] = n.Path
-	}
+	checkouts := <-checkoutsRead
 	var sessions map[string][]session.ClaudeSession
 	if !opts.NoSessions {
 		sessions = read.ByWorktree(paths)
 	}
 	addresses := liveAddresses(opts, paths)
-	header := []string{"", "WORK", "BRANCH", "PATH"}
+	header := []string{"", "WORK", "BRANCH", "CHANGED", "PATH"}
 	if len(prs) > 0 {
-		header = []string{"", "WORK", "BRANCH", "PR", "PATH"}
+		header = []string{"", "WORK", "BRANCH", "CHANGED", "PR", "PATH"}
 	}
 	rows := [][]string{header}
 	seen := map[naming.Layout]bool{}
-	for _, n := range names {
+	for i, n := range names {
 		work, branch := "(main)", n.Branch
 		if branch == "" {
 			branch = "(detached)"
@@ -95,7 +108,7 @@ func List(ctx *kit.Context, opts ListOptions, w io.Writer, width int) error {
 			seen[layout] = true
 			mark = layoutMark(layout)
 		}
-		row := []string{mark, work, branch}
+		row := []string{mark, work, branch, changedCell(commits[n.Head].Authored, now, checkouts[i])}
 		if len(prs) > 0 {
 			row = append(row, kit.Dash(prs[n.Branch]))
 		}
@@ -142,7 +155,10 @@ func List(ctx *kit.Context, opts ListOptions, w io.Writer, width int) error {
 			"!  not a layout wt recognises — `wt migrate <work|branch|path>` moves it to the",
 			"   canonical path; add a destination to rename or retype it as it goes")
 	}
-	if line := prAgeLine(cached, "wt list"); line != "" {
+	if line := prAgeLine(cached, now, "wt list"); line != "" {
+		legend = append(legend, line)
+	}
+	if line := unknownCheckoutLine(checkouts); line != "" {
 		legend = append(legend, line)
 	}
 	if addressesLeftOut {
@@ -177,8 +193,8 @@ func prColumnAge(cached, now time.Time) string {
 
 // prAgeLine is the legend line saying how old a cached PR column is, naming
 // the command that asks again, and "" when prColumnAge has nothing to say.
-func prAgeLine(cached time.Time, command string) string {
-	age := prColumnAge(cached, time.Now())
+func prAgeLine(cached, now time.Time, command string) string {
+	age := prColumnAge(cached, now)
 	if age == "" {
 		return ""
 	}
@@ -257,6 +273,43 @@ func withAddresses(rows [][]string, paths []string, addresses map[string]string)
 	return out
 }
 
+// listedWorktrees is every worktree in the order a listing shows them, and
+// the subject and author date of each HEAD commit, from one git: git's order,
+// or with sortByChange the newest first under the main checkout. Without the
+// commits, as when git cannot read them, every worktree sorts as undated.
+func listedWorktrees(ctx *kit.Context, sortByChange bool) ([]kit.WorkName, map[string]repo.Commit, error) {
+	names, err := kit.WorkNames(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var heads []string
+	for _, n := range names {
+		if n.Head != "" && !slices.Contains(heads, n.Head) {
+			heads = append(heads, n.Head)
+		}
+	}
+	commits, _ := ctx.Repo.Commits(heads)
+	if sortByChange {
+		newestChangeFirst(names, commits)
+	}
+	return names, commits, nil
+}
+
+// newestChangeFirst orders names by when their HEAD commit was written,
+// newest first. The main checkout stays on top, a worktree with no date goes
+// to the bottom, and ties keep git's order.
+func newestChangeFirst(names []kit.WorkName, commits map[string]repo.Commit) {
+	slices.SortStableFunc(names, func(a, b kit.WorkName) int {
+		switch {
+		case a.IsMain:
+			return -1
+		case b.IsMain:
+			return 1
+		}
+		return commits[b.Head].Authored.Compare(commits[a.Head].Authored)
+	})
+}
+
 // layoutOf is the layout a linked worktree's path follows: wt's own for the
 // path its work name gives it, else the layout of the tool whose directory
 // holds it, else Foreign. wt list's mark and wt list --json's layout both
@@ -327,23 +380,21 @@ func Status(ctx *kit.Context, opts StatusOptions, w io.Writer, width int) error 
 	if err := kit.PrintPathTable(w, rows, width); err != nil {
 		return err
 	}
-	if line := prAgeLine(cached, "wt status"); line != "" {
+	if line := prAgeLine(cached, time.Now(), "wt status"); line != "" {
 		fmt.Fprintf(w, "\n%s\n", line)
 	}
 	return nil
 }
 
 // checkoutState is what wt status says of a checkout: clean, dirty with
-// untracked files counted, or unreadable.
+// untracked files counted, or unreadable, which here includes a git that did
+// not answer in time, as wt status --json says.
 func checkoutState(path string) string {
-	dirty, err := repo.Dirty(path, false)
-	switch {
-	case err != nil:
-		return "unreadable"
-	case dirty:
-		return "dirty"
+	c := checkoutOf(repo.Dirty(path, false))
+	if c == checkoutUnknown {
+		c = checkoutUnreadable
 	}
-	return "clean"
+	return string(c)
 }
 
 // statusBase is the trunk status compares with: the first of Repo.TrunkBases,

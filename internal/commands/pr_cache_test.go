@@ -29,14 +29,15 @@ func listing(t *testing.T, ctx *kit.Context, opts ListOptions) string {
 func TestListCachesThePullRequests(t *testing.T) {
 	t.Parallel()
 	ctx, log := provisiontest.OneWorktreeWithAPR(t)
+	opts := ListOptions{Now: time.Now()}
 
-	first := listing(t, ctx, ListOptions{})
+	first := listing(t, ctx, opts)
 	if !strings.Contains(first, "#12 open") {
 		t.Fatalf("no pull request in the first listing:\n%s", first)
 	}
 	calls := len(testkit.ArgvOf(t, log))
 
-	if second := listing(t, ctx, ListOptions{}); second != first {
+	if second := listing(t, ctx, opts); second != first {
 		t.Errorf("the cached listing differs:\n%s\nwant:\n%s", second, first)
 	}
 	if got := testkit.ArgvOf(t, log); len(got) != calls {
@@ -62,7 +63,8 @@ func TestListRefreshAsksGitHubAgain(t *testing.T) {
 func TestListSurvivesACacheItCannotUse(t *testing.T) {
 	t.Parallel()
 	ctx, log := provisiontest.OneWorktreeWithAPR(t)
-	want := listing(t, ctx, ListOptions{})
+	opts := ListOptions{Now: time.Now()}
+	want := listing(t, ctx, opts)
 
 	path := kit.PRCachePath(ctx)
 	if path == "" {
@@ -76,7 +78,7 @@ func TestListSurvivesACacheItCannotUse(t *testing.T) {
 	}
 	calls := len(testkit.ArgvOf(t, log))
 
-	if got := listing(t, ctx, ListOptions{}); got != want {
+	if got := listing(t, ctx, opts); got != want {
 		t.Errorf("the listing changed:\n%s\nwant:\n%s", got, want)
 	}
 	if got := testkit.ArgvOf(t, log); len(got) != calls+1 {
@@ -88,11 +90,12 @@ func TestListSurvivesACacheItCannotUse(t *testing.T) {
 func TestListSurvivesACorruptCache(t *testing.T) {
 	t.Parallel()
 	ctx, log := provisiontest.OneWorktreeWithAPR(t)
-	want := listing(t, ctx, ListOptions{})
+	opts := ListOptions{Now: time.Now()}
+	want := listing(t, ctx, opts)
 	testkit.MustWrite(t, kit.PRCachePath(ctx), `{"prs": [{"number`)
 	calls := len(testkit.ArgvOf(t, log))
 
-	if got := listing(t, ctx, ListOptions{}); got != want {
+	if got := listing(t, ctx, opts); got != want {
 		t.Errorf("the listing changed:\n%s\nwant:\n%s", got, want)
 	}
 	if got := testkit.ArgvOf(t, log); len(got) != calls+1 {

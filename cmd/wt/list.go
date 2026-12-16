@@ -24,13 +24,28 @@ func newListCmd() *cobra.Command {
 	var opts commands.ListOptions
 	var sel selectionFlags
 	var asJSON bool
+	var sortBy string
 	cmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
 		Short:   "List every worktree of this repository",
-		Long: "Print every worktree of this repository: its work name, its branch and\n" +
-			"its path. A worktree not at the path this layout gives it is marked,\n" +
-			"and the legend says what to do about it.\n\n" +
+		Long: "Print every worktree of this repository: its work name, its branch,\n" +
+			"when it last changed and its path. A worktree not at the path this\n" +
+			"layout gives it is marked, and the legend says what to do about it.\n\n" +
+			"The CHANGED column is how long ago the worktree's last commit was\n" +
+			"written: now, 5m, 3h, 2d, 6w, and from a year on the date. It is the\n" +
+			"commit's author date, so a rebase, wt sync's included, is not a change;\n" +
+			"a new commit is, and so is an amend with --reset-author. A * after it\n" +
+			"means uncommitted work in the checkout: a changed file, or an untracked\n" +
+			"one git does not ignore, as wt status counts dirty. unreadable means git\n" +
+			"could not read the checkout, ? that its status did not answer within two\n" +
+			"seconds. - stands for a worktree with no commit yet, or one whose commit\n" +
+			"git could not read. The column costs a git status per worktree, four at\n" +
+			"a time: about a tenth of a second for twenty worktrees, mostly while\n" +
+			"claude and GitHub are being asked.\n\n" +
+			"--sort changed puts the worktree changed last first, below the main\n" +
+			"checkout, which stays on top; an undated one goes last. Without it the\n" +
+			"order is git's: the main checkout, then the others as git lists them.\n\n" +
 			"A PR column appears when a worktree here is on a pull request. GitHub\n" +
 			"is asked about those branches by name, so a pull request of any age is\n" +
 			"found — however many have been opened since. Each branch's answer is\n" +
@@ -70,21 +85,31 @@ func newListCmd() *cobra.Command {
 			"left out, with a line saying so, where a row would not fit the\n" +
 			"terminal; --wide shows it.\n\n" +
 			"--all, --roots or --profile list every repository they name, one\n" +
-			"section each.\n\n" +
+			"section each, sorted on its own.\n\n" +
 			"--json prints this repository's worktrees as one object, for a tool\n" +
-			"driving wt: each one's work name, type, branch, commit and its subject,\n" +
-			"path, whose layout it is in, and its pull request from the same cache.\n" +
-			"It asks claude and devports nothing; `wt session list --json` has the\n" +
-			"sessions. wt schema list prints its JSON Schema; docs/json.md explains\n" +
-			"it.\n\n" + pathWidthHelp,
+			"driving wt: each one's work name, type, branch, commit with its subject\n" +
+			"and when it was written, what its checkout holds uncommitted, path, whose\n" +
+			"layout it is in, and its pull request from the same cache. Like the\n" +
+			"CHANGED column it costs a git status per worktree; it asks claude and\n" +
+			"devports nothing, and `wt session list --json` has the sessions.\n" +
+			"wt schema list prints its JSON Schema; docs/json.md explains it.\n\n" +
+			pathWidthHelp,
 		Example: "  wt ls                        # work name, branch and path for each worktree\n" +
 			"  wt list --wide               # sessions and whole paths, however narrow\n" +
+			"  wt list --sort changed       # the worktree worked on last, first\n" +
 			"  wt list --all --no-pr        # every repository, no call to GitHub\n" +
 			"  wt list --roots work --refresh  # one root's, asking GitHub again\n" +
 			"  wt list --profile api --no-sessions  # a profile's, without asking claude\n" +
 			"  wt list --json --no-pr       # every worktree as JSON, no call to GitHub",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			switch sortBy {
+			case "":
+			case "changed":
+				opts.SortByChange = true
+			default:
+				return usagef("--sort takes changed, not %q", sortBy)
+			}
 			out := cmd.OutOrStdout()
 			if asJSON {
 				if sel.selection().Any() {
@@ -131,6 +156,8 @@ func newListCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print this repository's worktrees as one JSON object")
 	cmd.Flags().BoolVar(&opts.Wide, "wide", false,
 		"print the table as when piped, whatever the terminal's width: the SESSION column in it, paths whole")
+	cmd.Flags().StringVar(&sortBy, "sort", "", "changed: the worktree changed last first (default: git's order)")
+	_ = cmd.RegisterFlagCompletionFunc("sort", cobra.FixedCompletions([]string{"changed"}, cobra.ShellCompDirectiveNoFileComp))
 	return cmd
 }
 

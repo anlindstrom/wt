@@ -2,6 +2,7 @@ package repo
 
 import (
 	"strings"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/git"
 )
@@ -14,11 +15,17 @@ import (
 // --no-optional-locks, because reading a status is not a reason to rewrite the
 // index of a worktree somebody else may be working in.
 func Dirty(path string, trackedOnly bool) (bool, error) {
+	return DirtyWithin(path, trackedOnly, git.GitTimeout)
+}
+
+// DirtyWithin is Dirty given up on after d, when its error is a *git.Error
+// that says TimedOut.
+func DirtyWithin(path string, trackedOnly bool, d time.Duration) (bool, error) {
 	args := []string{"--no-optional-locks", "status", "--porcelain"}
 	if trackedOnly {
 		args = append(args, "--untracked-files=no")
 	}
-	out, err := git.Run(path, args...)
+	out, err := git.RunTimeout(path, d, args...)
 	if err != nil {
 		return false, err
 	}

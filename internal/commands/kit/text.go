@@ -46,6 +46,28 @@ func Ago(d time.Duration) string {
 	return fmt.Sprintf("%dd ago", int(d/(24*time.Hour)))
 }
 
+// ShortAge is how long before now at was, in the few characters of a table
+// cell: now, 5m, 3h, 2d, 6w, then at's date from a year on. Ago's words fit a
+// sentence about one answer; a column of these is scanned for the newest, so
+// it drops "ago" and steps on to weeks and a date.
+func ShortAge(at, now time.Time) string {
+	const day = 24 * time.Hour
+	d := now.Sub(at)
+	switch {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d/time.Minute))
+	case d < day:
+		return fmt.Sprintf("%dh", int(d/time.Hour))
+	case d < 14*day:
+		return fmt.Sprintf("%dd", int(d/day))
+	case d < 365*day:
+		return fmt.Sprintf("%dw", int(d/(7*day)))
+	}
+	return at.Format(time.DateOnly)
+}
+
 // Truncate shortens s to at most n runes, ending it with an ellipsis.
 func Truncate(s string, n int) string {
 	r := []rune(s)

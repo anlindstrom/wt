@@ -2,7 +2,7 @@ package commands
 
 import (
 	"io"
-	"slices"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/github"
@@ -33,6 +33,8 @@ type ListWorktree struct {
 	Branch      *string          `json:"branch"`
 	Head        *string          `json:"head"`
 	Subject     *string          `json:"subject"`
+	AuthoredAt  *string          `json:"authoredAt"`
+	Checkout    checkout         `json:"checkout"`
 	Path        string           `json:"path"`
 	IsMain      bool             `json:"isMain"`
 	Layout      string           `json:"layout"`
@@ -74,7 +76,7 @@ func ListJSON(ctx *kit.Context, openErr error, opts ListOptions, w io.Writer) er
 
 func fillList(ctx *kit.Context, opts ListOptions, doc *ListDocument) error {
 	doc.Repo = jsonout.Strp(ctx.Repo.MainRoot)
-	names, err := kit.WorkNames(ctx)
+	names, commits, err := listedWorktrees(ctx, opts.SortByChange)
 	if err != nil {
 		return err
 	}
@@ -89,25 +91,24 @@ func fillList(ctx *kit.Context, opts ListOptions, doc *ListDocument) error {
 			doc.ChecksError = jsonout.Strp(kit.OneLine(a.ChecksRefused.Error()))
 		}
 	}
-	var heads []string
-	for _, n := range names {
-		if n.Head != "" && !slices.Contains(heads, n.Head) {
-			heads = append(heads, n.Head)
-		}
+	paths := make([]string, len(names))
+	for i, n := range names {
+		paths[i] = n.Path
 	}
-	// A commit git cannot read leaves every subject null; the rest stands.
-	subjects, _ := ctx.Repo.Subjects(heads)
+	checkouts := readCheckouts(paths)
 	sch, trunks := ctx.Scheme(), kit.Trunks(ctx)
-	for _, n := range names {
+	for i, n := range names {
 		row := ListWorktree{
-			Work:    jsonout.Strp(shownWork(ctx, n)),
-			Type:    jsonout.Strp(n.Type),
-			Branch:  jsonout.Strp(n.Branch),
-			Head:    jsonout.Strp(n.Head),
-			Subject: jsonout.Strp(subjects[n.Head]),
-			Path:    n.Path,
-			IsMain:  n.IsMain,
-			Layout:  "main",
+			Work:       jsonout.Strp(shownWork(ctx, n)),
+			Type:       jsonout.Strp(n.Type),
+			Branch:     jsonout.Strp(n.Branch),
+			Head:       jsonout.Strp(n.Head),
+			Subject:    jsonout.Strp(commits[n.Head].Subject),
+			AuthoredAt: rfc3339OrNull(commits[n.Head].Authored),
+			Checkout:   checkouts[i],
+			Path:       n.Path,
+			IsMain:     n.IsMain,
+			Layout:     "main",
 		}
 		if !n.IsMain {
 			row.Layout = layoutWord(layoutOf(sch, n))
@@ -118,6 +119,14 @@ func fillList(ctx *kit.Context, opts ListOptions, doc *ListDocument) error {
 		doc.Worktrees = append(doc.Worktrees, row)
 	}
 	return nil
+}
+
+// rfc3339OrNull is t in RFC 3339, UTC, and null for the zero time.
+func rfc3339OrNull(t time.Time) *string {
+	if t.IsZero() {
+		return nil
+	}
+	return jsonout.Strp(t.UTC().Format(time.RFC3339))
 }
 
 // shownWork is the name to show a worktree by: its work name, else the

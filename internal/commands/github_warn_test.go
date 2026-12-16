@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -29,8 +30,9 @@ func TestListWarnsOnlyWhenGitHubWasSupposedToWork(t *testing.T) {
 	// The listing without the column, to compare each case against: "PR"
 	// appears in a work name as readily as in a header.
 	ctx.User.GitHub = false
+	now := time.Now()
 	var noColumn bytes.Buffer
-	if err := List(ctx, ListOptions{}, &noColumn, 0); err != nil {
+	if err := List(ctx, ListOptions{Now: now}, &noColumn, 0); err != nil {
 		t.Fatal(err)
 	}
 	ctx.User.GitHub = true
@@ -71,7 +73,7 @@ func TestListWarnsOnlyWhenGitHubWasSupposedToWork(t *testing.T) {
 			defer func() { ctx.User.GitHub, ctx.GitHubFake = true, nil }()
 			var warnings, out bytes.Buffer
 			ctx.Warn, ctx.Warned = &warnings, nil
-			if err := List(ctx, ListOptions{Refresh: true}, &out, 0); err != nil {
+			if err := List(ctx, ListOptions{Refresh: true, Now: now}, &out, 0); err != nil {
 				t.Fatalf("wt list failed: %v", err)
 			}
 			if out.String() != noColumn.String() {

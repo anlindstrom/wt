@@ -68,8 +68,9 @@ func TestListIsUnchangedWhenGitHubIsNotInPlay(t *testing.T) {
 	// The listing without the column, taken with the integration off rather
 	// than with whatever gh the machine running the tests happens to have.
 	ctx.User.GitHub = false
+	now := time.Now()
 	var before bytes.Buffer
-	if err := List(ctx, ListOptions{}, &before, 0); err != nil {
+	if err := List(ctx, ListOptions{Now: now}, &before, 0); err != nil {
 		t.Fatal(err)
 	}
 	ctx.User.GitHub = true
@@ -103,7 +104,7 @@ func TestListIsUnchangedWhenGitHubIsNotInPlay(t *testing.T) {
 			log := tc.set(t, ctx)
 			defer func() { ctx.User.GitHub, ctx.GitHubFake = true, nil }()
 			var out bytes.Buffer
-			if err := List(ctx, ListOptions{Refresh: true}, &out, 0); err != nil {
+			if err := List(ctx, ListOptions{Refresh: true, Now: now}, &out, 0); err != nil {
 				t.Fatal(err)
 			}
 			if out.String() != before.String() {

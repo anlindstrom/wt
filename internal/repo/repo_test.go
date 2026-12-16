@@ -1,6 +1,8 @@
 package repo
 
 import (
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -381,25 +383,30 @@ func TestBranchAtNamesABranchATagShadows(t *testing.T) {
 	}
 }
 
-// Subjects reads every commit's subject in one call, and fails as a whole on
-// a commit git cannot read.
-func TestSubjectsReadsEachCommitsSubject(t *testing.T) {
+// Commits reads every commit's subject and author date in one call, and
+// leaves out only a commit git cannot read.
+func TestCommitsReadsEachSubjectAndAuthorDate(t *testing.T) {
 	t.Parallel()
 	_, main := fixture(t)
-	run(t, main, "commit", "-q", "--allow-empty", "-m", "second", "-m", "body line")
+	cmd := exec.Command("git", "commit", "-q", "--allow-empty", "-m", "second", "-m", "body line")
+	cmd.Dir = main
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE=1700000000 +0000", "GIT_COMMITTER_DATE=1800000000 +0000")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v: %s", err, out)
+	}
 	r, err := Discover(main)
 	if err != nil {
 		t.Fatal(err)
 	}
 	head, first := gittest.Git(t, main, "rev-parse", "HEAD"), gittest.Git(t, main, "rev-parse", "HEAD~")
-	got, err := r.Subjects([]string{head, first})
-	if err != nil || got[head] != "second" || len(got) != 2 || got[first] == "" {
-		t.Errorf("Subjects = %q, %v; want second and the first commit's", got, err)
+	got, err := r.Commits([]string{head, first, strings.Repeat("1", 40)})
+	if err != nil || len(got) != 2 || got[first].Subject == "" {
+		t.Fatalf("Commits = %+v, %v; want the two commits there are", got, err)
 	}
-	if _, err := r.Subjects([]string{head, strings.Repeat("0", 40)}); err == nil {
-		t.Error("an unreadable commit read without error")
+	if c := got[head]; c.Subject != "second" || c.Authored.Unix() != 1700000000 {
+		t.Errorf("HEAD = %+v; want second, authored at 1700000000", c)
 	}
-	if got, err := r.Subjects(nil); got != nil || err != nil {
-		t.Errorf("no commits: %q, %v", got, err)
+	if got, err := r.Commits(nil); len(got) != 0 || err != nil {
+		t.Errorf("no commits: %+v, %v", got, err)
 	}
 }
