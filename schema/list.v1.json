@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/list.v1.json",
-  "x-version": "1.0.0",
+  "x-version": "1.1.0",
   "title": "wt list --json",
   "description": "Every worktree of the repository, as wt list prints them. Printed by `wt list --json` as the only thing on stdout; it writes nothing but the pull request cache wt list keeps. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
@@ -36,7 +36,7 @@
     },
     "worktrees": {
       "type": "array",
-      "description": "Every worktree, the main checkout first, in the order git lists them. Empty when error says why.",
+      "description": "Every worktree, the main checkout first, then in the order git lists them, or with --sort changed newest authoredAt first and those without one last. Empty when error says why.",
       "items": {
         "$ref": "#/$defs/worktree"
       }
@@ -72,6 +72,8 @@
         "branch",
         "head",
         "subject",
+        "authoredAt",
+        "checkout",
         "path",
         "isMain",
         "layout",
@@ -113,6 +115,23 @@
             "null"
           ],
           "description": "The subject of that commit, as git log %s gives it. Null before the first commit, or when git could not read that commit."
+        },
+        "authoredAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "When that commit was written: its author date (RFC 3339, UTC), what wt list's CHANGED column counts from. A rebase keeps it; a new commit, or an amend with --reset-author, moves it. Null before the first commit, or when git could not read that commit."
+        },
+        "checkout": {
+          "enum": [
+            "clean",
+            "dirty",
+            "unknown",
+            "unreadable"
+          ],
+          "description": "What the checkout holds uncommitted, in wt status's words, and the mark after wt list's CHANGED age. clean: nothing. dirty: a changed file, or an untracked one git does not ignore (* in wt list). unknown: its git status did not answer within the listing's two seconds (?). unreadable: git could not read the checkout, as when its directory is gone."
         },
         "path": {
           "type": "string",

@@ -85,13 +85,21 @@ func TestListMarksUncommittedWorkButNotIgnoredFiles(t *testing.T) {
 			t.Errorf("%s: CHANGED is %q, want %q:\n%s", branch, got, want, out)
 		}
 	}
+	doc := listJSON(t, ctx, ListOptions{NoPR: true})
+	for work, want := range map[string]checkout{
+		"clean": checkoutClean, "tracked": checkoutDirty, "untracked": checkoutDirty, "ignored": checkoutClean,
+	} {
+		if got := worktreeAt(t, doc, paths[work]).Checkout; got != want {
+			t.Errorf("%s: JSON checkout is %q, want %q", work, got, want)
+		}
+	}
 }
 
 // --sort changed puts the worktree whose last commit was written most
-// recently first, under the main checkout, by author date: a rebase, which
-// gives every commit a new committer date, does not count as a change.
-// Worktrees in every layout sort together, one whose directory is gone by its
-// HEAD, and the SESSION column moves with its row.
+// recently first, under the main checkout, in the table and the JSON alike, by
+// author date: a rebase, which gives every commit a new committer date, does
+// not count as a change. Worktrees in every layout sort together, one whose
+// directory is gone by its HEAD, and the SESSION column moves with its row.
 func TestListSortChangedPutsTheNewestWrittenFirst(t *testing.T) {
 	// Not parallel: Orca's and T3 Code's directories are found through HOME
 	// and T3CODE_HOME.
@@ -151,10 +159,26 @@ func TestListSortChangedPutsTheNewestWrittenFirst(t *testing.T) {
 		t.Errorf("the session stayed behind when its row moved: %q\n%s", row, out)
 	}
 
+	doc := listJSON(t, ctx, opts)
+	if len(doc.Worktrees) != len(order)+1 || !doc.Worktrees[0].IsMain {
+		t.Fatalf("want the main checkout and %d worktrees: %+v", len(order), doc.Worktrees)
+	}
+	for i, work := range order {
+		w := doc.Worktrees[i+1]
+		wantLayout := work
+		if strings.HasPrefix(branch(work), "feat_wt/") {
+			wantLayout = "wt"
+		}
+		wantAt := now.Add(-written[work]).UTC().Format(time.RFC3339)
+		if orNull(w.Branch) != branch(work) || w.Layout != wantLayout || orNull(w.AuthoredAt) != wantAt {
+			t.Errorf("worktree %d is %s in layout %s at %s; want %s in %s at %s", i+1,
+				orNull(w.Branch), w.Layout, orNull(w.AuthoredAt), branch(work), wantLayout, wantAt)
+		}
+	}
 }
 
 // A worktree whose directory is gone says unreadable, never clean, and still
-// has the age of its HEAD commit.
+// has the age of its HEAD commit, in the table and the JSON.
 func TestListMarksAWorktreeWhoseDirectoryIsGone(t *testing.T) {
 	t.Parallel()
 	ctx, paths := changedRepo(t, "gone")
@@ -168,9 +192,14 @@ func TestListMarksAWorktreeWhoseDirectoryIsGone(t *testing.T) {
 	if got := changedOf(t, listing(t, ctx, opts), "feat_wt/gone"); got != "3h unreadable" {
 		t.Errorf("CHANGED is %q, want %q", got, "3h unreadable")
 	}
+	for _, w := range listJSON(t, ctx, opts).Worktrees {
+		if orNull(w.Branch) == "feat_wt/gone" && (w.Checkout != checkoutUnreadable || w.AuthoredAt == nil) {
+			t.Errorf("JSON checkout %q, authoredAt %s; want unreadable and its date", w.Checkout, orNull(w.AuthoredAt))
+		}
+	}
 }
 
-// A worktree with no commit yet has no age.
+// A worktree with no commit yet has no age, in the table or the JSON.
 func TestListShowsNoAgeForAWorktreeWithNoCommit(t *testing.T) {
 	t.Parallel()
 	ctx, _ := changedRepo(t)
@@ -181,6 +210,9 @@ func TestListShowsNoAgeForAWorktreeWithNoCommit(t *testing.T) {
 	out := listing(t, ctx, opts)
 	if got := changedOf(t, out, "feat_wt/fresh"); got != "-" {
 		t.Errorf("a worktree with no commit: CHANGED is %q, want %q:\n%s", got, "-", out)
+	}
+	if w := worktreeAt(t, listJSON(t, ctx, opts), fresh); w.AuthoredAt != nil || w.Checkout != checkoutClean {
+		t.Errorf("JSON: authoredAt %s, checkout %s; want null and clean", orNull(w.AuthoredAt), w.Checkout)
 	}
 }
 

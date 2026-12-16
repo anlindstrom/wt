@@ -87,11 +87,13 @@ func newListCmd() *cobra.Command {
 			"--all, --roots or --profile list every repository they name, one\n" +
 			"section each, sorted on its own.\n\n" +
 			"--json prints this repository's worktrees as one object, for a tool\n" +
-			"driving wt: each one's work name, type, branch, commit and its subject,\n" +
-			"path, whose layout it is in, and its pull request from the same cache.\n" +
-			"It asks claude and devports nothing; `wt session list --json` has the\n" +
-			"sessions. wt schema list prints its JSON Schema; docs/json.md explains\n" +
-			"it.\n\n" + pathWidthHelp,
+			"driving wt: each one's work name, type, branch, commit with its subject\n" +
+			"and when it was written, what its checkout holds uncommitted, path, whose\n" +
+			"layout it is in, and its pull request from the same cache. Like the\n" +
+			"CHANGED column it costs a git status per worktree; it asks claude and\n" +
+			"devports nothing, and `wt session list --json` has the sessions.\n" +
+			"wt schema list prints its JSON Schema; docs/json.md explains it.\n\n" +
+			pathWidthHelp,
 		Example: "  wt ls                        # work name, branch and path for each worktree\n" +
 			"  wt list --wide               # sessions and whole paths, however narrow\n" +
 			"  wt list --sort changed       # the worktree worked on last, first\n" +

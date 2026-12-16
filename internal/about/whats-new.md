@@ -16,7 +16,8 @@ HEAD, the plan row and the overview now offer `wt sync undo --force`, not the pl
 
 `wt list` has a CHANGED column: how long ago each worktree's last commit was written (`3h`, `2d`, `6w`), by
 author date, so a `wt sync` rebase does not count. A `*` after it marks uncommitted work, as `wt status` counts
-it. `wt list --sort changed` puts the worktree you worked on last first, under the main checkout.
+it. `wt list --sort changed` puts the worktree you worked on last first, under the main checkout, and
+`wt list --json` carries both as `authoredAt` and `checkout`.
 
 ## 2026-12-16 07:32 — `wt list --json` for tools
 
