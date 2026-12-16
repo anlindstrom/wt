@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -51,4 +52,19 @@ func recordNames(mainRoot, dir string) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+// stackRecordEpochs is the epoch of every run that keeps a stack record.
+func stackRecordEpochs(mainRoot string) ([]int64, error) {
+	names, err := recordNames(mainRoot, stackRecordDir)
+	if err != nil {
+		return nil, err
+	}
+	var epochs []int64
+	for _, name := range names {
+		if epoch, perr := strconv.ParseInt(name, 10, 64); perr == nil {
+			epochs = append(epochs, epoch)
+		}
+	}
+	return epochs, nil
 }

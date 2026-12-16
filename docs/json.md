@@ -272,7 +272,7 @@ tools, no keeper. An id may repeat, once per finding, such as one
 | `timemachine.tmutil`, `timemachine.excluded` | Time Machine exclusions |
 | `worktrees.nested`, `worktrees.layout`, `worktrees.unmanaged`, `worktrees.list` | where each worktree sits (`worktrees.list`: git could not list them) |
 | `roots.<name>`, `profiles.<name>` | your roots and profiles |
-| `sync.trunk`, `sync.declaration`, `sync.scripts`, `sync.rerere`, `sync.hooks`, `sync.submodules`, `sync.lfs`, `sync.docker`, `sync.env.<NAME>`, `sync.safety-refs`, `sync.locks`, `sync.rebases`, `sync.plan`, `sync.keeper`, `sync.doctor` | the rows of `wt sync doctor` (`sync.doctor`: it could not run) |
+| `sync.trunk`, `sync.declaration`, `sync.scripts`, `sync.rerere`, `sync.hooks`, `sync.submodules`, `sync.lfs`, `sync.docker`, `sync.env.<NAME>`, `sync.safety-refs`, `sync.locks`, `sync.rebases`, `sync.old-records`, `sync.plan`, `sync.keeper`, `sync.doctor` | the rows of `wt sync doctor` (`sync.doctor`: it could not run). `wt doctor` has a `sync.old-records` record of its own, `warn`, for each record of wt sync an older wt wrote, in every repository; with `--all` in a repository that declares wt sync, those records come beside `wt sync doctor`'s one `sync.old-records` row, which joins the same findings with `; ` |
 | `repo.open`, `repos.select` | a repository that could not be opened; a selection that could not be made |
 
 New ids may appear within schema 1.
@@ -283,7 +283,7 @@ among them: ask `wt sync doctor --json`. With `--all`, `--roots` or
 where `origin/<trunk>` declares wt sync, and `checks` the roots' and profiles'.
 There a declaration that does not parse makes `sync.declaration` `fail`, one
 git cannot read (no `origin/<trunk>`, say) is a lone `unknown` record, and a
-repository that declares none has no `sync.` record. `wt sync doctor` in such a
+repository that declares none has no `sync.` record but `sync.old-records`. `wt sync doctor` in such a
 repository says a run is blocked: `sync.declaration` `fail`.
 
 <!-- json-docs:begin doctor -->

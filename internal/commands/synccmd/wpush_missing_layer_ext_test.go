@@ -98,3 +98,76 @@ func TestPushLaterRefusesARecordThatNeverKeptTheLayers(t *testing.T) {
 		t.Error("the record was not kept")
 	}
 }
+
+// A record holding a run an older wt wrote takes the current format once a
+// current run is added to it: doctor names the record by its older run alone,
+// and the --forget it names takes the record away.
+func TestDoctorNamesAPushRecordByTheRunAnOlderWtWrote(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories, a worktree each and a bare remote")
+	}
+	p := newPushedLine(t)
+	main := p.ctx.Repo.MainRoot
+	opts := synccmdtest.NoAgents()
+	opts.Push = syncrun.PushNever
+	if _, human, err := synccmdtest.StackRun(t, p.ctx, gittest.StackTmp, opts); err == nil || !strings.Contains(err.Error(), "2 layers held") {
+		t.Fatalf("err %v\n%s", err, human)
+	}
+	if got := synccmdtest.OlderRecords(t, p.ctx); got != "" {
+		t.Fatalf("a current push record is named:\n%s", got)
+	}
+	current, ok, err := wtsync.ReadPushRecord(main, gittest.StackTmp)
+	if err != nil || !ok {
+		t.Fatalf("no record: %v", err)
+	}
+	testkit.OlderRecord(t, testkit.PushRecordPath(main, gittest.StackTmp), "layersRead")
+	olderEpoch := current.Epoch
+	current.Epoch++
+	if _, err := wtsync.AddPushRun(main, current); err != nil {
+		t.Fatal(err)
+	}
+	got := synccmdtest.OlderRecords(t, p.ctx)
+	want := "the push record of " + gittest.StackTmp + ", for " + wtsync.RunRef{Epoch: olderEpoch}.Name() +
+		", from an older wt; a wt after v0.26.0 refuses it: wt sync push " + gittest.StackTmp + " --stack --forget drops it, every run in it"
+	if !strings.Contains(got, want) || strings.Contains(got, wtsync.RunRef{Epoch: current.Epoch}.Name()) {
+		t.Fatalf("doctor names %q, want %q and not the current run", got, want)
+	}
+	var out bytes.Buffer
+	if err := syncfix.SyncPushLater(p.ctx, gittest.StackTmp, syncfix.PushLaterOptions{Forget: true}, &out); err != nil {
+		t.Fatalf("--forget: %v\n%s", err, out.String())
+	}
+	if got := synccmdtest.OlderRecords(t, p.ctx); got != "" {
+		t.Errorf("named after --forget:\n%s", got)
+	}
+}
+
+// A record whose older runs all kept the line's layers still pushes: doctor
+// offers that push beside --forget, and the push takes the record away.
+func TestDoctorOffersThePushOfARecordWhoseRunsKeptTheirLayers(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories, a worktree each and a bare remote")
+	}
+	p := newPushedLine(t)
+	main := p.ctx.Repo.MainRoot
+	opts := synccmdtest.NoAgents()
+	opts.Push = syncrun.PushNever
+	if _, human, err := synccmdtest.StackRun(t, p.ctx, gittest.StackTmp, opts); err == nil || !strings.Contains(err.Error(), "2 layers held") {
+		t.Fatalf("err %v\n%s", err, human)
+	}
+	testkit.OlderRecord(t, testkit.PushRecordPath(main, gittest.StackTmp), "seen")
+	want := "wt sync push " + gittest.StackTmp + " --stack pushes it, or wt sync push " + gittest.StackTmp + " --stack --forget drops it, every run in it"
+	if got := synccmdtest.OlderRecords(t, p.ctx); !strings.Contains(got, want) {
+		t.Fatalf("doctor lacks %q:\n%s", want, got)
+	}
+	var out bytes.Buffer
+	popts := syncfix.PushLaterOptions{}
+	popts.Push = syncrun.PushAlways
+	if err := syncfix.SyncPushLater(p.ctx, gittest.StackTmp, popts, &out); err != nil {
+		t.Fatalf("push: %v\n%s", err, out.String())
+	}
+	if got := synccmdtest.OlderRecords(t, p.ctx); got != "" {
+		t.Errorf("named after the push:\n%s", got)
+	}
+}

@@ -86,15 +86,15 @@ func Doctor(mainRoot, trunk string, worktrees []repo.Worktree, opts DoctorOption
 	}
 	checks = append(checks, safety)
 
-	// One git dir per worktree: the lock check and the rebase check both need
-	// them, and asking git twice per worktree is the same answer twice.
+	// One git dir per worktree: the lock, rebase and old-records checks all
+	// need them, and asking git twice per worktree is the same answer twice.
+	dirs := WorktreeDirs(worktrees)
 	gitDirs := make(map[string]string, len(worktrees))
-	for _, wt := range worktrees {
-		dir, err := GitDir(wt.Path)
-		if err != nil {
-			return nil, err
+	for _, d := range dirs {
+		if d.Err != nil {
+			return nil, d.Err
 		}
-		gitDirs[wt.Path] = dir
+		gitDirs[d.Path] = d.GitDir
 	}
 
 	locks, err := locksCheck(worktrees, gitDirs, opts.Now)
@@ -109,7 +109,30 @@ func Doctor(mainRoot, trunk string, worktrees []repo.Worktree, opts DoctorOption
 	}
 	checks = append(checks, rebases)
 
+	older, err := OlderRecords(mainRoot, dirs)
+	if err != nil {
+		return nil, err
+	}
+	checks = append(checks, Check{Name: "old-records", OK: len(older) == 0, Detail: strings.Join(older, "; ")})
+
 	return checks, nil
+}
+
+// WorktreeDir is a worktree and its own git dir, or why git could not name it.
+type WorktreeDir struct {
+	repo.Worktree
+	GitDir string
+	Err    error
+}
+
+// WorktreeDirs asks git once for the git dir of each worktree.
+func WorktreeDirs(worktrees []repo.Worktree) []WorktreeDir {
+	dirs := make([]WorktreeDir, 0, len(worktrees))
+	for _, wt := range worktrees {
+		dir, err := GitDir(wt.Path)
+		dirs = append(dirs, WorktreeDir{Worktree: wt, GitDir: dir, Err: err})
+	}
+	return dirs
 }
 
 // rebasesCheck flags every worktree sitting mid-rebase: run refuses those,

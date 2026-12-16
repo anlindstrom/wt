@@ -3,9 +3,11 @@ package synccmd_test
 import (
 	"bytes"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/anlindstrom/wt/internal/commands/admin"
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
 	"github.com/anlindstrom/wt/internal/commands/syncfix"
@@ -69,5 +71,59 @@ func TestSyncDoctorOffersTheForcedUndoForAHandoverWithNoHead(t *testing.T) {
 	}
 	if err := syncfix.SyncUndo(ctx, "bump", syncfix.UndoOptions{Force: true}, &out); err != nil {
 		t.Fatalf("undo --force: %v\n%s", err, out.String())
+	}
+}
+
+// A handover an older wt wrote is named by both doctors with the way out of
+// its run, and the plain undo they name takes it away.
+func TestDoctorsNameAHandoverAnOlderWtWrote(t *testing.T) {
+	t.Parallel()
+	ctx, bump, gitDir, _ := synccmdtest.HandedOver(t)
+	if got := synccmdtest.OlderRecords(t, ctx); got != "" {
+		t.Fatalf("a current handover is named:\n%s", got)
+	}
+	testkit.OlderRecord(t, wtsync.StatePath(gitDir))
+	want := "the handover of bump, from an older wt; a wt after v0.26.0 refuses it: " +
+		wtsync.WayOut(wtsync.Way{Work: "bump", Path: bump, Plan: true, Rebasing: true})
+	var out bytes.Buffer
+	if err := synccmd.SyncDoctor(ctx, synccmd.DoctorOptions{}, &out); err != nil {
+		t.Fatalf("err %v\n%s", err, out.String())
+	}
+	if !slices.ContainsFunc(synccmd.DoctorRows(t, out.String()), func(row string) bool {
+		return strings.HasPrefix(row, "old-records  warn") && strings.Contains(row, want)
+	}) {
+		t.Errorf("wt sync doctor lacks %q:\n%s", want, out.String())
+	}
+	out.Reset()
+	if _, err := admin.Doctor(ctx, &out); err != nil || !strings.Contains(out.String(), want) {
+		t.Errorf("wt doctor: err %v, lacks %q:\n%s", err, want, out.String())
+	}
+	if err := syncfix.SyncUndo(ctx, "bump", syncfix.UndoOptions{}, &out); err != nil {
+		t.Fatalf("undo: %v\n%s", err, out.String())
+	}
+	if got := synccmdtest.OlderRecords(t, ctx); got != "" {
+		t.Errorf("named after the undo:\n%s", got)
+	}
+}
+
+// A rebase an older wt stopped keeps where its layers start in a file of its
+// own: named with its worktree's way out, and gone once that is taken.
+func TestDoctorNamesARebaseAnOlderWtStopped(t *testing.T) {
+	t.Parallel()
+	ctx, bump, _, _ := synccmdtest.HandedOver(t)
+	rebase := testkit.GitOut(t, bump, "rev-parse", "--path-format=absolute", "--git-path", "rebase-merge")
+	testkit.WriteFile(t, rebase, "wt-sync-layer-start", "2 "+testkit.GitOut(t, bump, "rev-parse", "HEAD")+"\n")
+	got := synccmdtest.OlderRecords(t, ctx)
+	want := "wt-sync-layer-start: the rebase of bump, from an older wt; a wt after v0.26.0 refuses it: " +
+		wtsync.WayOut(wtsync.Way{Work: "bump", Path: bump, Plan: true, Rebasing: true})
+	if !strings.Contains(got, want) {
+		t.Fatalf("doctor lacks %q:\n%s", want, got)
+	}
+	var out bytes.Buffer
+	if err := syncfix.SyncUndo(ctx, "bump", syncfix.UndoOptions{}, &out); err != nil {
+		t.Fatalf("undo: %v\n%s", err, out.String())
+	}
+	if got := synccmdtest.OlderRecords(t, ctx); got != "" {
+		t.Errorf("named after the undo:\n%s", got)
 	}
 }

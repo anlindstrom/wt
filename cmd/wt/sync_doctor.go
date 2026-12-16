@@ -25,6 +25,9 @@ func newSyncDoctorCmd() *cobra.Command {
 			"runs is live however old, and stopping that process frees it),\n" +
 			"no worktree stopped mid-rebase. A worktree a run handed over is not a\n" +
 			"leftover: the plan row names it, with wt sync resume and wt sync undo.\n" +
+			"The old-records row names each record an older wt wrote, from before\n" +
+			"v0.21.0: this wt reads it, a wt after v0.26.0 refuses it, and the row\n" +
+			"says what finishes or drops its run.\n" +
 			"\n" +
 			"Never fixes anything on its own. --fix turns on rerere.enabled and\n" +
 			"removes expired locks; --prune deletes safety refs old runs no longer\n" +

@@ -4,6 +4,14 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-16 08:25 — wt doctor names sync records an older wt wrote
+
+Records of `wt sync` written before v0.21.0 are read through v0.26.0 and refused by the release after it.
+`wt doctor`, in every repository, and `wt sync doctor`'s new `old-records` row name each one still there, which
+run it is, and what finishes or drops that run: a resume or undo, `wt sync steps`, `wt sync push --stack` or its
+`--forget`, or, where no worktree has the branch any more, the file to delete. For a handover that did not record
+HEAD, the plan row and the overview now offer `wt sync undo --force`, not the plain undo that refuses it.
+
 ## 2026-12-16 07:32 — `wt list --json` for tools
 
 `wt list --json` prints every worktree of the repository as one object: its name, type, branch, commit and

@@ -17,6 +17,7 @@ import (
 	"github.com/anlindstrom/wt/internal/naming"
 	"github.com/anlindstrom/wt/internal/repo"
 	"github.com/anlindstrom/wt/internal/superset"
+	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
 // Doctor reports configuration and worktree health, returning the number of
@@ -158,6 +159,8 @@ func doctor(ctx *kit.Context, f *kit.Findings, withRepos bool) error {
 		}
 	}
 
+	doctorOldRecords(ctx, f, worktrees)
+
 	if withRepos {
 		doctorRepos(ctx.UserConfig(), f)
 	}
@@ -178,6 +181,22 @@ func doctor(ctx *kit.Context, f *kit.Findings, withRepos bool) error {
 		f.Printf("Fix the configuration first — the migrate commands above need it.\n")
 	}
 	return nil
+}
+
+// doctorOldRecords names the sync records an older wt wrote, in every
+// repository: a record outlives the declaration of the run that wrote it.
+func doctorOldRecords(ctx *kit.Context, f *kit.Findings, worktrees []repo.Worktree) {
+	old, err := wtsync.OlderRecords(ctx.Repo.MainRoot, wtsync.WorktreeDirs(worktrees))
+	if err == nil && len(old) == 0 {
+		return
+	}
+	f.Printf("Sync records:\n")
+	if err != nil {
+		f.Note("sync.old-records", kit.CheckUnknown, "%v", err)
+	}
+	for _, line := range old {
+		f.Note("sync.old-records", kit.CheckWarn, "%s", line)
+	}
 }
 
 // doctorSuperset reports whether a new worktree here would reach the Superset

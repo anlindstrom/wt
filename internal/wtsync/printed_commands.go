@@ -23,11 +23,16 @@ func stackCommand(verb, work string, flags ...string) string {
 }
 
 // UndoCommand is wt sync undo <work>, as StackPushCommand prints a command.
-func UndoCommand(work string) string {
+func UndoCommand(work string) string { return workCommand("undo", work) }
+
+// StepsCommand is wt sync steps <work>, as StackPushCommand prints a command.
+func StepsCommand(work string) string { return workCommand("steps", work) }
+
+func workCommand(verb, work string) string {
 	if strings.HasPrefix(work, "-") {
-		return "wt sync undo -- " + ShellArg(work)
+		return "wt sync " + verb + " -- " + ShellArg(work)
 	}
-	return "wt sync undo " + ShellArg(work)
+	return "wt sync " + verb + " " + ShellArg(work)
 }
 
 // ShellArg is s as a printed command takes it: quoted where a shell would

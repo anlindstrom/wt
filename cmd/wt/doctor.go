@@ -34,6 +34,10 @@ func newDoctorCmd() *cobra.Command {
 			"it makes (on, off, not macOS, or no tmutil) and whether this\n" +
 			"repository's <repo>_wt folder is excluded. Only a missing tmutil where\n" +
 			"your own config switched timemachine on counts as a problem.\n\n" +
+			"A Sync records section names each record of wt sync an older wt wrote,\n" +
+			"from before v0.21.0, with what finishes or drops its run: a wt after\n" +
+			"v0.26.0 refuses it. It is not counted as a problem, and is checked in\n" +
+			"every repository, whether trunk declares wt sync or not.\n\n" +
 			"It also checks your roots and profiles, and outside any repository that\n" +
 			"is all it checks. --all, --roots or --profile check every repository\n" +
 			"they name instead: this doctor in each, and wt sync doctor where trunk\n" +

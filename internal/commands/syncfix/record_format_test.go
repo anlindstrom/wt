@@ -85,3 +85,38 @@ func TestAResumeThatStopsAgainKeepsTheHandoversFormat(t *testing.T) {
 		t.Errorf("the older handover has format %d after a second stop, want 0", got)
 	}
 }
+
+// A stack record an older wt wrote is named with the way out of its run's
+// handover, and the resume it names finishes the run and takes it away.
+func TestDoctorNamesAStackRecordAnOlderWtWrote(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	ctx, s := synccmdtest.StackLine(t, "conflicts: []\n")
+	main, tmp := ctx.Repo.MainRoot, s.Paths[gittest.StackTmp]
+	if _, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, synccmdtest.NoAgents()); err == nil || !strings.Contains(err.Error(), "needs you") {
+		t.Fatalf("err %v, want a handover\n%s", err, human)
+	}
+	if got := synccmdtest.OlderRecords(t, ctx); got != "" {
+		t.Fatalf("a current stack record is named:\n%s", got)
+	}
+	testkit.OlderRecord(t, testkit.StackRecordPath(main, 99))
+	want := "99.json: the record of run 99 on " + gittest.StackTmp + ", from an older wt; a wt after v0.26.0 refuses it: " +
+		wtsync.WayOut(wtsync.Way{Work: gittest.StackTmp, Path: tmp, Plan: true, Rebasing: true})
+	if got := synccmdtest.OlderRecords(t, ctx); !strings.Contains(got, want) {
+		t.Fatalf("doctor lacks %q:\n%s", want, got)
+	}
+	gittest.WriteFile(t, filepath.Join(tmp, "v.txt"), "1.0.6\n")
+	testkit.GitIn(t, tmp, "add", "v.txt")
+	opts := noResumeAgents()
+	opts.Push = syncrun.PushNever
+	var out bytes.Buffer
+	// The fixture holds two layers, which ends the run all the same.
+	if err := SyncResume(ctx, gittest.StackTmp, opts, &out); err == nil || !strings.Contains(err.Error(), "2 layers held") {
+		t.Fatalf("resume: err %v, want the run ended with its held layers\n%s", err, out.String())
+	}
+	if got := synccmdtest.OlderRecords(t, ctx); got != "" {
+		t.Errorf("named after the resume:\n%s", got)
+	}
+}

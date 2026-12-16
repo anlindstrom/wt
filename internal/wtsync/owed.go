@@ -3,6 +3,7 @@ package wtsync
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -93,7 +94,7 @@ func ReadOwed(mainRoot, branch string) (*Owed, error) {
 	}
 	var o Owed
 	if err := json.Unmarshal(b, &o); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := refuseNewer(path, o.Format, owedFormat); err != nil {
 		return nil, err
