@@ -48,10 +48,11 @@ func TestListShowsTheSessionInAWorktree(t *testing.T) {
 func TestListPrintsNoSessionColumnWithoutASession(t *testing.T) {
 	t.Parallel()
 	ctx, _, _ := testkit.CanonicalWorktree(t)
-	without := listed(t, ctx, ListOptions{NoSessions: true}, 0)
+	now := time.Now()
+	without := listed(t, ctx, ListOptions{NoSessions: true, Now: now}, 0)
 
 	testkit.ClaudeLists(ctx, testkit.Background("elsewhere", "3f9a1c20", "working", t.TempDir()))
-	if got := listed(t, ctx, ListOptions{}, 0); got != without {
+	if got := listed(t, ctx, ListOptions{Now: now}, 0); got != without {
 		t.Errorf("a session in no worktree of this repository changed the listing:\n%s", got)
 	}
 }
@@ -175,7 +176,7 @@ func TestListCleansAndCutsASessionName(t *testing.T) {
 	if !strings.Contains(line, "  bad[2J name secondline xxx") || !strings.Contains(line, "x… · working  ") {
 		t.Errorf("want the name on one line, cut with an ellipsis: %q", line)
 	}
-	if cell := strings.Split(line, " · ")[0]; len([]rune(strings.TrimSpace(strings.SplitN(cell, "feat_wt/thing", 2)[1]))) != session.MaxSessionName {
+	if cell := strings.Split(line, " · ")[0]; len([]rune(cell[strings.LastIndex(cell, "  ")+2:])) != session.MaxSessionName {
 		t.Errorf("want the name cut to %d characters: %q", session.MaxSessionName, line)
 	}
 	if got := strings.Count(out, "\n"); got != 3 {
@@ -191,19 +192,20 @@ func widestLine(out string) int {
 	return widest
 }
 
-// On a terminal the column is shown only when every row fits with it. At 80
+// On a terminal the column is shown only when every row fits with it. At 90
 // columns this repository's own names do not, and the listing is the one
 // without the column plus a line saying so: no row ever wraps for it.
 func TestListLeavesTheSessionColumnOutWhereARowWouldNotFit(t *testing.T) {
 	t.Parallel()
 	ctx := provisiontest.OwnShape(t)
-	const width = 80
-	without := listed(t, ctx, ListOptions{NoSessions: true}, width)
+	const width = 90
+	now := time.Now()
+	without := listed(t, ctx, ListOptions{NoSessions: true, Now: now}, width)
 	if n := widestLine(without); n > width {
 		t.Fatalf("the fixture does not fit %d columns even without the column (%d):\n%s", width, n, without)
 	}
 
-	got := listed(t, ctx, ListOptions{}, width)
+	got := listed(t, ctx, ListOptions{Now: now}, width)
 	want := without + "\n   sessions left out at this width — `wt list --wide` shows them\n"
 	if got != want {
 		t.Errorf("want the listing without the column, and one line:\n%s\ngot:\n%s", want, got)
@@ -246,8 +248,9 @@ func TestListShowsTheSessionColumnWhereEveryRowFits(t *testing.T) {
 func TestListWideShowsTheColumnWhateverTheWidth(t *testing.T) {
 	t.Parallel()
 	ctx := provisiontest.OwnShape(t)
-	piped := listed(t, ctx, ListOptions{}, 0)
-	if got := listed(t, ctx, ListOptions{Wide: true}, 40); got != piped {
+	now := time.Now()
+	piped := listed(t, ctx, ListOptions{Now: now}, 0)
+	if got := listed(t, ctx, ListOptions{Wide: true, Now: now}, 40); got != piped {
 		t.Errorf("want what a pipe gets:\n%s\ngot:\n%s", piped, got)
 	}
 	if !strings.Contains(piped, "· needs input +1") || strings.Contains(piped, "left out") {

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/devports/devportstest"
@@ -17,6 +18,14 @@ func TestStatusTakesAtMostOneWorktree(t *testing.T) {
 	_, err := runCmd(t, "status", "login-crash", "api-tidy")
 	if err == nil || !strings.Contains(err.Error(), "at most 1 arg") {
 		t.Errorf("want an argument-count error for two worktrees, got %v", err)
+	}
+}
+
+// --sort has one order besides git's, and any other is a usage error.
+func TestListSortTakesChangedOnly(t *testing.T) {
+	_, err := runCmd(t, "list", "--sort", "name")
+	if err == nil || !strings.Contains(err.Error(), `--sort takes changed, not "name"`) || errorStatus(err) != 2 {
+		t.Errorf("want a usage error naming changed, got %v", err)
 	}
 }
 
@@ -143,4 +152,52 @@ func TestListAcrossRepositoriesAsksDevportsOnce(t *testing.T) {
 	if calls := f.Calls(); len(calls) != 1 {
 		t.Errorf("devports was called %d times: %v", len(calls), calls)
 	}
+}
+
+// --sort changed with --all sorts each repository's section on its own.
+func TestListSortChangedSortsEachRepositoryOnItsOwn(t *testing.T) {
+	// In its own process: runs wt in this process, from a directory it changes to.
+	if gittest.OwnProcess(t) {
+		return
+	}
+	repoWithWorktrees(t)
+	main, _ := os.Getwd()
+	root := filepath.Dir(main)
+	beta := testkit.ManagedRepo(t, root, "beta")
+	now := time.Now()
+	for dir, ago := range map[string]time.Duration{
+		filepath.Join(root, "demo_wt", "fix_wt", "login-crash"): time.Hour,
+		filepath.Join(root, "demo_wt", "feat_wt", "api-tidy"):   5 * 24 * time.Hour,
+		addWorktree(t, beta, "feat_wt/aaa-old"):                 8 * 24 * time.Hour,
+		addWorktree(t, beta, "feat_wt/zzz-new"):                 2 * time.Hour,
+	} {
+		testkit.GitAt(t, dir, now.Add(-ago), "commit", "-q", "--allow-empty", "-m", "work")
+	}
+	t.Setenv("WT_ROOTS", root)
+
+	out, err := runCmd(t, "list", "--all", "--sort", "changed", "--no-pr", "--no-sessions")
+	if err != nil {
+		t.Fatalf("list --all --sort changed: %v\n%s", err, out)
+	}
+	for header, order := range map[string][]string{
+		"== demo": {"fix_wt/login-crash", "feat_wt/api-tidy"},
+		"== beta": {"feat_wt/zzz-new", "feat_wt/aaa-old"},
+	} {
+		section := out[strings.Index(out, header):]
+		if end := strings.Index(section, "\n\n"); end >= 0 {
+			section = section[:end]
+		}
+		if first, second := strings.Index(section, order[0]), strings.Index(section, order[1]); first < 0 || second < first {
+			t.Errorf("want %s then %s under %s:\n%s", order[0], order[1], header, out)
+		}
+	}
+}
+
+// addWorktree adds a worktree on a new branch at the canonical path beside
+// main, and returns its path.
+func addWorktree(t *testing.T, main, branch string) string {
+	t.Helper()
+	path := filepath.Join(filepath.Dir(main), filepath.Base(main)+"_wt", branch)
+	gittest.Git(t, main, "worktree", "add", "-q", "-b", branch, path)
+	return path
 }

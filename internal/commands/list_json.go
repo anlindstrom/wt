@@ -2,7 +2,6 @@ package commands
 
 import (
 	"io"
-	"slices"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/github"
@@ -74,7 +73,7 @@ func ListJSON(ctx *kit.Context, openErr error, opts ListOptions, w io.Writer) er
 
 func fillList(ctx *kit.Context, opts ListOptions, doc *ListDocument) error {
 	doc.Repo = jsonout.Strp(ctx.Repo.MainRoot)
-	names, err := kit.WorkNames(ctx)
+	names, commits, err := listedWorktrees(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -89,14 +88,6 @@ func fillList(ctx *kit.Context, opts ListOptions, doc *ListDocument) error {
 			doc.ChecksError = jsonout.Strp(kit.OneLine(a.ChecksRefused.Error()))
 		}
 	}
-	var heads []string
-	for _, n := range names {
-		if n.Head != "" && !slices.Contains(heads, n.Head) {
-			heads = append(heads, n.Head)
-		}
-	}
-	// A commit git cannot read leaves every subject null; the rest stands.
-	subjects, _ := ctx.Repo.Subjects(heads)
 	sch, trunks := ctx.Scheme(), kit.Trunks(ctx)
 	for _, n := range names {
 		row := ListWorktree{
@@ -104,7 +95,7 @@ func fillList(ctx *kit.Context, opts ListOptions, doc *ListDocument) error {
 			Type:    jsonout.Strp(n.Type),
 			Branch:  jsonout.Strp(n.Branch),
 			Head:    jsonout.Strp(n.Head),
-			Subject: jsonout.Strp(subjects[n.Head]),
+			Subject: jsonout.Strp(commits[n.Head].Subject),
 			Path:    n.Path,
 			IsMain:  n.IsMain,
 			Layout:  "main",

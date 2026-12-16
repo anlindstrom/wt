@@ -112,7 +112,7 @@
             "string",
             "null"
           ],
-          "description": "The subject of that commit, as git log %s gives it. Null before the first commit, or when git could not read the commits."
+          "description": "The subject of that commit, as git log %s gives it. Null before the first commit, or when git could not read that commit."
         },
         "path": {
           "type": "string",

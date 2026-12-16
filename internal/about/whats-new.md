@@ -12,6 +12,12 @@ run it is, and what finishes or drops that run: a resume or undo, `wt sync steps
 `--forget`, or, where no worktree has the branch any more, the file to delete. For a handover that did not record
 HEAD, the plan row and the overview now offer `wt sync undo --force`, not the plain undo that refuses it.
 
+## 2026-12-16 08:14 — wt list says when each worktree last changed
+
+`wt list` has a CHANGED column: how long ago each worktree's last commit was written (`3h`, `2d`, `6w`), by
+author date, so a `wt sync` rebase does not count. A `*` after it marks uncommitted work, as `wt status` counts
+it. `wt list --sort changed` puts the worktree you worked on last first, under the main checkout.
+
 ## 2026-12-16 07:32 — `wt list --json` for tools
 
 `wt list --json` prints every worktree of the repository as one object: its name, type, branch, commit and

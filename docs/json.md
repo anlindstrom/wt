@@ -333,7 +333,7 @@ from the same rule.
 | `worktrees[].type` | string \| null | yes | The type of work, as the branch or path spells it in the scheme (feat, fix, ...); null when neither follows it. |
 | `worktrees[].branch` | string \| null | yes | The branch checked out; null when detached. |
 | `worktrees[].head` | string \| null, matching `^[0-9a-f]{40,64}$` | yes | The commit checked out; null before the first commit. |
-| `worktrees[].subject` | string \| null | yes | The subject of that commit, as git log %s gives it. Null before the first commit, or when git could not read the commits. |
+| `worktrees[].subject` | string \| null | yes | The subject of that commit, as git log %s gives it. Null before the first commit, or when git could not read that commit. |
 | `worktrees[].path` | string | yes | The worktree's path. |
 | `worktrees[].isMain` | boolean | yes | The main checkout. |
 | `worktrees[].layout` | `"main"` \| `"wt"` \| `"t3"` \| `"superset"` \| `"orca"` \| `"foreign"` | yes | Whose layout the path follows, as wt list's first column marks it. main: the main checkout. wt: the path wt itself gives the work. t3, superset, orca: a folder that tool made and holds (t, s, o in wt list); leave it where it is. foreign: a path no layout wt knows (! in wt list), which wt migrate can move. |
