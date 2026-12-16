@@ -218,6 +218,10 @@ func (r *PushRecord) Awaiting() []AwaitedLayer {
 	return out
 }
 
+// KeptLayers reports a run that kept what it did with every layer of the
+// line, which a push needs to show the record holds every moved layer.
+func (run PushRun) KeptLayers() bool { return run.LayersRead }
+
 func (run PushRun) moved(branch string) bool {
 	return slices.ContainsFunc(run.Layers, func(l PushLayer) bool { return l.Branch == branch && l.Result == MoveMoved })
 }

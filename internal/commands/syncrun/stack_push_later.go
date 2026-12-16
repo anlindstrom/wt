@@ -1038,7 +1038,7 @@ func unsentLayer(ctx *kit.Context, own *wtsync.Own, l wtsync.PushLayer, left, un
 func runsWithoutLayers(rec *wtsync.PushRecord) []string {
 	var out []string
 	for _, run := range rec.Runs() {
-		if !run.LayersRead {
+		if !run.KeptLayers() {
 			out = append(out, "the run of "+runLabel(run.Written))
 		}
 	}
