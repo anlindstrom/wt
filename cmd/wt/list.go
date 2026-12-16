@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/session"
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/devports"
+	"github.com/anlindstrom/wt/internal/git"
 )
 
 // pathWidthHelp ends the help of the commands that print a path column.
@@ -21,6 +23,7 @@ const pathWidthHelp = "On a terminal, paths are shown from ~ and shortened from 
 func newListCmd() *cobra.Command {
 	var opts commands.ListOptions
 	var sel selectionFlags
+	var asJSON bool
 	cmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
@@ -67,15 +70,39 @@ func newListCmd() *cobra.Command {
 			"left out, with a line saying so, where a row would not fit the\n" +
 			"terminal; --wide shows it.\n\n" +
 			"--all, --roots or --profile list every repository they name, one\n" +
-			"section each.\n\n" + pathWidthHelp,
+			"section each.\n\n" +
+			"--json prints this repository's worktrees as one object, for a tool\n" +
+			"driving wt: each one's work name, type, branch, commit and its subject,\n" +
+			"path, whose layout it is in, and its pull request from the same cache.\n" +
+			"It asks claude and devports nothing; `wt session list --json` has the\n" +
+			"sessions. wt schema list prints its JSON Schema; docs/json.md explains\n" +
+			"it.\n\n" + pathWidthHelp,
 		Example: "  wt ls                        # work name, branch and path for each worktree\n" +
 			"  wt list --wide               # sessions and whole paths, however narrow\n" +
 			"  wt list --all --no-pr        # every repository, no call to GitHub\n" +
 			"  wt list --roots work --refresh  # one root's, asking GitHub again\n" +
-			"  wt list --profile api --no-sessions  # a profile's, without asking claude",
+			"  wt list --profile api --no-sessions  # a profile's, without asking claude\n" +
+			"  wt list --json --no-pr       # every worktree as JSON, no call to GitHub",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
+			if asJSON {
+				if sel.selection().Any() {
+					return usagef("--json lists this repository; run it in each, without --all, --roots or --profile")
+				}
+				cwd, err := os.Getwd()
+				if err != nil {
+					return err
+				}
+				ctx, err := kit.TryOpenLenient(cwd, cmd.ErrOrStderr())
+				if errors.Is(err, git.ErrNotRepo) {
+					err = nil
+				}
+				if ctx != nil {
+					ctx.WarnTo(cmd.ErrOrStderr())
+				}
+				return commands.ListJSON(ctx, err, opts, out)
+			}
 			if sel.selection().Any() {
 				// One read of claude's sessions serves every repository,
 				// and what it could not read is said once, at the end.
@@ -101,6 +128,7 @@ func newListCmd() *cobra.Command {
 	sel.add(cmd, true)
 	addPRFlags(cmd, &opts.NoPR, &opts.Refresh)
 	cmd.Flags().BoolVar(&opts.NoSessions, "no-sessions", false, "do not ask claude which worktree has a session")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print this repository's worktrees as one JSON object")
 	cmd.Flags().BoolVar(&opts.Wide, "wide", false,
 		"print the table as when piped, whatever the terminal's width: the SESSION column in it, paths whole")
 	return cmd

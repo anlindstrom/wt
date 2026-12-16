@@ -90,11 +90,8 @@ func List(ctx *kit.Context, opts ListOptions, w io.Writer, width int) error {
 		}
 		mark := ""
 		if !n.IsMain {
-			work = "-"
-			layout := sch.ToolLayout(n.Path)
-			if n.Work != "" {
-				work, layout = n.Work, sch.Classify(n.Path, n.Type, n.Work)
-			}
+			work = kit.Dash(n.Work)
+			layout := layoutOf(sch, n)
 			seen[layout] = true
 			mark = layoutMark(layout)
 		}
@@ -194,22 +191,7 @@ func prAgeLine(cached time.Time, command string) string {
 // pull request, and empty means the column is not printed: `wt list` is then
 // byte for byte what it was without it.
 func listPRs(ctx *kit.Context, names []kit.WorkName, refresh bool) (map[string]string, time.Time) {
-	linked := false
-	for _, n := range names {
-		linked = linked || (!n.IsMain && n.Branch != "")
-	}
-	if !linked {
-		return nil, time.Time{}
-	}
-	branches := make([]string, 0, len(names))
-	for _, n := range names {
-		if !n.IsMain && n.Branch != "" {
-			branches = append(branches, n.Branch)
-		}
-	}
-	a := kit.BranchPRs(ctx, branches, kit.PRLookup{
-		Warn: "no pull requests shown", Refresh: refresh, Deadline: ctx.GitHubDeadline(), Checks: true,
-	})
+	a := linkedPRs(ctx, names, refresh, "no pull requests shown")
 	if len(a.ByBranch) == 0 {
 		return nil, time.Time{}
 	}
@@ -221,6 +203,24 @@ func listPRs(ctx *kit.Context, names []kit.WorkName, refresh bool) (map[string]s
 		}
 	}
 	return out, a.Cached
+}
+
+// linkedPRs asks for the pull request, with its checks, on the branch of each
+// linked worktree, as the PR column and wt list --json show them. warn is
+// PRLookup's: "" leaves a failure to the caller.
+func linkedPRs(ctx *kit.Context, names []kit.WorkName, refresh bool, warn string) kit.PRAnswers {
+	var branches []string
+	for _, n := range names {
+		if !n.IsMain && n.Branch != "" {
+			branches = append(branches, n.Branch)
+		}
+	}
+	if len(branches) == 0 {
+		return kit.PRAnswers{}
+	}
+	return kit.BranchPRs(ctx, branches, kit.PRLookup{
+		Warn: warn, Refresh: refresh, Deadline: ctx.GitHubDeadline(), Checks: true,
+	})
 }
 
 // liveAddresses is the addresses devports routes to a server running in each
@@ -255,6 +255,17 @@ func withAddresses(rows [][]string, paths []string, addresses map[string]string)
 		out[i] = slices.Insert(slices.Clone(r), len(r)-1, cell)
 	}
 	return out
+}
+
+// layoutOf is the layout a linked worktree's path follows: wt's own for the
+// path its work name gives it, else the layout of the tool whose directory
+// holds it, else Foreign. wt list's mark and wt list --json's layout both
+// come from it.
+func layoutOf(sch naming.Scheme, n kit.WorkName) naming.Layout {
+	if n.Work != "" {
+		return sch.Classify(n.Path, n.Type, n.Work)
+	}
+	return sch.ToolLayout(n.Path)
 }
 
 func layoutMark(l naming.Layout) string {

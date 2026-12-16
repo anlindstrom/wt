@@ -13,10 +13,20 @@ import (
 // its parent has landed nothing on trunk; the row should not read as if it had.
 func PRLabel(pr github.PR, trunks []string) string {
 	label := fmt.Sprintf("#%d %s", pr.Number, pr.StateLabel())
-	if pr.Merged() && pr.BaseRefName != "" && !slices.Contains(trunks, pr.BaseRefName) {
-		label += " into " + pr.BaseRefName
+	if into := MergedInto(pr, trunks); into != "" {
+		label += " into " + into
 	}
 	return label
+}
+
+// MergedInto is the branch a merged pull request went into when that is not
+// trunk, as a stacked one's is: nothing of it has reached trunk yet. "" for
+// one merged into trunk, and for one not merged.
+func MergedInto(pr github.PR, trunks []string) string {
+	if pr.Merged() && pr.BaseRefName != "" && !slices.Contains(trunks, pr.BaseRefName) {
+		return pr.BaseRefName
+	}
+	return ""
 }
 
 // Trunks is every name this repository's trunk goes by: the configured main
@@ -42,8 +52,7 @@ type PRLookup struct {
 	Refresh bool
 	// Deadline bounds the call; 0 leaves it to the package.
 	Deadline time.Duration
-	// Checks asks for what the checks on each pull request say too. Only the
-	// PR column and wt status <work> show them.
+	// Checks asks for what the checks on each pull request say too.
 	Checks bool
 }
 
@@ -57,6 +66,9 @@ type PRAnswers struct {
 	// Err is what a gh that was supposed to answer said. The branches the
 	// cache could answer are in byBranch either way.
 	Err error
+	// ChecksRefused is what GitHub said when it would show the pull requests
+	// but not their checks, which then come back without them.
+	ChecksRefused error
 }
 
 // BranchPRs is the pull request on each of branches, keyed by branch and
@@ -114,6 +126,7 @@ func BranchPRs(ctx *Context, branches []string, opts PRLookup) PRAnswers {
 		}
 		return out
 	}
+	out.ChecksRefused = refused
 	if refused != nil && opts.Warn != "" {
 		warnGitHub(ctx, "no checks shown", refused)
 	}
