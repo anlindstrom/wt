@@ -53,12 +53,11 @@ func SyncDoctor(ctx *kit.Context, opts DoctorOptions, w io.Writer) error {
 				lines = append(lines, name+": "+err.Error())
 				continue
 			}
-			way, err := wtsync.HandoverWay(wt.Path, st)
+			way, err := wtsync.HandoverWayOut(wt.Path, name, st)
 			if err != nil {
 				return err
 			}
-			way.Work, way.Path = name, wt.Path
-			lines = append(lines, name+": "+wtsync.WayOut(way))
+			lines = append(lines, name+": "+way)
 		}
 		plan.Detail = strings.Join(lines, "; ")
 	}

@@ -72,6 +72,17 @@ func HandoverWay(wtPath string, st State) (Way, error) {
 	return w, nil
 }
 
+// HandoverWayOut is WayOut for the handover st of the worktree at wtPath,
+// which a person calls work.
+func HandoverWayOut(wtPath, work string, st State) (string, error) {
+	w, err := HandoverWay(wtPath, st)
+	if err != nil {
+		return "", err
+	}
+	w.Work, w.Path = work, wtPath
+	return WayOut(w), nil
+}
+
 // WayOut is the sentence for w: one clause, no full stop, so a caller can
 // put it after its own finding. The situations are listed once, adjacent,
 // so a change of wording is a one-place edit.
