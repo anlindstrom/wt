@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -291,25 +292,30 @@ func known(what string, names []string) string {
 	return "; the " + what + " are: " + strings.Join(names, " ")
 }
 
-// Each runs fn for every target, at most limit at a time, and returns the
-// results in the targets' order, so output printed from them afterwards reads
+// Each runs fn for every item, at most limit at a time, and returns the
+// results in the items' order, so output printed from them afterwards reads
 // the same however the work interleaved.
-func Each[T any](targets []Target, limit int, fn func(Target) T) []T {
-	out := make([]T, len(targets))
+func Each[S, T any](items []S, limit int, fn func(S) T) []T {
+	out := make([]T, len(items))
 	sem := make(chan struct{}, max(limit, 1))
 	var wg sync.WaitGroup
-	for i, t := range targets {
+	for i, item := range items {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			out[i] = fn(t)
+			out[i] = fn(item)
 		}()
 	}
 	wg.Wait()
 	return out
 }
+
+// GitWorkers is how many gits a command runs at once over the worktrees of
+// one repository. Past four they contend on the object store for no further
+// gain.
+var GitWorkers = min(runtime.NumCPU(), 4)
 
 // Parallelism is how many repositories a multi-repo command works on at
 // once: enough that twenty fetches do not run end to end, few enough that

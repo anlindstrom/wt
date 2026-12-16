@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +24,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/repo"
+	"github.com/anlindstrom/wt/internal/reposel"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
@@ -133,9 +133,8 @@ func Sync(ctx *kit.Context, opts SyncOptions, w io.Writer) error {
 // assessWorkers is how many worktrees the overview assesses at once. An
 // assessment is a chain of short gits run one after the other, so assessed
 // one worktree at a time the overview takes the sum of every chain, and side
-// by side it takes the longest. Past four the gits contend on the object
-// store for no further gain.
-var assessWorkers = min(runtime.NumCPU(), 4)
+// by side it takes the longest.
+var assessWorkers = reposel.GitWorkers
 
 // assessAll assesses every worktree in wts, at most workers at a time, and
 // returns the assessments in the same order. Assess shares nothing between
