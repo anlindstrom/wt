@@ -130,7 +130,7 @@ func (run *StackRun) OfferJSON(ctx *kit.Context, t PushTarget) (command []string
 	if run.linePush.Creates() {
 		flags = append(flags, "--push-line")
 	}
-	return nil, jsonout.Strp("a stack's line is pushed by " + stackPushCommand(run.work, flags...) + ", from the record the run kept"), nil
+	return nil, jsonout.Strp("a stack's line is pushed by " + wtsync.StackPushCommand(run.work, flags...) + ", from the record the run kept"), nil
 }
 
 // Moved is why PushStack refused the line for having moved, "" when it did not.

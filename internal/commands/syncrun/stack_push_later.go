@@ -117,7 +117,7 @@ func SettleStackPush(ctx *kit.Context, w io.Writer, run *StackRun) {
 			fmt.Fprintf(w, "  note: the record of what is left for a later push could not be %s (%v)\n", doing, err)
 		}
 		if mine {
-			run.later.note = fmt.Sprintf("the line's push record %s; %s shows what is left to push now", why, stackPushCommand(run.work, "--dry-run"))
+			run.later.note = fmt.Sprintf("the line's push record %s; %s shows what is left to push now", why, wtsync.StackPushCommand(run.work, "--dry-run"))
 			fmt.Fprintf(w, "  note: %s\n", run.later.note)
 		}
 		return
@@ -136,7 +136,7 @@ func SettleStackPush(ctx *kit.Context, w io.Writer, run *StackRun) {
 	}
 	if next != nil && len(left) == 0 && len(next.Owed()) > 0 {
 		fmt.Fprintf(w, "  ↪ the push record keeps %s: %s creates a layer once it has a destination it can push to\n",
-			strings.Join(next.Owed(), ", "), stackPushCommand(run.work))
+			strings.Join(next.Owed(), ", "), wtsync.StackPushCommand(run.work))
 	}
 }
 
@@ -149,7 +149,7 @@ func anyOf(set map[string]bool) bool {
 func sayMarkOwed(w io.Writer, work string, owed map[string]bool) {
 	for _, b := range slices.Sorted(maps.Keys(owed)) {
 		if owed[b] {
-			fmt.Fprintf(w, "  note: the push record keeps %s until wt has recorded its publication: %s records it without pushing the branch again\n", b, stackPushCommand(work))
+			fmt.Fprintf(w, "  note: the push record keeps %s until wt has recorded its publication: %s records it without pushing the branch again\n", b, wtsync.StackPushCommand(work))
 		}
 	}
 }
@@ -162,64 +162,19 @@ func SayPushLater(w io.Writer, run *StackRun) {
 	switch {
 	case run == nil:
 	case run.later.blocked:
-		fmt.Fprintf(w, "no push takes the record: %s lists why\n", stackPushCommand(run.work, "--dry-run"))
+		fmt.Fprintf(w, "no push takes the record: %s lists why\n", wtsync.StackPushCommand(run.work, "--dry-run"))
 	case run.later.stepsCommand != nil:
-		fmt.Fprintf(w, "steps: %s\n", stepsCommand(run.work))
+		fmt.Fprintf(w, "steps: %s\n", wtsync.StackStepsCommand(run.work))
 	case run.later.pushCommand != nil:
-		fmt.Fprintf(w, "push: %s\n", stackPushCommand(run.work))
+		fmt.Fprintf(w, "push: %s\n", wtsync.StackPushCommand(run.work))
 	}
-}
-
-// stackPushCommand is wt sync push <work> --stack with flags, as printed for
-// pasting into a shell. A work name that reads as a flag goes last, after --.
-func stackPushCommand(work string, flags ...string) string {
-	return stackCommand("push", work, flags...)
-}
-
-// stepsCommand is wt sync steps <work> --stack, as stackPushCommand prints a
-// command.
-func stepsCommand(work string) string { return stackCommand("steps", work) }
-
-func stackCommand(verb, work string, flags ...string) string {
-	args := append([]string{"--stack"}, flags...)
-	if strings.HasPrefix(work, "-") {
-		args = append(args, "--", workArg(work))
-	} else {
-		args = append([]string{workArg(work)}, args...)
-	}
-	return "wt sync " + verb + " " + strings.Join(args, " ")
-}
-
-// undoCommand is wt sync undo <work>, as stackPushCommand prints a command.
-func undoCommand(work string) string {
-	if strings.HasPrefix(work, "-") {
-		return "wt sync undo -- " + workArg(work)
-	}
-	return "wt sync undo " + workArg(work)
-}
-
-// workArg is a work name as a printed command takes it: quoted where a shell
-// would read it as anything but itself.
-func workArg(work string) string { return ShellArg(work) }
-
-// ShellArg is s as a printed command takes it: quoted where a shell would
-// read it as anything but itself.
-func ShellArg(work string) string {
-	plain := func(r rune) bool {
-		return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_./@+=:,-", r)
-	}
-	// zsh expands a word that starts with = to a command's path.
-	if work != "" && !strings.HasPrefix(work, "=") && strings.IndexFunc(work, func(r rune) bool { return !plain(r) }) < 0 {
-		return work
-	}
-	return kit.ShellQuote(work)
 }
 
 // recoveryNote is what a reader of the result has to be told about a record
 // the result cannot name, "" when there is nothing.
 func (run *StackRun) recoveryNote() string {
 	if run.later.kept != nil && !run.later.settled {
-		return fmt.Sprintf("the run ended before it settled its push; %s shows what is left to push", stackPushCommand(run.work, "--dry-run"))
+		return fmt.Sprintf("the run ended before it settled its push; %s shows what is left to push", wtsync.StackPushCommand(run.work, "--dry-run"))
 	}
 	return run.later.note
 }
@@ -234,11 +189,11 @@ func (run *StackRun) laterLine(next *wtsync.PushRecord, left []string) string {
 	case len(conflicts) > 0:
 		line = fmt.Sprintf("%s: the recorded runs push %s to different remote branches or endpoints", run.unpushedLine(left), strings.Join(conflicts, ", "))
 	case run.later.owed:
-		line = fmt.Sprintf("%s: %s runs the steps owed, which no push goes before", run.unpushedLine(left), stepsCommand(run.work))
+		line = fmt.Sprintf("%s: %s runs the steps owed, which no push goes before", run.unpushedLine(left), wtsync.StackStepsCommand(run.work))
 	case len(sends) == 0:
-		line = fmt.Sprintf("%s kept for %s", next.Branch, stackPushCommand(run.work, "--push-line"))
+		line = fmt.Sprintf("%s kept for %s", next.Branch, wtsync.StackPushCommand(run.work, "--push-line"))
 	default:
-		line = fmt.Sprintf("%s: %s pushes %s later", run.unpushedLine(sends), stackPushCommand(run.work), itOrThem(len(sends)))
+		line = fmt.Sprintf("%s: %s pushes %s later", run.unpushedLine(sends), wtsync.StackPushCommand(run.work), itOrThem(len(sends)))
 		if len(sends) < len(left) {
 			line += fmt.Sprintf("; the line's own branch, %s, goes with --push-line", next.Branch)
 		}
@@ -399,7 +354,7 @@ func PushRecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Later
 	}
 	if !ok {
 		return nil, fmt.Errorf("nothing recorded to push for %s; rebase with wt sync rebase --stack first, or %s pushes a line moved outside a wt run, each branch over a lease on its remote branch as last fetched",
-			work, stackPushCommand(work, "--unrecorded"))
+			work, wtsync.StackPushCommand(work, "--unrecorded"))
 	}
 	s := recordedStack(rec)
 	var conflicted []StackConflicted
@@ -771,12 +726,12 @@ func recordedItems(ctx *kit.Context, rec *wtsync.PushRecord) recordedPush {
 		moved.add(it.Branch, tip, it.New, err)
 	}
 	if why := moved.why(rec); why != "" {
-		reasons = append(reasons, why+"; "+undoCommand(rec.Work)+" puts the run back, or "+forgetAndRunAgain(rec.Work))
+		reasons = append(reasons, why+"; "+wtsync.UndoCommand(rec.Work)+" puts the run back, or "+forgetAndRunAgain(rec.Work))
 	}
 	merged, creates := out.awaited(ctx, own, rec, merged)
 	reasons = append(reasons, unsentLayers(ctx, own, rec, merged, conflicts)...)
 	if unread := runsWithoutLayers(rec); len(unread) > 0 {
-		reasons = append(reasons, "the record of "+strings.Join(unread, ", ")+" was written by a wt that did not keep the line's layers, so it cannot show that every moved layer is in it; push the layers it names by hand over the leases it recorded, or "+stackPushCommand(rec.Work, "--forget")+" drops the record, and a fresh --no-push run records the line again")
+		reasons = append(reasons, "the record of "+strings.Join(unread, ", ")+" was written by a wt that did not keep the line's layers, so it cannot show that every moved layer is in it; push the layers it names by hand over the leases it recorded, or "+wtsync.StackPushCommand(rec.Work, "--forget")+" drops the record, and a fresh --no-push run records the line again")
 	}
 	out.merged = merged
 	for _, it := range merged {
@@ -785,7 +740,7 @@ func recordedItems(ctx *kit.Context, rec *wtsync.PushRecord) recordedPush {
 		}
 	}
 	if len(conflicts) > 0 {
-		reasons = append(reasons, stackPushCommand(rec.Work, "--dry-run")+" lists them")
+		reasons = append(reasons, wtsync.StackPushCommand(rec.Work, "--dry-run")+" lists them")
 	}
 	if len(reasons) > 0 {
 		out.why = strings.Join(reasons, "; ")
@@ -917,7 +872,7 @@ func (p *recordedPush) creation(ctx *kit.Context, own *wtsync.Own, rec *wtsync.P
 		if to, ok := own.SiblingPushTo(a.Branch, layers); ok {
 			dest = kit.ShellQuote(to.String())
 		}
-		why += fmt.Sprintf("; %s records where it pushes, and %s then creates it", recordCommand(a.Branch, dest), stackPushCommand(rec.Work))
+		why += fmt.Sprintf("; %s records where it pushes, and %s then creates it", recordCommand(a.Branch, dest), wtsync.StackPushCommand(rec.Work))
 	}
 	return none, why
 }
@@ -971,7 +926,7 @@ func (p *recordedPush) settleLeases(main, work string) {
 		}
 	}
 	const differ = "the recorded runs' leases differ and"
-	list := stackPushCommand(work, "--dry-run") + " lists them"
+	list := wtsync.StackPushCommand(work, "--dry-run") + " lists them"
 	switch {
 	case off > 0:
 		p.why = fmt.Sprintf("%s: %s the remote is not at the newest run's", kit.Count(off, "branch", "branches"), differ)
@@ -995,7 +950,7 @@ func leaseWhere(at string) string {
 }
 
 func forgetAndRunAgain(work string) string {
-	return stackPushCommand(work, "--forget") + ", then a fresh --no-push run"
+	return wtsync.StackPushCommand(work, "--forget") + ", then a fresh --no-push run"
 }
 
 func itOrThem(n int) string {
@@ -1034,7 +989,7 @@ func unsentLayers(ctx *kit.Context, own *wtsync.Own, rec *wtsync.PushRecord, mer
 			if l.Branch == rec.Branch || leftNow || conflicted || slices.ContainsFunc(merged, func(m wtsync.MergedItem) bool { return m.Branch == l.Branch }) {
 				continue
 			}
-			way := "push " + l.Branch + " first, then push again, or " + stackPushCommand(rec.Work, "--forget") + " drops the record"
+			way := "push " + l.Branch + " first, then push again, or " + wtsync.StackPushCommand(rec.Work, "--forget") + " drops the record"
 			if why := unsentLayer(ctx, own, l, "where "+runOf(runs[i])+" left it",
 				"the runs left it unchanged, so it was already off its remote branch before them", way); why != "" {
 				reasons = append(reasons, why)

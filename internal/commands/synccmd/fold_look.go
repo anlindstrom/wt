@@ -574,9 +574,9 @@ func stackRunLine(work string, a wtsync.Assessment, mode verdictMode, target *On
 func foldFlags(target *OntoTarget, look *StackLook) string {
 	flags := "--stack --autosquash"
 	if t := target; t != nil {
-		flags += " --onto " + syncrun.ShellArg(t.Ref)
+		flags += " --onto " + wtsync.ShellArg(t.Ref)
 		if t.UpstreamRef != "" {
-			flags += " --upstream " + syncrun.ShellArg(t.UpstreamRef)
+			flags += " --upstream " + wtsync.ShellArg(t.UpstreamRef)
 		}
 	}
 	if look != nil {
@@ -610,9 +610,9 @@ func foldCommand(work string, target *OntoTarget, look *StackLook, moves bool, m
 // into a shell. A work name that reads as a flag goes last, after --.
 func rebaseCommand(work string, flags ...string) string {
 	if strings.HasPrefix(work, "-") {
-		return "wt sync rebase " + strings.Join(flags, " ") + " -- " + syncrun.ShellArg(work)
+		return "wt sync rebase " + strings.Join(flags, " ") + " -- " + wtsync.ShellArg(work)
 	}
-	return "wt sync rebase " + syncrun.ShellArg(work) + " " + strings.Join(flags, " ")
+	return "wt sync rebase " + wtsync.ShellArg(work) + " " + strings.Join(flags, " ")
 }
 
 // proseLine starts the line under a run line's command.

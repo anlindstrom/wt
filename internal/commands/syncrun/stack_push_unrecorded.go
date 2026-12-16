@@ -128,10 +128,10 @@ func PushUnrecorded(ctx *kit.Context, w io.Writer, work, branch string, opts Lat
 	sayMarkOwed(w, work, owed)
 	if len(unknown) > 0 {
 		fmt.Fprintf(w, "  note: the push record keeps %s, as whether the remote took the push is not known: %s takes it up over the same leases, and %s drops it\n",
-			strings.Join(unknown, ", "), stackPushCommand(work), stackPushCommand(work, "--forget"))
+			strings.Join(unknown, ", "), wtsync.StackPushCommand(work), wtsync.StackPushCommand(work, "--forget"))
 	}
 	if err := wtsync.ReplacePushRecord(main, rec, rec.WithMarkOwed(owed).Without(settled)); err != nil {
-		fmt.Fprintf(w, "  note: the record this push made of itself could not be settled (%v); %s drops it\n", err, stackPushCommand(work, "--forget"))
+		fmt.Fprintf(w, "  note: the record this push made of itself could not be settled (%v); %s drops it\n", err, wtsync.StackPushCommand(work, "--forget"))
 	}
 	if !allIn {
 		return s, errors.New(work + " (stack push failed)")
@@ -224,7 +224,7 @@ func recordedWhy(work string, unfinished bool) string {
 	if unfinished {
 		what = "an --unrecorded push wrote it and did not finish"
 	}
-	return fmt.Sprintf("%s has a push record, and %s: %s pushes it, and %s drops it", work, what, stackPushCommand(work), stackPushCommand(work, "--forget"))
+	return fmt.Sprintf("%s has a push record, and %s: %s pushes it, and %s drops it", work, what, wtsync.StackPushCommand(work), wtsync.StackPushCommand(work, "--forget"))
 }
 
 // readUnrecorded reads the line of branch and what a push of it sends, each
@@ -252,7 +252,7 @@ func readUnrecorded(ctx *kit.Context, work, branch string, pushLine bool) (*unre
 	case err != nil:
 		return nil, err
 	case unreadable != nil:
-		p.why = fmt.Sprintf("%s has a push record that cannot be read (%v): %s drops it", work, unreadable, stackPushCommand(work, "--forget"))
+		p.why = fmt.Sprintf("%s has a push record that cannot be read (%v): %s drops it", work, unreadable, wtsync.StackPushCommand(work, "--forget"))
 	case rec != nil:
 		p.why = recordedWhy(work, rec.Unrecorded)
 	default:
@@ -269,7 +269,7 @@ func readUnrecorded(ctx *kit.Context, work, branch string, pushLine bool) (*unre
 	for i, l := range line.Layers {
 		layers[i] = l.Branch
 	}
-	again := stackPushCommand(work, "--unrecorded")
+	again := wtsync.StackPushCommand(work, "--unrecorded")
 	below := line.Base
 	for i, bp := range PushesOf(own, line) {
 		top := i == len(line.Layers)
@@ -303,7 +303,7 @@ func readUnrecorded(ctx *kit.Context, work, branch string, pushLine bool) (*unre
 		case bp.Lease == tip:
 			p.level = append(p.level, StackSkipped{Branch: bp.Branch, Tip: tip, Reason: "level with " + ref + ": nothing of it to push"})
 		case top && bp.Creates() && !pushLine:
-			p.lineLeft = fmt.Sprintf("pushing it would create %s on %s; %s pushes it", ref, bp.Remote, stackPushCommand(work, "--unrecorded", "--push-line"))
+			p.lineLeft = fmt.Sprintf("pushing it would create %s on %s; %s pushes it", ref, bp.Remote, wtsync.StackPushCommand(work, "--unrecorded", "--push-line"))
 		case !top && bp.Lease == "" && tip == below:
 			p.left = append(p.left, StackSkipped{Branch: bp.Branch, Tip: tip, Reason: noCommitsOfItsOwn})
 		default:
@@ -366,7 +366,7 @@ func inProgress(ctx *kit.Context, work string, line wtsync.Line, worktrees repo.
 		case err != nil:
 			return fmt.Sprintf("the state of a wt sync run in %s cannot be read (%v)", h.Path, err)
 		case stopped:
-			return fmt.Sprintf("a wt sync run stopped in %s and has not finished: wt sync resume %s finishes it, or %s puts it back", h.Path, workArg(name), undoCommand(name))
+			return fmt.Sprintf("a wt sync run stopped in %s and has not finished: wt sync resume %s finishes it, or %s puts it back", h.Path, wtsync.ShellArg(name), wtsync.UndoCommand(name))
 		}
 		switch h.State {
 		case wtsync.HolderRebasing:
@@ -379,7 +379,7 @@ func inProgress(ctx *kit.Context, work string, line wtsync.Line, worktrees repo.
 	case err != nil:
 		return "what the line still owes could not be read (" + err.Error() + ")"
 	case owed != nil && len(owed.Steps) > 0:
-		return fmt.Sprintf("a wt sync run of %s still owes %s: %s runs them first", work, kit.Count(len(owed.Steps), "step"), stepsCommand(work))
+		return fmt.Sprintf("a wt sync run of %s still owes %s: %s runs them first", work, kit.Count(len(owed.Steps), "step"), wtsync.StackStepsCommand(work))
 	}
 	return ""
 }

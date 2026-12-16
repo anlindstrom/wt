@@ -3,7 +3,6 @@ package synccmd
 import (
 	"fmt"
 
-	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
@@ -29,9 +28,9 @@ func layerlessMarked(dir string, cfg *wtsync.Config, work string, line wtsync.Li
 	}
 	fold := foldCommand(work, nil, &StackLook{Autosquash: true}, false)
 	if target != nil {
-		move := rebaseCommand(work, "--onto "+syncrun.ShellArg(target.Ref))
+		move := rebaseCommand(work, "--onto "+wtsync.ShellArg(target.Ref))
 		if target.UpstreamRef != "" {
-			move = rebaseCommand(work, "--onto "+syncrun.ShellArg(target.Ref), "--upstream "+syncrun.ShellArg(target.UpstreamRef))
+			move = rebaseCommand(work, "--onto "+wtsync.ShellArg(target.Ref), "--upstream "+wtsync.ShellArg(target.UpstreamRef))
 		}
 		return refused("no layer branch is on the line of "+work+", and its fold does not take --onto",
 			fmt.Sprintf("fold in place first (%s), then move it (%s)", fold, move))

@@ -1751,7 +1751,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		if r.opts.Stack != nil && r.stack.Pushable() && r.stack.KeepsOwed(ctx, owed) {
 			// Kept with its leases all the same; what is owed blocks the push.
 			pushable, tip = []syncrun.PushTarget{{Work: p.work, Branch: b, Path: p.wt.Path}}, after
-			next = "wt sync steps " + syncrun.ShellArg(p.work) + " --stack runs it"
+			next = "wt sync steps " + wtsync.ShellArg(p.work) + " --stack runs it"
 		}
 		r.settle("rebased", "✗ "+p.work+"  owed: "+strings.Join(owed, ", ")+"; "+next, "")
 		j.Set(b, func(jp *syncrun.UpParticipant) {
