@@ -283,7 +283,7 @@ among them: ask `wt sync doctor --json`. With `--all`, `--roots` or
 where `origin/<trunk>` declares wt sync, and `checks` the roots' and profiles'.
 There a declaration that does not parse makes `sync.declaration` `fail`, one
 git cannot read (no `origin/<trunk>`, say) is a lone `unknown` record, and a
-repository that declares none has no `sync.` record but `sync.old-records`. `wt sync doctor` in such a
+repository that declares none has no `sync.` record other than `sync.old-records`. `wt sync doctor` in such a
 repository says a run is blocked: `sync.declaration` `fail`.
 
 <!-- json-docs:begin doctor -->
