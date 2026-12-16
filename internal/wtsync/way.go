@@ -39,14 +39,15 @@ type Way struct {
 // aborted by hand, a branch VerifyHandedOver certifies means it was finished
 // by hand and resume runs what is left, and anything else (a commit made
 // inside, HEAD reset elsewhere, a reflog that shows another move) is a
-// branch that moved, which only the forced undo puts back. Work and Path
-// are the caller's to fill.
+// branch that moved, which only the forced undo puts back. A handover that
+// did not record HEAD cannot show what was committed inside its rebase.
+// Work and Path are the caller's to fill.
 func HandoverWay(wtPath string, st State) (Way, error) {
 	busy, err := RebaseInProgress(wtPath)
 	if err != nil {
 		return Way{}, err
 	}
-	w := Way{Plan: true, Rebasing: busy, Again: st.Again}
+	w := Way{Plan: true, Rebasing: busy, Again: st.Again, Unproven: st.Head == ""}
 	if busy {
 		return w, nil
 	}

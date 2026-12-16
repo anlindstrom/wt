@@ -163,7 +163,7 @@ func (a Assessment) Way() Way {
 		again = a.Handover.Again
 	}
 	return Way{Again: again, Plan: a.Paused, Rebasing: a.Rebasing, Aborted: a.Aborted, Moved: a.Moved,
-		Finished: a.Paused && !a.Rebasing && !a.Aborted && !a.Moved}
+		Finished: a.Paused && !a.Rebasing && !a.Aborted && !a.Moved, Unproven: a.Handover != nil && a.Handover.Head == ""}
 }
 
 // OnlyFastForward reports a branch a run fast-forwards to its own remote and
