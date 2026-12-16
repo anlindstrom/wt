@@ -507,6 +507,25 @@ func (r *Repo) Branches() ([]Branch, error) {
 	return out, nil
 }
 
+// Subjects is the subject of each of commits, keyed by commit, from one git
+// call. It fails as a whole when git cannot read one of them.
+func (r *Repo) Subjects(commits []string) (map[string]string, error) {
+	if len(commits) == 0 {
+		return nil, nil
+	}
+	lines, err := git.Lines(r.MainRoot, append([]string{"show", "-s", "--no-show-signature", "--format=%H%x00%s"}, commits...)...)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(commits))
+	for _, line := range lines {
+		if sha, subject, ok := strings.Cut(line, "\x00"); ok {
+			out[sha] = subject
+		}
+	}
+	return out, nil
+}
+
 // MergedInto lists the local branches whose tips are reachable from commit.
 func (r *Repo) MergedInto(commit string) ([]string, error) {
 	return git.Lines(r.MainRoot, "for-each-ref", "--merged="+commit,

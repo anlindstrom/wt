@@ -156,6 +156,7 @@ generating types from it:
 | `wt checkout --dry-run --json` | [`schema/checkout-plan.v1.json`](../schema/checkout-plan.v1.json) | 1.3.1 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/checkout-plan.v1.json` |
 | `wt config --json` | [`schema/config.v1.json`](../schema/config.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/config.v1.json` |
 | `wt doctor\|sync doctor --json` | [`schema/doctor.v1.json`](../schema/doctor.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/doctor.v1.json` |
+| `wt list --json` | [`schema/list.v1.json`](../schema/list.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/list.v1.json` |
 | `wt new --json` | [`schema/new.v1.json`](../schema/new.v1.json) | 1.3.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/new.v1.json` |
 | `wt new --dry-run --json` | [`schema/new-plan.v1.json`](../schema/new-plan.v1.json) | 1.3.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/new-plan.v1.json` |
 | `wt purge <dir> --yes --json` | [`schema/quarantine-purge.v1.json`](../schema/quarantine-purge.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/quarantine-purge.v1.json` |
@@ -302,6 +303,51 @@ repository says a run is blocked: `sync.declaration` `fail`.
 | `repos[].path` | string | yes | The absolute path of the repository, as the selection names it. |
 | `repos[].checks` | array of object | yes | wt doctor's findings there, without roots and profiles, and wt sync doctor's where trunk declares wt sync. |
 | `repos[].checks[]` | object | yes | Fields as at `checks[]`. |
+<!-- json-docs:end -->
+
+## `wt list --json` — the worktrees
+
+Every worktree of the repository, as `wt list` prints them, the main checkout
+first: each one's name, type, branch, commit and its subject, path, whose
+layout it is in, and the pull request on its branch. The subjects come from
+one `git show`; the pull requests from the five-minute cache `wt list` keeps,
+with `--refresh` and `--no-pr` as it has them. It asks claude and devports
+nothing: `wt session list --json` has the sessions. It lists this repository
+only, and refuses `--all`, `--roots` and `--profile`.
+
+`work` is a name to show the worktree by. A T3 Code worktree's folder is named
+before its thread has a branch, so its name comes from the branch, and a
+detached one has none. To act on one worktree, give wt its `path`: a name can
+also match another. `layout` is the mark `wt list` puts in its first column,
+from the same rule.
+
+<!-- json-docs:begin list -->
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `schema` | `1` | yes | The major version: a new one only for a change that breaks readers. |
+| `schemaVersion` | string, matching `^1\.[0-9]+\.[0-9]+$` | yes |  |
+| `command` | `"list"` | yes |  |
+| `repo` | string \| null | yes | The repository's main checkout; null outside a repository, when error says so. |
+| `worktrees` | array of object | yes | Every worktree, the main checkout first, in the order git lists them. Empty when error says why. |
+| `worktrees[].work` | string \| null | yes | A name to show the worktree by: the work name its branch or path gives it, else its branch. Null for a detached worktree whose path names no work. It can differ from wt list's WORK column, which shows (main) and - where this gives the branch. To act on one worktree, give wt its path, since a name can also match another worktree. |
+| `worktrees[].type` | string \| null | yes | The type of work, as the branch or path spells it in the scheme (feat, fix, ...); null when neither follows it. |
+| `worktrees[].branch` | string \| null | yes | The branch checked out; null when detached. |
+| `worktrees[].head` | string \| null, matching `^[0-9a-f]{40,64}$` | yes | The commit checked out; null before the first commit. |
+| `worktrees[].subject` | string \| null | yes | The subject of that commit, as git log %s gives it. Null before the first commit, or when git could not read the commits. |
+| `worktrees[].path` | string | yes | The worktree's path. |
+| `worktrees[].isMain` | boolean | yes | The main checkout. |
+| `worktrees[].layout` | `"main"` \| `"wt"` \| `"t3"` \| `"superset"` \| `"orca"` \| `"foreign"` | yes | Whose layout the path follows, as wt list's first column marks it. main: the main checkout. wt: the path wt itself gives the work. t3, superset, orca: a folder that tool made and holds (t, s, o in wt list); leave it where it is. foreign: a path no layout wt knows (! in wt list), which wt migrate can move. |
+| `worktrees[].pullRequest` | object \| null | yes | The pull request on the branch, from the same five-minute cache as wt list's PR column. Null when there is none, for the main checkout, with --no-pr, and where GitHub is off or not this repository's host. |
+| `worktrees[].pullRequest.number` | integer | yes | The pull request's number. |
+| `worktrees[].pullRequest.state` | `"OPEN"` \| `"MERGED"` \| `"CLOSED"` | yes | OPEN, MERGED or CLOSED, as GitHub says. |
+| `worktrees[].pullRequest.draft` | boolean | yes | An open pull request marked as a draft. |
+| `worktrees[].pullRequest.base` | string \| null | yes | The branch the pull request targets. |
+| `worktrees[].pullRequest.url` | string \| null | yes | The pull request's URL. |
+| `worktrees[].pullRequest.checks` | `"passing"` \| `"failing"` \| `"running"` \| `null` | yes | What the checks on its last commit say, as the mark after the number in wt list; null when it has none, or when GitHub would not show them (checksError). |
+| `worktrees[].pullRequest.mergedInto` | string \| null | yes | For a pull request merged into a branch other than trunk, as a stacked one is, the branch it was merged into; null otherwise. Whether that branch has reached trunk since is not looked at. |
+| `pullRequestsError` | string \| null | yes | Why GitHub did not answer. The worktrees are listed regardless, with the pull requests the cache still held; with --refresh it held none. |
+| `checksError` | string \| null | yes | Why GitHub showed the pull requests it was asked about but not what their checks say; their checks are then null. Pull requests the cache answered keep theirs. Said by the call that asked: a later listing the cache answers has the same nulls and no checksError. |
+| `error` | string \| null | yes | Why nothing could be listed: not in a git repository, the repository could not be opened, or git could not list the worktrees. The exit status is then 1. |
 <!-- json-docs:end -->
 
 ## `wt status [<work>] --json` — the plan
@@ -3817,3 +3863,4 @@ change made it.
 | `refs-restore-plan` 1.2.0, `refs-restore` 1.2.0 | `broken` among the `action` values of an item: the ref at its name here is broken, so the row is not `selected`; it was `create` |
 | `sweep-plan` 1.10.0 | the `kept` code `orcaWorkspace`: a worktree Orca made, in its own directory, is no longer removed by `wt sweep` as merged; it is an `inUse` item |
 | `remove-plan` 1.9.0 | `holder`: the tool whose directory the worktree is in, `superset`, `t3` or `orca`, or null; the plan warns before removing one of Orca's |
+| `list` 1.0.0 | `wt list --json`, every worktree of the repository with its name, layout, commit and pull request |

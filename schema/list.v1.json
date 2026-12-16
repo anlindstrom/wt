@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/list.v1.json",
+  "x-version": "1.0.0",
+  "title": "wt list --json",
+  "description": "Every worktree of the repository, as wt list prints them. Printed by `wt list --json` as the only thing on stdout; it writes nothing but the pull request cache wt list keeps. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
+  "type": "object",
+  "required": [
+    "schema",
+    "schemaVersion",
+    "command",
+    "repo",
+    "worktrees",
+    "pullRequestsError",
+    "checksError",
+    "error"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1,
+      "description": "The major version: a new one only for a change that breaks readers."
+    },
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+\\.[0-9]+$"
+    },
+    "command": {
+      "const": "list"
+    },
+    "repo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The repository's main checkout; null outside a repository, when error says so."
+    },
+    "worktrees": {
+      "type": "array",
+      "description": "Every worktree, the main checkout first, in the order git lists them. Empty when error says why.",
+      "items": {
+        "$ref": "#/$defs/worktree"
+      }
+    },
+    "pullRequestsError": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Why GitHub did not answer. The worktrees are listed regardless, with the pull requests the cache still held; with --refresh it held none."
+    },
+    "checksError": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Why GitHub showed the pull requests it was asked about but not what their checks say; their checks are then null. Pull requests the cache answered keep theirs. Said by the call that asked: a later listing the cache answers has the same nulls and no checksError."
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Why nothing could be listed: not in a git repository, the repository could not be opened, or git could not list the worktrees. The exit status is then 1."
+    }
+  },
+  "$defs": {
+    "worktree": {
+      "type": "object",
+      "required": [
+        "work",
+        "type",
+        "branch",
+        "head",
+        "subject",
+        "path",
+        "isMain",
+        "layout",
+        "pullRequest"
+      ],
+      "properties": {
+        "work": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "A name to show the worktree by: the work name its branch or path gives it, else its branch. Null for a detached worktree whose path names no work. It can differ from wt list's WORK column, which shows (main) and - where this gives the branch. To act on one worktree, give wt its path, since a name can also match another worktree."
+        },
+        "type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The type of work, as the branch or path spells it in the scheme (feat, fix, ...); null when neither follows it."
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The branch checked out; null when detached."
+        },
+        "head": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{40,64}$",
+          "description": "The commit checked out; null before the first commit."
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The subject of that commit, as git log %s gives it. Null before the first commit, or when git could not read the commits."
+        },
+        "path": {
+          "type": "string",
+          "description": "The worktree's path."
+        },
+        "isMain": {
+          "type": "boolean",
+          "description": "The main checkout."
+        },
+        "layout": {
+          "enum": [
+            "main",
+            "wt",
+            "t3",
+            "superset",
+            "orca",
+            "foreign"
+          ],
+          "description": "Whose layout the path follows, as wt list's first column marks it. main: the main checkout. wt: the path wt itself gives the work. t3, superset, orca: a folder that tool made and holds (t, s, o in wt list); leave it where it is. foreign: a path no layout wt knows (! in wt list), which wt migrate can move."
+        },
+        "pullRequest": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/pullRequest"
+            }
+          ],
+          "description": "The pull request on the branch, from the same five-minute cache as wt list's PR column. Null when there is none, for the main checkout, with --no-pr, and where GitHub is off or not this repository's host."
+        }
+      }
+    },
+    "pullRequest": {
+      "type": "object",
+      "required": [
+        "number",
+        "state",
+        "draft",
+        "base",
+        "url",
+        "checks",
+        "mergedInto"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "description": "The pull request's number."
+        },
+        "state": {
+          "enum": [
+            "OPEN",
+            "MERGED",
+            "CLOSED"
+          ],
+          "description": "OPEN, MERGED or CLOSED, as GitHub says."
+        },
+        "draft": {
+          "type": "boolean",
+          "description": "An open pull request marked as a draft."
+        },
+        "base": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The branch the pull request targets."
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The pull request's URL."
+        },
+        "checks": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "enum": [
+                "passing",
+                "failing",
+                "running"
+              ]
+            }
+          ],
+          "description": "What the checks on its last commit say, as the mark after the number in wt list; null when it has none, or when GitHub would not show them (checksError)."
+        },
+        "mergedInto": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For a pull request merged into a branch other than trunk, as a stacked one is, the branch it was merged into; null otherwise. Whether that branch has reached trunk since is not looked at."
+        }
+      }
+    }
+  }
+}

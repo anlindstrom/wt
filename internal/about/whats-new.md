@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-16 07:32 — `wt list --json` for tools
+
+`wt list --json` prints every worktree of the repository as one object: its name, type, branch, commit and
+subject, path, whose layout it is in (wt's own, T3 Code's, Superset's, Orca's or none), and its pull request
+with what the checks say, from the cache `wt list` already keeps. `wt schema list` prints its schema.
+
 ## 2026-12-15 19:41 — wt works beside Orca's worktrees
 
 `wt list` marks the worktrees Orca makes `o`, wherever Orca's settings put them; `wt doctor` passes them and

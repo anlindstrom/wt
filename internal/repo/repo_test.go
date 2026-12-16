@@ -2,6 +2,7 @@ package repo
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/anlindstrom/wt/internal/gittest"
@@ -377,5 +378,28 @@ func TestBranchAtNamesABranchATagShadows(t *testing.T) {
 	}
 	if got := r.BranchAt(filepath.Join(parent, "demo_wt", "feat_wt", "thing")); got != "feat_wt/thing" {
 		t.Errorf("BranchAt = %q, want feat_wt/thing", got)
+	}
+}
+
+// Subjects reads every commit's subject in one call, and fails as a whole on
+// a commit git cannot read.
+func TestSubjectsReadsEachCommitsSubject(t *testing.T) {
+	t.Parallel()
+	_, main := fixture(t)
+	run(t, main, "commit", "-q", "--allow-empty", "-m", "second", "-m", "body line")
+	r, err := Discover(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, first := gittest.Git(t, main, "rev-parse", "HEAD"), gittest.Git(t, main, "rev-parse", "HEAD~")
+	got, err := r.Subjects([]string{head, first})
+	if err != nil || got[head] != "second" || len(got) != 2 || got[first] == "" {
+		t.Errorf("Subjects = %q, %v; want second and the first commit's", got, err)
+	}
+	if _, err := r.Subjects([]string{head, strings.Repeat("0", 40)}); err == nil {
+		t.Error("an unreadable commit read without error")
+	}
+	if got, err := r.Subjects(nil); got != nil || err != nil {
+		t.Errorf("no commits: %q, %v", got, err)
 	}
 }
