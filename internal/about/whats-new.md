@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-21 08:33 — wt no longer hangs on a git that has already exited
+
+On macOS, `wt sync rebase` and the `wt sync` look could hang for good partway through, waiting on a git
+that had already finished, most often while working out a stack. wt now also asks every 100 ms whether
+the git has exited, so a missed exit costs at most that.
+
 ## 2026-12-16 08:25 — wt doctor names sync records an older wt wrote
 
 Records of `wt sync` written before v0.21.0 are read through v0.26.0 and refused by the release after it.
