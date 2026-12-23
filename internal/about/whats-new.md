@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-23 23:03 — .wt-sync.yaml: a second document is refused, and a mistyped key is named
+
+A `.wt-sync.yaml` with a `---` and a second document after the first was read without a word about the second.
+It is now refused: merge the two. A key wt does not know is named with its line and the keys that can stand there.
+The file is read more strictly: a comment needs a space before its `#`, and an item ending in a colon needs quotes.
+
 ## 2026-12-21 08:33 — wt no longer hangs on a git that has already exited
 
 On macOS, `wt sync rebase` and the `wt sync` look could hang for good partway through, waiting on a git

@@ -21,7 +21,9 @@ a repository whose trunk has no file refuses `wt sync rebase --onto` as it
 refuses `wt sync rebase`, while `wt up --onto` still takes a conflict-free rebase.
 
 A key wt does not know is an error, and so is a mistake in a key it does know:
-the run refuses and says which entry. `wt sync doctor` checks the file before
+the run refuses and says which entry. So is a second YAML document (a `---`
+after the first): the file is one. A file that declares nothing is read as an
+empty declaration. `wt sync doctor` checks the file before
 the first run (`--json` gives its findings as records), and `wt doctor --all`
 counts a file that does not parse as a problem.
 

@@ -1,15 +1,12 @@
 package wtsync
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"regexp"
 	"slices"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/anlindstrom/wt/internal/git"
 )
@@ -202,11 +199,8 @@ func LoadFromRef(mainRoot, ref string) (*Config, error) {
 
 // Parse decodes and validates a declaration, filling in defaults.
 func Parse(data []byte) (*Config, error) {
-	var cfg Config
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	// An empty file decodes to an empty declaration; io.EOF is not an error.
-	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
+	cfg, err := decodeConfig(data)
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", ConfigFile, err)
 	}
 	for i := range cfg.Conflicts {
