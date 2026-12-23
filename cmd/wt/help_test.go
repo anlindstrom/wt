@@ -1,12 +1,19 @@
 package main
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/gittest"
 )
 
 // reachable is every command a user can get help for: the whole tree minus
@@ -124,11 +131,8 @@ func TestHelpUsesIllustrativeNames(t *testing.T) {
 		t.Skip("WT_FLEET_NAMES is not set") //skip-ok: the names are private and live only on the machine that knows them
 	}
 	for _, c := range reachable(newRootCmd()) {
-		text := strings.ToLower(c.Long + "\n" + c.Example + "\n" + c.Short)
-		for _, name := range fleet {
-			if strings.Contains(text, name) {
-				t.Errorf("%q: help names %q from the real fleet", c.CommandPath(), name)
-			}
+		if namesOne(c.Long+"\n"+c.Example+"\n"+c.Short, fleet) {
+			t.Errorf("%q: help holds a name from WT_FLEET_NAMES", c.CommandPath())
 		}
 	}
 }
@@ -163,32 +167,166 @@ func TestMoveToIsNotTheMoveCommand(t *testing.T) {
 	}
 }
 
-// The README and the docs beside it are read by the same people, and their
-// examples date the same way.
-func TestDocsUseIllustrativeNames(t *testing.T) {
+// The repository is public: no tracked file, a fixture and a file's own path
+// included, and no commit still to be pushed may hold a name from
+// WT_FLEET_NAMES.
+func TestNothingToPublishHoldsAFleetName(t *testing.T) {
 	fleet := fleetNames()
 	if len(fleet) == 0 {
 		t.Skip("WT_FLEET_NAMES is not set") //skip-ok: the names are private and live only on the machine that knows them
 	}
 	root := filepath.Join("..", "..")
-	docs, err := filepath.Glob(filepath.Join(root, "docs", "*.md"))
+	found, err := trackedNaming(root, fleet)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range append([]string{filepath.Join(root, "README.md")}, docs...) {
-		data, err := os.ReadFile(path)
+	commits, err := commitsNaming(root, "refs/remotes/origin/main..HEAD", fleet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range append(found, commits...) {
+		t.Errorf("%s holds a name from WT_FLEET_NAMES", at)
+	}
+}
+
+func TestTrackedNamingFindsANameInAnyTrackedFile(t *testing.T) {
+	root := gittest.NewRepo(t, t.TempDir(), "r")
+	gittest.WriteFile(t, filepath.Join(root, "docs", "guide.md"), "neutral\n")
+	gittest.WriteFile(t, filepath.Join(root, "testdata", "a b.conf"), "MAIN=main\nREPO=Invented-Name\n")
+	gittest.WriteFile(t, filepath.Join(root, "testdata", "invented-name.txt"), "neutral\n")
+	if err := os.Symlink("../invented-name", filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Git(t, root, "add", ".")
+	gittest.WriteFile(t, filepath.Join(root, "untracked.txt"), "invented-name\n")
+	gittest.WriteFile(t, filepath.Join(root, "staged.txt"), "neutral\ninvented-name\n")
+	gittest.Git(t, root, "add", "staged.txt")
+	gittest.WriteFile(t, filepath.Join(root, "staged.txt"), "neutral\n")
+	if err := os.Remove(filepath.Join(root, "docs", "guide.md")); err != nil {
+		t.Fatal(err)
+	}
+	found, err := trackedNaming(root, []string{"invented-name"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"link:1", "staged.txt:2 as staged", "testdata/a b.conf:2", "the path `git ls-files | sed -n 5p` prints"}
+	if !slices.Equal(found, want) {
+		t.Errorf("found %q, want %q", found, want)
+	}
+}
+
+func TestCommitsNamingFindsWhatALaterCommitTookOut(t *testing.T) {
+	root := gittest.NewRepo(t, t.TempDir(), "r")
+	from := gittest.Git(t, root, "rev-parse", "HEAD")
+	commit := func(message, file, text string) string {
+		gittest.WriteFile(t, filepath.Join(root, file), text)
+		gittest.Git(t, root, "add", "--all")
+		gittest.Git(t, root, "commit", "-q", "--allow-empty", "-m", message)
+		return gittest.Git(t, root, "rev-parse", "HEAD")
+	}
+	text := commit("text", "a.txt", "Invented-Name\n")
+	commit("taken out", "a.txt", "neutral\n")
+	path := commit("path", "å-invented-name.txt", "")
+	if err := os.Remove(filepath.Join(root, "å-invented-name.txt")); err != nil {
+		t.Fatal(err)
+	}
+	commit("renamed", "b.txt", "neutral\n")
+	message := commit("name the invented-name", "c.txt", "neutral\n")
+	found, err := commitsNaming(root, from+"..HEAD", []string{"invented-name"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"commit " + message, "commit " + path, "commit " + text}
+	if !slices.Equal(found, want) {
+		t.Errorf("found %q, want %q", found, want)
+	}
+}
+
+// commitsNaming is the commits of the range that hold one of names in their
+// message, in a line they add or in the path of a file they add or change.
+func commitsNaming(root, commits string, names []string) ([]string, error) {
+	ids, err := git.Run(root, "rev-list", commits)
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for _, id := range strings.Fields(ids) {
+		message, err := git.Run(root, "show", "--no-patch", "--format=%B", id)
 		if err != nil {
-			t.Fatal(err)
+			return nil, err
 		}
-		rel, _ := filepath.Rel(root, path)
-		for i, line := range strings.Split(strings.ToLower(string(data)), "\n") {
-			for _, name := range fleet {
-				if strings.Contains(line, name) {
-					t.Errorf("%s:%d names %q from the real fleet", rel, i+1, name)
-				}
+		paths, err := git.Run(root, "diff-tree", "--root", "-m", "-r", "-z", "--no-commit-id", "--name-only", "--no-renames", "--diff-filter=d", id)
+		if err != nil {
+			return nil, err
+		}
+		patch, err := git.Run(root, "show", "-m", "--format=", "--no-renames", "--text", "--unified=0", id)
+		if err != nil {
+			return nil, err
+		}
+		added := slices.DeleteFunc(strings.Split(patch, "\n"), func(line string) bool { return !strings.HasPrefix(line, "+") })
+		if namesOne(message, names) || namesOne(paths, names) || namesOne(strings.Join(added, "\n"), names) {
+			found = append(found, "commit "+id)
+		}
+	}
+	return found, nil
+}
+
+// trackedNaming is where the files git tracks under root hold one of names, in
+// their text or their own path. It never says the name: CI's log is public.
+func trackedNaming(root string, names []string) ([]string, error) {
+	files, err := git.Run(root, "ls-files", "-z")
+	if err != nil {
+		return nil, err
+	}
+	unstaged, err := git.Run(root, "diff", "--name-only", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	search := func(file, text, as string) {
+		for n, line := range strings.Split(text, "\n") {
+			if namesOne(line, names) {
+				found = append(found, fmt.Sprintf("%s:%d%s", file, n+1, as))
 			}
 		}
 	}
+	for i, file := range strings.Split(strings.TrimSuffix(files, "\x00"), "\x00") {
+		if namesOne(file, names) {
+			found = append(found, fmt.Sprintf("the path `git ls-files | sed -n %dp` prints", i+1))
+			continue
+		}
+		if slices.Contains(strings.Split(unstaged, "\x00"), file) {
+			staged, err := git.Run(root, "cat-file", "blob", ":"+file)
+			if err != nil {
+				return nil, err
+			}
+			search(file, staged, " as staged")
+		}
+		text, err := trackedText(filepath.Join(root, file))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // deleted here and not committed yet
+		}
+		if err != nil {
+			return nil, err
+		}
+		search(file, text, "")
+	}
+	return found, nil
+}
+
+// trackedText is what git keeps of the file: a symlink's target, not the file
+// it points to.
+func trackedText(path string) (string, error) {
+	if to, err := os.Readlink(path); err == nil {
+		return to, nil
+	}
+	data, err := os.ReadFile(path)
+	return string(data), err
+}
+
+func namesOne(text string, names []string) bool {
+	text = strings.ToLower(text)
+	return slices.ContainsFunc(names, func(name string) bool { return strings.Contains(text, name) })
 }
 
 // Twenty commands in one flat list is a list nobody reads. Cobra groups them
