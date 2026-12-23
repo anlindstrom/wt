@@ -63,3 +63,46 @@ remote_tags() { git ls-remote --tags --refs origin | sed 's|.*refs/tags/||' | so
     [[ "$output" == *"not on origin"* ]]
     [ "$(remote_tags)" = "v0.2.0 " ]
 }
+
+@test "release: nothing after v0.26.0 goes out while the old records' readers are there" {
+    mkdir -p internal/wtsync
+    touch internal/wtsync/older_records.go
+    git add . && git commit -q -m readers
+    git tag -a v0.25.9 -m v0.25.9 HEAD~1
+    git push -q origin main v0.25.9
+    run "$RELEASE" minor
+    [ "$status" -eq 0 ]
+    [ "$(git describe --exact-match HEAD)" = v0.26.0 ]
+
+    git commit -q --allow-empty -m next && git push -q origin main
+    for bump in patch minor major; do
+        run "$RELEASE" "$bump"
+        [ "$status" -eq 1 ]
+        [[ "$output" == *"internal/wtsync/older_records.go"* ]]
+    done
+    git tag -a v0.26.1 -m v0.26.1
+    run "$RELEASE" patch
+    [ "$status" -eq 1 ]
+    git tag -d v0.26.1
+    git tag -a v0.26.1-rc.1 -m v0.26.1-rc.1
+    run "$RELEASE" patch
+    [ "$status" -eq 1 ]
+    git tag -d v0.26.1-rc.1
+    git tag -a v0.26.0-rc.1 -m v0.26.0-rc.1
+    run "$RELEASE" patch
+    [ "$status" -eq 0 ]
+    git tag -d v0.26.0-rc.1
+    git push -q origin :refs/tags/v0.26.0-rc.1
+    git sparse-checkout set --no-cone '/*' '!/internal'
+    [ ! -e internal ]
+    run "$RELEASE" patch
+    [ "$status" -eq 1 ]
+    git sparse-checkout disable
+    [ "$(remote_tags)" = "v0.2.0 v0.25.9 v0.26.0 " ]
+
+    git rm -q internal/wtsync/older_records.go
+    git commit -q -m "readers gone" && git push -q origin main
+    run "$RELEASE" patch
+    [ "$status" -eq 0 ]
+    [ "$(git describe --exact-match HEAD)" = v0.26.1 ]
+}
