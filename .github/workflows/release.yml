@@ -13,7 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v7
+      # This job's token can write releases, so its actions are named by commit,
+      # not by a tag that can move, and GoReleaser by its exact version.
+      # renovate.json keeps the ids current.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
       - name: Verify tagged source
         shell: bash
@@ -46,16 +49,17 @@ jobs:
           done
           echo "CI on $sha did not finish within an hour; not releasing" >&2
           exit 1
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
+          check-latest: true # the newest patch, as CI scans for vulnerabilities
       # Local time, as on the machine make build runs on.
       - run: echo "WT_LDFLAGS=$(scripts/ldflags.sh)" >> "$GITHUB_ENV"
         env:
           TZ: Europe/Stockholm
-      - uses: goreleaser/goreleaser-action@v7
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          version: "~> v2"
+          version: v2.20.5
           args: ${{ env.ACT && env.LOCAL_RELEASE_DRY_RUN == 'true' && 'release --clean --snapshot' || 'release --clean' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
