@@ -108,6 +108,15 @@ func TestPurgeRefuses(t *testing.T) {
 		testkit.GitIn(t, ctx.Repo.MainRoot, "update-ref", *r.Pins.Head, "HEAD")
 		PurgeRefused(t, ctx, dir, quarantine.ProblemPins)
 	})
+	t.Run("pin names another folder", func(t *testing.T) {
+		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/r-pindir", false)
+		r := testkit.LoadRecord(t, dir)
+		other := filepath.Join(t.TempDir(), "other")
+		testkit.MustWrite(t, other, dir+"-other")
+		blob := strings.TrimSpace(testkit.GitOut(t, ctx.Repo.MainRoot, "hash-object", "-w", other))
+		testkit.GitIn(t, ctx.Repo.MainRoot, "update-ref", r.Pins.Dir, blob)
+		PurgeRefused(t, ctx, dir, quarantine.ProblemPins)
+	})
 	t.Run("pin renamed in the record", func(t *testing.T) {
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/r-pinname", false)
 		r := testkit.LoadRecord(t, dir)

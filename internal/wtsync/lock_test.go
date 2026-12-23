@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -265,6 +266,66 @@ func TestAcquireNeverDisplacesAFreshLockAnotherContenderTookOverWith(t *testing.
 	if got, ok, _ := ReadLock(dir); !ok || got.PID != otherPID {
 		t.Fatalf("the other contender's lock was displaced: %+v ok=%v", got, ok)
 	}
+}
+
+// A contender that comes between breakLock's second reading and its rename
+// waits for the flock, so the lock moved aside is the one that was judged and
+// the contender's own is in place afterwards.
+func TestBreakLockMovesOnlyTheLockItJudged(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, LockName)
+	now := time.Unix(1_700_000_000, 0)
+	expired := now.Add(-LockExpiry - time.Minute)
+	if err := os.WriteFile(path, fmt.Appendf(nil, "pid=4242\nstart=%d\nowner=other\n", expired.Unix()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	type took struct {
+		lock *Lock
+		err  error
+	}
+	contender := make(chan took, 1)
+	broke, err := breakLock(dir, func(l *Lock) bool {
+		if l.PID != 4242 {
+			t.Errorf("judged the lock of pid %d", l.PID)
+		}
+		go func() {
+			l, err := Acquire(dir, now)
+			contender <- took{l, err}
+		}()
+		if !waitsForFlock("wtsync.Acquire(", func() bool { return len(contender) > 0 }) {
+			t.Error("the contender took the lock while it was being judged")
+		}
+		return true
+	})
+	if err != nil || !broke {
+		t.Fatalf("breakLock = %v, %v", broke, err)
+	}
+	c := <-contender
+	if c.err != nil {
+		t.Fatalf("the contender: %v", c.err)
+	}
+	if got, ok, err := ReadLock(dir); err != nil || !ok || !got.Started.Equal(now) {
+		t.Fatalf("the contender's lock was moved aside: %+v ok=%v err=%v", got, ok, err)
+	}
+	if err := c.lock.Release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// waitsForFlock returns true once a goroutine is parked on a flock inside
+// call, and false when done is true first.
+func waitsForFlock(call string, done func() bool) bool {
+	for ; !done(); time.Sleep(time.Millisecond) {
+		stacks := make([]byte, 1<<20)
+		stacks = stacks[:runtime.Stack(stacks, true)]
+		for _, stack := range strings.Split(string(stacks), "\n\n") {
+			if strings.Contains(stack, call) && strings.Contains(stack, "syscall.Flock(") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // A removal can take the worktree's git dir, lock and all, before the run's
