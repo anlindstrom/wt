@@ -46,7 +46,9 @@ type Restored struct {
 // A rebase with no handover is still refused.
 //
 // An idle session is not a refusal here: naming it, and asking about it
-// before a single lock is taken, is the caller's. list reads the worktrees
+// before a single lock is taken, is the caller's. A file git does not track
+// that putting any checkout back would lose is one, for a forced undo too.
+// list reads the worktrees
 // as they are when it is called.
 func Undo(mainRoot string, list func() (repo.Worktrees, error), listed []agents.Agent, branch string, now time.Time, force bool) ([]Restored, error) {
 	run, all, err := newestRun(mainRoot, branch)
@@ -70,6 +72,9 @@ func Undo(mainRoot string, list func() (repo.Worktrees, error), listed []agents.
 		return nil, err
 	}
 	if err := u.checkBranches(all, force); err != nil {
+		return nil, err
+	}
+	if err := u.checkFiles(); err != nil {
 		return nil, err
 	}
 	if err := WriteRun(mainRoot, u.forceEpoch, u.pins); err != nil {
@@ -421,6 +426,28 @@ func (u *undo) checkBranches(all []Safety, force bool) error {
 	return nil
 }
 
+// checkFiles refuses the undo when putting back any checkout of the run would
+// lose a file git does not track there.
+func (u *undo) checkFiles() error {
+	for _, s := range u.run {
+		wt, ok := u.byBranch[s.Branch]
+		if !ok || u.settling[s.Branch] {
+			continue
+		}
+		var to []string
+		if u.aborting[s.Branch] {
+			to = append(to, u.states[s.Branch].OldTip)
+		}
+		if u.aborting[s.Branch] || u.tips[s.Branch] != s.Tip {
+			to = append(to, s.Tip)
+		}
+		if err := AskInTheWay(wt.Path, to...); err != nil {
+			return fmt.Errorf("%s: %w; nothing undone", s.Branch, err)
+		}
+	}
+	return nil
+}
+
 // UndoWouldTake runs undo's own checks of the handover st in the worktree at
 // wtPath, changing nothing: force is whether it takes the run only with
 // --force, and err why it takes it neither way.
@@ -472,7 +499,7 @@ func UndoWouldTake(mainRoot string, worktrees []repo.Worktree, wtPath string, st
 			}
 		}
 		if err = u.checkBranches(all, force); err == nil {
-			return force, nil
+			return force, u.checkFiles()
 		}
 	}
 	return false, err
@@ -602,7 +629,7 @@ func (u *undo) resetBranches() ([]Restored, error) {
 				}
 				u.moved[s.Branch] = true
 			} else if from != s.Tip {
-				if _, err := gitEnv(wt.Path, rebaseEnv, nil, "reset", "--hard", s.Tip); err != nil {
+				if err := resetKeeping(wt.Path, s.Tip); err != nil {
 					rows, err := u.stopped(u.run[i:], err)
 					return append(out, rows...), err
 				}

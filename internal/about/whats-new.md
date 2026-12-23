@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-24 00:01 — wt sync undo no longer overwrites a file git does not track
+
+`wt sync undo` replaced an untracked or ignored file, or a folder of them, where the branch's old tip has a file
+of its own. It now changes nothing in any worktree and names the files: move them away and run it again. A failed
+`wt sync` that puts its own rebase back asks the same first, and leaves the rebase for `wt sync undo` if one is there.
+
 ## 2026-12-23 23:32 — a tag or branch named like another is no longer taken for it
 
 A tag or a local branch named `origin/main`, or a tag with a branch's name, could be read in place of trunk or of

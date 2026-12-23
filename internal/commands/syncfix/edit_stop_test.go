@@ -448,6 +448,49 @@ func editRefusesAStrayChange(t *testing.T, c *editCase) {
 	}
 }
 
+// Where putting the rebase back would lose a file git does not track, the
+// refused edit stays where it stopped, for undo once the file is gone.
+func TestSyncRebaseStackEditRefusedLeavesTheRebaseOverAFileInTheWay(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration: a stack over real repositories and worktrees")
+	}
+	c := newEditCaseWith(t, false, "")
+	if _, human, err := c.run(t, c.s.A); err == nil {
+		t.Fatalf("the run did not stop:\n%s", human)
+	}
+	c.amendA(t, nil)
+	if _, human, err := c.resume(t); err == nil {
+		t.Fatalf("resume did not stop at B:\n%s", human)
+	}
+	// The stray change: one.txt leaves the line and stays on disk.
+	testkit.WriteFile(t, c.tmp, "lib.txt", "value = 2\nname = new\n")
+	testkit.GitIn(t, c.tmp, "add", "lib.txt")
+	testkit.GitIn(t, c.tmp, "rm", "-q", "--cached", "one.txt")
+	testkit.WriteFile(t, c.tmp, "one.txt", "mine\n")
+	_, human, err := c.resume(t)
+	if err == nil || !strings.Contains(err.Error(), `would be lost in `+c.tmp+`: "one.txt"`) || !strings.Contains(err.Error(), "wt sync undo") {
+		t.Fatalf("resume: %v, want one.txt named and undo offered\n%s", err, human)
+	}
+	if busy, err := wtsync.RebaseInProgress(c.tmp); err != nil || !busy {
+		t.Fatalf("RebaseInProgress = %v, %v; want the rebase left", busy, err)
+	}
+	undo := func() error { return SyncUndo(c.ctx, gittest.EditTmp, noAgentsUndo(), &bytes.Buffer{}) }
+	if err := undo(); err == nil || !strings.Contains(err.Error(), "one.txt") {
+		t.Errorf("undo with the file there: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(c.tmp, "one.txt")); err != nil || string(data) != "mine\n" {
+		t.Errorf("one.txt is %q, %v", data, err)
+	}
+	if err := os.Remove(filepath.Join(c.tmp, "one.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := undo(); err != nil {
+		t.Fatalf("undo with the file gone: %v", err)
+	}
+	c.back(t)
+}
+
 // A commit the amend empties is dropped and reported; a layer whose commits
 // all empty ends where the layer below does.
 func TestSyncRebaseStackEditDropsACommitTheAmendEmpties(t *testing.T) {

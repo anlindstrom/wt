@@ -144,7 +144,7 @@ func stopsLeftNote(path string) string {
 func TrackedRebase(t *RebaseTracker, at *RebaseInFlight, rebase func() (wtsync.Result, error)) (wtsync.Result, error) {
 	t.Set(at)
 	res, err := rebase()
-	if err != nil || res.Left == nil {
+	if res.Left == nil {
 		t.Set(nil)
 	}
 	return res, err

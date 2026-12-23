@@ -429,14 +429,21 @@ func (r *RunPlan) retargeted(b string, req wtsync.Request, locked lockedLine) st
 // putBackStack puts back a --stack rebase that stopped at a stop a person
 // owns when its plan could not be recorded: a handover with no plan would
 // leave a resume nothing to check the layers against.
-func (r *RunPlan) putBackStack(b string, p *participant, res wtsync.Result, why string) {
+func (r *RunPlan) putBackStack(b string, p *participant, req wtsync.Request, res wtsync.Result, why string) {
 	main := r.ctx.Repo.MainRoot
-	head, busy, aerr := wtsync.AbortRebase(p.wt.Path)
+	head, busy, aerr := wtsync.AbortRebase(p.wt.Path, res.OldTip)
+	if busy {
+		if aerr == nil {
+			aerr = errors.New("the rebase is still in progress after its abort")
+		}
+		r.handOver(b, p, req, res, fmt.Errorf("%s; not restored: %w", why, aerr))
+		return
+	}
 	if err := wtsync.DropStackMap(main, res.Layers); err != nil {
 		fmt.Fprintf(r.w, "  note: the markers of the layers' new tips could not all be removed (%v): wt sync doctor --prune clears them\n", err)
 	}
 	ferr := wtsync.ForgetStack(main, r.epoch)
-	if aerr != nil || busy || head != res.OldTip {
+	if aerr != nil || head != res.OldTip {
 		r.rebaseFailed(b, p, res, fmt.Errorf("%s, and the rebase could not be put back", why))
 		return
 	}

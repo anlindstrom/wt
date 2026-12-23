@@ -1314,13 +1314,13 @@ func (r *RunPlan) rebaseOne(b string) {
 			switch {
 			case rerr != nil || res.Restored:
 			case res.Left != nil:
-				r.putBackStack(b, p, res, why)
+				r.putBackStack(b, p, req, res, why)
 				return
 			default:
 				r.stackBroken = why
 			}
 		}
-		if rerr != nil || res.Restored {
+		if res.Left == nil && (rerr != nil || res.Restored) {
 			if err := wtsync.ForgetStack(r.ctx.Repo.MainRoot, r.epoch); err != nil {
 				fmt.Fprintf(r.w, "  note: %v\n", err)
 			}
@@ -1329,10 +1329,14 @@ func (r *RunPlan) rebaseOne(b string) {
 	switch {
 	case rerr != nil:
 		r.leaveLoose(b, p, "the rebase did not finish")
+		if res.Left != nil {
+			r.handOver(b, p, req, res, rerr)
+			return
+		}
 		r.rebaseFailed(b, p, res, rerr)
 	case res.Left != nil:
 		r.leaveLoose(b, p, "the rebase stopped for you: wt sync resume finishes it, and does not move them")
-		r.handOver(b, p, req, res)
+		r.handOver(b, p, req, res, nil)
 		if rec != nil {
 			fmt.Fprintf(r.w, "  the layers move once wt sync resume %s finishes the rebase\n", p.work)
 		}
@@ -1612,14 +1616,15 @@ func (r *RunPlan) rebaseFailed(b string, p *participant, res wtsync.Result, rerr
 }
 
 // handOver hands a rebase that stopped at a stop a person owns over to
-// them, leaving its lock behind, and settles it.
-func (r *RunPlan) handOver(b string, p *participant, req wtsync.Request, res wtsync.Result) {
+// them, leaving its lock behind, and settles it. failed is why a rebase that
+// could not be put back is handed over, nil for any other.
+func (r *RunPlan) handOver(b string, p *participant, req wtsync.Request, res wtsync.Result, failed error) {
 	out := syncrun.HandOver(r.ctx, r.w, r.opts.Journal, syncrun.HandoverInput{
 		Format: wtsync.StateFormat,
 		Work:   p.work, Branch: b, Path: p.wt.Path, TrunkRef: r.onto, TrunkSHA: r.trunkSHA, OntoRef: r.ontoRef(),
 		Onto: req.Onto, Upstream: req.Upstream, Epoch: r.epoch, Cfg: r.cfg, Res: res, Lock: p.lock,
 		Found: p.found, Tracker: r.tracker, FollowUps: r.followUpLines(b, p, res), NoPush: r.opts.Push == syncrun.PushNever,
-		Stack: r.opts.Stack != nil, Again: r.again(p.work),
+		Stack: r.opts.Stack != nil, Again: r.again(p.work), Failed: failed,
 	})
 	r.unverified = out.Why
 	if out.Err != nil {
@@ -1636,6 +1641,11 @@ func (r *RunPlan) handOver(b string, p *participant, req wtsync.Request, res wts
 				jp.Stack.Edit = syncrun.EditAtStop(r.edit)
 			}
 		})
+	}
+	if failed != nil {
+		r.settle("failed", fmt.Sprintf("✗ %s  failed: %v; %s", p.work, failed, out.Recovery), p.work+" (failed)")
+		r.refuseAbove(b, p.work+" failed")
+		return
 	}
 	r.settle("needs you", "⚠ "+p.work+"  needs you: "+out.Recovery, p.work+" (needs you)")
 	r.refuseAbove(b, p.work+" is waiting for you")

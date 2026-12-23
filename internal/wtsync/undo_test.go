@@ -393,6 +393,14 @@ func handedOverRepo(t *testing.T, epoch int64, keepLock bool) (dir, wt, gitDir, 
 func handedOverRepoWith(t *testing.T, epoch int64, keepLock bool, trunkEdits, branchEdits []map[string]string) (dir, wt, gitDir, old string) {
 	t.Helper()
 	dir, wt, cfg := runRepo(t, trunkEdits, branchEdits)
+	gitDir, old = handOver(t, dir, wt, cfg, epoch, keepLock)
+	return dir, wt, gitDir, old
+}
+
+// handOver rebases feature, checked out at wt, and hands over the stop it
+// must come to, as a run does; keepLock leaves the run's lock with it.
+func handOver(t *testing.T, dir, wt string, cfg *Config, epoch int64, keepLock bool) (gitDir, old string) {
+	t.Helper()
 	old = gitIn(t, wt, "rev-parse", "HEAD")
 	res, err := Rebase(dir, cfg, trunkReq(wt, epoch), nil)
 	if err != nil || res.Left == nil {
@@ -431,7 +439,7 @@ func handedOverRepoWith(t *testing.T, epoch int64, keepLock bool, trunkEdits, br
 	if lock != nil {
 		lock.Keep()
 	}
-	return dir, wt, gitDir, old
+	return gitDir, old
 }
 
 func TestUndoAbortsAHandedOverRebase(t *testing.T) {

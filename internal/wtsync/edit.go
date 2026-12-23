@@ -285,13 +285,14 @@ func (d *driver) refuseEdit(head, why string) (Result, error) {
 	if err != nil {
 		return d.fail(fmt.Errorf("%s; and the layer map of what it came to could not be kept (%w), so the rebase is left as it is; %s", why, err, kept))
 	}
-	// What is said of the map when the rebase is not put back.
+	if layers != nil {
+		kept += layers.instructions(d.mainRoot)
+	}
 	notBack := func(what string) (Result, error) {
-		msg := fmt.Sprintf("%s; %s; %s", why, what, kept)
-		if layers != nil {
-			msg += layers.instructions(d.mainRoot)
-		}
-		return d.res, errors.New(msg)
+		return d.res, fmt.Errorf("%s; %s; %s", why, what, kept)
+	}
+	if err := AskInTheWay(d.req.Path, d.old); err != nil {
+		return d.fail(errors.Join(fmt.Errorf("%s; %w; %s", why, err, kept), d.noteHead(head)))
 	}
 	if _, err := d.git("rebase", "--abort"); err != nil {
 		return notBack(fmt.Sprintf("the rebase could not be put back (%v)", err))
@@ -312,14 +313,23 @@ func (d *driver) refuseEdit(head, why string) (Result, error) {
 	if err := ForgetStack(d.mainRoot, d.req.Epoch); err != nil {
 		notes = append(notes, "the stack's record could not be removed: "+err.Error())
 	}
-	msg := fmt.Sprintf("%s; no layer moved and the rebase is put back, %s at %s as before; %s", why, d.req.Branch, git.ShortID(d.old, 7), kept)
-	if len(notes) > 0 {
-		msg += "; " + strings.Join(notes, "; ")
+	msg := fmt.Sprintf("%s; no layer moved and the rebase is put back, %s at %s as before", why, d.req.Branch, git.ShortID(d.old, 7))
+	return d.res, errors.New(strings.Join(append(append([]string{msg}, notes...), kept), "; "))
+}
+
+// noteHead writes head into the handover this resume goes on from, if any:
+// every commit up to it is the run's, so undo takes none for a person's.
+func (d *driver) noteHead(head string) error {
+	gitDir, err := GitDir(d.req.Path)
+	if err != nil {
+		return err
 	}
-	if layers != nil {
-		msg += layers.instructions(d.mainRoot)
+	st, ok, err := ReadState(gitDir)
+	if err != nil || !ok {
+		return err
 	}
-	return d.res, fmt.Errorf("%s", msg)
+	st.Head = head
+	return WriteState(gitDir, st)
 }
 
 // keepPendingLayers keeps the layer map of the rebase still stopped, whose
