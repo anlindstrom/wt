@@ -68,7 +68,8 @@ At most five Nits per review, three when there is an Important finding.
 
 ### Worktrees that another tool owns
 
-T3 Code, Orca and Superset store a worktree's path, and rebuild or find it by branch name.
+T3 Code, Orca and Superset store a worktree's path. T3 Code makes a missing one again by its branch
+name.
 
 - **Rebuilt from trunk.** A removal, rename or move after which the owning tool would make
   the folder again without its commits is Important. Show it: create through
