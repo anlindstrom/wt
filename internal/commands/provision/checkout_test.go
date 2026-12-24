@@ -9,6 +9,7 @@ import (
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
+	"github.com/anlindstrom/wt/internal/jsonout"
 )
 
 func TestWorkNameFromBranch(t *testing.T) {
@@ -42,6 +43,43 @@ func TestCheckoutPutsAWorktreeOnAnExistingBranch(t *testing.T) {
 	}
 	if got := ctx.Repo.BranchAt(path); got != "feature/pr-123" {
 		t.Errorf("branch = %q, want the existing branch untouched", got)
+	}
+}
+
+// A branch of one of the repository's types goes in that type's folder, where
+// wt new would have put it, under a name of its own too; any other goes under
+// the default type. The plan says the same, and nothing calls the folder
+// unknown.
+func TestCheckoutPutsABranchInItsTypesFolder(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ branch, work, want, conf string }{
+		{"fix_wt/login", "", "fix_wt/login", ""},
+		{"fix_wt/login", "again", "fix_wt/again", ""},
+		{"fix_wt/api/login", "", "fix_wt/api-login", ""},
+		{"feat_wt/login", "", "feat_wt/login", ""},
+		{"nosuchtype_wt/login", "", "feat_wt/login", ""},
+		{"fix/login", "", "feat_wt/fix-login", ""},
+		{"fix/login", "", "fix_wt/login", "WORKTREE_BRANCH_SUFFIX=\"\"\n"},
+		{"bugfix_wt/login", "", "fix_wt/login", "WORKTREE_TYPE_NAMES=(fix=bugfix)\n"},
+	} {
+		t.Run(tc.branch+" "+tc.work+tc.conf, func(t *testing.T) {
+			t.Parallel()
+			ctx, _ := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf+tc.conf), io.Discard)
+			testkit.GitIn(t, ctx.Repo.MainRoot, "branch", tc.branch)
+			want := filepath.Join(ctx.Repo.Parent, "demo_wt", filepath.FromSlash(tc.want))
+			p := PlanCheckout(ctx, tc.branch, tc.work, NewOptions{NoSetup: true})
+			if typ, _, _ := strings.Cut(tc.want, "_wt/"); jsonout.Deref(p.Path) != want || jsonout.Deref(p.Type) != typ {
+				t.Errorf("the plan has type %q at %q, want %q at %q", jsonout.Deref(p.Type), jsonout.Deref(p.Path), typ, want)
+			}
+			var buf bytes.Buffer
+			path, err := Checkout(ctx, tc.branch, tc.work, NewOptions{}, &buf)
+			if err != nil || path != want {
+				t.Fatalf("path %q, err %v; want %q", path, err, want)
+			}
+			if strings.Contains(buf.String(), "not a layout wt recognises") {
+				t.Errorf("wt chose the folder and calls it unknown:\n%s", buf.String())
+			}
+		})
 	}
 }
 

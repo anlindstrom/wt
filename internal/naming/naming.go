@@ -1,9 +1,10 @@
 // Package naming converts between a piece of work, its branch and its path.
 //
 // The layout is <parent>/<repo><suffix>/<type><suffix>/<work>, so the path tail
-// below <repo><suffix>/ is character-for-character the branch name. Path and
-// branch therefore convert to each other with no rules to remember, and
-// `git worktree list` reads identically to the directory tree.
+// below <repo><suffix>/ is character-for-character the branch name of a
+// worktree `wt new` makes. Path and branch therefore convert to each other with
+// no rules to remember, and `git worktree list` reads identically to the
+// directory tree. `wt checkout` can put a branch in a folder of another name.
 //
 // A branch may carry a different suffix from the folders, or none at all —
 // feature/login-crash under feature_wt/login-crash — when a repository or the
@@ -133,12 +134,22 @@ func (s Scheme) Container() string {
 	return filepath.Join(s.Parent, RepoDirName(s.Repo, s.dirSuffix()))
 }
 
-// Classify reports which layout path follows for the given piece of work.
+// Classify reports which layout path follows for the given piece of work. A
+// folder ClassifyPath reads is wt's own whatever branch is in it: `wt checkout`
+// takes another work name than the branch's.
 func (s Scheme) Classify(path, typ, work string) Layout {
 	if path == s.Dir(typ, work) {
 		return Canonical
 	}
-	return s.ToolLayout(path)
+	// The tools first: in a repository named <x>_wt, Superset's folders read as
+	// <type>_wt/<name> too.
+	if tool := s.ToolLayout(path); tool != Foreign {
+		return tool
+	}
+	if _, _, ok := s.ClassifyPath(path); ok {
+		return Canonical
+	}
+	return Foreign
 }
 
 // ToolLayout is the layout of the tool whose worktree directory holds path,
@@ -273,7 +284,7 @@ const (
 	// checkout, or a plain `git worktree add` anywhere at all. Nothing holds
 	// these paths, so `wt migrate` is free to move them.
 	Foreign Layout = iota
-	// Canonical is the path wt itself creates.
+	// Canonical is a folder of the kind wt creates, whatever branch is in it.
 	Canonical
 	// Superset is the path Superset creates. It is hardcoded in that tool,
 	// which also stores the absolute path of every workspace, so moving one of

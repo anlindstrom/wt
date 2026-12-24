@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-24 20:49 — wt checkout puts a branch in the folder of its own type
+
+`wt checkout fix_wt/login` made its worktree in `feat_wt/login`, the default type's folder, and `wt list` then marked it as
+a layout it did not know. It now goes in `fix_wt/login`, where `wt new` would have put it. Worktrees made the old way stay
+where they are and work as before; `wt list` and `wt doctor` take any `<type>_wt/<name>` folder as wt's own.
+
 ## 2026-12-24 19:43 — wt sync doctor goes on when a worktree's folder is gone
 
 A worktree whose folder was deleted by hand stopped `wt sync doctor` with an error that read as if git were missing. It

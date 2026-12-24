@@ -114,6 +114,21 @@ func TestClassifyBranchReadsBranchAndPathTogether(t *testing.T) {
 	if _, _, layout, ok := sch.ClassifyBranch("/src/demo_wt/demo/feat_wt/login", "feat_wt/login"); !ok || layout != Superset {
 		t.Errorf("superset path: got %v %v", layout, ok)
 	}
+	// A folder wt makes is wt's whatever branch is in it: wt checkout takes
+	// another work name, and once put every branch under the default type.
+	for _, path := range []string{"/src/demo_wt/feat_wt/login-2", "/src/demo_wt/fix_wt/login"} {
+		if _, _, layout, ok := sch.ClassifyBranch(path, "feat_wt/login"); !ok || layout != Canonical {
+			t.Errorf("%s: got %v %v", path, layout, ok)
+		}
+	}
+	// In a repository named demo_wt, Superset's folder has the shape of wt's own.
+	named := Scheme{Parent: "/src", Repo: "demo_wt", Suffix: "_wt"}
+	if _, _, layout, _ := named.ClassifyBranch("/src/demo_wt_wt/demo_wt/5f2c8e10", "feat_wt/login"); layout != Superset {
+		t.Errorf("superset path of a repository named demo_wt: got %v", layout)
+	}
+	if _, _, layout, _ := sch.ClassifyBranch("/src/demo-login", "feat_wt/login"); layout != Foreign {
+		t.Errorf("beside the repository: got %v", layout)
+	}
 	// A branch outside the convention leaves the path nothing to be measured
 	// against, so it is not reported as misplaced; a tool's directory still
 	// says whose it is.

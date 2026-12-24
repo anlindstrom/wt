@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -163,14 +164,25 @@ func Checkout(ctx *kit.Context, arg, work string, opts NewOptions, w io.Writer) 
 		}
 	}
 
-	path := ctx.Scheme().Dir(ctx.Config.DefaultType, work)
+	typ := checkoutType(ctx, t.Branch)
+	path := ctx.Scheme().Dir(typ, work)
 	if why := checkedOut(ctx, t); why != "" {
 		return "", errors.New(why)
 	}
-	if why := folderTaken(ctx, path, arg, work); why != "" {
+	if why := folderTaken(ctx, path, arg, typ, work); why != "" {
 		return "", errors.New(why)
 	}
 	return AddAndProvision(ctx, path, CheckoutAdd(ctx, path, t, nil, w), opts, w, nil)
+}
+
+// checkoutType is the type whose folder branch's worktree goes in: its own for
+// a branch named as `wt new` names them, of one of the repository's types, else
+// the default.
+func checkoutType(ctx *kit.Context, branch string) string {
+	if typ, _, ok := ctx.Scheme().Parse(branch); ok && slices.Contains(ctx.Config.Types, typ) {
+		return typ
+	}
+	return ctx.Config.DefaultType
 }
 
 // checkedOut is where t's branch has its worktree, as a refusal; "" when it
@@ -187,10 +199,10 @@ func checkedOut(ctx *kit.Context, t CheckoutTarget) string {
 	return ""
 }
 
-// folderTaken is why no worktree can go at path, the folder of work; "" when
+// folderTaken is why no worktree can go at path, typ's folder of work; "" when
 // nothing is there. It says what is, and the wt checkout of arg into a free
 // folder; arg is "" where no folder would help.
-func folderTaken(ctx *kit.Context, path, arg, work string) string {
+func folderTaken(ctx *kit.Context, path, arg, typ, work string) string {
 	if _, err := os.Stat(path); err != nil {
 		return ""
 	}
@@ -208,7 +220,7 @@ func folderTaken(ctx *kit.Context, path, arg, work string) string {
 	var free string
 	for n := 2; ; n++ {
 		free = fmt.Sprintf("%s-%d", work, n)
-		if _, err := os.Stat(ctx.Scheme().Dir(ctx.Config.DefaultType, free)); err != nil {
+		if _, err := os.Stat(ctx.Scheme().Dir(typ, free)); err != nil {
 			break
 		}
 	}

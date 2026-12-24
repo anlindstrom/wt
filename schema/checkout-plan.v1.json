@@ -81,7 +81,7 @@
         "string",
         "null"
       ],
-      "description": "As parsed from the argument; null when it does not parse, or when the name or type is not valid."
+      "description": "The branch's own where it is one of types, else defaultType, and null only where that is."
     },
     "work": {
       "type": [

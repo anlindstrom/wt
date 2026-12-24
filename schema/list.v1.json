@@ -150,7 +150,7 @@
             "orca",
             "foreign"
           ],
-          "description": "Whose layout the path follows, as wt list's first column marks it. main: the main checkout. wt: the path wt itself gives the work. t3, superset, orca: a folder that tool made and holds (t, s, o in wt list); leave it where it is. foreign: a path no layout wt knows (! in wt list), which wt migrate can move."
+          "description": "Whose layout the path follows, as wt list's first column marks it. main: the main checkout. wt: a folder of the kind wt makes, <repo>_wt/<type>_wt/<name>, whatever branch is in it. t3, superset, orca: a folder that tool made and holds (t, s, o in wt list); leave it where it is. foreign: a path no layout wt knows (! in wt list), which wt migrate can move."
         },
         "pullRequest": {
           "oneOf": [
