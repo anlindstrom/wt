@@ -2,12 +2,12 @@ package main
 
 import (
 	"io"
-	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/provision"
+	"github.com/anlindstrom/wt/internal/git"
 )
 
 func newNewCmd() *cobra.Command {
@@ -139,7 +139,7 @@ func runCreate(cmd *cobra.Command, args []string, command string, how create,
 		j = provision.NewCreateJournal(stdout, command)
 		defer kit.WatchJournal(j, stderr)()
 	}
-	cwd, err := os.Getwd()
+	cwd, err := git.StartDir()
 	if err == nil && cmd.Flags().Changed("expect") && how.expect == "" {
 		err = usagef("--expect needs the token from --dry-run --json")
 	}

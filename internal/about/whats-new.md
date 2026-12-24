@@ -4,6 +4,13 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-24 22:23 — wt judges the right worktree when git runs it
+
+Run from a git alias, a hook or `git rebase --exec` in a linked worktree, wt took what git told it about that worktree for
+every other one: `wt remove other` could find `other` merged because the worktree you stood in was, and delete its folder.
+It now goes by the folder you are in and the worktree you name, as in a plain shell. So do `wt exec`, `wt attach` and
+`wt_rm_me` in the shell. A `GIT_DIR` of your own counts only for a bare repository, from a folder that is in none.
+
 ## 2026-12-24 20:49 — wt checkout puts a branch in the folder of its own type
 
 `wt checkout fix_wt/login` made its worktree in `feat_wt/login`, the default type's folder, and `wt list` then marked it as

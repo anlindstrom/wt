@@ -49,6 +49,15 @@ func outsideRepo(dir string, d time.Duration) bool {
 	return errors.As(err, &gerr) && strings.Contains(gerr.Stderr, "not a git repository")
 }
 
+// inNoRepository says neither dir nor a folder above it is a repository. It is
+// stricter than outsideRepo, which also says so of a .git file that leads
+// nowhere: wt must not go on in another repository instead of that one.
+func inNoRepository(dir string) bool {
+	_, err := Exec(Opts{Dir: dir, Env: untranslated}, "rev-parse", "--git-dir")
+	var gerr *Error
+	return errors.As(err, &gerr) && strings.Contains(gerr.Stderr, "not a git repository (or any")
+}
+
 // ShortID is a commit id as a person reads it: its first n characters, or
 // the whole thing when it is already shorter.
 func ShortID(sha string, n int) string {

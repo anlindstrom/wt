@@ -25,7 +25,8 @@ worktree_branch_name()   { _wt_compat_require && wt branch "$1/$2"; }
 strip_worktree_prefix()  { _wt_compat_require && wt branch-strip "$1"; }
 
 # The branch actually checked out at a path, which is not derivable from the
-# name once the type can vary.
+# name once the type can vary. In a hook or an alias, git's own variables would
+# make it the caller's branch.
 worktree_branch_at() {
-    git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null
+    env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null
 }

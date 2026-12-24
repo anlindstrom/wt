@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 
 	"github.com/spf13/cobra"
 
@@ -115,7 +114,7 @@ func newListCmd() *cobra.Command {
 				if sel.selection().Any() {
 					return usagef("--json lists this repository; run it in each, without --all, --roots or --profile")
 				}
-				cwd, err := os.Getwd()
+				cwd, err := git.StartDir()
 				if err != nil {
 					return err
 				}
@@ -218,7 +217,7 @@ func newStatusCmd() *cobra.Command {
 				if len(args) == 1 {
 					work = args[0]
 				}
-				cwd, err := os.Getwd()
+				cwd, err := git.StartDir()
 				if err != nil {
 					return err
 				}

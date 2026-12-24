@@ -13,6 +13,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/session"
 	"github.com/anlindstrom/wt/internal/commands/synckeep"
 	"github.com/anlindstrom/wt/internal/config"
+	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/runlog"
 )
 
@@ -230,7 +231,7 @@ func needArgs(n int, what, example string) cobra.PositionalArgs {
 // openContext resolves the repository and configuration for the current
 // directory. Every subcommand that touches a repo starts here.
 func openContext(warn io.Writer) (*kit.Context, error) {
-	cwd, err := os.Getwd()
+	cwd, err := git.StartDir()
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +255,7 @@ func withContext(fn func(cmd *cobra.Command, args []string, ctx *kit.Context) er
 // saying so on w. The context is nil outside a git repository, and what that
 // means is the caller's to say.
 func openLenient(w io.Writer) (*kit.Context, error) {
-	cwd, err := os.Getwd()
+	cwd, err := git.StartDir()
 	if err != nil {
 		return nil, err
 	}
@@ -287,6 +288,7 @@ func printLine(cmd *cobra.Command, s string, err error) error {
 
 // Execute runs the CLI and returns the process exit code.
 func Execute() int {
+	git.LeaveCallersRepository()
 	root := newRootCmd()
 	err := root.Execute()
 	code := 0
