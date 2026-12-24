@@ -1,9 +1,13 @@
 package wtsync
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
+	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
@@ -76,8 +80,56 @@ func refuseNewer(file string, format, reads Format) error {
 	return nil
 }
 
-// undoWay is OlderError.Way for a run that undo of work takes back.
-func undoWay(work string) string { return UndoCommand(work) + " puts everything back" }
+// undoWay is OlderError.Way for a run that undo of work takes back, after bringBack
+// (beforeOlderUndo).
+func undoWay(work, bringBack string) string {
+	return bringBack + UndoCommand(work) + " puts everything back"
+}
+
+// olderStateWay is OlderError.Way for the plan st in gitDir.
+func olderStateWay(gitDir string, st State) string {
+	work := cmp.Or(st.Work, st.Branch)
+	resume := workCommand("resume", work) + " goes on with a rebase that is still stopped, or "
+	bringBack, possible, err := beforeOlderUndo(gitDir, st.Epoch)
+	if err == nil && !possible {
+		return resume + "when no rebase is in progress, rm " + ShellArg(StatePath(gitDir)) + " " + ShellArg(PlanPath(gitDir)) + " drops it"
+	}
+	way := resume + undoWay(work, bringBack)
+	if st.Head == "" {
+		way += " (" + workCommand("undo --force", work) + " if it cannot tell the run's commits from yours)"
+	}
+	if err != nil {
+		way += fmt.Sprintf(" (whether a branch of its run is deleted could not be read: %v)", err)
+	}
+	return way
+}
+
+// beforeOlderUndo is what a person has to do before the last wt that reads older
+// records can undo the run of epoch, as the start of a sentence: that wt refuses a
+// run with a deleted branch. It is "" when there is nothing to do. possible is false
+// where a branch has a later run, which that wt refuses in any case. dir is any git
+// dir of the repository.
+func beforeOlderUndo(dir string, epoch int64) (bringBack string, possible bool, err error) {
+	all, err := ListSafety(dir)
+	if err != nil {
+		return "", false, err
+	}
+	var commands []string
+	for _, s := range runOf(all, epoch) {
+		if slices.ContainsFunc(all, func(o Safety) bool { return o.Branch == s.Branch && o.Epoch > epoch }) {
+			return "", false, nil
+		}
+		if _, there, err := git.Resolve(dir, "refs/heads/"+s.Branch); err != nil {
+			return "", false, err
+		} else if !there {
+			commands = append(commands, Restored{Branch: s.Branch, Ref: s.Ref}.BringBack())
+		}
+	}
+	if len(commands) == 0 {
+		return "", true, nil
+	}
+	return "first bring back the run's deleted branches (" + strings.Join(commands, " && ") + "), then ", true, nil
+}
 
 // RefuseOlderPending refuses to move branch beside an owed record or a kept push
 // of an older wt: the run could not add its own to either, and they no longer fit

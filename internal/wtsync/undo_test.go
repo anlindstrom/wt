@@ -313,7 +313,7 @@ func TestUndoRefusesABrokenRefOfTheRunUnlessForced(t *testing.T) {
 		forced    string // the error a forced undo ends with, "" for none
 	}{
 		{"result", resultRef("feature", 5), ""},
-		{"fast-forward", forwardRef("feature", 5), "feature is back, but the commit the run fast-forwarded it to still reads as one it had"},
+		{"fast-forward", forwardRef("feature", 5), "the commit it fast-forwarded feature to still reads as one the branch had"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -354,6 +354,7 @@ func TestUndoRefusesABranchWithALaterRun(t *testing.T) {
 	if _, err := WriteSafety(dir, "feature", gitIn(t, wt, "rev-parse", "HEAD"), 9); err != nil {
 		t.Fatal(err)
 	}
+	gitIn(t, wt, "commit", "-q", "--allow-empty", "-m", "the second run's")
 	completed(t, dir, wt, "feature", 9)
 	// Ask for the older run by name: the newest is what Undo picks, so drive
 	// it through the older epoch's ref by pinning a sibling branch to it.
@@ -999,9 +1000,8 @@ func laterHandover(t *testing.T, dir, tip string, epoch int64) (path, gitDir str
 
 // unremovableHandover is laterHandover whose handover cannot be removed
 // after its abort: the brief is a non-empty directory. The abort itself
-// works, so the undo fails after every branch has passed and after the
-// forced-undo pins are written. The directory is what the caller removes to
-// let a later undo through.
+// works, so the undo fails with every branch back. The directory is what the
+// caller removes to let a later undo through.
 func unremovableHandover(t *testing.T, dir, tip string, epoch int64) (path, brief string) {
 	t.Helper()
 	path, gitDir := laterHandover(t, dir, tip, epoch)
@@ -1020,9 +1020,8 @@ func unremovableHandover(t *testing.T, dir, tip string, epoch int64) (path, brie
 
 func TestUndoForcedThatStopsPartwayLeavesNoPinForABranchItNeverMoved(t *testing.T) {
 	t.Parallel()
-	// One run: feature moved since (needs force) and later handed over,
-	// whose handover cannot be removed after its abort. The undo stops
-	// there, before feature is reset. The forced epoch's pin for feature
+	// One run: feature moved since (needs force) and later handed over, whose
+	// abort cannot work. The undo stops there, before feature is reset. The forced epoch's pin for feature
 	// must not survive: it would be the newest run touching feature, with
 	// its safety at feature's current tip, so every later plain undo would
 	// say "already at" and the real run would be out of reach.
@@ -1034,15 +1033,15 @@ func TestUndoForcedThatStopsPartwayLeavesNoPinForABranchItNeverMoved(t *testing.
 	completed(t, dir, wt, "feature", 5)
 	gitIn(t, wt, "commit", "-q", "--allow-empty", "-m", "after the run")
 	moved := gitIn(t, wt, "rev-parse", "HEAD")
-	later, brief := unremovableHandover(t, dir, old, 5)
+	later := unabortableHandover(t, dir, old, 5)
 
 	wts := []repo.Worktree{{Path: wt, Branch: "feature"}, {Path: later, Branch: "later", Rebasing: true}}
 	got, err := Undo(dir, listing(wts), nil, "feature", time.Unix(0, 4321), true)
-	if err == nil || !strings.Contains(err.Error(), "handover was not removed") {
-		t.Fatalf("err %v; want later's handover removal to fail", err)
+	if err == nil || !strings.Contains(err.Error(), "later: rebase --abort") {
+		t.Fatalf("err %v; want later's abort to fail", err)
 	}
-	if len(got) != 1 || got[0].Branch != "later" || !got[0].Aborted {
-		t.Fatalf("restored %+v; want later's abort reported, and nothing else", got)
+	if len(got) != 0 {
+		t.Fatalf("restored %+v; want nothing", got)
 	}
 	if gitIn(t, wt, "rev-parse", "HEAD") != moved {
 		t.Fatal("feature was reset although the undo stopped before its row")
@@ -1054,13 +1053,11 @@ func TestUndoForcedThatStopsPartwayLeavesNoPinForABranchItNeverMoved(t *testing.
 	}
 	// The real run is still the newest: a plain undo says what it said
 	// before the failed attempt, and a forced one gets through once the
-	// handover can go.
+	// abort can work.
 	if _, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false); err == nil || !strings.Contains(err.Error(), "moved since that run") {
 		t.Fatalf("plain undo after the failure: err %v; want the moved-since refusal of the real run", err)
 	}
-	if err := os.RemoveAll(brief); err != nil {
-		t.Fatal(err)
-	}
+	removeIndexLock(t, later)
 	if _, err := Undo(dir, listing(wts), nil, "feature", time.Unix(0, 8765), true); err != nil {
 		t.Fatalf("forced undo after the failure: %v", err)
 	}
@@ -1143,7 +1140,7 @@ func TestUndoForcedPastAMovedHandoverKeepsItsPinWhenALaterStepFails(t *testing.T
 	// is in progress; nothing was committed inside. The forced undo pins
 	// the hand-moved tip, and git rebase --abort then puts the branch back
 	// at orig-head, so the pin is the only ref naming that tip before any
-	// reset. later's handover then cannot be removed. The pin must survive:
+	// reset. later's abort then cannot work. The pin must survive:
 	// the abort is the move it covers.
 	dir, wt, _, old := handedOverRepo(t, 5, false)
 	gitIn(t, dir, "update-ref", "refs/heads/feature", "main")
@@ -1151,15 +1148,15 @@ func TestUndoForcedPastAMovedHandoverKeepsItsPinWhenALaterStepFails(t *testing.T
 	if moved == old {
 		t.Fatal("the branch did not move; the test is vacuous")
 	}
-	later, _ := unremovableHandover(t, dir, old, 5)
+	later := unabortableHandover(t, dir, old, 5)
 
 	wts := []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}, {Path: later, Branch: "later", Rebasing: true}}
 	got, err := Undo(dir, listing(wts), nil, "feature", time.Unix(0, 4321), true)
-	if err == nil || !strings.Contains(err.Error(), "handover was not removed") {
-		t.Fatalf("err %v; want later's handover removal to fail", err)
+	if err == nil || !strings.Contains(err.Error(), "later: rebase --abort") {
+		t.Fatalf("err %v; want later's abort to fail", err)
 	}
-	if len(got) != 2 || got[0].Branch != "feature" || !got[0].Aborted || got[1].Branch != "later" || !got[1].Aborted {
-		t.Fatalf("restored %+v; want both aborts reported", got)
+	if len(got) != 1 || got[0].Branch != "feature" || !got[0].Aborted {
+		t.Fatalf("restored %+v; want feature's abort reported", got)
 	}
 	if cur := gitIn(t, dir, "rev-parse", "feature"); cur != old {
 		t.Fatalf("feature is at %s after its abort, want orig-head %s", cur, old)
@@ -1170,7 +1167,17 @@ func TestUndoForcedPastAMovedHandoverKeepsItsPinWhenALaterStepFails(t *testing.T
 	if res, ok, err := ResultTip(dir, "feature", 4321); err != nil || !ok || res != old {
 		t.Fatalf("ResultTip = %s, %v, %v; want %s", res, ok, err, old)
 	}
-	// A plain undo of the forced epoch restores the hand-moved tip.
+	// The next undo finishes this one, and only then does a plain undo take the
+	// forced one back, which restores the hand-moved tip.
+	removeIndexLock(t, later)
+	wts[0].Rebasing = false
+	if _, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false); err != nil {
+		t.Fatalf("the undo after the failed one: %v", err)
+	}
+	if busy, err := RebaseInProgress(later); err != nil || busy {
+		t.Fatalf("RebaseInProgress(later) = %v, %v; want it aborted", busy, err)
+	}
+	wts[1].Rebasing = false
 	if _, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false); err != nil {
 		t.Fatalf("plain undo of the forced undo: %v", err)
 	}
@@ -1182,20 +1189,20 @@ func TestUndoForcedPastAMovedHandoverKeepsItsPinWhenALaterStepFails(t *testing.T
 func TestUndoForcedPastACommitInsideKeepsItsPinWhenALaterStepFails(t *testing.T) {
 	t.Parallel()
 	// feature's handed-over rebase carries a person's commit, so the forced
-	// undo pins it and its abort discards it. later's handover then cannot
-	// be removed. feature's ref never moved, but its abort did: the pin is
+	// undo pins it and its abort discards it. later's abort then
+	// cannot work. feature's ref never moved, but its abort did: the pin is
 	// the only thing naming that commit and must survive the failure.
 	dir, wt, _, old := handedOverRepo(t, 5, false)
 	sha := resolveAndCommit(t, wt)
-	later, _ := unremovableHandover(t, dir, old, 5)
+	later := unabortableHandover(t, dir, old, 5)
 
 	wts := []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}, {Path: later, Branch: "later", Rebasing: true}}
 	got, err := Undo(dir, listing(wts), nil, "feature", time.Unix(0, 4321), true)
-	if err == nil || !strings.Contains(err.Error(), "handover was not removed") {
-		t.Fatalf("err %v; want later's handover removal to fail", err)
+	if err == nil || !strings.Contains(err.Error(), "later: rebase --abort") {
+		t.Fatalf("err %v; want later's abort to fail", err)
 	}
-	if len(got) != 2 || got[0].Branch != "feature" || !got[0].Aborted || got[1].Branch != "later" || !got[1].Aborted {
-		t.Fatalf("restored %+v; want both aborts reported", got)
+	if len(got) != 1 || got[0].Branch != "feature" || !got[0].Aborted {
+		t.Fatalf("restored %+v; want feature's abort reported", got)
 	}
 	if gitIn(t, wt, "rev-parse", "HEAD") != old {
 		t.Fatal("feature is not back at the old tip after its abort")
@@ -1216,6 +1223,18 @@ func unabortableHandover(t *testing.T, dir, tip string, epoch int64) (path strin
 		t.Fatal(err)
 	}
 	return path
+}
+
+// removeIndexLock lets the abort of an unabortableHandover work.
+func removeIndexLock(t *testing.T, path string) {
+	t.Helper()
+	gitDir, err := GitDir(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(gitDir, "index.lock")); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestUndoReportsWhatItAbortedBeforeALaterAbortFailed(t *testing.T) {
@@ -1248,11 +1267,22 @@ func TestUndoReportsWhatItAbortedBeforeALaterAbortFailed(t *testing.T) {
 	if busy, err := RebaseInProgress(wt); err != nil || busy {
 		t.Fatalf("RebaseInProgress = %v, %v; feature was not aborted", busy, err)
 	}
-	if has, err := HasPlan(gitDir); err != nil || has {
-		t.Fatalf("HasPlan = %v, %v; feature's handover survived its abort", has, err)
+	if has, err := HasPlan(gitDir); err != nil || !has {
+		t.Fatalf("HasPlan = %v, %v; feature's handover has to stay for the next undo", has, err)
 	}
 	if got := gitIn(t, dir, "rev-parse", "base"); got != old {
 		t.Fatalf("base was reset to %s while later is still mid-rebase; nothing may be reset", got)
+	}
+	removeIndexLock(t, later)
+	wts[0].Rebasing = false
+	if _, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false); err != nil {
+		t.Fatalf("the undo after the failed one: %v", err)
+	}
+	if has, err := HasPlan(gitDir); err != nil || has {
+		t.Fatalf("HasPlan = %v, %v; want it cleared with everything back", has, err)
+	}
+	if got := gitIn(t, dir, "rev-parse", "base"); got != baseOld {
+		t.Fatalf("base is at %s, want its old tip %s", got, baseOld)
 	}
 }
 
@@ -1382,10 +1412,10 @@ func TestUndoBranchesNamesEveryBranchOfTheNewestRun(t *testing.T) {
 	if _, err := Rebase(dir, cfg, trunkReq(wt, 5), nil); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := UndoBranches(dir, "feature"); err != nil || !reflect.DeepEqual(got, []string{"feature"}) {
+	if got, err := UndoBranches(dir, nil, "feature"); err != nil || !reflect.DeepEqual(got, []string{"feature"}) {
 		t.Fatalf("got %v, %v", got, err)
 	}
-	if _, err := UndoBranches(dir, "nothing-here"); err == nil || !strings.Contains(err.Error(), "no run to undo") {
+	if _, err := UndoBranches(dir, nil, "nothing-here"); err == nil || !strings.Contains(err.Error(), "no run to undo") {
 		t.Fatalf("err %v", err)
 	}
 }

@@ -2,11 +2,16 @@ package syncfix
 
 import (
 	"bytes"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
+	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/provision/provisiontest"
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
@@ -178,6 +183,70 @@ func TestSyncUndoAbortsWhatSyncRunHandedOver(t *testing.T) {
 	if _, ok, err := wtsync.ReadLock(gitDir); err != nil || ok {
 		t.Fatalf("ReadLock = %v, %v; the run's lock outlived the undo", ok, err)
 	}
+}
+
+// Beside a later run undo refuses, and says how to finish the stopped run or give it
+// up: both ways work as they are printed.
+func TestSyncUndoBesideALaterRunNamesCommandsThatWork(t *testing.T) {
+	t.Parallel()
+	refused := func(t *testing.T) (ctx *kit.Context, bump, gitDir string, st wtsync.State, said string) {
+		t.Helper()
+		ctx, bump, gitDir, st = synccmdtest.HandedOver(t)
+		main := ctx.Repo.MainRoot
+		testkit.GitOut(t, main, "branch", "tmp/other", st.OldTip)
+		for _, epoch := range []int64{st.Epoch, st.Epoch + 1} {
+			if _, err := wtsync.WriteSafety(main, "tmp/other", st.OldTip, epoch); err != nil {
+				t.Fatal(err)
+			}
+		}
+		testkit.WriteFile(t, bump, "a.txt", "merged by hand\n")
+		testkit.GitOut(t, bump, "add", "--", "a.txt")
+		err := SyncUndo(ctx, "bump", noAgentsUndo(), io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "tmp/other has a later run") {
+			t.Fatalf("err %v, want the later run named", err)
+		}
+		return ctx, bump, gitDir, st, err.Error()
+	}
+	t.Run("finish", func(t *testing.T) {
+		t.Parallel()
+		ctx, bump, gitDir, _, said := refused(t)
+		if !strings.Contains(said, "with its conflicts resolved, wt sync resume bump finishes the run stopped in bump") {
+			t.Fatalf("%s", said)
+		}
+		var out bytes.Buffer
+		if err := SyncResume(ctx, "bump", noResumeAgents(), &out); err != nil {
+			t.Fatalf("err %v\n%s", err, out.String())
+		}
+		if has, err := wtsync.HasPlan(gitDir); err != nil || has {
+			t.Errorf("HasPlan = %v, %v; want the run finished", has, err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(bump, "a.txt")); string(b) != "merged by hand\n" {
+			t.Errorf("a.txt %q", b)
+		}
+	})
+	t.Run("give up", func(t *testing.T) {
+		t.Parallel()
+		ctx, bump, gitDir, st, said := refused(t)
+		_, cmd, ok := strings.Cut(said, "which throws away what you changed or committed there since it stopped, and ignored files in the way: ")
+		cmd, _, ends := strings.Cut(cmd, "; the old tips")
+		if !ok || !ends {
+			t.Fatalf("%s", said)
+		}
+		if out, err := exec.Command("sh", "-c", cmd).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", cmd, err, out)
+		}
+		if at := testkit.GitOut(t, bump, "rev-parse", "HEAD"); at != st.OldTip {
+			t.Errorf("bump is at %s, want %s", at, st.OldTip)
+		}
+		// Nothing of the given-up run stops the next one.
+		opts := synccmdtest.NoAgents()
+		opts.Now = func() time.Time { return time.Unix(0, st.Epoch+100) }
+		var out bytes.Buffer
+		_ = synccmd.SyncRebase(ctx, []string{"bump"}, opts, &out)
+		if st2, ok, err := wtsync.ReadState(gitDir); err != nil || !ok || st2.Epoch != st.Epoch+100 {
+			t.Errorf("ReadState = %+v, %v, %v; want a fresh handover\n%s", st2, ok, err, out.String())
+		}
+	})
 }
 
 // A rebase a person restarted from their own commit carries the run's

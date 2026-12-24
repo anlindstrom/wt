@@ -492,8 +492,16 @@ longer where the first listing had it, `undo.relist`, or a run that moved more
 since refuses the undo), and each checkout is checked
 clean, not mid-rebase and free of busy sessions. A branch that moved since the
 run is refused; `--force` pins its current tip first, so the forced undo can
-itself be undone. A handed-over rebase is aborted only after every branch
-passed.
+itself be undone. A branch that was deleted since stays deleted: undo names the
+`git branch` command that brings it back, and puts back the others. A handed-over
+rebase is aborted only after every branch passed, and its plan and state file go
+only once every branch is back, so an undo that stops part way is finished by the
+next one. A branch with a later run refuses the undo, `--force` or not, also when that
+run was undone (`laterRun`); the refusal names the commands that finish the stopped run
+or give it up by hand (`planWay`). Only a later run that ended at the very tip this undo
+puts back passes. The pins of a forced undo do: they are a run of their own, and while
+the plan of the run they belong to is still there, undo goes on with that run
+(`runToUndo`).
 
 A reset or an abort would also replace a file git does not track where the
 commit it goes to has one, ignored files included. `AskInTheWay`

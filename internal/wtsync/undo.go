@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
@@ -13,7 +15,7 @@ import (
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
-// Restored is one ref put back.
+// Restored is what undo did with one branch of the run.
 type Restored struct {
 	Branch, From, To, Ref string
 	Path                  string
@@ -29,21 +31,31 @@ type Restored struct {
 	// aborted. Ref never names it: Ref is the run's own ref, the one that
 	// supplied To. Empty for a plain undo.
 	Kept, KeptTip string
+	// Gone is a branch of the run that is deleted: undo leaves it so, and From
+	// is empty.
+	Gone bool
+}
+
+// BringBack is the command that makes a Gone branch again where the run found it.
+func (r Restored) BringBack() string {
+	return "git branch " + ShellArg(r.Branch) + " " + ShellArg(r.Ref)
 }
 
 // Undo resets every ref the newest run touching branch moved: all safety
-// refs sharing that run's epoch. Every checkout involved, the main one
+// refs sharing that run's epoch. A branch deleted since stays deleted, and is
+// returned as Gone. Every checkout involved, the main one
 // included, is locked and checked (clean, not mid-rebase, no busy session) before
 // anything is reset, and every branch is checked against where the run left
 // it: a branch that has moved since is refused rather than rewound, because
 // the reset would discard commits the run never made. force turns that
 // refusal into a fresh safety ref at the current tip, so the forced undo is
 // itself undoable; a run stopped while it ran its steps is known by what it wrote
-// down (stoppedAtOwnTip); a branch with a later run is refused either way.
+// down (stoppedAtOwnTip); a branch with a later run is refused either way (laterRun).
 //
 // A rebase a run handed over is the one mid-rebase checkout undo accepts:
-// its lock is taken over rather than waited out, and the rebase is aborted
-// and its handover removed only after every branch has passed every check.
+// its lock is taken over rather than waited out, the rebase is aborted only after
+// every branch has passed every check, and its handover is removed only once every
+// branch is back, so that a second undo finishes one that stopped part way.
 // A rebase with no handover is still refused.
 //
 // An idle session is not a refusal here: naming it, and asking about it
@@ -52,7 +64,8 @@ type Restored struct {
 // list reads the worktrees
 // as they are when it is called.
 func Undo(mainRoot string, list func() (repo.Worktrees, error), listed []agents.Agent, branch string, now time.Time, force bool) ([]Restored, error) {
-	run, _, err := newestRun(mainRoot, branch)
+	// Before the listing, so that a run that goes on meanwhile is seen under the locks.
+	all, err := ListSafety(mainRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -60,8 +73,13 @@ func Undo(mainRoot string, list func() (repo.Worktrees, error), listed []agents.
 	if err != nil {
 		return nil, err
 	}
-	u := newUndo(mainRoot, run, worktrees, now)
-	u.list, u.branch = list, branch
+	u := newUndo(mainRoot, nil, worktrees, now)
+	u.list, u.branch, u.force = list, branch, force
+	run, err := runToUndo(mainRoot, all, branch, u.plannedEpoch())
+	if err != nil {
+		return nil, err
+	}
+	u.run = run
 	if err := u.refuseOlder(); err != nil {
 		return nil, err
 	}
@@ -88,46 +106,51 @@ func Undo(mainRoot string, list func() (repo.Worktrees, error), listed []agents.
 	if err := u.abortHandovers(); err != nil {
 		return u.stopped(run, err)
 	}
-	if err := u.clearStaleHandovers(); err != nil {
-		return u.stopped(run, err)
-	}
 	out, err := u.resetBranches()
 	if err != nil {
 		return out, err
 	}
-	derr := errors.Join(u.pinPutBack(), u.disown())
+	for _, s := range u.gone {
+		out = append(out, Restored{Branch: s.Branch, To: s.Tip, Ref: s.Ref, Gone: true})
+	}
+	derr := errors.Join(u.pinPutBack(run), u.disown(run))
 	// A run of a stack held on one line leaves its markers and its record
 	// when it stopped part way: undone, they describe nothing.
 	if ferr := ForgetStack(mainRoot, run[0].Epoch); ferr != nil {
-		derr = errors.Join(derr, fmt.Errorf("everything is back, but the stack's markers or record are left: %w", ferr))
+		derr = errors.Join(derr, fmt.Errorf("the run is undone, but the stack's markers or record are left: %w", ferr))
 	}
 	for _, s := range run {
 		if ferr := ForgetOwedOfRun(mainRoot, s.Branch, s.Epoch); ferr != nil {
-			derr = errors.Join(derr, fmt.Errorf("everything is back, but what the run left owed on %s could not be removed: %w", s.Branch, ferr))
+			derr = errors.Join(derr, fmt.Errorf("the run is undone, but what it left owed on %s could not be removed: %w", s.Branch, ferr))
 		}
 	}
 	// The push a --no-push run left for later names tips that are gone now.
 	if ferr := ForgetPushRecordOfRun(mainRoot, run[0].Epoch); ferr != nil {
-		derr = errors.Join(derr, fmt.Errorf("everything is back, but the record of the push left for later could not be removed: %w", ferr))
+		derr = errors.Join(derr, fmt.Errorf("the run is undone, but the record of the push left for later could not be removed: %w", ferr))
 	}
-	return out, derr
+	// Last, and only with the rest done: while the plan is there, the next undo takes
+	// this run and not the pins of a forced one.
+	if derr != nil {
+		return out, u.keepsPlan(derr)
+	}
+	return out, u.clearHandovers()
 }
 
 // undo is one Undo under way: the run it puts back, and what each phase
 // learns about its branches for the phases after it.
 type undo struct {
 	mainRoot string
-	// branch is the one Undo was asked for, whose newest run is run.
-	branch string
-	run    []Safety
+	// branch is the one Undo was asked for, and run the run it puts back, without
+	// gone: the branches deleted since (setGoneAside).
+	branch    string
+	run, gone []Safety
+	force     bool
 	// runs is every safety ref there is, read under the locks.
 	runs     []Safety
 	list     func() (repo.Worktrees, error)
 	all      []repo.Worktree
 	byBranch map[string]repo.Worktree
-	// Each worktree's git dir, read once and reused: an undo asks for the
-	// same one at three points — to take the lock over, to remove an aborted
-	// handover, and to clear a stale one — and git answers the same each time.
+	// Each worktree's git dir, read once and reused.
 	gitDirs map[string]string
 	locks   []*Lock
 	// The branches whose handed-over rebase is to be aborted, collected
@@ -231,7 +254,8 @@ func (u *undo) release() {
 }
 
 // lockCheckouts takes the lock of every checkout the run touched, reads the
-// worktrees again, and checks each checkout under its lock: no busy session,
+// worktrees again, takes the deleted branches out of the run (setGoneAside), and
+// checks each checkout under its lock: no busy session,
 // no tracked changes, and no rebase but one the run handed over, which it
 // marks for aborting.
 func (u *undo) lockCheckouts(listed []agents.Agent, now time.Time, force bool) error {
@@ -272,13 +296,22 @@ func (u *undo) lockCheckouts(listed []agents.Agent, now time.Time, force bool) e
 		return err
 	}
 	// A run that ended while undo waited for its lock may have moved more.
-	run, all, err := newestRun(u.mainRoot, u.branch)
+	var err error
+	if u.runs, err = ListSafety(u.mainRoot); err != nil {
+		return err
+	}
+	run, err := runToUndo(u.mainRoot, u.runs, u.branch, u.states[u.branch].Epoch)
 	if err != nil {
 		return err
 	}
-	u.runs = all
 	if !slices.Equal(run, u.run) {
 		return fmt.Errorf("a run of %s went on meanwhile; nothing undone: run it again", u.branch)
+	}
+	if err := u.setGoneAside(); err != nil {
+		return err
+	}
+	if err := u.refuseLater(); err != nil {
+		return err
 	}
 	// A layer move a --stack run left under way, ref moved and files not,
 	// is only recognised here; its ref is put back with the resets, once
@@ -332,6 +365,129 @@ func (u *undo) lockCheckouts(listed []agents.Agent, now time.Time, force bool) e
 	return nil
 }
 
+// asked is what a person calls the worktree undo was asked for.
+func (u *undo) asked() string {
+	return cmp.Or(u.states[u.branch].Work, u.branch)
+}
+
+// goesOn is err, which stopped the undo at s, with the command that finishes it once
+// err is solved. Only a plan ties the branch undo was asked for to this run: without
+// one a forced undo may have pinned it already, and s, which it did not, has the run
+// as its newest.
+func (u *undo) goesOn(s Safety, err error) error {
+	work := u.asked()
+	if _, planned := u.states[u.branch]; !planned {
+		if _, ok := u.byBranch[s.Branch]; ok {
+			work = u.workOf(s)
+		}
+	}
+	verb := "undo"
+	if u.force {
+		verb = "undo --force"
+	}
+	return fmt.Errorf("%w; with that solved, %s goes on", err, workCommand(verb, work))
+}
+
+// refuseLater refuses the undo where a branch of the run has a later one, and says how
+// to end this run without undo.
+func (u *undo) refuseLater() error {
+	for _, s := range u.run {
+		later, ok, err := laterRun(u.mainRoot, u.runs, s)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		way := ""
+		for _, o := range u.run {
+			if u.states[o.Branch].Epoch != s.Epoch {
+				continue
+			}
+			plan, err := u.planWay(o)
+			if err != nil {
+				return err
+			}
+			way += plan + "; "
+		}
+		if way == "" {
+			// A run of a stack that was killed, or whose plan is gone, still holds up
+			// the next one by its record.
+			record, err := u.stackRecordLeft(s.Epoch)
+			if err != nil {
+				return err
+			}
+			if record != "" {
+				way = "to drop the record it left: rm " + record + "; "
+			}
+		}
+		return fmt.Errorf("%s has a later run (%d), and undo takes back no run from under a later one; nothing undone: %sthe old tips of this run stay: git for-each-ref %s lists them; to put a branch back at its own, without the commits it got since: git reset --keep <ref> in its worktree, with no rebase in progress",
+			s.Branch, later.Epoch, way, ShellArg(fmt.Sprintf("%s**/%d", SafetyPrefix, s.Epoch)))
+	}
+	return nil
+}
+
+// planWay is the way out for the plan in the checkout of s's branch without undo: the
+// command that finishes its run where one does, and those that give it up.
+func (u *undo) planWay(s Safety) (string, error) {
+	wt, st := u.byBranch[s.Branch], u.states[s.Branch]
+	gitDir, err := u.gitDirOf(wt)
+	if err != nil {
+		return "", err
+	}
+	rebasing, err := RebaseInProgress(wt.Path)
+	if err != nil {
+		return "", err
+	}
+	record, err := u.stackRecordLeft(st.Epoch)
+	if err != nil {
+		return "", err
+	}
+	work := u.workOf(s)
+	resume := workCommand("resume", work) + " finishes the run stopped in " + work
+	drop := strings.TrimSpace("rm " + ShellArg(StatePath(gitDir)) + " " + ShellArg(PlanPath(gitDir)) + " " + record)
+	ownRebase := rebasing && VerifyLeft(wt.Path, st) == nil
+	switch {
+	case rebasing && !ownRebase:
+		return fmt.Sprintf("the rebase in %s is not the one the run stopped in: finish or abort it yourself, then drop the plan left there: %s", work, drop), nil
+	case rebasing:
+		return fmt.Sprintf("with its conflicts resolved, %s; to give that up, which throws away what you changed or committed there since it stopped, and ignored files in the way: git -C %s rebase --abort && %s", resume, ShellArg(wt.Path), drop), nil
+	case st.Settle != nil:
+		// Not when it was stopped inside the move of a layer.
+		return fmt.Sprintf("%s; where that refuses, drop what it wrote down, which moves no branch: %s", resume, drop), nil
+	case VerifyHandedOver(wt.Path, work, st) == nil:
+		return resume, nil
+	default:
+		return fmt.Sprintf("to drop the plan left in %s: %s", work, drop), nil
+	}
+}
+
+// stackRecordLeft is the record of the run of epoch as a command takes it, "" when it
+// left none.
+func (u *undo) stackRecordLeft(epoch int64) (string, error) {
+	path, err := stackRecordPath(u.mainRoot, epoch)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	return ShellArg(path), nil
+}
+
+// keepsPlan is err, which left something of an undone run behind, with the command that
+// clears it once err is solved. Without a plan no command is sure to take this run again.
+func (u *undo) keepsPlan(err error) error {
+	for _, s := range u.run {
+		if u.states[s.Branch].Epoch == s.Epoch {
+			return fmt.Errorf("%w; the plan stays until that is solved: then %s clears both", err, UndoCommand(u.workOf(s)))
+		}
+	}
+	return err
+}
+
 // workOf is what a person calls the worktree of s's branch.
 func (u *undo) workOf(s Safety) string {
 	return cmp.Or(u.states[s.Branch].Work, s.Branch)
@@ -346,6 +502,13 @@ func (u *undo) checkHandover(s Safety, wt repo.Worktree, st State, stateOK, forc
 	// without one is somebody's own.
 	if !stateOK {
 		return fmt.Errorf("%s is mid-rebase; nothing undone", s.Branch)
+	}
+	if st.Epoch != s.Epoch {
+		way, err := u.planWay(s)
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%s waits in the rebase of another run (%d); nothing undone: %s", s.Branch, st.Epoch, way)
 	}
 	// A sidecar beside a rebase does not make the rebase the run's:
 	// a person may have aborted the run's and started their own,
@@ -389,15 +552,34 @@ func (u *undo) checkHandover(s Safety, wt repo.Worktree, st State, stateOK, forc
 	return nil
 }
 
+// setGoneAside moves the branches deleted since the run from run to gone. It comes
+// before the check for a later run: with nothing to put back, one is not in the way of
+// a deleted branch. A ref that is broken is not a deleted one, and stays for checkBranches.
+func (u *undo) setGoneAside() error {
+	var there []Safety
+	for _, s := range u.run {
+		_, ok, err := git.Resolve(u.mainRoot, "refs/heads/"+s.Branch)
+		if err != nil && !errors.Is(err, git.ErrBrokenRef) {
+			return err
+		}
+		if err != nil || ok {
+			there = append(there, s)
+			continue
+		}
+		r := Restored{Branch: s.Branch, Ref: s.Ref}
+		if wt, checkedOut := u.byBranch[s.Branch]; checkedOut {
+			return fmt.Errorf("%s is deleted, but still checked out in %s: %s brings it back; nothing undone", s.Branch, wt.Path, r.BringBack())
+		}
+		u.gone = append(u.gone, s)
+	}
+	u.run = there
+	return nil
+}
+
 // checkBranches reads where each branch of the run is now and checks it
 // against where the run left it, collecting the pins a forced undo writes.
 func (u *undo) checkBranches(force bool) error {
 	for _, s := range u.run {
-		for _, other := range u.runs {
-			if other.Branch == s.Branch && other.Epoch > s.Epoch {
-				return fmt.Errorf("%s has a later run (%d); undo that first", s.Branch, other.Epoch)
-			}
-		}
 		tip, err := git.Tip(u.mainRoot, "refs/heads/"+s.Branch)
 		if err != nil {
 			return err
@@ -487,7 +669,11 @@ func (u *undo) checkFiles() error {
 // wtPath, changing nothing: force is whether it takes the run only with
 // --force, and err why it takes it neither way.
 func UndoWouldTake(mainRoot string, worktrees []repo.Worktree, wtPath string, st State) (force bool, err error) {
-	run, all, err := newestRun(mainRoot, st.Branch)
+	all, err := ListSafety(mainRoot)
+	if err != nil {
+		return false, err
+	}
+	run, err := runToUndo(mainRoot, all, st.Branch, st.Epoch)
 	if err != nil {
 		return false, err
 	}
@@ -526,13 +712,16 @@ func UndoWouldTake(mainRoot string, worktrees []repo.Worktree, wtPath string, st
 	}
 	for _, force = range []bool{false, true} {
 		u := newUndo(mainRoot, run, worktrees, time.Time{})
-		u.runs = all
+		u.branch, u.runs = st.Branch, all
 		u.states[st.Branch] = st
 		if stand.Rebasing {
 			i := slices.IndexFunc(run, func(s Safety) bool { return s.Branch == st.Branch })
 			if err = u.checkHandover(run[i], wt, st, true, force); err != nil {
 				continue
 			}
+		}
+		if err = u.setGoneAside(); err != nil {
+			return false, err
 		}
 		if err = u.checkBranches(force); err == nil {
 			return force, u.checkFiles()
@@ -574,7 +763,7 @@ func (u *undo) movedRefusal(s Safety, want, tip, committing string) error {
 	// Also what a rebase finished by hand with a commit made inside
 	// it comes to: the count refuses it as the run's, so the way out
 	// is the forced undo, and the refusal has to say so.
-	moved := WayOut(Way{Work: cmp.Or(st.Work, s.Branch), Plan: stateOK, Moved: true})
+	moved := WayOut(Way{Work: u.asked(), Plan: stateOK, Moved: true})
 	if committing != "" {
 		return fmt.Errorf("%s: the run was stopped while it committed the output of %s, and the commit there is not the one it wrote down: a hook changed it, or it is yours; undo would discard it: %s",
 			s.Branch, committing, moved)
@@ -585,12 +774,11 @@ func (u *undo) movedRefusal(s Safety, want, tip, committing string) error {
 // unreadableRefusal is a plain undo's answer to a branch the run moved, when
 // the ref that says where the run left it is broken.
 func (u *undo) unreadableRefusal(s Safety, broken error) error {
-	way := WayOut(Way{Work: cmp.Or(u.states[s.Branch].Work, s.Branch), Unreadable: true})
+	way := WayOut(Way{Work: u.asked(), Unreadable: true})
 	return fmt.Errorf("where that run left %s cannot be told: %w; nothing undone: %s", s.Branch, broken, way)
 }
 
-// abortHandovers aborts every handed-over rebase lockCheckouts marked, and
-// removes its handover.
+// abortHandovers aborts every handed-over rebase lockCheckouts marked.
 //
 // The aborts are a pass of their own, before any branch is reset. A leaf
 // handed over onto a parent the run rebased must never be left mid-rebase
@@ -604,7 +792,7 @@ func (u *undo) abortHandovers() error {
 		}
 		wt := u.byBranch[s.Branch]
 		if err := abortRebase(wt); err != nil {
-			return err
+			return u.goesOn(s, err)
 		}
 		u.aborted[s.Branch] = true
 		// The abort resets the branch to the tip the rebase started from.
@@ -614,36 +802,29 @@ func (u *undo) abortHandovers() error {
 		if u.insideHead[s.Branch] != "" || u.tips[s.Branch] != s.Tip {
 			u.moved[s.Branch] = true
 		}
-		gitDir, err := u.gitDirOf(wt)
-		if err != nil {
-			return err
-		}
-		if err := RemovePlan(gitDir); err != nil {
-			return fmt.Errorf("%s: the rebase is aborted but its handover was not removed: %w", s.Branch, err)
-		}
 	}
 	return nil
 }
 
-// clearStaleHandovers removes the handover of every other branch of the
-// run. A branch that was handed over may still have a stale handover even
-// when no rebase is in progress: somebody finished or aborted it by hand.
-// Undoing the run is the end of that handover either way.
-func (u *undo) clearStaleHandovers() error {
+// clearHandovers removes the handover of every checkout of the run, also one whose
+// rebase somebody finished or aborted by hand. It comes after the resets: an undo
+// that stops before then leaves the handovers for the next one.
+func (u *undo) clearHandovers() error {
+	var errs error
 	for _, s := range u.run {
 		wt, ok := u.byBranch[s.Branch]
-		if !ok || u.aborted[s.Branch] {
+		if st, planned := u.states[s.Branch]; !ok || planned && st.Epoch != s.Epoch {
 			continue
 		}
 		gitDir, err := u.gitDirOf(wt)
-		if err != nil {
-			return err
+		if err == nil {
+			err = RemovePlan(gitDir)
 		}
-		if err := RemovePlan(gitDir); err != nil {
-			return err
+		if err != nil {
+			errs = errors.Join(errs, fmt.Errorf("%s is back, but its handover was not removed: %w; with that solved, %s removes it", s.Branch, err, UndoCommand(u.workOf(s))))
 		}
 	}
-	return nil
+	return errs
 }
 
 // resetBranches puts every branch of the run back at its safety tip. A
@@ -667,20 +848,20 @@ func (u *undo) resetBranches() ([]Restored, error) {
 				// The worktree's index and files are the old tip's already:
 				// only the ref goes back, guarded by the tip it moved to.
 				if _, err := gitEnv(u.mainRoot, nil, nil, "update-ref", "-m", "wt sync undo", "refs/heads/"+s.Branch, s.Tip, from); err != nil {
-					rows, err := u.stopped(u.run[i:], err)
+					rows, err := u.stopped(u.run[i:], u.goesOn(s, err))
 					return append(out, rows...), err
 				}
 				u.moved[s.Branch] = true
 			} else if from != s.Tip {
 				if err := resetKeeping(wt.Path, s.Tip); err != nil {
-					rows, err := u.stopped(u.run[i:], err)
+					rows, err := u.stopped(u.run[i:], u.goesOn(s, err))
 					return append(out, rows...), err
 				}
 				u.moved[s.Branch] = true
 			}
 		} else if from != s.Tip {
 			if _, err := gitEnv(u.mainRoot, nil, nil, "update-ref", "refs/heads/"+s.Branch, s.Tip, from); err != nil {
-				rows, err := u.stopped(u.run[i:], err)
+				rows, err := u.stopped(u.run[i:], u.goesOn(s, err))
 				return append(out, rows...), err
 			}
 			u.moved[s.Branch] = true
@@ -690,15 +871,15 @@ func (u *undo) resetBranches() ([]Restored, error) {
 	return out, nil
 }
 
-// disown takes back what the run fast-forwarded each branch to, once every
-// branch is back: it was the remote's and is no longer anything the branch
-// had. Past the resets a failure here undoes nothing, so it is reported with
+// disown takes back what the run fast-forwarded each branch to, the deleted ones
+// too, once every branch is back: it was the remote's and is no longer anything the
+// branch had. Past the resets a failure here undoes nothing, so it is reported with
 // the rows, not instead.
-func (u *undo) disown() error {
+func (u *undo) disown(run []Safety) error {
 	var derr error
-	for _, s := range u.run {
+	for _, s := range run {
 		if err := Disown(u.mainRoot, s.Branch, s.Epoch); err != nil {
-			derr = errors.Join(derr, fmt.Errorf("%s is back, but the commit the run fast-forwarded it to still reads as one it had: %w", s.Branch, err))
+			derr = errors.Join(derr, fmt.Errorf("the run is undone, but the commit it fast-forwarded %s to still reads as one the branch had: %w", s.Branch, err))
 		}
 	}
 	return derr
@@ -714,7 +895,11 @@ func (u *undo) refuseOlder() error {
 	}
 	for _, s := range u.run {
 		if _, err := ReadOwed(u.mainRoot, s.Branch); errors.As(err, &older) {
-			return fmt.Errorf("%s: %w; undo this run with that wt too; nothing undone", s.Branch, err)
+			bringBack, possible, uerr := beforeOlderUndo(u.mainRoot, s.Epoch)
+			if uerr != nil || !possible {
+				return fmt.Errorf("%s: %w; nothing undone", s.Branch, errors.Join(err, uerr))
+			}
+			return fmt.Errorf("%s: %w; %sundo this run with that wt too; nothing undone", s.Branch, err, bringBack)
 		}
 	}
 	if err := refuseOlderPushOf(u.mainRoot, u.run[0].Epoch, u.branch); err != nil {
@@ -742,12 +927,13 @@ func (u *undo) startOwed() error {
 	return nil
 }
 
-// pinPutBack is pinPutBack for every branch of the run.
-func (u *undo) pinPutBack() error {
+// pinPutBack is pinPutBack for every branch of the run, also a deleted one, which a
+// person may bring back.
+func (u *undo) pinPutBack(run []Safety) error {
 	var perr error
-	for _, s := range u.run {
+	for _, s := range run {
 		if err := pinPutBack(u.mainRoot, s); err != nil {
-			perr = errors.Join(perr, fmt.Errorf("%s is back, but that could not be written down: %w", s.Branch, err))
+			perr = errors.Join(perr, fmt.Errorf("the run is undone, but the old tip of %s could not be written down as its result: %w", s.Branch, err))
 		}
 	}
 	return perr
@@ -839,38 +1025,86 @@ func aheadCount(mainRoot, base, tip string) string {
 	return out
 }
 
-// newestRun is the safety refs of the newest run that touched branch, and
-// every safety ref there is.
-func newestRun(mainRoot, branch string) (run, all []Safety, err error) {
-	// ListSafety comes back newest epoch first, so the branch's newest run is
-	// simply the first ref naming it. Asking LatestSafety as well would list
-	// every safety ref a second time to learn the same thing.
-	if all, err = ListSafety(mainRoot); err != nil {
-		return nil, nil, err
-	}
-	epoch, found := int64(0), false
-	for _, s := range all {
-		if s.Branch == branch {
-			epoch, found = s.Epoch, true
-			break
+// laterRun is a run of s's branch after s, which an undo of s would take back unasked.
+// Only one that ended at the very tip s found is not in the way: so do the pins of a
+// forced undo of s's run, which the next undo passes to finish one that stopped part
+// way. One without a result may still be at work, or wait at a conflict.
+func laterRun(mainRoot string, all []Safety, s Safety) (later Safety, ok bool, err error) {
+	for _, other := range all { // newest first
+		if other.Branch != s.Branch || other.Epoch <= s.Epoch {
+			continue
+		}
+		left, there, err := ResultTip(mainRoot, other.Branch, other.Epoch)
+		broken := errors.Is(err, git.ErrBrokenRef)
+		if err != nil && !broken {
+			return Safety{}, false, err
+		}
+		if broken || !there || left != s.Tip {
+			return other, true, nil
 		}
 	}
-	if !found {
-		return nil, nil, fmt.Errorf("no run to undo for %s", branch)
+	return Safety{}, false, nil
+}
+
+// plannedEpoch is the run whose plan is in the checkout of the branch undo was asked
+// for, 0 for none. One that cannot be read is refused once the checkout is locked.
+func (u *undo) plannedEpoch() int64 {
+	wt, ok := u.byBranch[u.branch]
+	if !ok {
+		return 0
 	}
+	gitDir, err := u.gitDirOf(wt)
+	if err != nil {
+		return 0
+	}
+	st, _, err := ReadState(gitDir)
+	if err != nil {
+		return 0
+	}
+	return st.Epoch
+}
+
+// runToUndo is the run an undo of branch takes back: its newest, or the run planned
+// (plannedEpoch) when no other than forced undos of that came after it. Its plan still
+// there means they stopped part way, and this undo finishes them. all is every safety
+// ref there is, newest first.
+func runToUndo(mainRoot string, all []Safety, branch string, planned int64) ([]Safety, error) {
+	newest := slices.IndexFunc(all, func(s Safety) bool { return s.Branch == branch })
+	if newest < 0 {
+		return nil, fmt.Errorf("no run to undo for %s", branch)
+	}
+	i := slices.IndexFunc(all, func(s Safety) bool { return s.Branch == branch && s.Epoch == planned })
+	if i > newest {
+		if _, inTheWay, err := laterRun(mainRoot, all, all[i]); err != nil {
+			return nil, err
+		} else if !inTheWay {
+			return runOf(all, planned), nil
+		}
+	}
+	return runOf(all, all[newest].Epoch), nil
+}
+
+// runOf is the safety refs of the run of epoch.
+func runOf(all []Safety, epoch int64) (run []Safety) {
 	for _, s := range all {
 		if s.Epoch == epoch {
 			run = append(run, s)
 		}
 	}
-	return run, all, nil
+	return run
 }
 
-// UndoBranches is every branch Undo would put back for branch: the branches
-// of the newest run that touched it. A caller names what it is about to
-// touch, and asks, before Undo takes a single lock.
-func UndoBranches(mainRoot, branch string) ([]string, error) {
-	run, _, err := newestRun(mainRoot, branch)
+// UndoBranches is every branch of the run Undo would take back for branch, deleted
+// ones included. A caller names what it is about to touch, and asks, before Undo
+// takes a single lock.
+func UndoBranches(mainRoot string, worktrees []repo.Worktree, branch string) ([]string, error) {
+	all, err := ListSafety(mainRoot)
+	if err != nil {
+		return nil, err
+	}
+	u := newUndo(mainRoot, nil, worktrees, time.Time{})
+	u.branch = branch
+	run, err := runToUndo(mainRoot, all, branch, u.plannedEpoch())
 	if err != nil {
 		return nil, err
 	}

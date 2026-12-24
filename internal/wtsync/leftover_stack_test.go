@@ -26,7 +26,9 @@ func TestAnOlderStackRecordIsLeftByUndoOnlyWhereUndoReachesItsRun(t *testing.T) 
 		{"a later run of a layer", map[string][]int64{"line": {7}, "a": {7, 9}}, []string{"a", "line"}, "", leftOver},
 		{"no safety ref left", nil, []string{"line"}, "", leftOver},
 		{"only an earlier run of the line", map[string][]int64{"line": {5}}, []string{"line"}, "", leftOver},
-		{"a layer is gone", map[string][]int64{"line": {7}, "a": {7}}, []string{"line"}, "a", leftOver},
+		{"a layer is gone", map[string][]int64{"line": {7}, "a": {7}}, []string{"line"}, "a",
+			"first bring back the run's deleted branches (git branch a refs/wt-sync/a/7), then wt sync undo line puts everything back"},
+		{"a layer is gone, and had a later run", map[string][]int64{"line": {7}, "a": {7, 9}}, []string{"line"}, "a", leftOver},
 		{"no worktree has a branch of it", map[string][]int64{"line": {7}}, nil, "", leftOver},
 	} {
 		dir := gittest.NewRepo(t, t.TempDir(), "r")
