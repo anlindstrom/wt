@@ -214,11 +214,8 @@ func PlanCheckout(ctx *kit.Context, arg, work string, opts NewOptions) CheckoutP
 	switch t.Source {
 	case SourceLocal:
 		p.BranchCommit = jsonout.Strp(t.Commit)
-		if all, err := ctx.Repo.Worktrees(); err == nil {
-			if wt, ok := all.ByBranch(t.Branch); ok {
-				p.problem(jsonout.ProblemBranchCheckedOut, "branch %s is checked out at %s; git gives a branch only one worktree",
-					t.Branch, wt.Path)
-			}
+		if why := checkedOut(ctx, t); why != "" {
+			p.problem(jsonout.ProblemBranchCheckedOut, "%s", why)
 		}
 	case SourceRemote:
 		p.RemoteCommit = jsonout.Strp(t.Commit)
@@ -237,8 +234,12 @@ func PlanCheckout(ctx *kit.Context, arg, work string, opts NewOptions) CheckoutP
 	} else {
 		path := ctx.Scheme().Dir(typ, work)
 		p.Work, p.Path = jsonout.Strp(work), jsonout.Strp(path)
-		if _, err := os.Stat(path); err == nil {
-			p.problem(jsonout.ProblemPathExists, "%s already exists", path)
+		again := arg
+		if len(p.Problems) > 0 {
+			again = ""
+		}
+		if why := folderTaken(ctx, path, again, work); why != "" {
+			p.problem(jsonout.ProblemPathExists, "%s", why)
 		}
 	}
 	if len(p.Problems) == 0 {

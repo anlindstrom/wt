@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -80,7 +81,87 @@ func TestCheckoutRefusesAnOccupiedPath(t *testing.T) {
 	if _, err := Checkout(ctx, "dup", "", NewOptions{NoSetup: true}, &buf); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Checkout(ctx, "dup", "", NewOptions{NoSetup: true}, &buf); err == nil {
-		t.Error("want a refusal when the worktree already exists")
+	if _, err := Checkout(ctx, "dup", "", NewOptions{NoSetup: true}, &buf); err == nil || !strings.Contains(err.Error(), "branch dup is checked out at ") {
+		t.Errorf("want a refusal that says where dup is checked out: %v", err)
+	}
+}
+
+// A folder taken by another branch's worktree is refused with that branch and
+// a command that works as printed, in the plan too.
+func TestCheckoutIntoATakenFolderNamesWhatIsThereAndTheWayOut(t *testing.T) {
+	t.Parallel()
+	ctx, _ := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf), io.Discard)
+	main := ctx.Repo.MainRoot
+	for _, b := range []string{"feat_wt/layer-a", "feat_wt/layer-b", "feat_wt/layer-c"} {
+		testkit.GitIn(t, main, "branch", b)
+	}
+	var buf bytes.Buffer
+	opts := NewOptions{NoSetup: true}
+	for work, b := range map[string]string{"layer-a": "feat_wt/layer-b", "layer-a-2": "feat_wt/layer-c"} {
+		if _, err := Checkout(ctx, b, work, opts, &buf); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := Checkout(ctx, "feat_wt/layer-a", "", opts, &buf)
+	if err == nil {
+		t.Fatal("want a refusal")
+	}
+	_, command, ok := strings.Cut(err.Error(), " holds feat_wt/layer-b; to check out feat_wt/layer-a in another folder: wt checkout ")
+	if !ok {
+		t.Fatalf("the refusal should name the branch there and the command: %v", err)
+	}
+	if ps := PlanCheckout(ctx, "feat_wt/layer-a", "", opts).Problems; len(ps) != 1 || ps[0].Message != err.Error() {
+		t.Errorf("the plan says %+v, want %q", ps, err)
+	}
+	args := strings.Fields(command)
+	if len(args) != 2 {
+		t.Fatalf("command %q", command)
+	}
+	if path, err := Checkout(ctx, args[0], args[1], opts, &buf); err != nil || filepath.Base(path) != "layer-a-3" {
+		t.Errorf("the command it names should work: %q %v", path, err)
+	}
+	// No other folder helps a branch that has a worktree elsewhere.
+	if _, err := Checkout(ctx, "feat_wt/layer-a", "", opts, &buf); err == nil || strings.Contains(err.Error(), "wt checkout") ||
+		!strings.Contains(err.Error(), "branch feat_wt/layer-a is checked out at ") {
+		t.Errorf("want the worktree it has: %v", err)
+	}
+}
+
+// The command names the branch as it was asked for: of two remotes that have
+// it, the one named, quoted for a shell. No command is named for a branch that
+// is not there.
+func TestCheckoutIntoATakenFolderKeepsTheRemoteThatWasNamed(t *testing.T) {
+	t.Parallel()
+	ctx, _ := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf), io.Discard)
+	main := ctx.Repo.MainRoot
+	tip := testkit.GitOut(t, main, "rev-parse", "HEAD")
+	testkit.GitIn(t, main, "commit", "-q", "--allow-empty", "-m", "later")
+	const branch = "topic$(id)"
+	for remote, at := range map[string]string{"origin": "HEAD", "fork": tip} {
+		testkit.GitIn(t, main, "remote", "add", remote, "https://git.example.localhost/"+remote)
+		testkit.GitIn(t, main, "update-ref", "refs/remotes/"+remote+"/"+branch, at)
+	}
+	testkit.GitIn(t, main, "config", "checkout.defaultRemote", "origin")
+	testkit.GitIn(t, main, "branch", "other")
+	var buf bytes.Buffer
+	opts := NewOptions{NoSetup: true}
+	if _, err := Checkout(ctx, "other", "review", opts, &buf); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Checkout(ctx, "fork/"+branch, "review", opts, &buf)
+	if err == nil || !strings.HasSuffix(err.Error(), "wt checkout 'fork/"+branch+"' review-2") {
+		t.Errorf("want the branch as it was named, quoted: %v", err)
+	}
+	testkit.GitIn(t, main, "branch", "third")
+	if _, err := Checkout(ctx, "third", "-dash", opts, &buf); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Checkout(ctx, "fork/"+branch, "-dash", opts, &buf); err == nil || !strings.HasSuffix(err.Error(), "wt checkout -- 'fork/"+branch+"' -dash-2") {
+		t.Errorf("want -- before a work name that reads as a flag: %v", err)
+	}
+	for _, p := range PlanCheckout(ctx, "missing", "review", opts).Problems {
+		if strings.Contains(p.Message, "wt checkout") {
+			t.Errorf("no folder helps a branch that is not there: %s", p.Message)
+		}
 	}
 }
