@@ -344,7 +344,7 @@ func (r *resume) checkSafety() error {
 	if want := wtsync.SafetyRef(st.Branch, st.Epoch); st.Safety != want {
 		return fmt.Errorf("the handover names %s, not %s; nothing is resumed", st.Safety, want)
 	}
-	tip, err := git.Run(r.ctx.Repo.MainRoot, "rev-parse", "--verify", st.Safety)
+	tip, err := git.Tip(r.ctx.Repo.MainRoot, st.Safety)
 	if err != nil {
 		return fmt.Errorf("the safety ref %s is gone; nothing is resumed", st.Safety)
 	}
@@ -548,7 +548,7 @@ func (r *resume) checkReorderKept() error {
 	if !st.Reorder || st.Settle == nil {
 		return nil
 	}
-	tip, err := git.Run(r.target.Path, "rev-parse", "refs/heads/"+st.Branch)
+	tip, err := git.Tip(r.target.Path, "refs/heads/"+st.Branch)
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
@@ -715,7 +715,7 @@ func (r *resume) rebase() (wtsync.Result, error) {
 	r.confirmed = r.adopt == nil && !st.ByHand && wtsync.AtHandoverStop(r.target.Path, st)
 	// A resume that only settles the layers finds no sequencer to be at.
 	if reorder && !st.ByHand && st.Drove != "" {
-		tip, err := git.Run(r.target.Path, "rev-parse", "refs/heads/"+st.Branch)
+		tip, err := git.Tip(r.target.Path, "refs/heads/"+st.Branch)
 		r.confirmed = r.adopt == nil && err == nil && tip == st.Drove
 	}
 	if reorder && !r.confirmed && !st.ByHand && st.Settle == nil {

@@ -3,6 +3,7 @@ package wtsync
 import (
 	"sort"
 
+	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
@@ -21,7 +22,7 @@ func Parents(mainRoot, trunk string, worktrees []repo.Worktree) (map[string]stri
 		if wt.IsMain || wt.Detached || wt.Branch == "" {
 			continue
 		}
-		tip, err := gitEnv(mainRoot, nil, nil, "rev-parse", "--verify", wt.Branch)
+		tip, err := git.Tip(mainRoot, string(repo.BranchRef(wt.Branch)))
 		if err != nil {
 			return nil, nil, err
 		}

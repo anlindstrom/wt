@@ -12,7 +12,7 @@ import (
 // none. What it cannot read it does not list.
 func looseOf(ctx *kit.Context, worktrees repo.Worktrees, base string, parents map[string]string, branch string) wtsync.LooseLine {
 	if parent, ok := parents[branch]; ok {
-		if tip, err := git.Run(ctx.Repo.MainRoot, "rev-parse", "--verify", "refs/heads/"+parent); err == nil {
+		if tip, err := git.Tip(ctx.Repo.MainRoot, "refs/heads/"+parent); err == nil {
 			base = tip
 		}
 	}

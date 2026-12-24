@@ -62,7 +62,7 @@ func PutBackLine(main string, rec *StackRecord, finished, why string) (_ string,
 	if _, err := git.Run(path, "reset", "--quiet", "--keep", old); err != nil {
 		return fmt.Sprintf("%s; the line is not put back (%v); %s; %s%s", why, err, keptLine, undo, layers.instructions(main)), false, false
 	}
-	if now, err := git.Run(main, "rev-parse", "refs/heads/"+branch); err != nil || now != old {
+	if now, err := git.Tip(main, "refs/heads/"+branch); err != nil || now != old {
 		return fmt.Sprintf("%s; after the reset %s is at %s, not %s; %s%s", why, branch, git.ShortID(now, 7), git.ShortID(old, 7), keptLine, layers.instructions(main)), false, false
 	}
 	why = strings.TrimSuffix(why, "; no layer moved, the line itself is rebased")

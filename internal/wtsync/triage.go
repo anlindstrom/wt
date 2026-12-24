@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/anlindstrom/wt/internal/agents"
+	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
@@ -253,13 +254,13 @@ func AssessTo(mainRoot string, t Target, cfg *Config, wt repo.Worktree, listed [
 			a.Own.Why = why
 		}
 	}
-	if a.Tip, err = gitEnv(mainRoot, nil, nil, "rev-parse", "--verify", "refs/heads/"+wt.Branch); err != nil {
+	if a.Tip, err = git.Tip(mainRoot, "refs/heads/"+wt.Branch); err != nil {
 		a.Err = fmt.Errorf("tip: %w", err)
 		return a
 	}
 	// What the run rebases: the branch, or the commit it is fast-forwarded
 	// to first.
-	tip := wt.Branch
+	tip := a.Tip
 	if a.Own.FastForwards() {
 		tip = a.Own.Commit
 	}

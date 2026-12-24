@@ -245,7 +245,7 @@ func noticeFixupRefusal(ctx *kit.Context, base, trunkSHA string, cfg *wtsync.Con
 	}
 	// In the line's worktree, as the run: a fixup may name its target by a
 	// revision, HEAD~1.
-	if why, err := wtsync.FixupOfCarried(path, onto, upstream, line.Branch, line.Commits); err == nil && why != "" {
+	if why, err := wtsync.FixupOfCarried(path, onto, upstream, line.Head, line.Commits); err == nil && why != "" {
 		progress.line("wt: unless something else stops it first, the run will refuse the fold: %s", kit.OneLine(why))
 	}
 }

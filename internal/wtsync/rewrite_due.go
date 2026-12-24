@@ -101,7 +101,7 @@ func RewriteDue(mainRoot string, cfg *Config, req Request, known *Folds) (Due, [
 }
 
 func readRewrite(mainRoot string, cfg *Config, req Request, known *Folds) (*rewrite, string, error) {
-	listed, err := req.target().commits(req.Path, req.Branch, "--right-only", "--no-merges")
+	listed, err := req.target().commits(req.Path, req.tip(), "--right-only", "--no-merges")
 	if err != nil {
 		return nil, "", err
 	}
@@ -482,7 +482,7 @@ func (w *rewrite) deferredDue() ([]Deferred, error) {
 	if len(w.cfg.Defer) == 0 {
 		return nil, nil
 	}
-	changed, err := mayChange(w.req.Path, w.req.Branch, w.req.target())
+	changed, err := mayChange(w.req.Path, w.req.tip(), w.req.target())
 	if err != nil {
 		return nil, err
 	}

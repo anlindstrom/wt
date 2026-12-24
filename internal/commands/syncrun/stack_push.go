@@ -273,7 +273,7 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, ru
 	case !run.linePush.Pushes():
 		return refuse(run.Report.Branch + " has no safe push: " + run.linePush.Why)
 	}
-	head, err := git.Run(ctx.Repo.MainRoot, "rev-parse", "--verify", "refs/heads/"+top.Branch)
+	head, err := git.Tip(ctx.Repo.MainRoot, "refs/heads/"+top.Branch)
 	if err != nil {
 		return refuse("the tip of " + top.Branch + " could not be read: " + pushReason(err))
 	}

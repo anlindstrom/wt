@@ -166,6 +166,8 @@ func TestLoadFromTrunkReadsOriginNotTheWorkingTree(t *testing.T) {
 	t.Parallel()
 	local, origin := repoWithOrigin(t)
 	commitOnOrigin(t, local, origin, ".wt-sync.yaml", "conflicts:\n  - paths: [lock]\n    strategy: take-trunk\n")
+	// Nor from a tag that shares trunk's short name.
+	gitIn(t, local, "tag", "origin/main", "HEAD")
 	// A different, malicious-looking config in the working tree must be ignored.
 	if err := os.WriteFile(filepath.Join(local, ".wt-sync.yaml"), []byte("conflicts:\n  - paths: [x]\n    strategy: script\n    run: rm -rf /\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -205,6 +207,19 @@ func TestLoadFromTrunkReportsWhenTheRefItselfIsMissing(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "origin/main") || !strings.Contains(err.Error(), "git fetch origin") {
 		t.Errorf("err = %v, want it to name origin/main and suggest git fetch origin", err)
+	}
+}
+
+// The declaration names what runs unattended, so a tag in the place of a trunk
+// that is not here gives none.
+func TestLoadFromTrunkDoesNotReadATagInItsPlace(t *testing.T) {
+	t.Parallel()
+	local, origin := repoWithOrigin(t)
+	commitOnOrigin(t, local, origin, ".wt-sync.yaml", "conflicts:\n  - paths: [lock]\n    strategy: take-trunk\n")
+	gitIn(t, local, "tag", "refs/remotes/origin/main", "refs/remotes/origin/main")
+	gitIn(t, local, "update-ref", "-d", "refs/remotes/origin/main")
+	if cfg, err := LoadFromTrunk(local, "main"); err == nil || !strings.Contains(err.Error(), "origin/main is not known here") {
+		t.Errorf("read %+v, %v; want origin/main not known", cfg, err)
 	}
 }
 

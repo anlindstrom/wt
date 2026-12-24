@@ -475,7 +475,7 @@ func movedBefore(mainRoot string, prior []LayerMove, t LayerTip) (LayerMove, boo
 	if i < 0 {
 		return LayerMove{}, false
 	}
-	tip, err := gitEnv(mainRoot, nil, nil, "rev-parse", "--verify", "refs/heads/"+t.Branch)
+	tip, err := git.Tip(mainRoot, "refs/heads/"+t.Branch)
 	if err != nil || tip != t.New {
 		return LayerMove{}, false
 	}
@@ -527,7 +527,7 @@ func moveLayer(mainRoot string, epoch int64, m *LayerMove, opts MoveOptions, sav
 		hold(m, "the worktree is no longer on "+m.Branch)
 		return nil
 	}
-	if tip, err := gitEnv(mainRoot, nil, nil, "rev-parse", "--verify", "refs/heads/"+m.Branch); err != nil {
+	if tip, err := git.Tip(mainRoot, "refs/heads/"+m.Branch); err != nil {
 		hold(m, "its tip could not be read: "+err.Error())
 		return nil
 	} else if tip != m.Old {

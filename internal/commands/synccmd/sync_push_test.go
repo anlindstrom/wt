@@ -55,7 +55,7 @@ func TestOfferPushKeepsTheReportWhenTheTipCannotBeRead(t *testing.T) {
 	testkit.GitOut(t, bump, "add", "-A")
 	testkit.GitOut(t, bump, "commit", "-q", "-m", "ahead of origin")
 	tip := testkit.GitOut(t, bump, "rev-parse", "HEAD")
-	failGit(t, "rev-parse --verify --quiet refs/heads/feat_wt/bump^{commit}")
+	failGit(t, "%(objecttype) refs/heads/feat_wt/bump")
 
 	var out bytes.Buffer
 	_, failed, err := syncrun.OfferPush(ctx, &out, syncrun.PushAlways, syncrun.PushOptions{},

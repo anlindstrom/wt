@@ -1159,7 +1159,7 @@ func TestSyncKeepRunNamesABranchWithAnUnreadTipOnce(t *testing.T) {
 	// Not parallel: puts a fake git on the process-wide PATH.
 	ctx, _ := provisiontest.RunFixture(t, false)
 	testkit.BareOrigin(t, ctx)
-	armed := failGitWhen(t, "rev-parse --verify --quiet refs/heads/feat_wt/bump^{commit}")
+	armed := failGitWhen(t, "%(objecttype) refs/heads/feat_wt/bump")
 	out := &onOutput{mark: "✓ rebased"}
 	out.then = func() {
 		if err := os.WriteFile(armed, nil, 0o644); err != nil {

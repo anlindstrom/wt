@@ -55,7 +55,9 @@ At most five Nits per review, three when there is an Important finding.
 
 - **Full ref names.** A name passed to git to be resolved is `refs/heads/<branch>` or
   `refs/remotes/origin/<trunk>`; short names are for printing. Read branch names with
-  `%(refname:lstrip=2)`, not `refname:short`.
+  `%(refname:lstrip=2)`, not `refname:short`. Otherwise a tag or a local branch named
+  `origin/main`, or a tag with a branch's name, is read in its place:
+  `test/ref_names.bats` runs the commands in a repository that has them.
 - **The right repository.** A git command wt runs for worktree B must not answer for
   worktree A.
 - **Names that look like options.** A branch, tag, path or `--base` value may start with

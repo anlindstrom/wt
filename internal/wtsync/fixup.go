@@ -378,7 +378,7 @@ func CommitStaged(wtPath string, held *HeldIndex, branch, tip, subject string, p
 		return commit, nil
 	}
 	// A git that failed or timed out may have moved the branch all the same.
-	switch at, err := gitEnv(wtPath, nil, nil, "rev-parse", "--verify", ref); {
+	switch at, err := git.Tip(wtPath, ref); {
 	case err != nil:
 		return "", fmt.Errorf("moving %s failed (%s), and where it is now could not be read: look before trying again", branch, git.Reason(moveErr))
 	case at == commit:
@@ -426,7 +426,7 @@ func StaleFixups(wtPath string, held *HeldIndex, branch, tip string, entries []I
 	} else if code != 0 || head != ref {
 		return branch + " is no longer checked out here", nil
 	}
-	if at, err := gitEnv(wtPath, nil, nil, "rev-parse", "--verify", ref); err != nil {
+	if at, err := git.Tip(wtPath, ref); err != nil {
 		return "", err
 	} else if at != tip {
 		return fmt.Sprintf("%s moved to %s meanwhile", branch, git.ShortID(at, 7)), nil
@@ -493,7 +493,7 @@ func refAt(wtPath, ref string) (commit string, gone bool, err error) {
 	if _, code, err := gitEnvAllow(wtPath, nil, nil, 2, "show-ref", "--exists", ref); err != nil || code == 2 {
 		return "", code == 2, err
 	}
-	commit, err = gitEnv(wtPath, nil, nil, "rev-parse", "--verify", ref)
+	commit, err = git.Tip(wtPath, ref)
 	return commit, false, err
 }
 

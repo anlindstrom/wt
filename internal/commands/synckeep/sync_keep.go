@@ -22,6 +22,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/synckeep/keepstate"
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/repo"
 )
 
 // KeepOptions tunes Run for callers and tests.
@@ -246,7 +247,7 @@ func (p *keepPass) header(line string) {
 
 func (p *keepPass) pass(recorded string) error {
 	ctx := p.ctx
-	p.onto = "origin/" + ctx.Config.MainBranch
+	p.onto = repo.OriginRef(ctx.Config.MainBranch).Short()
 	if _, before, err := synccmd.TrunkTip(ctx); err == nil {
 		p.before = before
 	}
@@ -432,11 +433,11 @@ func (iw *indentWriter) Write(p []byte) (int, error) {
 func stillUnpushed(mainRoot string, prev []keepstate.UnpushedTarget) []keepstate.UnpushedTarget {
 	var still []keepstate.UnpushedTarget
 	for _, u := range prev {
-		head, err := git.Run(u.Path, "rev-parse", "--verify", "refs/heads/"+u.Branch)
+		head, err := git.Tip(u.Path, "refs/heads/"+u.Branch)
 		if err != nil || head != u.Tip {
 			continue
 		}
-		if remote, err := git.Run(mainRoot, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+u.Branch); err == nil && remote == u.Tip {
+		if remote, err := git.Tip(mainRoot, "refs/remotes/origin/"+u.Branch); err == nil && remote == u.Tip {
 			continue
 		}
 		still = append(still, u)

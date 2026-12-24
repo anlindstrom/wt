@@ -231,7 +231,7 @@ func recordedWhy(work string, unfinished bool) string {
 // lease from the branch's remote-tracking ref as Own.BranchPush takes it.
 func readUnrecorded(ctx *kit.Context, work, branch string, pushLine bool) (*unrecordedPush, error) {
 	main := ctx.Repo.MainRoot
-	trunk, err := git.Run(main, "rev-parse", "--verify", "refs/remotes/origin/"+ctx.Config.MainBranch)
+	trunk, err := git.Tip(main, "refs/remotes/origin/"+ctx.Config.MainBranch)
 	if err != nil {
 		return nil, fmt.Errorf("origin/%s cannot be read, so where the line of %s leaves trunk is not known: %w", ctx.Config.MainBranch, work, err)
 	}

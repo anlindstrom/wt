@@ -20,7 +20,7 @@ func PlanFold(dir string, cfg *Config, line Line, onto, upstream string, ctx Reo
 	if plan.Reordered, why, err = PlanReorder(dir, line, ctx); err != nil || why != "" {
 		return plan, why, err
 	}
-	if why, err = FixupOfCarried(dir, onto, upstream, line.Branch, line.Commits); err != nil || why != "" {
+	if why, err = FixupOfCarried(dir, onto, upstream, line.Head, line.Commits); err != nil || why != "" {
 		return plan, why, err
 	}
 	plan.Moves, why, err = PlanMovesOnto(dir, cfg, line.Commits, onto, upstream)

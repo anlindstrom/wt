@@ -57,7 +57,7 @@ func (r Request) checkCalls(cfg *Config, replayed []commitPaths, moves []PartMov
 	if r.Edit == nil {
 		return calls, nil
 	}
-	out, err := gitEnv(r.Path, nil, nil, "rev-list", r.Edit.Commit+"^.."+r.Branch)
+	out, err := gitEnv(r.Path, nil, nil, "rev-list", r.Edit.Commit+"^.."+r.tip())
 	if err != nil {
 		return checkCalls{}, err
 	}

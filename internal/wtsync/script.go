@@ -188,9 +188,9 @@ func materialise(root, trunk, run string) (exe string, cleanup func(), err error
 		// A git that ran and exited, rather than one the deadline cut off.
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return "", nil, fmt.Errorf("script %s is not on %s: %w", run, trunk, err)
+			return "", nil, fmt.Errorf("script %s is not on trunk: %w", run, err)
 		}
-		return "", nil, fmt.Errorf("reading script %s from %s: %w", run, trunk, err)
+		return "", nil, fmt.Errorf("reading script %s from trunk: %w", run, err)
 	}
 	tar := exec.Command("tar", "-x", "-f", archive, "-C", tree)
 	var tarErr bytes.Buffer

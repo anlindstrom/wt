@@ -573,10 +573,11 @@ func (r *RunPlan) declare(works []string) error {
 	// One SHA for the whole run: the declaration, the scripts and every
 	// rebase target are the same trunk, whatever someone else fetches
 	// underneath us mid-run.
-	onto, trunkSHA, err := TrunkTip(ctx)
+	trunkRef, trunkSHA, err := TrunkTip(ctx)
 	if err != nil {
 		return err
 	}
+	onto := trunkRef.Short()
 	r.onto, r.trunkSHA = onto, trunkSHA
 	r.tgt = wtsync.Target{Onto: trunkSHA, InPlace: r.assessesInPlace()}
 	r.opts.Journal.Repo(ctx.Repo.MainRoot)

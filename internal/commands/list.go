@@ -564,11 +564,11 @@ func trunkFact(ctx *kit.Context, base repo.TrunkBase, ok bool, wt repo.Worktree)
 // gives its reason instead.
 func syncVerdict(ctx *kit.Context, work string, wt repo.Worktree, listed []agents.Agent, own wtsync.OwnRemote) (line string, under []string, a wtsync.Assessment) {
 	a.Own = own
-	onto, _, cfg, err := synccmd.SyncDeclaration(ctx)
+	onto, sha, cfg, err := synccmd.SyncDeclaration(ctx)
 	if err != nil {
 		return err.Error(), nil, a
 	}
-	a = wtsync.AssessOwn(ctx.Repo.MainRoot, onto, cfg, wt, listed, own)
+	a = wtsync.AssessOwn(ctx.Repo.MainRoot, sha, cfg, wt, listed, own)
 	parts := []string{synccmd.ClassLabel(a)}
 	if a.Dirty && len(a.Sessions.Busy()) == 0 {
 		parts = append(parts, "dirty")
@@ -586,7 +586,7 @@ func syncVerdict(ctx *kit.Context, work string, wt repo.Worktree, listed []agent
 	for _, l := range synccmd.SummaryLines(a) {
 		under = append(under, "  "+l)
 	}
-	under = append(under, "simulated against "+onto+" as last fetched; wt sync fetches first")
+	under = append(under, "simulated against "+onto.Short()+" as last fetched; wt sync fetches first")
 	return line, under, a
 }
 

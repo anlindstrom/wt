@@ -66,7 +66,7 @@ func (f *stackFinisher) carrySides(leave string) (sideCount, error) {
 // made, the tip the rebase left. why is set, and tip empty, when it cannot go
 // there.
 func topForSides(main, branch, made string) (tip, why string) {
-	tip, err := git.Run(main, "rev-parse", "--verify", "refs/heads/"+branch)
+	tip, err := git.Tip(main, "refs/heads/"+branch)
 	if err != nil {
 		return "", "the line's tip could not be read: " + err.Error()
 	}

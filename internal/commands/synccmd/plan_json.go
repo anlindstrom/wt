@@ -293,7 +293,7 @@ func (pl *upPlanner) ownOf(branch, path string) wtsync.OwnRemote {
 		// trunk already, or with nothing of its own, is skipped, and
 		// nothing is pushed over its remote.
 		behind, ok1 := ctx.Repo.CommitsAhead(base, "refs/heads/"+branch)
-		ahead, ok2 := ctx.Repo.CommitsAhead(branch, base)
+		ahead, ok2 := ctx.Repo.CommitsAhead("refs/heads/"+branch, base)
 		if base == "" || !ok1 || !ok2 || (behind > 0 && ahead > 0) {
 			o.Blocks = wtsync.OwnBlockDiverged
 		}

@@ -5,7 +5,6 @@
 package synccmd
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -97,7 +96,7 @@ func Sync(ctx *kit.Context, opts SyncOptions, w io.Writer) error {
 		return err
 	}
 	worktrees = slices.DeleteFunc(worktrees, func(wt repo.Worktree) bool { return wt.IsMain })
-	onto, cfg, listed, own, err := syncInputs(ctx, opts, w, syncrun.WorktreeBranches(worktrees))
+	onto, sha, cfg, listed, own, _, err := syncInputs(ctx, opts, w, syncrun.WorktreeBranches(worktrees))
 	if err != nil {
 		return err
 	}
@@ -105,12 +104,12 @@ func Sync(ctx *kit.Context, opts SyncOptions, w io.Writer) error {
 		fmt.Fprintln(w, line)
 	}
 	progress := opts.progress()
-	progress.phase("assessing a rebase of %s onto %s", kit.Count(len(worktrees), "worktree"), onto)
-	assessments := assessAll(ctx.Repo.MainRoot, onto, cfg, worktrees, listed, own, assessWorkers)
+	progress.phase("assessing a rebase of %s onto %s", kit.Count(len(worktrees), "worktree"), onto.Short())
+	assessments := assessAll(ctx.Repo.MainRoot, sha, cfg, worktrees, listed, own, assessWorkers)
 	entries := make([]syncEntry, 0, len(worktrees))
 	var parents map[string]string
 	if len(cfg.EachCommitOrNeeds()) > 0 {
-		parents = parentsOf(ctx, onto)
+		parents = parentsOf(ctx, sha)
 	}
 	var dues []wtsync.Due
 	if len(cfg.EachCommitOrNeeds()) > 0 {
@@ -119,7 +118,7 @@ func Sync(ctx *kit.Context, opts SyncOptions, w io.Writer) error {
 	for i, wt := range worktrees {
 		e := syncEntry{work: kit.WorktreeName(ctx, wt.Branch, wt.Path), a: assessments[i]}
 		if len(cfg.EachCommitOrNeeds()) > 0 {
-			due := stepsDue(wtsync.Target{Onto: onto}, cfg, parents, wt, assessments[i])
+			due := stepsDue(wtsync.Target{Onto: sha}, cfg, parents, wt, assessments[i])
 			e.checks = len(due.CheckCommits)
 			dues = append(dues, due)
 		}
@@ -216,17 +215,14 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	}
 	// A look that replays the checks writes nothing here, a fetch included.
 	opts.NoFetch = opts.NoFetch || opts.Stack.replaysChecks()
-	onto, sha, cfg, listed, own, target, err := syncInputsTo(ctx, opts, w, []string{wt.Branch})
+	onto, sha, cfg, listed, own, target, err := syncInputs(ctx, opts, w, []string{wt.Branch})
 	if err != nil {
 		return err
 	}
-	// The replay reads the line and the strategy scripts at the commit the
-	// declaration came from, though trunk moves meanwhile.
-	if opts.Stack.replaysChecks() {
-		onto = sha
-	}
 	work := kit.WorktreeName(ctx, wt.Branch, wt.Path)
-	tgt, base, against := wtsync.Target{Onto: onto}, onto, onto
+	// Everything is read at the commit the declaration came from, though
+	// trunk moves meanwhile.
+	tgt, base, against := wtsync.Target{Onto: sha}, sha, onto.Short()
 	var parents map[string]string
 	if target != nil {
 		if err := target.refuseFor(ctx, work, wt.Branch); err != nil {
@@ -243,7 +239,7 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	remote := syncrun.OwnStateOf(own, wt.Branch)
 	// Ahead of the slow phases, so a refusal is known at once.
 	if look != nil && look.Autosquash {
-		noticeFixupRefusal(ctx, base, onto, cfg, target, look, progress)
+		noticeFixupRefusal(ctx, base, sha, cfg, target, look, progress)
 	}
 	tgt.InPlace = look != nil && foldAssessedInPlace(look.Autosquash, opts.Onto)
 	if tgt.InPlace {
@@ -257,7 +253,7 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	var alone string
 	var looked lookedStack
 	if look != nil && look.Autosquash {
-		looked, fold, err = foldLookAt(ctx, base, onto, cfg, target, look, listed, progress)
+		looked, fold, err = foldLookAt(ctx, base, sha, cfg, target, look, listed, progress)
 		stack = looked.stack
 		if err == nil && fold != nil && fold.reordered != nil {
 			fold.token, err = reorderToken(ctx, ctx.Config.MainBranch, sha, looked.line, looked.sides, remote, fold.reordered)
@@ -330,7 +326,7 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 		if err != nil {
 			return err
 		}
-		stacked, ambiguous, err := wtsync.Parents(ctx.Repo.MainRoot, onto, all)
+		stacked, ambiguous, err := wtsync.Parents(ctx.Repo.MainRoot, sha, all)
 		if err != nil {
 			return err
 		}
@@ -338,7 +334,7 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	}
 	if opts.Stack != nil {
 		if stack == nil {
-			looked, err := stackLookAt(ctx, base, onto, cfg, target, look, listed, progress)
+			looked, err := stackLookAt(ctx, base, sha, cfg, target, look, listed, progress)
 			if err != nil {
 				return err
 			}
@@ -358,7 +354,7 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 		// A fold in place checks its whole line, whatever worktrees hold the
 		// layers.
 		if target == nil && !tgt.InPlace {
-			parents = parentsOf(ctx, onto)
+			parents = parentsOf(ctx, sha)
 		}
 		due := folded
 		if look == nil || !look.Autosquash {
@@ -371,7 +367,7 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 	if !look.replaysChecks() {
 		return nil
 	}
-	res, why, outcome := replayChecks(w, opts.Progress, wt.Path, onto, cfg, stack, target, answered, fold)
+	res, why, outcome := replayChecks(w, opts.Progress, wt.Path, sha, cfg, stack, target, answered, fold)
 	switch {
 	case res != nil && fold.Refusal == nil:
 		printReplayedChecks(w, res, why)
@@ -382,33 +378,34 @@ func SyncWorktree(ctx *kit.Context, arg string, opts SyncOptions, w io.Writer) e
 }
 
 // noTrunkError is TrunkTip's answer for a trunk that is not there.
-type noTrunkError struct{ onto string }
+type noTrunkError struct{ onto repo.Ref }
 
 func (e noTrunkError) Error() string {
-	return e.onto + " is not known here; run git fetch origin"
+	return e.onto.Short() + " is not known here; run git fetch origin"
 }
 
 // TrunkTip is the ref every sync verb works against and the commit it
 // resolves to now. A trunk that is not there at all is the one thing none of
 // them can go on without.
-func TrunkTip(ctx *kit.Context) (onto, sha string, err error) {
-	onto = "origin/" + ctx.Config.MainBranch
-	sha, err = git.Run(ctx.Repo.MainRoot, "rev-parse", "--verify", onto)
-	if err != nil {
-		return onto, "", noTrunkError{onto}
+func TrunkTip(ctx *kit.Context) (onto repo.Ref, sha string, err error) {
+	onto = repo.OriginRef(ctx.Config.MainBranch)
+	sha, ok, err := ctx.Repo.ResolveRef(string(onto))
+	if err == nil && !ok {
+		err = noTrunkError{onto}
 	}
-	return onto, sha, nil
+	return onto, sha, err
 }
 
 // SyncDeclaration is what every assessment is made against, read from trunk
 // as it is now: the ref, its commit, and the declaration on that commit, nil
 // when trunk declares nothing.
-func SyncDeclaration(ctx *kit.Context) (onto, sha string, cfg *wtsync.Config, err error) {
+func SyncDeclaration(ctx *kit.Context) (onto repo.Ref, sha string, cfg *wtsync.Config, err error) {
 	onto, sha, tipErr := TrunkTip(ctx)
-	if tipErr != nil {
-		sha = ""
+	if tipErr == nil {
+		cfg, err = wtsync.LoadFromRef(ctx.Repo.MainRoot, sha)
+	} else {
+		cfg, err = wtsync.LoadFromTrunk(ctx.Repo.MainRoot, ctx.Config.MainBranch)
 	}
-	cfg, err = wtsync.LoadFromRef(ctx.Repo.MainRoot, cmp.Or(sha, onto))
 	if err != nil && !errors.Is(err, wtsync.ErrUndeclared) {
 		return "", "", nil, err
 	}
@@ -420,9 +417,9 @@ func SyncDeclaration(ctx *kit.Context) (onto, sha string, cfg *wtsync.Config, er
 
 // UndeclaredNotice is the overview's line for a repository whose trunk
 // declares no strategies: its worktrees are assessed and never rebased.
-func UndeclaredNotice(ctx *kit.Context, onto string) string {
+func UndeclaredNotice(ctx *kit.Context, onto repo.Ref) string {
 	return fmt.Sprintf("%s declares no %s on %s: reported only, never rebased.",
-		ctx.Repo.Name, wtsync.ConfigFile, onto)
+		ctx.Repo.Name, wtsync.ConfigFile, onto.Short())
 }
 
 // syncInputs fetches trunk unless opts.NoFetch, and in the same call the own
@@ -432,15 +429,11 @@ func UndeclaredNotice(ctx *kit.Context, onto string) string {
 // and the branches' remotes, as last fetched; only a trunk that is not there
 // at all is an error. A branch whose own remote alone could not be fetched
 // says so on its row.
-func syncInputs(ctx *kit.Context, opts SyncOptions, w io.Writer, branches []string) (onto string, cfg *wtsync.Config, listed []agents.Agent, own *wtsync.Own, err error) {
-	onto, _, cfg, listed, own, _, err = syncInputsTo(ctx, opts, w, branches)
-	return onto, cfg, listed, own, err
-}
-
-// syncInputsTo is syncInputs with the target --onto names read too, after
-// its fetch when it is a remote-tracking ref: nil without --onto. The
-// header then names the target, and trunk as where the declaration is read.
-func syncInputsTo(ctx *kit.Context, opts SyncOptions, w io.Writer, branches []string) (onto, sha string, cfg *wtsync.Config, listed []agents.Agent, own *wtsync.Own, target *OntoTarget, err error) {
+//
+// target is what --onto names, read after its fetch when it is a
+// remote-tracking ref: nil without --onto. The header then names the target,
+// and trunk as where the declaration is read.
+func syncInputs(ctx *kit.Context, opts SyncOptions, w io.Writer, branches []string) (onto repo.Ref, sha string, cfg *wtsync.Config, listed []agents.Agent, own *wtsync.Own, target *OntoTarget, err error) {
 	if err := ctx.NoTrunk(); err != nil {
 		return "", "", nil, nil, nil, nil, err
 	}
@@ -487,7 +480,7 @@ func syncInputsTo(ctx *kit.Context, opts SyncOptions, w io.Writer, branches []st
 	if aerr != nil {
 		fmt.Fprintf(w, "note: %v\n", aerr)
 	}
-	ref := onto + " " + git.ShortID(sha, 7)
+	ref := onto.Short() + " " + git.ShortID(sha, 7)
 	if target != nil {
 		// The target is what the look is against; trunk is where the
 		// declaration comes from.

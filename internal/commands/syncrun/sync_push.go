@@ -184,7 +184,7 @@ func OfferPush(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, ta
 			fmt.Fprintf(w, "  pushing %s to %s (%s)\n", t.Branch, to.Ref(), to.Rule)
 		}
 		from := "new on " + to.Remote
-		if before, err := git.Run(t.Path, "rev-parse", "--verify", "--quiet", to.Tracking); err == nil {
+		if before, err := git.Tip(t.Path, to.Tracking); err == nil {
 			from = git.ShortID(before, 7)
 		}
 		if _, err := git.RunTimeout(t.Path, kit.NetworkTimeout, to.ArgsAt(t.Tip)...); err != nil {

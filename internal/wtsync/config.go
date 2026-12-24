@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/repo"
 )
 
 // ConfigFile is the declaration at the top of a repository.
@@ -174,12 +175,20 @@ type Config struct {
 // working tree: the file names executables, and a feature branch must not be
 // able to change what runs unattended.
 func LoadFromTrunk(mainRoot, trunk string) (*Config, error) {
-	return LoadFromRef(mainRoot, "origin/"+trunk)
+	ref := repo.OriginRef(trunk)
+	tip, ok, err := resolveRev(mainRoot, string(ref))
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("%s is not known here; run git fetch origin", ref.Short())
+	}
+	return LoadFromRef(mainRoot, tip)
 }
 
-// LoadFromRef reads the declaration from any ref. A run passes the SHA it
-// pinned, so the declaration comes from the same trunk as every rebase
-// target even when someone else fetches underneath it mid-run.
+// LoadFromRef reads the declaration from a commit.
+// A run passes the SHA it pinned, so the declaration comes from the same trunk
+// as every rebase target even when someone else fetches underneath it mid-run.
 func LoadFromRef(mainRoot, ref string) (*Config, error) {
 	out, err := git.Run(mainRoot, "show", ref+":"+ConfigFile)
 	if err != nil {
@@ -189,7 +198,7 @@ func LoadFromRef(mainRoot, ref string) (*Config, error) {
 			case strings.Contains(said, "does not exist") || strings.Contains(said, "exists on disk, but not in"):
 				return nil, ErrUndeclared
 			case strings.Contains(said, "invalid object name") || strings.Contains(said, "unknown revision"):
-				return nil, fmt.Errorf("%s is not known here; run git fetch origin", ref)
+				return nil, fmt.Errorf("%s is not known here; run git fetch origin", repo.Ref(ref).Short())
 			}
 		}
 		return nil, err

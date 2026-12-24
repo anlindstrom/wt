@@ -222,10 +222,14 @@ func inHistory(dir, commit string, history []string) (bool, error) {
 		if h == "" {
 			continue
 		}
-		if _, err := gitEnv(dir, nil, nil, "rev-parse", "--verify", "--quiet", h+"^{commit}"); err != nil {
+		tip, ok, err := resolveRev(dir, h+"^{commit}")
+		if err != nil {
+			return false, err
+		}
+		if !ok {
 			continue
 		}
-		if in, err := isAncestor(dir, commit, h); err != nil || in {
+		if in, err := isAncestor(dir, commit, tip); err != nil || in {
 			return in, err
 		}
 	}
@@ -740,7 +744,7 @@ func CarrySides(mainRoot string, rec *StackRecord, opts CarryOptions) ([]SideCar
 				return twinCommand(s, byName[s.With], use.Path, inWorktree)
 			}
 			if onto == s.On {
-				onto = shellQuote(onto)
+				onto = shellQuote((&repo.Repo{MainRoot: mainRoot}).TypedBranch(onto))
 			}
 			switch {
 			case inMain:

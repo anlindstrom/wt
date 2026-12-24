@@ -153,7 +153,7 @@ func movedSinceRecorded(main string, rec *wtsync.PushRecord, lineTip string) str
 	for _, b := range slices.Sorted(maps.Keys(left)) {
 		tip, err := lineTip, error(nil)
 		if b != rec.Branch {
-			tip, err = git.Run(main, "rev-parse", "--verify", "refs/heads/"+b)
+			tip, err = git.Tip(main, "refs/heads/"+b)
 		}
 		m.add(b, tip, left[b], err)
 	}

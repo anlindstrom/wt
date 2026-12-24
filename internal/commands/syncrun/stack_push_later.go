@@ -39,7 +39,7 @@ func KeepStackPush(ctx *kit.Context, w io.Writer, run *StackRun, targets []PushT
 	head = cmp.Or(run.provedTip, head)
 	if head == "" {
 		var err error
-		if head, err = git.Run(main, "rev-parse", "--verify", "refs/heads/"+run.Report.Branch); err != nil {
+		if head, err = git.Tip(main, "refs/heads/"+run.Report.Branch); err != nil {
 			return
 		}
 	}
@@ -722,7 +722,7 @@ func recordedItems(ctx *kit.Context, rec *wtsync.PushRecord) recordedPush {
 		if published[it.Branch] {
 			continue
 		}
-		tip, err := git.Run(main, "rev-parse", "--verify", "refs/heads/"+it.Branch)
+		tip, err := git.Tip(main, "refs/heads/"+it.Branch)
 		moved.add(it.Branch, tip, it.New, err)
 	}
 	if why := moved.why(rec); why != "" {
@@ -1007,7 +1007,7 @@ func unsentLayers(ctx *kit.Context, own *wtsync.Own, rec *wtsync.PushRecord, mer
 // remote branch cannot be read is refused. unchanged says why an unchanged
 // layer is off its remote, and way how to go on.
 func unsentLayer(ctx *kit.Context, own *wtsync.Own, l wtsync.PushLayer, left, unchanged, way string) string {
-	local, err := git.Run(ctx.Repo.MainRoot, "rev-parse", "--verify", "refs/heads/"+l.Branch)
+	local, err := git.Tip(ctx.Repo.MainRoot, "refs/heads/"+l.Branch)
 	if err != nil || local != l.Tip {
 		return fmt.Sprintf("%s is no longer at %s, %s", l.Branch, git.ShortID(l.Tip, 7), left)
 	}

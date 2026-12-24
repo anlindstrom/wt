@@ -35,6 +35,61 @@ func TestResolveTellsABrokenRefFromAMissingOne(t *testing.T) {
 	}
 }
 
+// git reads a full name that is not there among the tags and branches next.
+func TestResolveOfAFullNameTakesThatRefAlone(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	head, err := Run(dir, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const trunk, topic = "refs/remotes/origin/main", "refs/heads/topic"
+	for _, args := range [][]string{
+		{"tag", trunk}, {"branch", trunk}, {"branch", topic}, {"branch", "topic/below"},
+		{"-c", "tag.gpgsign=false", "tag", "-a", "-m", "t", "noted"},
+	} {
+		if _, err := Run(dir, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	odd := []string{"refs/heads/a@b", "refs/heads/a{b", "refs/heads/@", "refs/heads/a\u00a0b"}
+	for _, name := range odd {
+		if _, err := Run(dir, "tag", name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range append([]string{trunk, topic, "refs/heads"}, odd...) {
+		for _, rev := range []string{name, name + "^{commit}"} {
+			if id, ok, err := Resolve(dir, rev); id != "" || ok || err != nil {
+				t.Errorf("%s = %q, %v, %v; want none", rev, id, ok, err)
+			}
+		}
+	}
+	for _, name := range odd {
+		if _, err := Tip(dir, name); err == nil || err.Error() != "there is no "+name {
+			t.Errorf("Tip of %s = %v, want it missing", name, err)
+		}
+		if _, err := Run(dir, "update-ref", name, head); err != nil {
+			t.Fatal(err)
+		}
+		if id, err := Tip(dir, name); id != head || err != nil {
+			t.Errorf("Tip of %s = %q, %v; want %s", name, id, err, head)
+		}
+	}
+	if id, ok, err := Resolve(dir, "refs/tags/noted^{commit}"); id != head || !ok || err != nil {
+		t.Errorf("an annotated tag's commit = %q, %v, %v; want %s", id, ok, err, head)
+	}
+	if id, ok, err := Resolve(dir, "refs/tags/noted"); id == head || !ok || err != nil {
+		t.Errorf("an annotated tag = %q, %v, %v; want the tag object", id, ok, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".git", "refs", "tags", "broken"), []byte("not an id\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := Resolve(dir, "refs/tags"); ok || err != nil {
+		t.Errorf("a folder with a broken ref in it = %v, %v; want none and no error", ok, err)
+	}
+}
+
 func TestIsAncestorTellsNoFromAFailure(t *testing.T) {
 	dir := newRepo(t)
 	if _, err := Run(dir, "commit", "-q", "--allow-empty", "-m", "second"); err != nil {
