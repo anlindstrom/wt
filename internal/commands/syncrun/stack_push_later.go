@@ -26,7 +26,7 @@ import (
 // then sent. A line whose steps are owed (StackRun.KeepsOwed) is kept too: what
 // is owed blocks its push until wt sync steps has run them. Nothing is kept
 // for a line not left pushable (a check failed or is owed, its own branch has
-// no safe push, the record has no leases), and a run that moved nothing (refused, restored, nothing to
+// no safe push), and a run that moved nothing (refused, restored, nothing to
 // rebase) leaves what an earlier one kept: its tips are checked when it is
 // pushed, so keeping it longer is safe and deleting it early is what costs.
 // A record that cannot be written is said, and EndStack fails the run for it.
@@ -723,9 +723,6 @@ func recordedItems(ctx *kit.Context, rec *wtsync.PushRecord) recordedPush {
 	}
 	merged, creates := out.awaited(ctx, own, rec, merged)
 	reasons = append(reasons, unsentLayers(ctx, own, rec, merged, conflicts)...)
-	if unread := runsWithoutLayers(rec); len(unread) > 0 {
-		reasons = append(reasons, "the record of "+strings.Join(unread, ", ")+" was written by a wt that did not keep the line's layers, so it cannot show that every moved layer is in it; push the layers it names by hand over the leases it recorded, or "+wtsync.StackPushCommand(rec.Work, "--forget")+" drops the record, and a fresh --no-push run records the line again")
-	}
 	out.merged = merged
 	for _, it := range merged {
 		if !published[it.Branch] {
@@ -1024,18 +1021,6 @@ func unsentLayer(ctx *kit.Context, own *wtsync.Own, l wtsync.PushLayer, left, un
 	}
 	return fmt.Sprintf("%s differs from %s, and the push does not send it (%s): pushing the layers above it would leave the stack split on the remote; %s",
 		l.Branch, strings.TrimPrefix(tracking, "refs/remotes/"), what, way)
-}
-
-// runsWithoutLayers is the runs of the record, by label, that did not keep
-// the line's layers.
-func runsWithoutLayers(rec *wtsync.PushRecord) []string {
-	var out []string
-	for _, run := range rec.Runs() {
-		if !run.KeptLayers() {
-			out = append(out, "the run of "+runLabel(run.Written))
-		}
-	}
-	return out
 }
 
 func mergedBy(merged []wtsync.MergedItem, branch string) (wtsync.MergedItem, bool) {

@@ -168,45 +168,37 @@ func TestStackPushRefusesWhenTheNewLayersDestinationAppeared(t *testing.T) {
 func TestPushLaterCreatesALayerRecordedAfterItWasLeftOut(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
-	for name, older := range map[string]bool{"": false, "a record that did not keep what the layer stood as": true} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			l := newNewLayerLine(t)
-			_, human := l.run(t, syncrun.PushNever)
-			if !strings.Contains(human, recordIt) {
-				t.Errorf("the run does not say %q\n%s", recordIt, human)
-			}
-			if older {
-				testkit.OlderRecord(t, testkit.PushRecordPath(l.main, mappedTop), "own")
-			}
-			for _, again := range []string{"the push", "a push again"} {
-				human, err := l.push(t, false)
-				if err != nil || !strings.Contains(human, recordIt) || l.created(t) {
-					t.Fatalf("%s: err %v, want %s left out with %q\n%s", again, err, newLayer, recordIt, human)
-				}
-			}
-			if got, want := refIn(t, l.bare, mappedTop), l.tip(t, mappedTop); got != want {
-				t.Fatalf("the line was not pushed: %s, want %s", got, want)
-			}
-			// A layer worked on since it was sent does not hold the new one
-			// back: the record owes only the creation.
-			testkit.GitIn(t, l.main, "branch", "-f", "tmp/layer/a", "main")
-			l.record(t)
-			dry, err := l.push(t, true)
-			if err != nil || !strings.Contains(dry, l.createPush(t)) || strings.Contains(dry, newLayer+" left out") || l.created(t) {
-				t.Fatalf("--dry-run: err %v, want %q\n%s", err, l.createPush(t), dry)
-			}
-			human, err = l.push(t, false)
-			if err != nil {
-				t.Fatalf("push: %v\n%s", err, human)
-			}
-			if got, want := refIn(t, l.bare, newDest), l.tip(t, newLayer); got != want {
-				t.Errorf("origin/%s is at %s, want %s\n%s", newDest, got, want, human)
-			}
-			if _, kept, _ := wtsync.ReadPushRecord(l.main, mappedTop); kept {
-				t.Errorf("the record stayed after everything was sent\n%s", human)
-			}
-		})
+	l := newNewLayerLine(t)
+	_, human := l.run(t, syncrun.PushNever)
+	if !strings.Contains(human, recordIt) {
+		t.Errorf("the run does not say %q\n%s", recordIt, human)
+	}
+	for _, again := range []string{"the push", "a push again"} {
+		human, err := l.push(t, false)
+		if err != nil || !strings.Contains(human, recordIt) || l.created(t) {
+			t.Fatalf("%s: err %v, want %s left out with %q\n%s", again, err, newLayer, recordIt, human)
+		}
+	}
+	if got, want := refIn(t, l.bare, mappedTop), l.tip(t, mappedTop); got != want {
+		t.Fatalf("the line was not pushed: %s, want %s", got, want)
+	}
+	// A layer worked on since it was sent does not hold the new one
+	// back: the record owes only the creation.
+	testkit.GitIn(t, l.main, "branch", "-f", "tmp/layer/a", "main")
+	l.record(t)
+	dry, err := l.push(t, true)
+	if err != nil || !strings.Contains(dry, l.createPush(t)) || strings.Contains(dry, newLayer+" left out") || l.created(t) {
+		t.Fatalf("--dry-run: err %v, want %q\n%s", err, l.createPush(t), dry)
+	}
+	human, err = l.push(t, false)
+	if err != nil {
+		t.Fatalf("push: %v\n%s", err, human)
+	}
+	if got, want := refIn(t, l.bare, newDest), l.tip(t, newLayer); got != want {
+		t.Errorf("origin/%s is at %s, want %s\n%s", newDest, got, want, human)
+	}
+	if _, kept, _ := wtsync.ReadPushRecord(l.main, mappedTop); kept {
+		t.Errorf("the record stayed after everything was sent\n%s", human)
 	}
 }
 

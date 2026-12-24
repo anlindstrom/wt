@@ -633,7 +633,7 @@ func TestPushUnrecordedRefusesALineInProgress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := wtsync.WriteState(gitDir, wtsync.State{}); err != nil {
+	if err := wtsync.WriteState(gitDir, wtsync.State{Format: wtsync.StateFormat}); err != nil {
 		t.Fatal(err)
 	}
 	refused("a wt run's state in the line's worktree", "wt sync resume tmp/line")

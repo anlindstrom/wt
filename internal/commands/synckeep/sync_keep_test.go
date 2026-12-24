@@ -1201,3 +1201,25 @@ func TestSyncKeepRunNamesABranchWithAnUnreadTipOnce(t *testing.T) {
 		t.Errorf("unpushed %+v, want bump at %s", st.Unpushed, tip)
 	}
 }
+
+// A pass leaves a worktree that owes steps in a record of a wt from before v0.21.0
+// as it is, and says why.
+func TestSyncKeepRunLeavesAWorktreeWithAnOlderRecord(t *testing.T) {
+	t.Parallel()
+	ctx, bump := provisiontest.RunFixture(t, false)
+	path := testkit.OwedRecordPath(ctx.Repo.MainRoot, "feat_wt/bump")
+	const record = `{"branch":"feat_wt/bump","epoch":1,"steps":[{"step":"./gen.sh"}]}`
+	gittest.WriteFile(t, path, record)
+	tip := testkit.GitOut(t, bump, "rev-parse", "HEAD")
+	var out bytes.Buffer
+	err := Run(ctx, keepOpts(syncrun.PushAlways), &out)
+	if said := out.String(); !strings.Contains(said, "feat_wt%2Fbump.json is from a wt before v0.21.0") || !strings.Contains(said, "wt sync steps feat_wt/bump") {
+		t.Errorf("err %v, want the record named:\n%s", err, said)
+	}
+	if got := testkit.GitOut(t, bump, "rev-parse", "HEAD"); got != tip {
+		t.Errorf("the pass moved the branch from %s to %s", tip, got)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != record {
+		t.Errorf("the pass changed the record: %s %v", b, err)
+	}
+}

@@ -586,9 +586,7 @@ Nothing moves either way.
 The run records the targets before it moves anything. A resume of a run that
 recorded no analysis, one that failed, reads the fixups again from those
 targets, never from the name, which another checkout or a moved `HEAD` reads
-otherwise. A record an older wt wrote may name no targets: the resume says so,
-and a later stop is then not checked for dropped lines. The stop already handed
-over is checked all the same.
+otherwise.
 
 #### A fixup moved ahead of its context
 
@@ -941,8 +939,7 @@ tip of the line. Its `each_commit` checks run under the mode of the run that
 owed the steps, which the record keeps, and the first lines name it
 (`each_commit: tips, as the run that owed these steps`); `--each-commit`
 overrides it. It checks the commits it replays unchanged too. `targets` reads as `tips` there, since steps folds no fixup and
-says so. A record an older wt wrote names no mode, so it runs under `all`,
-and the line says that. `--all` runs every step and keeps the recorded mode
+says so. `--all` runs every step and keeps the recorded mode
 too; only with no record to take one from does it run under `all`.
 
 Without `--stack` it replays from its base through the branch's current tip,

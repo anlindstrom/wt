@@ -474,13 +474,13 @@ func TestNoRecordOrLockChangesAfterAnInterrupt(t *testing.T) {
 		return
 	}
 	stopped, free := t.TempDir(), t.TempDir()
-	if err := WriteState(stopped, State{}); err != nil {
+	if err := WriteState(stopped, State{Format: StateFormat}); err != nil {
 		t.Fatal(err)
 	}
 	git.Interrupt()
 	before := gittest.Parked()
 	go func() { _ = RemovePlan(stopped) }()
-	go func() { _ = WriteState(free, State{}) }()
+	go func() { _ = WriteState(free, State{Format: StateFormat}) }()
 	go func() { _, _ = Acquire(free, time.Now()) }()
 	gittest.WaitParked(t, before, 3)
 	for path, want := range map[string]bool{StatePath(stopped): true, StatePath(free): false, filepath.Join(free, LockName): false} {

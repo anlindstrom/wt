@@ -19,8 +19,8 @@ type Owed struct {
 	Format Format `json:"format"`
 	Branch string `json:"branch"`
 	// Epoch is the run that owes the steps, and By the one that ran them last and
-	// wrote this: another only for wt sync steps. By is 0 in a record an older
-	// build wrote.
+	// wrote this: another only for wt sync steps. By is 0 in a record of
+	// v0.26.0 or before.
 	Epoch int64      `json:"epoch"`
 	By    int64      `json:"by,omitempty"`
 	Steps []OwedStep `json:"steps"`
@@ -30,11 +30,11 @@ type Owed struct {
 	// Committing is the commit a step is about to make, until the step is done.
 	Committing *OwedCommit `json:"committing,omitempty"`
 	// EachCommit is the --each-commit mode of the run that left these steps
-	// owed, which wt sync steps keeps. Empty for a record an older build wrote.
+	// owed, which wt sync steps keeps.
 	EachCommit string `json:"eachCommit,omitempty"`
 	// Base is the commit the owing run rebased the branch onto, as a full
 	// SHA: the commits it replayed sit on it. Tip is the commit wt last left the
-	// branch at. Both are empty for a record an older build wrote.
+	// branch at. Both are empty when Unfinished.
 	Base string `json:"base,omitempty"`
 	Tip  string `json:"tip,omitempty"`
 	// Checks is the each_commit checks owed of a finished --stack run, by name:
@@ -152,6 +152,13 @@ func ReadOwed(mainRoot, branch string) (*Owed, error) {
 	var o Owed
 	if err := json.Unmarshal(b, &o); err != nil {
 		return nil, &OwedUnread{fmt.Errorf("%s: %w", path, err)}
+	}
+	if o.Format == 0 {
+		way := StepsCommand(branch) + " runs the steps it says are owed"
+		if o.Unfinished {
+			way = "check the branch, then " + everyStepCommand(branch) + " runs every step"
+		}
+		return nil, &OlderError{File: path, Branch: branch, Way: way}
 	}
 	if err := refuseNewer(path, o.Format, checksFormat); err != nil {
 		return nil, err

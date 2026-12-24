@@ -10,6 +10,13 @@ For a stack record from before v0.21.0, `wt doctor` and `wt sync doctor` always 
 takes back the branch's latest run: newer work, if the branch was rebased since. They now name undo only where it
 takes back the record's own run, and otherwise say that the record is left over and which file to delete.
 
+## 2026-12-24 09:21 — a wt sync record from before v0.21.0 is refused by name
+
+`wt sync` no longer reads what a wt from before v0.21.0 left behind: a stopped run, a stack's record, owed steps or a
+kept push. The command that meets one changes nothing and names the file, wt v0.26.0, the last one that reads it, and
+the command that finishes or drops it there. `wt doctor` and `wt sync doctor` list them all, with the `rm` for one no
+command reaches.
+
 ## 2026-12-24 06:09 — the keeper remembers what it has not pushed
 
 A `wt sync keep` pass that ended early, at a fetch that failed for one, forgot the branches earlier passes had left

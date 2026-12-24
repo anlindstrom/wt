@@ -1,7 +1,6 @@
 package wtsync
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -151,24 +150,6 @@ func TestContextGapsAreUnsureOfAHunkTheyCannotPlace(t *testing.T) {
 	}
 	if !strings.Contains(plan, hedge) || strings.Contains(plan, "not a resolution") {
 		t.Errorf("plan lacks the hedge, or calls a resolution none:\n%s", plan)
-	}
-}
-
-// A stop an older wt recorded has no change on its gaps: it reads as
-// unsure, and the plan hedges.
-func TestAGapAnOlderWtRecordedReadsAsUnsure(t *testing.T) {
-	t.Parallel()
-	var h Handover
-	old := `{"index":1,"total":1,"commit":"f00","context":[{"fixup":"f00","fixupSubject":"fixup! feat: a","target":"a00","targetSubject":"feat: a",` +
-		`"path":"y.txt","lines":"3","needs":"b00","needsSubject":"feat: b"}]}`
-	if err := json.Unmarshal([]byte(old), &h); err != nil {
-		t.Fatal(err)
-	}
-	if len(h.Context) != 1 || h.Context[0].Kind() != GapUnsure {
-		t.Fatalf("context %+v, want one gap reading as unsure", h.Context)
-	}
-	if way := h.Context[0].Retarget("tmp/line"); !strings.HasPrefix(way, "wt cannot tell whether a resolution holds") {
-		t.Errorf("way out %q, want the hedge", way)
 	}
 }
 

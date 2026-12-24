@@ -27,9 +27,9 @@ func newSyncDoctorCmd() *cobra.Command {
 			"leftover: the plan row names it, with wt sync resume and wt sync undo.\n" +
 			"The stopped row names each worktree whose last run was killed after its\n" +
 			"rebase, before it wrote down the steps it still had to run.\n" +
-			"The old-records row names each record an older wt wrote, from before\n" +
-			"v0.21.0: this wt reads it, a wt after v0.26.0 refuses it, and the row\n" +
-			"says what finishes or drops its run.\n" +
+			"The old-records row names each record no command takes: one a wt from\n" +
+			"before v0.21.0 wrote, with what finishes or drops its run under wt\n" +
+			"v0.26.0, the last one that reads it, and one that is damaged.\n" +
 			"\n" +
 			"Never fixes anything on its own. --fix turns on rerere.enabled and\n" +
 			"removes expired locks; --prune deletes safety refs old runs no longer\n" +

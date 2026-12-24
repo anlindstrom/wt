@@ -276,7 +276,7 @@ func TestKeepStackPushKeepsEarlierRunsWhenANewerRunIsNotPushable(t *testing.T) {
 	skipShort(t)
 	ctx, s := synccmdtest.StackLine(t, "")
 	main := ctx.Repo.MainRoot
-	rec := &wtsync.PushRecord{Branch: gittest.StackTmp, Work: gittest.StackTmp, Epoch: 7, Written: time.Now(), Head: s.Tips[gittest.StackTmp]}
+	rec := &wtsync.PushRecord{Branch: gittest.StackTmp, Work: gittest.StackTmp, Epoch: 7, Written: time.Now(), Head: s.Tips[gittest.StackTmp], LayersRead: true}
 	if _, err := wtsync.AddPushRun(main, rec); err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func TestPushLaterForgetRemovesAnUnreadableRecord(t *testing.T) {
 		t.Errorf("--json does not report the unreadable record: %v\n%s", err, out.String())
 	}
 	// The line records again.
-	if _, err := wtsync.AddPushRun(p.ctx.Repo.MainRoot, &wtsync.PushRecord{Branch: gittest.StackTmp, Epoch: 9, Written: time.Now()}); err != nil {
+	if _, err := wtsync.AddPushRun(p.ctx.Repo.MainRoot, &wtsync.PushRecord{Branch: gittest.StackTmp, Epoch: 9, Written: time.Now(), LayersRead: true}); err != nil {
 		t.Errorf("a new run cannot record after --forget: %v", err)
 	}
 }

@@ -792,7 +792,7 @@ func (r *RunPlan) selectReady() ([]string, error) {
 			r.assessed[wt.Branch] = assessments[i]
 		}
 	}
-	var ready, left []string
+	var ready, left, broken []string
 	for i, wt := range worktrees {
 		a := assessments[i]
 		work := kit.WorktreeName(ctx, wt.Branch, wt.Path)
@@ -801,6 +801,9 @@ func (r *RunPlan) selectReady() ([]string, error) {
 			// On trunk already; the overview leaves it out too.
 		case !r.ready(a):
 			left = append(left, leftLabel(work, a))
+			if a.Err != nil {
+				broken = append(broken, fmt.Sprintf("  ✗ %s: %v", work, a.Err))
+			}
 			// Detached and stale are lifecycle questions, not a rebase that
 			// would not go through.
 			if a.Class != wtsync.Detached && a.Class != wtsync.Stale {
@@ -822,6 +825,9 @@ func (r *RunPlan) selectReady() ([]string, error) {
 	}
 	if len(left) > 0 {
 		fmt.Fprintf(r.w, "left as they are: %s\n", strings.Join(left, " · "))
+	}
+	for _, why := range broken {
+		fmt.Fprintln(r.w, why)
 	}
 	r.Left = left
 	return ready, nil
@@ -1477,18 +1483,15 @@ func (r *RunPlan) readPlainStepsBase(b string, owed *wtsync.Owed) error {
 // fixups, which steps does not: its tips are what steps checks.
 func (r *RunPlan) settleStepsMode(owed *wtsync.Owed) {
 	mode, why := r.eachCommit, ""
-	switch recorded := ""; {
+	switch {
 	case r.opts.Steps.EachCommit != "":
 		why = "as --each-commit says"
 	case owed != nil && owed.EachCommit != "":
-		recorded = owed.EachCommit
-		if m, err := wtsync.EachCommitMode(recorded); err == nil {
+		if m, err := wtsync.EachCommitMode(owed.EachCommit); err == nil {
 			mode, why = m, "as the run that owed these steps"
 			break
 		}
-		why = fmt.Sprintf("the default: the record of what was owed names %q, which is not a mode", recorded)
-	case owed != nil:
-		why = "the default: the record of what was owed names no mode (an older wt wrote it)"
+		why = fmt.Sprintf("the default: the record of what was owed names %q, which is not a mode", owed.EachCommit)
 	default:
 		why = "the default"
 	}

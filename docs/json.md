@@ -2716,7 +2716,7 @@ same way, all `notSent`; wt never falls back to one push per branch. Any other r
 
 The push goes to the push URL the run recorded with the leases, not to the remote's name, so a remote reconfigured while the question waits redirects nothing; a push to a URL moves no remote-tracking ref, so wt moves each pushed branch's, and sets the line's upstream when it had none. The read-back after a transport failure asks that same URL.
 
-A stack is pushed as a whole or not at all: if the line was not left pushable (a step or check failed or is owed), the record has no leases (an older wt wrote it), the line's own branch has nowhere safe to push, or a remote no longer pushes to the one URL the run recorded, nothing is pushed, `push` is null, and the per-branch commands print as they do without `--push`.
+A stack is pushed as a whole or not at all: if the line was not left pushable (a step or check failed or is owed), the line's own branch has nowhere safe to push, or a remote no longer pushes to the one URL the run recorded, nothing is pushed, `push` is null, and the per-branch commands print as they do without `--push`.
 
 No run or resume of a stack offers a `git push` of the line's own branch: its
 `pushCommand` is null while the push is owed, and `noPushReason` names `wt sync

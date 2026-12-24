@@ -80,8 +80,6 @@ func TestWayOutCoversEverySituation(t *testing.T) {
 			[]string{"git -C /w/bump " + abort, "yourself", "lose those commits", undo + " bump"}, []string{resume, force, add}},
 		{"J: the same, on a branch that also moved", Way{Plan: true, Rebasing: true, Foreign: true, Moved: true, Inside: 1},
 			[]string{"git -C /w/bump " + abort, "lose those commits", force + " bump"}, []string{resume, add}},
-		{"I: an old sidecar that cannot prove anything", Way{Plan: true, Rebasing: true, Unproven: true},
-			[]string{resume + " bump carries on", force + " bump aborts and keeps what is at HEAD"}, []string{add, abort, "keeps it"}},
 	} {
 		w := tc.w
 		if w.Work == "" && !strings.Contains(tc.name, "without a name") {

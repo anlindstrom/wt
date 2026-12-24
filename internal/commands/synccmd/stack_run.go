@@ -86,6 +86,11 @@ func (r *RunPlan) readStack() error {
 		}
 		syncrun.SetSides(s, r.sides, sideHolders, aloneSides(r.opts.Alone))
 	}
+	if !r.opts.Alone {
+		if err := wtsync.RefuseOlderBeside(r.ctx.Repo.MainRoot, line, r.sides); err != nil {
+			return err
+		}
+	}
 	if r.opts.Stack.foldsOrEdits() {
 		if err := r.readReorder(line); err != nil {
 			return err

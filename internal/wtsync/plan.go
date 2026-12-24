@@ -57,8 +57,7 @@ func (l *Lock) Left() LeftLock {
 // declaration would apply strategies the stopped rebase was never planned
 // with.
 type State struct {
-	// Format is set by the run that first stops, and kept from then on: an
-	// older wt's record stays known as one.
+	// Format is set by the run that first stops, and kept from then on.
 	Format   Format `json:"format"`
 	Branch   string `json:"branch"`
 	Work     string `json:"work"`
@@ -66,8 +65,7 @@ type State struct {
 	TrunkRef string `json:"trunk_ref"`
 	Onto     string `json:"onto"`
 	// OntoRef is the ref --onto named, as given, when the run rebased onto
-	// it rather than trunk; empty for trunk, and in a sidecar written
-	// before it existed.
+	// it rather than trunk; empty for trunk.
 	OntoRef string `json:"onto_ref,omitempty"`
 	// FollowUps is the commands that move the worktrees stacked on this one
 	// once the rebase onto OntoRef finishes: printed by resume.
@@ -97,11 +95,10 @@ type State struct {
 	// its end: a retry that finds the branch there has no sequencer to be at.
 	Drove string `json:"drove,omitempty"`
 	// Stack says the run is a --stack run: nothing of it is resumed once its
-	// record is gone. A sidecar without it is not known to be one.
+	// record is gone.
 	Stack bool `json:"stack,omitempty"`
 	// Again is the command that starts the run over with the scope it was
-	// given; empty for a run `wt sync rebase <work>` starts, and in an older
-	// sidecar.
+	// given; empty for a run `wt sync rebase <work>` starts.
 	Again string `json:"again,omitempty"`
 	// Reorder says the run folds order! commits: nothing of it is resumed or
 	// pushed once the record that holds the moves is gone.
@@ -118,8 +115,7 @@ type State struct {
 	// Head is where HEAD was when the handover was written: detached, at
 	// the last pick before the stop. A commit a person makes inside the
 	// rebase moves HEAD off it, which is how undo knows to name that commit
-	// rather than abort it away. Empty in a sidecar written before this
-	// field existed; CommittedInside then falls back to counting.
+	// rather than abort it away.
 	Head string `json:"head"`
 	// Stopped is every path the rebase stopped on up to this handover,
 	// across every earlier handover of the same run.
@@ -156,7 +152,7 @@ type State struct {
 	// layers. The run that wrote it may still be at work, under Lock.
 	Settle *Settling `json:"settle,omitempty"`
 	// EachCommit is where the run's each_commit checks run: all, tips or
-	// off. Empty, as in a sidecar written before the flag existed, is all.
+	// off. Empty is all.
 	EachCommit string `json:"each_commit,omitempty"`
 	// Context is, at a stop at a fixup a fold moved ahead of its context,
 	// the hunks of it that lack their context there: resume checks that
@@ -291,6 +287,14 @@ func ReadState(gitDir string) (State, bool, error) {
 	var s State
 	if err := json.Unmarshal(data, &s); err != nil {
 		return State{}, false, fmt.Errorf("%s: %w", StatePath(gitDir), err)
+	}
+	if s.Format == 0 {
+		work := cmp.Or(s.Work, s.Branch)
+		way := workCommand("resume", work) + " goes on with a rebase that is still stopped, or " + undoWay(work)
+		if s.Head == "" {
+			way += " (" + workCommand("undo --force", work) + " if it cannot tell the run's commits from yours)"
+		}
+		return State{}, false, &OlderError{File: StatePath(gitDir), Branch: s.Branch, Way: way}
 	}
 	if err := refuseNewer(StatePath(gitDir), s.Format, settleFormat); err != nil {
 		return State{}, false, err
@@ -627,7 +631,7 @@ func RenderPlan(in PlanInput) (string, error) {
 		// The section's heading holds for every hunk under it; a stop with
 		// a hunk a resolution may keep leaves the way out to each hunk.
 		heading, why := "see each hunk", "Each hunk below says whether a resolution here can keep it."
-		if !slices.ContainsFunc(gaps, func(g ContextGap) bool { return g.Kind() != GapNeedsLater }) {
+		if !slices.ContainsFunc(gaps, func(g ContextGap) bool { return g.Change != GapNeedsLater }) {
 			heading, why = "undo and retarget, not a resolution", "A resolution here has nowhere to put those hunks."
 			if !slices.ContainsFunc(gaps, func(g ContextGap) bool { return g.Doubt == "" }) {
 				heading = "not a resolution"

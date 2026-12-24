@@ -378,7 +378,7 @@ func TestStateRoundTripsAndIsTheMarker(t *testing.T) {
 func TestRemovePlanClearsTheMarkerEvenWhenTheBriefWillNotGo(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	if err := WriteState(dir, State{Work: "w", Branch: "feat_wt/w"}); err != nil {
+	if err := WriteState(dir, State{Format: StateFormat, Work: "w", Branch: "feat_wt/w"}); err != nil {
 		t.Fatal(err)
 	}
 	// A non-empty directory is what os.Remove cannot take away on any
@@ -412,7 +412,7 @@ func TestRemovePlanClearsTheMarkerEvenWhenTheBriefWillNotGo(t *testing.T) {
 func TestReadStateReturnsWritableMapsAndSlices(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	if err := os.WriteFile(StatePath(dir), []byte(`{"branch":"feat_wt/w","resolved":null,"deleted":null}`+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(StatePath(dir), []byte(`{"format":1,"branch":"feat_wt/w","resolved":null,"deleted":null}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	got, ok, err := ReadState(dir)

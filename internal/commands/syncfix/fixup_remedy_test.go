@@ -16,7 +16,6 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/gittest"
-	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
 // The way out of a stop at a moved hunk makes a fixup the next look folds into
@@ -267,51 +266,6 @@ func TestTheRetargetRemedyTakesASubjectSharedWithATrunkCommit(t *testing.T) {
 		[]string{"feat: t", "c.txt", "c\n"},
 		[]string{"feat: t", "t.txt", "one\n"},
 		[]string{"fixup! feat: a", "t.txt", "one\ntwo\n"})
-}
-
-// A handover an older wt saved names no git command for a commit trunk has:
-// resume works it out for the stop at hand and for the stops after it.
-func TestResumeOffersTheGitCommandForSavedGapsWithout(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: a stack over real repositories and worktrees")
-	}
-	ctx, tmp := remedyLine(t, "feat: u",
-		[]string{"feat: a", "a.txt", "a\n"},
-		[]string{"feat: t", "t.txt", "one\n"},
-		[]string{"feat: u", "u.txt", "u\n"},
-		[]string{"fixup! feat: a", "u.txt", "u\nu2\n"},
-		[]string{"fixup! feat: a", "t.txt", "one\ntwo\n"})
-	run := runAt(612, &synccmd.StackOptions{Autosquash: true})
-	run.Onto = "release"
-	if _, out, err := synccmdtest.StackRun(t, ctx, "tmp/fix", run); err == nil || !strings.Contains(err.Error(), "needs you") {
-		t.Fatalf("run: err %v, want the first fixup handed over\n%s", err, out)
-	}
-	resolve, state := stopTools(t, tmp)
-	gitDir, err := wtsync.GitDir(tmp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	testkit.OlderRecord(t, wtsync.StatePath(gitDir), "byGit")
-	testkit.OlderRecord(t, testkit.StackRecordPath(ctx.Repo.MainRoot, 612), "byGit")
-	opts := noResumeAgents()
-	opts.Push = syncrun.PushNever
-	resolve("u.txt", "u\n")
-	_, err = syncResumeJSON(t, ctx, "tmp/fix", opts)
-	if want := "(stage it, then git commit -m 'fixup! feat: u')"; err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("resume: err %v, want the drop refused with %q", err, want)
-	}
-	resolve("u.txt", "u\nu2\n")
-	var out bytes.Buffer
-	if err := SyncResume(ctx, "tmp/fix", opts, &out); err == nil || !strings.Contains(err.Error(), "needs you") {
-		t.Fatalf("resume: err %v, want the second fixup handed over\n%s", err, out.String())
-	}
-	if want := "(stage it, then git commit -m 'fixup! feat: t') and run again"; !strings.Contains(out.String(), want) {
-		t.Errorf("resume lacks %q:\n%s", want, out.String())
-	}
-	if st := state(); len(st.Context) != 1 || st.Context[0].ByGit == "" {
-		t.Errorf("the second stop keeps %+v", st.Context)
-	}
 }
 
 func openLineAt(t *testing.T, dir string) *kit.Context {

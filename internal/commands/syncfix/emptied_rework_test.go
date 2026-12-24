@@ -78,39 +78,6 @@ func TestSyncResumeOfAStackNamesLayersAndLeavesOutTheFoldedFixups(t *testing.T) 
 	}
 }
 
-// A run already under way, whose stack record has no plan, is not guessed
-// at: the folded fixups are not called drops, they are unmatched, and the
-// layers are still named.
-func TestSyncResumeOfAnOlderStackRecordReportsFoldedFixupsAsUnmatched(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: a stack over real repositories and worktrees")
-	}
-	ctx, s := handedOverFold(t)
-	gitDir, err := wtsync.GitDir(s.Paths[gittest.StackTmp])
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, ok, err := wtsync.ReadState(gitDir)
-	if err != nil || !ok {
-		t.Fatalf("state %v %v", ok, err)
-	}
-	testkit.OlderRecord(t, testkit.StackRecordPath(ctx.Repo.MainRoot, st.Epoch), "replay")
-	res, human, _ := resumeBoth(t, ctx, gittest.StackTmp)
-	p := synccmdtest.Participant(t, res, gittest.StackTmp)
-	got := strings.Join(emptiedOf(p), "\n")
-	for _, want := range []string{"feat(s2): b3.txt [s2]", "fixup! feat(s2): b1.txt [tmp/stack] unmatched", "fixup! feat(s5): e1.txt [tmp/stack] unmatched"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("emptied lacks %q:\n%s\n%s", want, got, human)
-		}
-	}
-	for _, d := range p.Emptied {
-		if strings.HasPrefix(d.Subject, "fixup! ") && !d.Unmatched {
-			t.Errorf("a fixup is called a drop: %+v", d)
-		}
-	}
-}
-
 // The commits an --edit amend empties on purpose are reported by the edit,
 // and are not named a second time as drops.
 func TestSyncRebaseStackEditDoesNotNameTheCommitsTheAmendEmptied(t *testing.T) {

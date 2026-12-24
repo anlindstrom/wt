@@ -1,6 +1,7 @@
 package wtsync
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -46,8 +47,7 @@ type PushRecord struct {
 	// a push holds each layer no item sends to the tip the run left it at and
 	// to its remote branch.
 	Layers []PushLayer `json:"layers,omitempty"`
-	// LayersRead says Layers is what the run read, which may be none: a
-	// record from a build that did not keep it cannot show it is complete.
+	// LayersRead says Layers is what the run read, which may be none.
 	LayersRead bool `json:"layersRead,omitempty"`
 	// OwedClearedBy are the epochs of the runs that wrote over what the line
 	// owed while the record held this run (MarkOwedCleared): undoing one of
@@ -55,16 +55,14 @@ type PushRecord struct {
 	OwedClearedBy []int64 `json:"owedClearedBy,omitempty"`
 	// Rev names this version of the record: every write of it gives it a new
 	// one, so a settle made from an older read, which still has the newest
-	// run's epoch and time, is told from the record it was made from. Empty
-	// for a record an older build wrote.
+	// run's epoch and time, is told from the record it was made from.
 	Rev string `json:"rev,omitempty"`
 	// Unrecorded says no run wrote this: wt sync push --stack --unrecorded
 	// did, from the remote-tracking refs, before it pushed. It has no epoch,
 	// so no undo takes it for a run's.
 	Unrecorded bool `json:"unrecorded,omitempty"`
 	// Earlier are the runs before this one whose pushes are still owed,
-	// oldest first: what the fields above say is the newest run's. A record
-	// of one run, as a build before this one wrote it, has none.
+	// oldest first: what the fields above say is the newest run's.
 	Earlier []PushRun `json:"earlier,omitempty"`
 }
 
@@ -218,24 +216,28 @@ func (r *PushRecord) Awaiting() []AwaitedLayer {
 	return out
 }
 
-// KeptLayers reports a run that kept what it did with every layer of the
-// line, which a push needs to show the record holds every moved layer.
-func (run PushRun) KeptLayers() bool { return run.LayersRead }
+// older reports a run a wt from before v0.21.0 wrote: it did not keep the
+// line's layers, how a moved layer it left out stood against its remote, or the
+// remote branch a lease was read from. The record's format does not tell: a wt
+// up to v0.26.0 that added a run to such a record gave it the format of its own.
+func (run PushRun) older() bool {
+	return !run.LayersRead ||
+		slices.ContainsFunc(run.Left, func(l PushLeft) bool { return l.Own == "" && run.moved(l.Branch) }) ||
+		slices.ContainsFunc(run.Items, func(it PushRecordItem) bool { return it.Lease != "" && it.Seen == SeenBranch{} })
+}
 
 func (run PushRun) moved(branch string) bool {
 	return slices.ContainsFunc(run.Layers, func(l PushLayer) bool { return l.Branch == branch && l.Result == MoveMoved })
 }
 
 // awaits is whether l is a moved layer that had no remote branch and has
-// commits of its own. An entry that did not keep how the layer stood counts
-// only where its reason says there was no remote branch; the push reads it
-// again.
+// commits of its own.
 func (run PushRun) awaits(l PushLeft) bool {
 	i := slices.IndexFunc(run.Layers, func(x PushLayer) bool { return x.Branch == l.Branch })
 	if i < 0 || run.Layers[i].Result != MoveMoved || l.Empty || i > 0 && run.Layers[i].Tip == run.Layers[i-1].Tip {
 		return false
 	}
-	return l.Own == OwnNone || l.Own == "" && l.Why == NoSafePush+NoRemoteBranchYet
+	return l.Own == OwnNone
 }
 
 // Owed is every branch the record is kept for: those it holds a push for
@@ -442,8 +444,7 @@ type PushLeft struct {
 	Branch string `json:"branch"`
 	Tip    string `json:"tip"`
 	Why    string `json:"why"`
-	// Own is how the layer stood against its own remote when the run read it:
-	// empty in a record an older build wrote.
+	// Own is how the layer stood against its own remote when the run read it.
 	Own OwnState `json:"own,omitempty"`
 	// Empty says the run left the layer with no commits of its own.
 	Empty bool `json:"empty,omitempty"`
@@ -562,8 +563,9 @@ func ReadPushRecord(mainRoot, branch string) (*PushRecord, bool, error) {
 	return rec, true, nil
 }
 
-// decodePushRecord is every read of a push record: one a newer wt wrote is
-// refused, so no write of this build replaces it with its own shape.
+// decodePushRecord is every read of a push record: one a newer wt wrote, or that
+// holds an older one's run, is refused, so no write of this build replaces it with
+// its own shape. An older one's is returned beside its OlderError, to look at only.
 func decodePushRecord(path string, b []byte) (*PushRecord, error) {
 	var rec PushRecord
 	if err := json.Unmarshal(b, &rec); err != nil {
@@ -572,7 +574,49 @@ func decodePushRecord(path string, b []byte) (*PushRecord, error) {
 	if err := refuseNewer(path, rec.Format, pushFormat); err != nil {
 		return nil, err
 	}
+	if runs := rec.Runs(); slices.ContainsFunc(runs, PushRun.older) {
+		work := cmp.Or(rec.Work, rec.Branch)
+		way := StackPushCommand(work, "--forget") + " drops it, every run in it"
+		if !slices.ContainsFunc(runs, func(r PushRun) bool { return !r.LayersRead }) {
+			way = StackPushCommand(work) + " pushes it, or " + way
+		}
+		return &rec, &OlderError{File: path, Branch: rec.Branch, Way: way}
+	}
 	return &rec, nil
+}
+
+// refuseOlderPushOf refuses to undo the run of epoch, of the line work names, when
+// a record that also holds an older wt's run has it: ForgetPushRecordOfRun could
+// not take it out, and the push left there would no longer fit the line.
+func refuseOlderPushOf(mainRoot string, epoch int64, work string) error {
+	branches, err := recordNames(mainRoot, pushRecordDir)
+	if err != nil {
+		return err
+	}
+	for _, branch := range branches {
+		path, err := pushRecordPath(mainRoot, branch)
+		if err != nil {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var older *OlderError
+		rec, err := decodePushRecord(path, b)
+		if errors.As(err, &older) && slices.ContainsFunc(rec.Runs(), func(r PushRun) bool { return r.endsWith(epoch) }) {
+			return &OlderError{File: path, Branch: rec.Branch, Way: undoWay(work)}
+		}
+	}
+	return nil
+}
+
+// endsWith is whether an undo of the run of epoch takes run out of its record.
+func (run PushRun) endsWith(epoch int64) bool {
+	return run.Epoch == epoch || slices.Contains(run.OwedClearedBy, epoch)
 }
 
 // ForgetPushRecord deletes the line's record, if it has one.
@@ -690,9 +734,7 @@ func ForgetPushRecordOfRun(mainRoot string, epoch int64) error {
 			continue
 		}
 		runs := rec.Runs()
-		rest := slices.DeleteFunc(slices.Clone(runs), func(r PushRun) bool {
-			return r.Epoch == epoch || slices.Contains(r.OwedClearedBy, epoch)
-		})
+		rest := slices.DeleteFunc(slices.Clone(runs), func(r PushRun) bool { return r.endsWith(epoch) })
 		if len(rest) == len(runs) {
 			continue
 		}

@@ -476,6 +476,7 @@ func handOver(t *testing.T, dir, wt string, cfg *Config, epoch int64, keepLock b
 		t.Fatal(err)
 	}
 	st := State{
+		Format: StateFormat,
 		Branch: "feature", Work: "feature", Trunk: gitIn(t, dir, "rev-parse", "origin/main"), TrunkRef: "origin/main",
 		Onto: "origin/main", Epoch: epoch, Safety: res.Safety.Ref, OldTip: res.OldTip,
 		Head: gitIn(t, wt, "rev-parse", "HEAD"),
@@ -672,7 +673,7 @@ func TestCommittedInsideSeesACommitAtTheStop(t *testing.T) {
 	if st.Head != left {
 		t.Fatalf("the fixture's sidecar records %q, HEAD is %s", st.Head, left)
 	}
-	if got, err := CommittedInside(wt, st); err != nil || len(got.Commits) != 0 || got.Unproven || got.Head != left {
+	if got, err := CommittedInside(wt, st); err != nil || len(got.Commits) != 0 || got.Head != left {
 		t.Fatalf("before any commit: %+v, %v", got, err)
 	}
 	sha := resolveAndCommit(t, wt)
@@ -680,18 +681,10 @@ func TestCommittedInsideSeesACommitAtTheStop(t *testing.T) {
 	if got, err := CommittedInside(wt, st); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("by head: %+v, %v; want %+v", got, err, want)
 	}
-	// An old sidecar that recorded no head: the same commit, but unproven,
-	// since nothing separates it from the run's own picks.
-	older := st
-	older.Head = ""
-	want.Unproven = true
-	if got, err := CommittedInside(wt, older); err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("by count: %+v, %v; want %+v", got, err, want)
-	}
 	// Recorded at the commit itself, as a resume that stopped there would:
 	// nothing is inside.
 	st.Head = sha
-	if got, err := CommittedInside(wt, st); err != nil || len(got.Commits) != 0 || got.Unproven {
+	if got, err := CommittedInside(wt, st); err != nil || len(got.Commits) != 0 {
 		t.Fatalf("at the recorded head: %+v, %v", got, err)
 	}
 	// An amend of the recorded head is a sibling of it: reported as inside,
@@ -708,30 +701,15 @@ func TestCommittedInsideSeesACommitAtTheStop(t *testing.T) {
 	}
 }
 
-// olderSidecar rewrites the handover in gitDir as a wt from before the head
-// was recorded would have written it.
-func olderSidecar(t *testing.T, gitDir string) {
-	t.Helper()
-	st, ok, err := ReadState(gitDir)
-	if err != nil || !ok {
-		t.Fatalf("ReadState = %v, %v", ok, err)
-	}
-	st.Format, st.Head = 0, ""
-	if err := WriteState(gitDir, st); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestUndoRefusesAnOldHandoverWithACommitBehindADroppedPick(t *testing.T) {
+func TestUndoRefusesACommitBehindADroppedPick(t *testing.T) {
 	t.Parallel()
 	// The branch's first commit makes a change trunk already made (with a
 	// different patch id, so the rebase still tries it): the merge backend
 	// drops it as empty and the stop is at 2/2 with HEAD still at onto. A
 	// count of picks would then say the stop has one pick before it, and a
-	// commit a person makes there would net to nothing. A sidecar with no
-	// recorded head cannot prove otherwise, so a plain undo refuses and a
-	// forced one pins HEAD.
-	dir, wt, gitDir, old := handedOverRepoWith(t, 5, false,
+	// commit a person makes there would net to nothing. The recorded head
+	// tells it, so a plain undo refuses and a forced one pins HEAD.
+	dir, wt, _, old := handedOverRepoWith(t, 5, false,
 		[]map[string]string{{"a.txt": "x\n", "c.txt": "c\n"}, {"b.txt": "trunk\n"}},
 		[]map[string]string{{"a.txt": "x\n"}, {"b.txt": "branch\n"}})
 	if p, err := RebaseProgress(wt); err != nil || p.Index != 2 {
@@ -740,7 +718,6 @@ func TestUndoRefusesAnOldHandoverWithACommitBehindADroppedPick(t *testing.T) {
 	if gitIn(t, wt, "rev-parse", "HEAD") != gitIn(t, dir, "rev-parse", "origin/main") {
 		t.Fatal("HEAD is not at onto; the first pick was not dropped and the test is vacuous")
 	}
-	olderSidecar(t, gitDir)
 	if err := os.WriteFile(filepath.Join(wt, "b.txt"), []byte("merged by hand\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -750,8 +727,8 @@ func TestUndoRefusesAnOldHandoverWithACommitBehindADroppedPick(t *testing.T) {
 
 	wts := []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}
 	_, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false)
-	if err == nil || !strings.Contains(err.Error(), "did not record where it left HEAD") || !strings.Contains(err.Error(), "wt sync undo --force feature") || !strings.Contains(err.Error(), "1 commit on top") {
-		t.Fatalf("err %v; want the old handover refused", err)
+	if err == nil || !strings.Contains(err.Error(), sha[:7]) || !strings.Contains(err.Error(), "wt sync undo --force feature") {
+		t.Fatalf("err %v; want the commit named", err)
 	}
 	if busy, err := RebaseInProgress(wt); err != nil || !busy {
 		t.Fatalf("RebaseInProgress = %v, %v; the refusal aborted the rebase", busy, err)
@@ -768,30 +745,6 @@ func TestUndoRefusesAnOldHandoverWithACommitBehindADroppedPick(t *testing.T) {
 	}
 	if _, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false); err != nil || gitIn(t, wt, "rev-parse", "HEAD") != sha {
 		t.Fatalf("plain undo of the forced undo: err %v, HEAD %s want %s", err, gitIn(t, wt, "rev-parse", "HEAD"), sha)
-	}
-}
-
-func TestUndoRefusesAnOldHandoverEvenWithNothingOnTopOfOnto(t *testing.T) {
-	t.Parallel()
-	// No commit on top of onto proves nothing for an old sidecar either: a
-	// pick dropped as empty and a commit made by hand cancel out. Refused
-	// plain; forced pins the detached HEAD, here onto itself.
-	dir, wt, gitDir, old := handedOverRepo(t, 5, false)
-	olderSidecar(t, gitDir)
-	head := gitIn(t, wt, "rev-parse", "HEAD")
-	wts := []repo.Worktree{{Path: wt, Branch: "feature", Rebasing: true}}
-	_, err := Undo(dir, listing(wts), nil, "feature", time.Now(), false)
-	if err == nil || !strings.Contains(err.Error(), "did not record where it left HEAD") || strings.Contains(err.Error(), "on top of") {
-		t.Fatalf("err %v; want the old handover refused without a count", err)
-	}
-	if busy, err := RebaseInProgress(wt); err != nil || !busy {
-		t.Fatalf("RebaseInProgress = %v, %v; the refusal aborted the rebase", busy, err)
-	}
-	if _, err := Undo(dir, listing(wts), nil, "feature", time.Unix(0, 4321), true); err != nil || gitIn(t, wt, "rev-parse", "HEAD") != old {
-		t.Fatalf("forced undo: err %v, HEAD %s want %s", err, gitIn(t, wt, "rev-parse", "HEAD"), old)
-	}
-	if pinned := gitIn(t, dir, "rev-parse", SafetyRef("feature", 4321)); pinned != head {
-		t.Fatalf("the forced undo pinned %s, want the detached HEAD %s", pinned, head)
 	}
 }
 
@@ -1033,7 +986,7 @@ func laterHandover(t *testing.T, dir, tip string, epoch int64) (path, gitDir str
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := State{Branch: "later", Work: "later", Epoch: epoch, Onto: "origin/main", OldTip: old, Safety: SafetyRef("later", epoch),
+	st := State{Format: StateFormat, Branch: "later", Work: "later", Epoch: epoch, Onto: "origin/main", OldTip: old, Safety: SafetyRef("later", epoch),
 		Head: gitIn(t, path, "rev-parse", "HEAD"), Stop: p.Index, Total: p.Total}
 	if err := WritePlanFile(gitDir, "# later needs you\n"); err != nil {
 		t.Fatal(err)

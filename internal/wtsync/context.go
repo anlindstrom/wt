@@ -38,8 +38,7 @@ type ContextGap struct {
 	// does not take it (OfferByGit), "" elsewhere. Not in --json.
 	ByGit string `json:"byGit,omitempty"`
 	// Change is what of the hunk Needs is needed for, as the line stands
-	// (classifyGap); "" in a record an older wt wrote, which reads as
-	// GapUnsure.
+	// (classifyGap).
 	Change GapChange `json:"change,omitempty"`
 }
 
@@ -57,14 +56,6 @@ const (
 	// GapUnsure means wt cannot tell which.
 	GapUnsure GapChange = "unsure"
 )
-
-// Kind is g's Change, GapUnsure where none was recorded.
-func (g ContextGap) Kind() GapChange {
-	if g.Change == "" {
-		return GapUnsure
-	}
-	return g.Change
-}
 
 // Command is what commits the staged changes as a fixup of Needs.
 func (g ContextGap) Command() string {
@@ -126,7 +117,7 @@ func OfferByGit(dir string, commits []string, trunk string, gaps []ContextGap) {
 
 // Line is what a person is told about the gap.
 func (g ContextGap) Line() string {
-	if g.Kind() == GapContextOnly {
+	if g.Change == GapContextOnly {
 		return fmt.Sprintf("fixup moved ahead of its context: %s:%s takes only its context from %s %q, which comes later on the line; the lines it changes are at %s as the line stands",
 			g.Path, g.Lines, git.ShortID(g.Needs, 7), oneLinePlan(g.NeedsSubject), git.ShortID(g.Target, 7))
 	}
@@ -144,7 +135,7 @@ func (g ContextGap) Retarget(work string) string {
 		undo = fmt.Sprintf("wt sync undo %s, then move that hunk of %s into a fixup of %s (stage it, then %s) and run again",
 			work, git.ShortID(g.Fixup, 7), git.ShortID(g.Needs, 7), g.Command())
 	}
-	switch g.Kind() {
+	switch g.Change {
 	case GapContextOnly:
 		if g.Doubt == "" {
 			undo += ", which leaves " + target + " without it"
@@ -209,10 +200,6 @@ type NotedFixup struct {
 // NotedFixups is the fixups of a fold its run closes.
 type NotedFixups struct {
 	Fixups []NotedFixup `json:"fixups"`
-	// Doubt is why none of them can be verified. Only a record of an older wt,
-	// which ran on past a fixup that named another commit than analysed, has
-	// it.
-	Doubt string `json:"doubt,omitempty"`
 }
 
 // Noted is the fixups of outcomes a run closes, in line order.

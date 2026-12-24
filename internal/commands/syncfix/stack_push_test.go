@@ -142,33 +142,3 @@ func TestSyncResumePushRefusesARemoteWhoseURLsChanged(t *testing.T) {
 		t.Errorf("the resume does not say the stack was not pushed\n%s", human.String())
 	}
 }
-
-// A record written before leases were kept is not pushed as a stack: a fresh
-// reading would lease on whatever was fetched since.
-func TestSyncResumePushDeclinesARecordWithNoLeases(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: a stack over real repositories, a worktree each and a bare remote")
-	}
-	ctx, _, bare := handedOverPushedLine(t)
-	main := ctx.Repo.MainRoot
-	common := testkit.GitOut(t, main, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	files, err := filepath.Glob(filepath.Join(common, "wt-sync-stack", "*.json"))
-	if err != nil || len(files) != 1 {
-		t.Fatalf("records %v %v", files, err)
-	}
-	testkit.OlderRecord(t, files[0], "pushes")
-	before := testkit.GitOut(t, bare, "for-each-ref", "--format=%(refname) %(objectname)")
-	opts := noResumeAgents()
-	opts.Push = syncrun.PushAlways
-	var human strings.Builder
-	if err := SyncResume(ctx, gittest.StackTmp, opts, &human); err == nil {
-		t.Fatalf("the resume succeeded\n%s", human.String())
-	}
-	if after := testkit.GitOut(t, bare, "for-each-ref", "--format=%(refname) %(objectname)"); after != before {
-		t.Errorf("the remote changed:\n%s", human.String())
-	}
-	if !strings.Contains(human.String(), "stack not pushed") {
-		t.Errorf("the resume does not say the stack was not pushed\n%s", human.String())
-	}
-}

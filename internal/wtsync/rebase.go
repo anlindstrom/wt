@@ -1373,13 +1373,6 @@ type Inside struct {
 	// pick their own git rebase --continue committed before stopping again,
 	// or an amend of the pick before the stop.
 	Commits []Commit
-	// Unproven says the sidecar predates the recorded head, so nothing
-	// separates the run's own picks from a person's commits. Commits is
-	// then every commit on top of onto, and even none of them proves
-	// nothing: a pick dropped as empty and a commit made by hand cancel
-	// out in a count. Undo treats an unproven handover as carrying
-	// somebody's work.
-	Unproven bool
 }
 
 // CommittedInside is what a handed-over rebase carries beyond the run's own
@@ -1396,11 +1389,6 @@ func CommittedInside(wtPath string, st State) (Inside, error) {
 		return Inside{}, err
 	}
 	in := Inside{Head: head}
-	if st.Head == "" {
-		in.Unproven = true
-		in.Commits, err = commitsIn(wtPath, st.Onto+"..HEAD")
-		return in, err
-	}
 	if head == st.Head {
 		return in, nil
 	}

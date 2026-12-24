@@ -84,28 +84,6 @@ func TestSettlingResumeWithoutTheRecordRefuses(t *testing.T) {
 	c.state(t)
 }
 
-// A handover from before it said it is a stack run's still does by its edit.
-func TestResumeOfAnOlderEditHandoverNeedsTheRecord(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: a stack over real repositories and worktrees")
-	}
-	c := newEditCaseWith(t, false, "")
-	if _, human, err := c.run(t, git7(c.s.A)); err == nil {
-		t.Fatalf("want the edit stop\n%s", human)
-	}
-	st := c.state(t)
-	testkit.OlderRecord(t, wtsync.StatePath(c.gitDir), "stack")
-	if err := wtsync.ForgetStack(c.main, st.Epoch); err != nil {
-		t.Fatal(err)
-	}
-	c.amendA(t, nil)
-	_, human, err := c.resume(t)
-	if err == nil || !strings.Contains(err.Error(), "the stack's record is gone") {
-		t.Fatalf("err %v, want the refusal\n%s", err, human)
-	}
-}
-
 // A layer the run already moved, with tracked changes since, is one undo will
 // not take: the refusal says so and names no command.
 func TestResumeWithoutTheRecordChecksTheMovedLayersToo(t *testing.T) {

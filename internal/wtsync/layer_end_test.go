@@ -2,7 +2,6 @@ package wtsync
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 )
 
@@ -52,19 +51,6 @@ func TestLayerStartAboveTheFirstLayerNeedsItsNote(t *testing.T) {
 	}
 }
 
-func TestLayerStartReadsTheNoteOfAnOlderWt(t *testing.T) {
-	t.Parallel()
-	d, sequencer := resumingDriver(t)
-	if err := os.WriteFile(filepath.Join(sequencer, "wt-sync-layer-start"), []byte("2 aaa\n3 bbb\n"), 0o644); err != nil { //nolint:gosec // the sequencer directory of a test repository, from git rev-parse
-		t.Fatal(err)
-	}
-	for n, want := range map[int]string{2: "aaa", 3: "bbb"} {
-		if got, err := d.layerStart(n); err != nil || got != want {
-			t.Errorf("layer %d starts at %s, %v; want %s", n, got, err, want)
-		}
-	}
-}
-
 // A resume cut short between the note and the stack record leaves the record
 // to the next one, which may be cut short after git took the note away.
 func TestAResumeSavesANotedLayerStateTheStackRecordMissed(t *testing.T) {
@@ -74,7 +60,7 @@ func TestAResumeSavesANotedLayerStateTheStackRecordMissed(t *testing.T) {
 	if err := d.noteLayerEnd(layerEndNote{Layer: 1, Tip: gitIn(t, d.req.Path, "rev-parse", "HEAD")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteStackRecord(d.mainRoot, &StackRecord{Epoch: d.req.Epoch}); err != nil {
+	if err := WriteStackRecord(d.mainRoot, &StackRecord{Format: StackFormat, Epoch: d.req.Epoch}); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.resumeLayersInRebase(); err != nil {

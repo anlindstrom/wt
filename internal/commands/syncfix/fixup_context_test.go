@@ -561,31 +561,6 @@ func TestAStopAtAHunkWtCannotPlaceSaysAResolutionMayHold(t *testing.T) {
 	}
 }
 
-// A run an older wt handed over saved its gaps with no change on them: the
-// resume that finishes it reports them as unsure, never as one kind.
-func TestResumeReadsAGapSavedWithoutAChangeAsUnsure(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: a stack over real repositories and worktrees")
-	}
-	ctx, s, _ := synccmdtest.SignatureLine(t)
-	tmp := s.Paths[gittest.SigTmp]
-	if _, out, err := synccmdtest.StackRun(t, ctx, gittest.SigTmp, runAt(620, &synccmd.StackOptions{Autosquash: true})); err == nil || !strings.Contains(err.Error(), "needs you") {
-		t.Fatalf("run: err %v, want the fixup handed over\n%s", err, out)
-	}
-	gitDir, err := wtsync.GitDir(tmp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	testkit.OlderRecord(t, testkit.StackRecordPath(ctx.Repo.MainRoot, 620), "change")
-	testkit.OlderRecord(t, wtsync.StatePath(gitDir), "change")
-	res := resumeSignature(t, ctx, tmp, noResumeAgents())
-	st := synccmdtest.Participant(t, res, gittest.SigTmp).Stack
-	if st == nil || len(st.ContextGaps) != 1 || st.ContextGaps[0].Change != "unsure" {
-		t.Errorf("resume: stack %+v, want one unsure gap", st)
-	}
-}
-
 // resumeSignature resolves each stop of a SignatureLine's fold, first as the
 // fixup's calls on its target's context, and resumes until it finishes.
 func resumeSignature(t *testing.T, ctx *kit.Context, tmp string, opts ResumeOptions) syncrun.RunResult {

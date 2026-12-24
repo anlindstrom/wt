@@ -4,33 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anlindstrom/wt/internal/commands/testkit"
-	"github.com/anlindstrom/wt/internal/gittest"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
-
-// A record that does not name the fixups, as an older wt wrote it, closes
-// nothing rather than guess.
-func TestAResumeOfARecordThatNamesNoFixupClosesNothing(t *testing.T) {
-	t.Parallel()
-	skipClosing(t)
-	check := "each_commit:\n  - run: test ! -e b.txt || test -e '$PASS'\n"
-	l := newClosingLine(t, noopStep+check, twoTargets...)
-	if out, err := l.run("", nil); err == nil {
-		t.Fatalf("run: want the check handed over\n%s", out)
-	}
-	rec := l.record()
-	if rec.Noted == nil || len(rec.Noted.Fixups) != 2 {
-		t.Fatalf("record %+v, want both fixups named", rec.Noted)
-	}
-	testkit.OlderRecord(t, testkit.StackRecordPath(l.ctx.Repo.MainRoot, rec.Epoch), "noted")
-	gittest.WriteFile(t, l.passWhen, "")
-	out, err := l.resume()
-	if err != nil {
-		t.Fatalf("resume: %v\n%s", err, out)
-	}
-	wantClosing(t, out)
-}
 
 // A fixup ahead of its context is closed like one not analysed.
 func TestAFixupAheadOfItsContextIsClosed(t *testing.T) {

@@ -365,6 +365,9 @@ func readStopped(mainRoot string, wt repo.Worktree) (r stoppedRun, err error) {
 	if err != nil {
 		return r, err
 	}
+	if err := RefuseOlderPending(mainRoot, wt.Branch); err != nil {
+		return r, err
+	}
 	s, ok, err := LatestSafety(mainRoot, wt.Branch)
 	if err != nil || !ok {
 		return r, err

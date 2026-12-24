@@ -41,10 +41,9 @@ func newSyncStepsCmd() *cobra.Command {
 			"The each_commit checks run where the run that owed the steps ran them: the\n" +
 			"record of what is owed keeps its --each-commit, and the first lines say so.\n" +
 			"--each-commit all|tips|targets|off overrides it. targets means tips here:\n" +
-			"steps folds no fixup, so each layer's tip is the only target. A record an\n" +
-			"older wt wrote names no mode: it runs under all. --all runs every step\n" +
-			"and keeps the recorded mode too; with no record to take one from it runs\n" +
-			"under all.\n\n" +
+			"steps folds no fixup, so each layer's tip is the only target. --all runs\n" +
+			"every step and keeps the recorded mode too; with no record to take one\n" +
+			"from it runs under all.\n\n" +
 			"The push and the questions are as for wt sync rebase (--push, --no-push,\n" +
 			"--yes); a step still owed keeps the branch from being pushed. --json\n" +
 			"prints one result object on stdout, as wt sync rebase --json does (a\n" +
