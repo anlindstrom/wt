@@ -2,5 +2,14 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "local>anlindstrom/renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "The release job's token can write releases: its actions stay pinned to commit ids",
+      "matchManagers": ["github-actions"],
+      "matchFileNames": [".github/workflows/release.yml"],
+      "matchDepTypes": ["action"],
+      "pinDigests": true
+    }
   ]
 }

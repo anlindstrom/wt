@@ -55,7 +55,7 @@ fix = "brew install git, with /opt/homebrew/bin first on the host's path_prepend
 [[prerequisites]]
 name = "golangci-lint"
 check = ["sh", "-c", "command -v golangci-lint"]
-fix = "mise use -g golangci-lint@2.15.0, the version .github/workflows/ci.yml names"
+fix = "mise use -g golangci-lint@2.16.0, the version .github/workflows/ci.yml names"
 
 [[prerequisites]]
 name = "bats"

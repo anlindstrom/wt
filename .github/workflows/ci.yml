@@ -49,9 +49,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      # The newest Go: govulncheck fails on a standard library that has a fix.
       - uses: actions/setup-go@v7
         with:
           go-version: "1.27"
+          check-latest: true
       # Pinned, so lint changes only when this line does; match it to
       # `golangci-lint version` on the machine you lint on.
       - uses: golangci/golangci-lint-action@v9
@@ -61,6 +63,9 @@ jobs:
       - run: go run ./internal/tools/checkskips
       - run: go run ./internal/tools/jsondocs -check
       - run: go run ./internal/tools/archdocs -check
+      # Known vulnerabilities in code wt reaches. Not in make lint: it reads
+      # the database over the network.
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
   shell:
     runs-on: ubuntu-latest
@@ -87,5 +92,5 @@ jobs:
           node-version: "26"
       # Pinned, so the mod's test kit changes only when this line does. The
       # suite needs no login and no network: it runs the mod against fakes.
-      - run: npm install -g @anthropic-ai/claude-code@2.1.312
+      - run: npm install -g @anthropic-ai/claude-code@2.1.341
       - run: claude plugin test mods/wt
