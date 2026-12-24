@@ -795,7 +795,7 @@ func TestSyncRunRefusesASessionThatChangedSinceTriage(t *testing.T) {
 // over a fleet does not hold every worktree against another wt for its whole
 // length. A deferred step that waits to be let go is where the test looks.
 func TestSyncRunReleasesEachLockAsSoonAsItIsDoneWithTheWorktree(t *testing.T) {
-	// Not parallel: waits 10s for the run to reach a step, which parallel load outlasted.
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration: a sync run over real repositories and worktrees")
 	}
@@ -823,7 +823,7 @@ func TestSyncRunReleasesEachLockAsSoonAsItIsDoneWithTheWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	yaml := "conflicts:\n  - paths: [v.txt]\n    strategy: owned-line\n    line: '^\\d'\n    rule: max-plus-patch\n" +
-		"defer:\n  - run: touch " + marks + "/started-$(basename \"$(pwd)\"); while [ ! -f " + marks + "/go-$(basename \"$(pwd)\") ]; do sleep 0.05; done\n"
+		"defer:\n  - run: touch " + marks + "/started-$(basename \"$(pwd)\"); while [ -d " + marks + " ] && [ ! -f " + marks + "/go-$(basename \"$(pwd)\") ]; do sleep 0.05; done\n"
 	testkit.WriteFile(t, main, ".wt-sync.yaml", yaml)
 	testkit.GitOut(t, main, "commit", "-q", "-am", "declare a step that waits")
 	testkit.GitOut(t, main, "fetch", "-q", "origin")
@@ -850,26 +850,43 @@ func TestSyncRunReleasesEachLockAsSoonAsItIsDoneWithTheWorktree(t *testing.T) {
 		}
 		return ok
 	}
+	done := make(chan error, 1)
+	var out bytes.Buffer
+	// Only a run that ended without the step fails the wait: how long it takes
+	// to get there is the machine's load.
 	waitFor := func(name string) {
 		t.Helper()
-		for i := 0; i < 200; i++ {
+		for {
 			if _, err := os.Stat(filepath.Join(marks, name)); err == nil {
 				return
 			}
-			time.Sleep(50 * time.Millisecond)
+			select {
+			case err := <-done:
+				t.Fatalf("the run ended (%v) before %s:\n%s", err, name, out.String())
+			case <-time.After(50 * time.Millisecond):
+			}
 		}
-		t.Fatalf("%s never appeared", name)
 	}
 	letGo := func(work string) {
 		t.Helper()
 		testkit.WriteFile(t, marks, "go-"+work, "")
 	}
 
-	done := make(chan error, 1)
-	var out bytes.Buffer
+	// The stack of second and leaf must be refused; were it not, its steps must
+	// not hold the run.
+	letGo("second")
+	letGo("leaf")
+	ended := make(chan struct{})
 	go func() {
+		defer close(ended)
 		done <- synccmd.SyncRebase(ctx, []string{"bump", "second", "fourth"}, synccmdtest.NoAgents(), &out)
 	}()
+	// A test that fails halfway lets the steps go, and the run end, before its
+	// repositories are deleted.
+	t.Cleanup(func() {
+		_ = os.RemoveAll(marks)
+		<-ended
+	})
 
 	// bump is in its finish: the refused stack's lock has gone already, and
 	// bump's own is held.
@@ -891,13 +908,8 @@ func TestSyncRunReleasesEachLockAsSoonAsItIsDoneWithTheWorktree(t *testing.T) {
 	}
 	letGo("fourth")
 
-	select {
-	case err := <-done:
-		if err == nil || !strings.Contains(out.String(), "refused: leaf: locked") {
-			t.Fatalf("err %v\n%s", err, out.String())
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatal("the run did not finish")
+	if err := <-done; err == nil || !strings.Contains(out.String(), "refused: leaf: locked") {
+		t.Fatalf("err %v\n%s", err, out.String())
 	}
 	for _, wt := range []string{bump, second, fourth} {
 		if locked(wt) {
