@@ -970,7 +970,7 @@ func (r *RunPlan) triage() (proceed bool, err error) {
 		p.a = r.allow(p.a)
 		p.a, p.verdict, p.reason = r.verdictMode().verdict(p.a)
 		if r.opts.Steps != nil && p.a.Dirty {
-			p.reason += wtsync.LeftByStep(r.ctx.Repo.MainRoot, b, p.work)
+			p.reason += wtsync.LeftByStep(r.ctx.Repo.MainRoot, b, p.work, wtsync.State{})
 		}
 		own, refused := p.a.Own, p.verdict == wtsync.RefuseRun
 		r.opts.Journal.Set(b, func(jp *syncrun.UpParticipant) {
@@ -1359,7 +1359,7 @@ func (r *RunPlan) rebaseOne(b string) {
 	case res.Restored:
 		r.settleRestored(b, p, res)
 	default:
-		r.finishRebase(b, p, res, req.Onto, ontoLabel)
+		r.finishRebase(b, p, req, res, ontoLabel)
 	}
 }
 
@@ -1378,12 +1378,13 @@ func (r *RunPlan) readOwed() error {
 		return nil
 	}
 	b := r.branches[0]
-	if len(r.cfg.Defer) == 0 {
-		return fmt.Errorf("%s declares no deferred step: nothing for wt sync steps to run", wtsync.ConfigFile)
-	}
 	owed, err := r.owedNow(b)
 	if err != nil {
 		return fmt.Errorf("%s: %w", r.parts[b].work, wtsync.OwedWayOut(r.cfg, r.parts[b].work, err))
+	}
+	// The checks a stack run left owed run whatever is declared to run after it.
+	if len(r.cfg.Defer) == 0 && (owed == nil || len(owed.Checks) == 0) {
+		return fmt.Errorf("%s declares no deferred step: nothing for wt sync steps to run", wtsync.ConfigFile)
 	}
 	if r.opts.Steps.All {
 		// Every step runs, but the mode is still the owing run's.
@@ -1422,13 +1423,20 @@ func (r *RunPlan) owedNow(b string) (*wtsync.Owed, error) {
 	return wtsync.SettleOwed(main, b)
 }
 
-// refuseStopped refuses wt sync steps of the one branch named when its last run
-// was stopped where steps cannot take it up.
+// refuseStopped refuses wt sync steps and a --stack run of the one branch named when
+// its last run was stopped where they cannot take it up.
 func (r *RunPlan) refuseStopped() error {
-	if r.opts.Steps == nil || len(r.branches) != 1 {
+	if r.opts.Steps == nil && r.opts.Stack == nil || len(r.branches) != 1 {
 		return nil
 	}
 	p := r.parts[r.branches[0]]
+	// Its layers are on the line it found, so that reading the stack finds none.
+	if way, err := wtsync.SettlingWay(p.wt.Path, p.work); err != nil || way != "" {
+		return cmp.Or(err, fmt.Errorf("%s: %s", p.work, way))
+	}
+	if r.opts.Steps == nil {
+		return nil
+	}
 	why, err := wtsync.StoppedAfterRebase(r.ctx.Repo.MainRoot, r.cfg, p.wt, p.work, r.opts.Steps.All)
 	if err != nil || why == "" {
 		return err
@@ -1738,18 +1746,38 @@ func (r *RunPlan) settleRestored(b string, p *participant, res wtsync.Result) {
 // finishRebase runs what follows a finished rebase: the deferred steps and
 // the result ref. It settles the worktree, as pushable when nothing is
 // owed.
-func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto, ontoLabel string) {
+func (r *RunPlan) finishRebase(b string, p *participant, req wtsync.Request, res wtsync.Result, ontoLabel string) {
+	f := r.completeRebase(b, p, req, res, ontoLabel)
+	if r.opts.Stack == nil {
+		return
+	}
+	// Before the lock goes, by the caller's deferred release.
+	err := syncrun.EndStack(r.ctx, r.w, syncrun.StackEnd{Run: r.stack, Work: p.work, Path: p.wt.Path, Epoch: r.epoch,
+		Targets: f.pushable, Head: f.tip, Checks: f.checks, Tracker: r.tracker, Wrote: r.opts.Hooks.Wrote})
+	if err != nil {
+		r.Pushable = slices.DeleteFunc(r.Pushable, func(t syncrun.PushTarget) bool { return t.Branch == b })
+		fmt.Fprintf(r.w, "  ✗ failed: %v\n", err)
+		r.opts.Journal.Set(b, func(jp *syncrun.UpParticipant) {
+			jp.Result, jp.PushCommand, jp.NoPushReason = syncrun.ResultRebasedStepFailed, nil, jsonout.Strp(err.Error())
+			jp.FailedSteps = append(jp.FailedSteps, "finish: "+err.Error())
+		})
+		r.failures = append(r.failures, p.work+" (failed)")
+	}
+}
+
+// finishedRebase is what a finished rebase leaves for EndStack.
+type finishedRebase struct {
+	// pushable is the worktree, for a line left pushable or that waits only for
+	// steps owed, and tip is where the run left it.
+	pushable []syncrun.PushTarget
+	tip      string
+	checks   []string
+}
+
+// completeRebase is finishRebase up to EndStack.
+func (r *RunPlan) completeRebase(b string, p *participant, req wtsync.Request, res wtsync.Result, ontoLabel string) (f finishedRebase) {
 	ctx, w, j := r.ctx, r.w, r.opts.Journal
-	// What a --stack run may leave unpushed is kept before the lock goes
-	// (the caller's deferred release), from the tip the run left, and only
-	// for a line left pushable: a step failed or owed leaves none.
-	var pushable []syncrun.PushTarget
-	var tip string
-	defer func() {
-		if r.opts.Stack != nil && r.stack != nil {
-			syncrun.KeepStackPush(ctx, w, r.stack, pushable, tip)
-		}
-	}()
+	onto := req.Onto
 	line := fmt.Sprintf("  ✓ rebased %s onto %s", kit.Count(res.Replayed, "commit"), ontoLabel)
 	if p.a.Moves {
 		line = fmt.Sprintf("  ✓ moved %s → %s, to %s; nothing of its own to replay",
@@ -1781,6 +1809,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 				Tell: append(slices.Clone(p.a.Sessions), p.forced...), TrunkName: cmp.Or(r.ontoRef(), r.trunk), Landed: p.a.Behind, Check: syncrun.PathsOnce(wtsync.StopPaths(res.Stops)),
 				Unavailable: p.unavailable, Steps: r.stepSet, ForceSteps: r.opts.Steps != nil, Wrote: r.opts.Hooks.Wrote,
 				Below: p.looseToMove(), MoveBelow: func() { r.moveLoose(b, p, res) },
+				Handover: r.settleHandover(b, p, req, res),
 			}
 		},
 		Layers: func(head string) (bool, string) {
@@ -1797,6 +1826,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		},
 	})
 	derr, owed := out.Err, out.Owed
+	f.checks = out.Checks
 	// The finish made the stack anew, so it takes what was read after it.
 	r.stack.TakeOwing(owing)
 	// The rebase itself stands; only this branch and what sits on it
@@ -1811,7 +1841,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		})
 		r.settle("failed", fmt.Sprintf("✗ %s  failed: %v", p.work, derr), p.work+" (failed)")
 		r.refuseAbove(b, p.work+" failed")
-		return
+		return f
 	}
 	syncrun.CloseFold(w, syncrun.Closing{Main: ctx.Repo.MainRoot, Noted: r.noted, Line: r.line, Onto: onto, Res: res,
 		Run: r.stack, Unverified: r.unverified})
@@ -1821,7 +1851,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 		next := "run it by hand, then push"
 		if r.opts.Stack != nil && r.stack.Pushable() && r.stack.KeepsOwed(ctx, owed) {
 			// Kept with its leases all the same; what is owed blocks the push.
-			pushable, tip = []syncrun.PushTarget{{Work: p.work, Branch: b, Path: p.wt.Path}}, after
+			f.pushable, f.tip = []syncrun.PushTarget{{Work: p.work, Branch: b, Path: p.wt.Path}}, after
 			next = "wt sync steps " + wtsync.ShellArg(p.work) + " --stack runs it"
 		}
 		r.settle("rebased", "✗ "+p.work+"  owed: "+strings.Join(owed, ", ")+"; "+next, "")
@@ -1829,7 +1859,7 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 			jp.Result, jp.After = syncrun.ResultRebasedStepFailed, jsonout.Strp(after)
 			jp.FailedSteps = append(jp.FailedSteps, owed...)
 		})
-		return
+		return f
 	}
 	r.settle("rebased", "", "")
 	if r.opts.Stack != nil && !r.stack.Pushable() {
@@ -1841,15 +1871,51 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 			jp.Result, jp.After = syncrun.ResultRebased, jsonout.Strp(after)
 			jp.PushCommand, jp.NoPushReason = nil, jsonout.Strp(why)
 		})
-		return
+		return f
 	}
 	t := syncrun.PushTarget{Work: p.work, Branch: b, Path: p.wt.Path, Tip: after}
 	r.Pushable = append(r.Pushable, t)
-	pushable, tip = []syncrun.PushTarget{t}, after
+	f.pushable, f.tip = []syncrun.PushTarget{t}, after
 	j.Set(b, func(jp *syncrun.UpParticipant) {
 		jp.Result, jp.After = syncrun.ResultRebased, jsonout.Strp(after)
 		jp.PushCommand, jp.NoPushReason, jp.FixCommand = r.stack.OfferJSON(ctx, t)
 	})
+	return f
+}
+
+// settleHandover is what wt sync resume takes a finished --stack rebase up from.
+// nil for a branch alone, and for a stack whose layers nothing can check, as its
+// plan was not recorded.
+func (r *RunPlan) settleHandover(b string, p *participant, req wtsync.Request, res wtsync.Result) func() (*wtsync.State, error) {
+	if r.opts.Stack == nil || r.stackBroken != "" {
+		return nil
+	}
+	return func() (*wtsync.State, error) {
+		if res.Edit != nil {
+			main := r.ctx.Repo.MainRoot
+			rec, ok, err := wtsync.ReadStackRecord(main, r.epoch)
+			if err != nil || !ok {
+				return nil, errors.Join(err, errors.New("the stack's record could not be read"))
+			}
+			rec.Edit = res.Edit
+			if err := wtsync.WriteStackRecord(main, rec); err != nil {
+				return nil, err
+			}
+		}
+		st := &wtsync.State{
+			Branch: b, Work: p.work, Trunk: r.trunkSHA, TrunkRef: r.onto, Onto: req.Onto, OntoRef: r.ontoRef(), Upstream: req.Upstream,
+			Epoch: r.epoch, Safety: res.Safety.Ref, OldTip: res.OldTip, Found: p.found, FollowUps: r.followUpLines(b, p, res),
+			Stopped: syncrun.PathsOnce(wtsync.StopPaths(res.Stops), res.ByHand), Layers: res.LayerState, Edit: res.Edit, EachCommit: res.EachCommit,
+			Reorder: r.reorder != nil, Stack: true, Again: r.again(p.work), NoPush: r.opts.Push == syncrun.PushNever,
+			Lock: p.lock.Left(),
+			Settle: &wtsync.Settling{NewTip: res.NewTip, Owed: syncrun.OwedChecks(res.Unchecked),
+				Confirmed: res.Replay != nil && res.Replay.Confirmed, Emptied: res.Emptied},
+		}
+		if st.Found == st.OldTip {
+			st.Found = ""
+		}
+		return st, nil
+	}
 }
 
 // notReadyReason is why a worktree a run could start on is not ready, in the
@@ -1858,6 +1924,8 @@ func notReadyReason(a wtsync.Assessment) string {
 	switch {
 	case a.Dirty:
 		return "it has uncommitted changes"
+	case a.AtWork:
+		return "a run is still at work in it"
 	case a.Paused:
 		return "an earlier run handed it over"
 	case a.Own.Refuses():

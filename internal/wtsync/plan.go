@@ -41,6 +41,15 @@ func StatePath(gitDir string) string { return filepath.Join(gitDir, StateName) }
 type LeftLock struct {
 	PID     int   `json:"pid"`
 	Started int64 `json:"started"`
+	// Host is the machine the process runs on, for a Settling handover, whose run
+	// may be at work.
+	Host string `json:"host,omitempty"`
+}
+
+// Left is l as a handover records it.
+func (l *Lock) Left() LeftLock {
+	host, _ := os.Hostname() // "" is a host nothing can be told of
+	return LeftLock{PID: l.PID, Started: l.Started.Unix(), Host: host}
 }
 
 // State is everything resume and undo need. The trunk SHA is the run's, not
@@ -142,9 +151,9 @@ type State struct {
 	// that stop: HEAD the commit, for a person to amend.
 	Edit   *EditStop `json:"edit,omitempty"`
 	AtEdit bool      `json:"at_edit,omitempty"`
-	// Settle is set once the rebase of a --stack --edit run and the steps
-	// after it have finished, before its layers are settled: a resume goes
-	// straight on to them.
+	// Settle is set once the rebase of a --stack run has finished, before its
+	// steps run and its layers are settled: a resume goes straight on to the
+	// layers. The run that wrote it may still be at work, under Lock.
 	Settle *Settling `json:"settle,omitempty"`
 	// EachCommit is where the run's each_commit checks run: all, tips or
 	// off. Empty, as in a sidecar written before the flag existed, is all.
@@ -169,15 +178,30 @@ type State struct {
 	NoPush bool `json:"no_push,omitempty"`
 }
 
-// Settling is a finished --stack --edit rebase whose layers are still to be
-// settled.
+// Settling is a finished --stack rebase whose layers are still to be settled:
+// what the run writes down about it ahead of anywhere else.
 type Settling struct {
-	// NewTip is where the rebase left the line, and Head where the steps
-	// after it did.
+	// NewTip is where the rebase left the line, and Head where wt last did.
 	NewTip string `json:"new_tip"`
 	Head   string `json:"head"`
-	// Owed is the steps and checks the run still owes.
+	// Owed is the checks the run still owes; from an older wt, its steps too.
 	Owed []string `json:"owed,omitempty"`
+	// Adopting says the checks of an adopted line have not run, so that what the
+	// steps commit may be due more than Owed has.
+	Adopting bool `json:"adopting,omitempty"`
+	// Record is what the line's owed record is to hold, with no steps where it
+	// is to be gone. nil in a handover an older wt wrote, after the steps.
+	Record *Owed `json:"record,omitempty"`
+	// Found and Keep are StepsRecord's.
+	Found string `json:"found,omitempty"`
+	Keep  bool   `json:"keep,omitempty"`
+	// Confirmed says wt drove the rebase from start to end, and Emptied is the
+	// commits it dropped as empty.
+	Confirmed bool      `json:"confirmed,omitempty"`
+	Emptied   []Dropped `json:"emptied,omitempty"`
+	// Finish is, for a rebase finished by hand that --adopt took over, where it
+	// finished: the layers are settled there. "" for any other.
+	Finish string `json:"finish,omitempty"`
 }
 
 // StopResolution is one path a person resolved at a conflict stop: the commit
@@ -268,7 +292,7 @@ func ReadState(gitDir string) (State, bool, error) {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return State{}, false, fmt.Errorf("%s: %w", StatePath(gitDir), err)
 	}
-	if err := refuseNewer(StatePath(gitDir), s.Format, StateFormat); err != nil {
+	if err := refuseNewer(StatePath(gitDir), s.Format, settleFormat); err != nil {
 		return State{}, false, err
 	}
 	if s.Resolved == nil {

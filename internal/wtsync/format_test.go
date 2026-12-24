@@ -105,22 +105,23 @@ func TestARecordOfANewerFormatIsRefusedByName(t *testing.T) {
 	for _, path := range files {
 		placeRecord(t, path, newer)
 	}
-	refused := func(what string, err error, path string) {
+	reads := map[string]Format{"state": settleFormat, "owed": checksFormat, "stack": StackFormat, "push": pushFormat}
+	refused := func(kind string, err error) {
 		t.Helper()
 		var ne *NewerError
-		if !errors.As(err, &ne) || ne.File != path || ne.Format != 99 || ne.Reads != 1 {
-			t.Errorf("%s: %v, want the newer record %s refused", what, err, path)
+		if !errors.As(err, &ne) || ne.File != files[kind] || ne.Format != 99 || ne.Reads != reads[kind] {
+			t.Errorf("%s: %v, want the newer record %s refused by a build that reads %d", kind, err, files[kind], reads[kind])
 		}
 	}
-	for kind, path := range files {
+	for kind := range files {
 		_, err := readRecord(dir, gitDir, kind)
-		refused(kind, err, path)
+		refused(kind, err)
 	}
 	_, unreadable, err := InspectPushRecord(dir, "tmp/line")
 	if err != nil {
 		t.Fatal(err)
 	}
-	refused("inspect", unreadable, files["push"])
+	refused("push", unreadable)
 	if err := MarkOwedCleared(dir, "tmp/line", 1700000000, 1700000001); err == nil {
 		t.Error("MarkOwedCleared rewrote a newer record")
 	}

@@ -52,7 +52,7 @@ type Restored struct {
 // list reads the worktrees
 // as they are when it is called.
 func Undo(mainRoot string, list func() (repo.Worktrees, error), listed []agents.Agent, branch string, now time.Time, force bool) ([]Restored, error) {
-	run, all, err := newestRun(mainRoot, branch)
+	run, _, err := newestRun(mainRoot, branch)
 	if err != nil {
 		return nil, err
 	}
@@ -61,18 +61,12 @@ func Undo(mainRoot string, list func() (repo.Worktrees, error), listed []agents.
 		return nil, err
 	}
 	u := newUndo(mainRoot, run, worktrees, now)
-	u.list = list
+	u.list, u.branch = list, branch
 	defer u.release()
-	// A layer move a --stack run left under way, ref moved and files not,
-	// is only recognised here; its ref is put back with the resets, once
-	// every branch has passed every check under its lock.
-	if err := u.readMoving(); err != nil {
-		return nil, err
-	}
 	if err := u.lockCheckouts(listed, now, force); err != nil {
 		return nil, err
 	}
-	if err := u.checkBranches(all, force); err != nil {
+	if err := u.checkBranches(force); err != nil {
 		return nil, err
 	}
 	if err := u.checkFiles(); err != nil {
@@ -120,7 +114,11 @@ func Undo(mainRoot string, list func() (repo.Worktrees, error), listed []agents.
 // learns about its branches for the phases after it.
 type undo struct {
 	mainRoot string
-	run      []Safety
+	// branch is the one Undo was asked for, whose newest run is run.
+	branch string
+	run    []Safety
+	// runs is every safety ref there is, read under the locks.
+	runs     []Safety
 	list     func() (repo.Worktrees, error)
 	all      []repo.Worktree
 	byBranch map[string]repo.Worktree
@@ -251,18 +249,38 @@ func (u *undo) lockCheckouts(listed []agents.Agent, now time.Time, force bool) e
 		if err != nil {
 			return fmt.Errorf("%s: %w; nothing undone", s.Branch, err)
 		}
-		var prev LeftLock
-		if stateOK {
-			prev = st.Lock
-			u.states[s.Branch] = st
+		if !stateOK {
+			st = State{}
 		}
-		lock, err := TakeOver(gitDir, now, prev)
+		lock, err := TakeOver(gitDir, now, st)
 		if err != nil {
 			return fmt.Errorf("%s: %w; nothing undone", s.Branch, err)
 		}
 		u.locks = append(u.locks, lock)
+		// A run at work until now wrote on in its handover, or took it away.
+		if st, stateOK, err = ReadState(gitDir); err != nil {
+			return fmt.Errorf("%s: %w; nothing undone", s.Branch, err)
+		}
+		if stateOK {
+			u.states[s.Branch] = st
+		}
 	}
 	if err := u.relist(); err != nil {
+		return err
+	}
+	// A run that ended while undo waited for its lock may have moved more.
+	run, all, err := newestRun(u.mainRoot, u.branch)
+	if err != nil {
+		return err
+	}
+	u.runs = all
+	if !slices.Equal(run, u.run) {
+		return fmt.Errorf("a run of %s went on meanwhile; nothing undone: run it again", u.branch)
+	}
+	// A layer move a --stack run left under way, ref moved and files not,
+	// is only recognised here; its ref is put back with the resets, once
+	// every branch has passed every check under its lock.
+	if err := u.readMoving(); err != nil {
 		return err
 	}
 	for _, s := range u.run {
@@ -305,7 +323,7 @@ func (u *undo) lockCheckouts(listed []agents.Agent, now time.Time, force bool) e
 			}
 		}
 		if stand.Dirty {
-			return fmt.Errorf("%s has tracked changes%s; nothing undone", s.Branch, LeftByStep(u.mainRoot, s.Branch, u.workOf(s)))
+			return fmt.Errorf("%s has tracked changes%s; nothing undone", s.Branch, LeftByStep(u.mainRoot, s.Branch, u.workOf(s), u.states[s.Branch]))
 		}
 	}
 	return nil
@@ -376,10 +394,9 @@ func (u *undo) checkHandover(s Safety, wt repo.Worktree, st State, stateOK, forc
 
 // checkBranches reads where each branch of the run is now and checks it
 // against where the run left it, collecting the pins a forced undo writes.
-// all is every safety ref there is, for the later runs that refuse.
-func (u *undo) checkBranches(all []Safety, force bool) error {
+func (u *undo) checkBranches(force bool) error {
 	for _, s := range u.run {
-		for _, other := range all {
+		for _, other := range u.runs {
 			if other.Branch == s.Branch && other.Epoch > s.Epoch {
 				return fmt.Errorf("%s has a later run (%d); undo that first", s.Branch, other.Epoch)
 			}
@@ -409,7 +426,7 @@ func (u *undo) checkBranches(all []Safety, force bool) error {
 			}
 			continue
 		}
-		own, committing, oerr := stoppedAtOwnTip(u.mainRoot, s, want, tip)
+		own, committing, oerr := stoppedAtOwnTip(u.mainRoot, s, u.states[s.Branch].handedOwed(s.Epoch), want, tip)
 		if own {
 			continue
 		}
@@ -512,6 +529,7 @@ func UndoWouldTake(mainRoot string, worktrees []repo.Worktree, wtPath string, st
 	}
 	for _, force = range []bool{false, true} {
 		u := newUndo(mainRoot, run, worktrees, time.Time{})
+		u.runs = all
 		u.states[st.Branch] = st
 		if stand.Rebasing {
 			i := slices.IndexFunc(run, func(s Safety) bool { return s.Branch == st.Branch })
@@ -519,7 +537,7 @@ func UndoWouldTake(mainRoot string, worktrees []repo.Worktree, wtPath string, st
 				continue
 			}
 		}
-		if err = u.checkBranches(all, force); err == nil {
+		if err = u.checkBranches(force); err == nil {
 			return force, u.checkFiles()
 		}
 	}
@@ -548,7 +566,9 @@ func (u *undo) movedRefusal(s Safety, want, tip, committing string) error {
 	// rebase, which resume runs the rest of, not a branch that
 	// moved. Read-only, and only where a handover has no rebase.
 	st, stateOK := u.states[s.Branch]
-	if stateOK && !u.aborting[s.Branch] {
+	if o := st.handedOwed(s.Epoch); o != nil {
+		want = o.Tip
+	} else if stateOK && !u.aborting[s.Branch] {
 		wt := u.byBranch[s.Branch]
 		if st.Settle != nil || VerifyHandedOver(wt.Path, cmp.Or(st.Work, s.Branch), st) == nil {
 			return fmt.Errorf("%s: %s; nothing undone", s.Branch, WayOut(Way{Work: cmp.Or(st.Work, s.Branch), Path: wt.Path, Plan: true, Finished: true}))

@@ -10,6 +10,13 @@ For a stack record from before v0.21.0, `wt doctor` and `wt sync doctor` always 
 takes back the branch's latest run: newer work, if the branch was rebased since. They now name undo only where it
 takes back the record's own run, and otherwise say that the record is left over and which file to delete.
 
+## 2026-12-24 04:34 — wt sync resume finishes a stack run killed after its rebase
+
+A `--stack` run killed after its rebase left its layers behind, and only undo took it back. `wt sync resume <work>` now
+settles the layers, and `wt sync steps <work> --stack` runs the steps it had left. `wt sync undo <work>` still puts back
+the line and every layer. Both refuse while the run's process is still there. The overview, `wt list` and `wt sync doctor`
+name a run that waits for this. A check a stack run could not run is now owed like a step, and `wt sync steps` runs it.
+
 ## 2026-12-24 00:27 — a wt sync run killed during its steps can be finished or undone
 
 A run killed after its rebase left nothing that said which steps it still had to run, and a plain `wt sync undo` took

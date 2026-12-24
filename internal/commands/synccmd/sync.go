@@ -571,7 +571,7 @@ func SectionOf(a wtsync.Assessment) Section {
 		// fast-forwards it, which no busy session, dirt or operation is in
 		// the way of, or it would not be one.
 		return SectionReady
-	case len(a.Sessions.Busy()) > 0, a.Class == wtsync.Detached, a.Class == wtsync.Stale:
+	case len(a.Sessions.Busy()) > 0, a.AtWork, a.Class == wtsync.Detached, a.Class == wtsync.Stale:
 		return sectionSkipped
 	case a.Own.Refuses():
 		return SectionNeedsYou
@@ -604,12 +604,21 @@ func leftLabel(work string, a wtsync.Assessment) string {
 		parts = append(parts, "dirty")
 	}
 	if a.Paused {
-		parts = append(parts, "handed over")
+		parts = append(parts, HandoverLabel(a))
 	}
 	if a.Own.Refuses() {
 		parts = append(parts, syncrun.OwnHeld(a.Own))
 	}
 	return work + " " + strings.Join(parts, ", ")
+}
+
+// HandoverLabel is what holds a worktree with a handover in it, in the overview's
+// words.
+func HandoverLabel(a wtsync.Assessment) string {
+	if a.AtWork {
+		return "a run at work"
+	}
+	return "handed over"
 }
 
 // SectionHeading is the heading the overview prints over section s.

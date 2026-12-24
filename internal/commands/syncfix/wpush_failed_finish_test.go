@@ -73,7 +73,6 @@ func TestRetryAfterAFailedFinishKeepsTheCheckStopFix(t *testing.T) {
 	main := ctx.Repo.MainRoot
 	ropts := noResumeAgents()
 	ropts.Push = syncrun.PushNever
-	putBack := synccmdtest.KeepHandover(t, s.Paths[gittest.StackTmp], &ropts.Hooks.AfterKeepStop)
 	ropts.Hooks.AfterMove = func(m wtsync.LayerMove) error {
 		if m.Branch == "s1" {
 			return errors.New("interrupted")
@@ -88,24 +87,9 @@ func TestRetryAfterAFailedFinishKeepsTheCheckStopFix(t *testing.T) {
 	if s1 == s.Tips["s1"] {
 		t.Fatalf("s1 did not move before the stop\n%s", first.String())
 	}
-	putBack()
-	// The rebase went on over a conflict in v.txt, which the resume writes down
-	// before it moves a layer.
-	gitDir, err := wtsync.GitDir(s.Paths[gittest.StackTmp])
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, _, err := wtsync.ReadState(gitDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st.Stopped = append(st.Stopped, "v.txt")
-	if err := wtsync.WriteState(gitDir, st); err != nil {
-		t.Fatal(err)
-	}
 	ropts.Hooks.AfterMove = nil
 	var again bytes.Buffer
-	err = SyncResume(ctx, gittest.StackTmp, ropts, &again)
+	err := SyncResume(ctx, gittest.StackTmp, ropts, &again)
 	if err == nil || err.Error() != "not completed: tmp/stack (2 layers held)" {
 		t.Fatalf("retry: err %v, want only the two held layers\n%s", err, again.String())
 	}
@@ -135,7 +119,6 @@ func TestRetryAfterAFailedFinishAndACutMoveKeepsTheRecord(t *testing.T) {
 	main := ctx.Repo.MainRoot
 	ropts := noResumeAgents()
 	ropts.Push = syncrun.PushNever
-	putBack := synccmdtest.KeepHandover(t, s.Paths[gittest.StackTmp], &ropts.Hooks.AfterKeepStop)
 	ropts.Hooks.Between = func(stage string, m wtsync.LayerMove) error {
 		if stage == wtsync.StageAfterRef && m.Branch == "s1" {
 			return errors.New("interrupted")
@@ -144,7 +127,6 @@ func TestRetryAfterAFailedFinishAndACutMoveKeepsTheRecord(t *testing.T) {
 	}
 	var first bytes.Buffer
 	_ = SyncResume(ctx, gittest.StackTmp, ropts, &first)
-	putBack()
 	ropts.Hooks.Between = nil
 	var again bytes.Buffer
 	err := SyncResume(ctx, gittest.StackTmp, ropts, &again)

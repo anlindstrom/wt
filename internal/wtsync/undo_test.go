@@ -82,6 +82,71 @@ func TestUndoRestoresTwoBranchesThatShareAnEpoch(t *testing.T) {
 	}
 }
 
+// A run that ends while undo waits for its locks may have moved more branches than
+// undo read: putting back those alone would leave half of its stack moved.
+func TestUndoRefusesARunThatMovedMoreMeanwhile(t *testing.T) {
+	t.Parallel()
+	dir, wt, _ := runRepo(t, nil, []map[string]string{{"b.txt": "b2\n"}})
+	gitIn(t, dir, "branch", "second", "feature")
+	move := func(b string) {
+		if _, err := WriteSafety(dir, b, gitIn(t, dir, "rev-parse", b), 77); err != nil {
+			t.Fatal(err)
+		}
+		if b == "second" {
+			gitIn(t, dir, "update-ref", "refs/heads/second", "main")
+		} else {
+			gitIn(t, wt, "commit", "-q", "--allow-empty", "-m", "moved")
+		}
+		if err := WriteResult(dir, b, gitIn(t, dir, "rev-parse", b), 77); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move("feature")
+	left, listed := gitIn(t, dir, "rev-parse", "feature"), 0
+	list := func() (repo.Worktrees, error) {
+		if listed++; listed == 1 {
+			move("second")
+		}
+		return []repo.Worktree{{Path: wt, Branch: "feature"}}, nil
+	}
+	if _, err := Undo(dir, list, nil, "feature", time.Now(), false); err == nil || !strings.Contains(err.Error(), "nothing undone") || gitIn(t, dir, "rev-parse", "feature") != left {
+		t.Fatalf("%v, want the undo refused with feature at %s", err, left)
+	}
+	if got, err := Undo(dir, list, nil, "feature", time.Now(), false); err != nil || len(got) != 2 {
+		t.Fatalf("the undo again: %+v, %v; want both branches put back", got, err)
+	}
+}
+
+// A run that ends while undo waits for its locks may have moved another branch than
+// the one undo is asked for: it is a later run, which a forced undo refuses too.
+func TestUndoRefusesALaterRunOfAnotherBranchThatEndedMeanwhile(t *testing.T) {
+	t.Parallel()
+	dir, wt, _ := runRepo(t, nil, []map[string]string{{"b.txt": "b2\n"}})
+	gitIn(t, dir, "branch", "second", "feature")
+	run := func(b string, epoch int64) {
+		if _, err := WriteSafety(dir, b, gitIn(t, dir, "rev-parse", b), epoch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("feature", 77)
+	run("second", 77)
+	left, listed := "", 0
+	list := func() (repo.Worktrees, error) {
+		if listed++; listed == 2 {
+			run("second", 78)
+			gitIn(t, dir, "update-ref", "refs/heads/second", "main")
+			left = gitIn(t, dir, "rev-parse", "feature", "second")
+		}
+		return []repo.Worktree{{Path: wt, Branch: "feature"}}, nil
+	}
+	if _, err := Undo(dir, list, nil, "feature", time.Now(), true); err == nil || !strings.Contains(err.Error(), "second has a later run (78)") {
+		t.Fatalf("%v, want the later run of second to refuse it", err)
+	}
+	if got := gitIn(t, dir, "rev-parse", "feature", "second"); got != left {
+		t.Errorf("feature and second are at %s, want %s", got, left)
+	}
+}
+
 func TestUndoRefusesADirtyCheckoutBeforeTouchingAnything(t *testing.T) {
 	t.Parallel()
 	dir, wt, cfg := runRepo(t, []map[string]string{{"a.txt": "a2\n"}}, []map[string]string{{"b.txt": "b2\n"}})

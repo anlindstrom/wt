@@ -269,8 +269,12 @@ branches below that are in no worktree, then runs the steps through `wtsync.RunA
 git makes it, and the step leaves the record after it. A run stopped anywhere in
 between is finished by `wt sync steps` or taken back by undo from that record
 (`wtsync.SettleOwed`, `stoppedAtOwnTip`); one stopped before the first write is
-told apart by `wtsync.CutShort`, and one stopped before its branches or layers moved
-is refused by steps, which moves none (`wtsync.StoppedAfterRebase`). Finish is shared with resume, as
+told apart by `wtsync.CutShort`, and one stopped before its branches moved
+is refused by steps, which moves none (`wtsync.StoppedAfterRebase`). A `--stack`
+run is taken up by resume instead, from a handover written before all of that
+(`wtsync.SettleHandover`): it lists each write before the write is made, and goes
+only once the layers are settled and what comes next is on disk
+(`syncrun.EndStack`). Finish is shared with resume, as
 are `syncrun.HandOver` at a stop and `syncrun.PushAtEnd` at the end. `wt up` is `synccmd.Up`: the same run
 with the one worktree named and `--if-ready`, and it also works in a repository
 with no `.wt-sync.yaml`.
@@ -467,6 +471,14 @@ whole stack (`refuseStack`), but once rebases have begun a failure refuses
 only the branches above it (`refuseAbove`), so parents and siblings already
 rebased stay rebased while a child is handed over.
 
+A `--stack` run whose rebase is done also has a handover, with `Settle`
+filled in, from before its first step until `syncrun.EndStack`: on disk while the
+run works, so resume and undo refuse while its process may still run, or for
+`LockExpiry` where it ran on another host (`State.AtWork`), and `steps` and
+`rebase --stack` name the two (`wtsync.SettlingWay`). A resume of one runs no step: `wtsync.TakeUp` finishes the writes
+the run was stopped between, and refuses a line that moved; then the layers are
+settled, and the steps and checks not run stay owed, for `wt sync steps --stack`.
+
 `wt sync resume` is `syncfix.SyncResume`: it checks the worktree is what the
 run left, takes the lock over (`wtsync.TakeOver`, which only displaces the
 lock the state file names), and drives `wtsync.Resume` to the end, then the
@@ -475,8 +487,9 @@ same `syncrun.Finish` as a run.
 `wt sync undo` is `syncfix.SyncUndo` → `wtsync.Undo`
 (`internal/wtsync/undo.go`): every ref the newest run moved (all safety refs of
 its epoch) is reset, after every checkout involved is locked, the worktrees
-are read again under those locks (`undo.relist`: a branch that is no longer
-where the first listing had it refuses the undo), and each checkout is checked
+and the run's safety refs are read again under those locks (a branch that is no
+longer where the first listing had it, `undo.relist`, or a run that moved more
+since refuses the undo), and each checkout is checked
 clean, not mid-rebase and free of busy sessions. A branch that moved since the
 run is refused; `--force` pins its current tip first, so the forced undo can
 itself be undone. A handed-over rebase is aborted only after every branch
@@ -623,9 +636,9 @@ In the repository's common git dir (the main checkout's `.git`):
 | File | Format | Written by | Read by |
 |---|---|---|---|
 | `wt-sync-logs/` (a log and its `.end` per invocation) | none | `runlog` | `wt sync wait` |
-| `wt-sync-stack/<epoch>.json`, `<epoch>.alone` | 1 (`StackFormat`); the `.alone` mark none | a stack run: the record of its layer moves, and the mark of an `--alone` run that moves no layer (`wtsync.MarkAlone`) | `FinishLayers`, resume, undo |
+| `wt-sync-stack/<epoch>.json`, `<epoch>.alone` | 1 (`StackFormat`); the `.alone` mark none | a stack run: the record of its layer moves, `settled` once they are over, and the mark of an `--alone` run that moves no layer (`wtsync.MarkAlone`) | `FinishLayers`, resume, undo |
 | `wt-sync-push/<branch>.json` | 1, and per run `layersRead` | a stack run left unpushed (`syncrun.KeepStackPush`): the line's recorded leases and tips for a later push, keyed by the line's branch (escaped) | `wt sync push --stack` only; removed by it (also `--forget`) and by undo, and added to by the next run of the line: one contribution per unpushed run. `--unrecorded` writes one for the length of its push |
-| `wt-sync-owed/<branch>.json` | 1 | every run with deferred steps due, before the first of them runs, and again as each is done; it stays when a step failed or did not run. It holds the run's `--each-commit` mode, the run that wrote it (`by`), the branches in no worktree still to move (`unmoved`) and the commit a step is about to make (`committing`) | undo, `wt sync doctor`, the next run (an owed layer step still runs at an unchanged layer), `wt sync steps` (keeps the mode), resume |
+| `wt-sync-owed/<branch>.json` | 1; 2 with `checks` | every run with deferred steps due, before the first of them runs, and again as each is done; it stays when a step failed or did not run. It holds the run's `--each-commit` mode, the run that wrote it (`by`), the branches in no worktree still to move (`unmoved`) and the commit a step is about to make (`committing`), and for a stack that ended with them the checks owed (`checks`), which keep it off its remote | undo, `wt sync doctor`, the next run (an owed layer step still runs at an unchanged layer), `wt sync steps` (keeps the mode), resume |
 | `wt-sync-owed-before/<branch>.json` | 1 | a run or a forced undo about to write over what the branch owes: that record, by its epoch. An undo marks its run's entry `undoing`, with the tip it takes the branch from, before it puts the branch back. An entry whose safety ref is gone is left out the next time a run is added | undo of that run, which puts the record back; every reader of what is owed, for an undo stopped before that |
 | `wt-sync-keep.json`, `.log`, `.lock`, `.err` | none | `wt sync keep` (`keepstate`, launchd) | the overview, `wt sync keep status`, doctor |
 | `wt-pr-cache.json` | none (a cache, with a `version` of its own) | `kit` | `wt list`, `wt sweep` |
@@ -656,7 +669,7 @@ In each worktree's own git dir (`.git/worktrees/<name>/`):
 | `wt-sync.lock` | none | a run, a removal, `wt migrate` (`wtsync.AcquireAs`) | every other run, removal and migrate, `wt sync wait`, doctor |
 | `wt-sync-run.json` | none | `runlog`, on each lock taken | `wt sync wait` |
 | `wt-sync-run-pending.json` | none | `runlog`, for a run about to work there that holds no lock yet; removed when it takes the lock, left by one that never does, replaced once that run is over | `wt sync wait` |
-| `wt-sync-plan.md`, `wt-sync-state.json` | the state 1 (`StateFormat`); the plan none | a handover | the person; resume and undo |
+| `wt-sync-plan.md`, `wt-sync-state.json` | the state 1 (`StateFormat`), 2 with what a finished rebase left to settle; the plan none | a handover; a stack run, from the end of its rebase to the end of its layers | the person; resume and undo |
 | `wt-sync-fold-index` | none | a stack run, while it runs | the run itself |
 
 Inside the rebase's own directory, so git's abort removes them:

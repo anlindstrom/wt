@@ -112,7 +112,7 @@
         "behind": { "type": "integer", "description": "Commits it lacks against trunk."  },
         "ahead": { "type": "integer", "description": "Commits it has that trunk lacks."  },
         "dirty": { "type": "boolean", "description": "Tracked changes." },
-        "handedOver": { "type": "boolean", "description": "An earlier run left a conflict here for a person: wt sync resume or wt sync undo." },
+        "handedOver": { "type": "boolean", "description": "An earlier run waits here for a person, at a conflict or with the layers of a rebased stack still to settle: wt sync resume or wt sync undo." },
         "planFile": { "type": ["string", "null"], "description": "The plan file of a handover." },
         "sessions": {
           "type": "array",

@@ -37,7 +37,7 @@ func SyncDoctor(ctx *kit.Context, opts DoctorOptions, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	plan := wtsync.Check{Name: "plan", OK: len(holders) == 0, Detail: "no worktree is waiting on a person"}
+	plan := wtsync.Check{Name: "plan", OK: true, Detail: "no worktree is waiting on a person"}
 	if len(holders) > 0 {
 		var lines []string
 		for _, wt := range holders {
@@ -53,13 +53,18 @@ func SyncDoctor(ctx *kit.Context, opts DoctorOptions, w io.Writer) error {
 				lines = append(lines, name+": "+err.Error())
 				continue
 			}
+			if st.AtWork() {
+				continue
+			}
 			way, err := wtsync.HandoverWayOut(wt.Path, name, st)
 			if err != nil {
 				return err
 			}
 			lines = append(lines, name+": "+way)
 		}
-		plan.Detail = strings.Join(lines, "; ")
+		if len(lines) > 0 {
+			plan.OK, plan.Detail = false, strings.Join(lines, "; ")
+		}
 	}
 	checks = append(checks, plan, keepstate.KeeperCheck(ctx, time.Now()))
 	if opts.Findings != nil {

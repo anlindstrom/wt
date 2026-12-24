@@ -22,6 +22,9 @@ type RebaseInFlight struct {
 	// Recorded is set, of a Rebased one, once what the run still has to do is
 	// written down, and Steps when wt sync steps can do it.
 	Recorded, Steps bool
+	// Settling is set, of a Rebased --stack run, from the moment its handover and
+	// its records are written until EndStack.
+	Settling bool
 	// Resuming is set while wt sync resume drives a handed-over rebase. The
 	// worktree holds a person's own resolution, which an abort would
 	// discard, and the handover survives the interrupt, so resuming again is
@@ -40,7 +43,7 @@ type RebaseInFlight struct {
 // signal handler reads it. A nil tracker is one that never rebases, which is
 // what sync undo passes.
 //
-// TrackedRebase, HandOver and CompleteRun set and clear it, so a run and a
+// TrackedRebase, HandOver, CompleteRun and EndStack set and clear it, so a run and a
 // resume change an interrupt's answer at the same moments:
 //
 //   - rebasing (resuming for a resume) from just before the rebase starts
@@ -49,7 +52,8 @@ type RebaseInFlight struct {
 //     still names the worktree and what puts it back.
 //   - rebased from just before CompleteRun starts, its input included, until
 //     it returns: an interrupt can no longer abort the rebase, only leave the
-//     deferred steps undone. Recorded says they are written down.
+//     deferred steps undone. Recorded says they are written down. For a --stack
+//     run it stays, Settling, until EndStack returns.
 type RebaseTracker struct {
 	mu sync.Mutex
 	at *RebaseInFlight
@@ -113,12 +117,12 @@ func OnInterrupt(w io.Writer, locks []*wtsync.Lock, at *RebaseInFlight) {
 		fmt.Fprintln(w, "\ninterrupted")
 	case at.Adopted != "":
 		fmt.Fprintf(w, "\ninterrupted while checking the tips of %s: it is adopted and its layers are moved, and the checks that did not finish are owed; the adopted tip is kept under %s, and %s\n",
-			at.Work, at.Adopted, wtsync.WayOut(wtsync.Way{Work: at.Work, Result: true}))
+			at.Work, at.Adopted, wtsync.WayOut(wtsync.Way{Work: at.Work, Result: true, Plan: at.Settling, Settling: at.Settling}))
 	case at.Rebased:
 		// Before it is written down where the run left the branch, a plain
 		// undo refuses it as moved since the run.
 		fmt.Fprintf(w, "\ninterrupted after rebasing %s: %s\n", at.Work,
-			wtsync.WayOut(wtsync.Way{Work: at.Work, Moved: !at.Recorded, Result: at.Recorded, Steps: at.Steps}))
+			wtsync.WayOut(wtsync.Way{Work: at.Work, Moved: !at.Recorded, Result: at.Recorded, Steps: at.Steps, Plan: at.Settling, Settling: at.Settling}))
 	case at.Forwarding:
 		// No rebase to abort, and a reset to the safety ref by hand would
 		// leave the reflog saying the branch once had its remote's commit:

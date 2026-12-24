@@ -20,8 +20,13 @@ type Way struct {
 	// puts back.
 	Plan     bool
 	Rebasing bool
-	OwesAdd  bool   // paths a person has to git add before resume will continue
-	Moved    bool   // the branch carries commits the run did not make: undo needs --force
+	OwesAdd  bool // paths a person has to git add before resume will continue
+	Moved    bool // the branch carries commits the run did not make: undo needs --force
+	// Settling: the rebase of a --stack run is done and its handover says what
+	// is left. Resume settles the layers, and leaves the steps owed.
+	Settling bool
+	// AtWork: the process of a Settling run may still be running.
+	AtWork   bool
 	Finished bool   // no rebase in progress and VerifyFinished passed: resume runs what is left
 	Aborted  bool   // no rebase in progress and the branch is back at the old tip
 	Result   bool   // the run pinned its result: a plain undo puts it back
@@ -66,6 +71,10 @@ func HandoverWay(wtPath string, st State) (Way, error) {
 	if busy {
 		return w, nil
 	}
+	if st.Settle != nil && st.Settle.Record != nil {
+		w.Settling, w.AtWork = true, st.AtWork()
+		return w, nil
+	}
 	if st.Settle != nil {
 		// Only the layers are left, wherever the steps or a line already put
 		// back have the branch.
@@ -85,6 +94,20 @@ func HandoverWay(wtPath string, st State) (Way, error) {
 		w.Moved = true
 	}
 	return w, nil
+}
+
+// SettlingWay is WayOut for the worktree at wtPath, which a person calls work, when
+// a --stack run left it with its layers not settled; "" when none did.
+func SettlingWay(wtPath, work string) (string, error) {
+	gitDir, err := GitDir(wtPath)
+	if err != nil {
+		return "", err
+	}
+	st, ok, err := ReadState(gitDir)
+	if err != nil || !ok || st.Settle == nil || st.Settle.Record == nil {
+		return "", err
+	}
+	return HandoverWayOut(wtPath, work, st)
 }
 
 // HandoverWayOut is WayOut for the handover st of the worktree at wtPath,
@@ -163,6 +186,11 @@ func WayOut(w Way) string {
 			s += "; the old tip is " + w.Safety
 		}
 		return s
+	case w.AtWork:
+		return "a run is still at work in it: wait for it to end, or stop it"
+	case w.Plan && w.Settling:
+		// N: undo takes the tip the handover names for the run's own.
+		return fmt.Sprintf("the stack is rebased, and its layers are not settled: %s settles them and leaves the steps not run owed; %s puts everything back", resume, undo)
 	case w.Plan && w.Finished:
 		// D: git rebase --continue finished the handed-over rebase. Resume
 		// runs the deferred steps and pins the result; a plain undo would

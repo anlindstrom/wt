@@ -244,6 +244,9 @@ type StackRecord struct {
 	Sides []SideBranch `json:"sides,omitempty"`
 	Forks []LayerPlan  `json:"forks,omitempty"`
 	Moves []LayerMove  `json:"moves"`
+	// Settled says the run is over with its layers, moved or held, and what comes
+	// next is written down: the record is only still to be removed.
+	Settled bool `json:"settled,omitempty"`
 	// PartMoves is the move! commits the rebase folds, each with the part
 	// it kept; none in a run with no move! commit.
 	PartMoves []PartMove `json:"partMoves,omitempty"`
@@ -347,6 +350,16 @@ func ReadStackRecord(mainRoot string, epoch int64) (*StackRecord, bool, error) {
 		return nil, false, err
 	}
 	return &rec, true, nil
+}
+
+// MarkStackSettled writes StackRecord.Settled in the record of the run of epoch.
+func MarkStackSettled(mainRoot string, epoch int64) error {
+	rec, ok, err := ReadStackRecord(mainRoot, epoch)
+	if err != nil || !ok {
+		return err
+	}
+	rec.Settled = true
+	return WriteStackRecord(mainRoot, rec)
 }
 
 // ForgetStack deletes what a run of a stack left for its epoch: the

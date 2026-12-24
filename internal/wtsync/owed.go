@@ -37,6 +37,9 @@ type Owed struct {
 	// branch at. Both are empty for a record an older build wrote.
 	Base string `json:"base,omitempty"`
 	Tip  string `json:"tip,omitempty"`
+	// Checks is the each_commit checks owed of a finished --stack run, by name:
+	// they block a push of the line. Until the run is over its handover has them.
+	Checks []string `json:"checks,omitempty"`
 	// Unfinished says no range is known to replay from, and Steps may lack some
 	// that are due: the run could not read the branch it left, or was stopped before
 	// it wrote this. wt sync steps refuses to guess unless --all asks for every step.
@@ -88,14 +91,14 @@ func (o *Owed) StepSet() map[string]bool {
 }
 
 // nothing is whether o owes nothing, which no record says.
-func (o *Owed) nothing() bool { return len(o.Steps) == 0 && len(o.Unmoved) == 0 }
+func (o *Owed) nothing() bool { return len(o.Steps) == 0 && len(o.Unmoved) == 0 && len(o.Checks) == 0 }
 
 func owedPath(mainRoot, branch string) (string, error) {
 	return recordPath(mainRoot, owedDir, branch)
 }
 
-// WriteOwed records o for its branch, atomically; with no step and no branch
-// left to move it removes the branch's record.
+// WriteOwed records o for its branch, atomically; with no step, no
+// check and no branch left to move it removes the branch's record.
 func WriteOwed(mainRoot string, o *Owed) error {
 	path, err := owedPath(mainRoot, o.Branch)
 	if err != nil {
@@ -108,6 +111,9 @@ func WriteOwed(mainRoot string, o *Owed) error {
 		return err
 	}
 	o.Format = owedFormat
+	if len(o.Checks) > 0 {
+		o.Format = checksFormat
+	}
 	b, err := json.MarshalIndent(o, "", "  ")
 	if err != nil {
 		return err
@@ -147,7 +153,7 @@ func ReadOwed(mainRoot, branch string) (*Owed, error) {
 	if err := json.Unmarshal(b, &o); err != nil {
 		return nil, &OwedUnread{fmt.Errorf("%s: %w", path, err)}
 	}
-	if err := refuseNewer(path, o.Format, owedFormat); err != nil {
+	if err := refuseNewer(path, o.Format, checksFormat); err != nil {
 		return nil, err
 	}
 	if o.Branch != branch {

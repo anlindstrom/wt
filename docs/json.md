@@ -2031,7 +2031,7 @@ object with `error` set and no worktrees, and the exit code is non-zero.
 | `worktrees[].behind` | integer | yes | Commits it lacks against trunk. |
 | `worktrees[].ahead` | integer | yes | Commits it has that trunk lacks. |
 | `worktrees[].dirty` | boolean | yes | Tracked changes. |
-| `worktrees[].handedOver` | boolean | yes | An earlier run left a conflict here for a person: wt sync resume or wt sync undo. |
+| `worktrees[].handedOver` | boolean | yes | An earlier run waits here for a person, at a conflict or with the layers of a rebased stack still to settle: wt sync resume or wt sync undo. |
 | `worktrees[].planFile` | string \| null | yes | The plan file of a handover. |
 | `worktrees[].sessions` | array of object | yes | The agent sessions in it, each with work, name, kind and state. |
 | `worktrees[].sessions[].work` | string | yes | The work name of the worktree it is in. |

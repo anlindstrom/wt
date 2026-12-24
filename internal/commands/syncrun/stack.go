@@ -697,7 +697,6 @@ func checkAndMoveLayers(ctx *kit.Context, w io.Writer, in checkAndMoveInput) (ru
 	// the line is the one planned.
 	if why := f.guardOrder(); why != "" {
 		run.declined = "the reorder was not proved; wt sync undo " + rec.Work + " puts the line back"
-		wtsync.ClearAlone(main, rec.Epoch)
 		return f.refuse(why)
 	}
 	run.reordered = len(rec.Reorders) > 0
@@ -773,11 +772,6 @@ func (f *stackFinisher) refuse(why string) (*StackRun, string, error) {
 	fmt.Fprintf(w, "  ✗ no layer moved: %s\n", why)
 	run.Report.Refusal = jsonout.Strp(why)
 	sidesNotMoved(w, run.Report, "no layer moved, and no side branch")
-	if !run.Unkept() {
-		if ferr := wtsync.ForgetStack(main, rec.Epoch); ferr != nil {
-			fmt.Fprintf(w, "  ✗ the stack's record could not be removed (%v): wt sync undo %s removes it\n", ferr, rec.Work)
-		}
-	}
 	return run, "no layer moved", nil
 }
 
@@ -926,14 +920,10 @@ func (f *stackFinisher) follow(plans []wtsync.LayerPlan) ([]wtsync.LayerPlan, er
 // alone ends the finish of an --alone run: the line is rebased, and no layer
 // is checked, moved or held. Each was named when the run began.
 func (f *stackFinisher) alone() (*StackRun, string, error) {
-	w, run, rec, main := f.w, f.run, f.rec, f.main
-	defer wtsync.ClearAlone(main, rec.Epoch)
+	w, run, rec := f.w, f.run, f.rec
 	leave := "--alone leaves every side branch on the old commits"
 	if _, serr := f.carrySides(leave); serr != nil {
 		fmt.Fprintf(w, "  note: the side branches could not be read against the rebase: %v\n", serr)
-	}
-	if ferr := wtsync.ForgetStack(main, rec.Epoch); ferr != nil {
-		fmt.Fprintf(w, "  ✗ the stack's record could not be removed (%v): wt sync undo %s removes it\n", ferr, rec.Work)
 	}
 	fmt.Fprintf(w, "  no layer moved: --alone leaves every layer on the old commits; wt sync undo %s puts the line back\n", rec.Work)
 	run.outcome = stackVerified
@@ -986,17 +976,14 @@ func (f *stackFinisher) moveLayers(tips []wtsync.LayerTip) error {
 }
 
 // finishMoved ends the finish once every layer is moved or held: it carries
-// the side branches, forgets the record and says how to put it all back; the
-// failure the run ends with is what stayed held.
+// the side branches and says how to put it all back; the failure the run ends with
+// is what stayed held.
 func (f *stackFinisher) finishMoved(held, moved int) (*StackRun, string, error) {
-	w, run, rec, main := f.w, f.run, f.rec, f.main
+	w, run, rec := f.w, f.run, f.rec
 	sides, serr := f.carrySides("")
 	if serr != nil {
 		// The record stays: it says what moved, and undo reads it.
 		return run, "", serr
-	}
-	if ferr := wtsync.ForgetStack(main, rec.Epoch); ferr != nil {
-		fmt.Fprintf(w, "  ✗ the stack's record could not be removed (%v): wt sync undo %s removes it\n", ferr, rec.Work)
 	}
 	switch {
 	case sides.moved > 0:

@@ -574,7 +574,7 @@ func syncVerdict(ctx *kit.Context, work string, wt repo.Worktree, listed []agent
 		parts = append(parts, "dirty")
 	}
 	if a.Paused {
-		parts = append(parts, "handed over")
+		parts = append(parts, synccmd.HandoverLabel(a))
 	}
 	line = strings.Join(parts, ", ")
 	if advice := syncAdvice(work, cfg != nil, a); advice != "" {

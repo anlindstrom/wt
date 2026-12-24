@@ -42,9 +42,25 @@ func ReadOwing(ctx *kit.Context, w io.Writer, work, branch, lineTip string) Owin
 	}
 	o := Owing{epoch: owed.Epoch, found: lineTip}
 	if o.moved = movedSinceRecorded(main, rec, lineTip); o.moved != "" {
-		o.moved += "; what is owed is not cleared and nothing of the line is pushed: " +
-			wtsync.UndoCommand(work) + " puts the run back, or " + forgetAndRunAgain(work)
+		o.moved += notCleared(work)
 		fmt.Fprintf(w, "  ✗ %s\n", o.moved)
+	}
+	return o
+}
+
+func notCleared(work string) string {
+	return "; what is owed is not cleared and nothing of the line is pushed: " +
+		wtsync.UndoCommand(work) + " puts the run back, or " + forgetAndRunAgain(work)
+}
+
+// OwingOf is what ReadOwing told the run that left s, for a resume of it.
+func OwingOf(work string, s *wtsync.Settling) Owing {
+	if s == nil || s.Record == nil || s.Record.Epoch == s.Record.By {
+		return Owing{}
+	}
+	o := Owing{epoch: s.Record.Epoch, found: s.Found}
+	if s.Keep {
+		o.moved = "the line moved since the runs its push record holds" + notCleared(work)
 	}
 	return o
 }
@@ -82,10 +98,10 @@ func (run *StackRun) KeepsOwed(ctx *kit.Context, owed []string) bool {
 }
 
 // owedBlock is the owed record that stops a push of rec, nil when none does:
-// steps are still owed by a run rec holds.
+// steps or checks are still owed by a run rec holds.
 func owedBlock(main string, rec *wtsync.PushRecord) (*wtsync.Owed, error) {
 	o, err := wtsync.ReadOwed(main, rec.Branch)
-	if err != nil || o == nil || len(o.Steps) == 0 {
+	if err != nil || o == nil || len(o.Steps)+len(o.Checks) == 0 {
 		return nil, err
 	}
 	if !slices.ContainsFunc(rec.Runs(), func(r wtsync.PushRun) bool { return r.Epoch == o.Epoch }) {
@@ -103,21 +119,34 @@ func owedWhy(main string, rec *wtsync.PushRecord) string {
 	case o == nil:
 		return ""
 	}
-	steps := make([]string, len(o.Steps))
-	for i, s := range o.Steps {
-		steps[i] = s.Step
-		if s.Layer != "" {
-			steps[i] += " at " + s.Layer
-		}
-	}
 	var of string
 	for _, r := range rec.Runs() {
 		if r.Epoch == o.Epoch {
 			of = " by the run of " + runLabel(r.Written)
 		}
 	}
+	n, names := owedNames(o)
 	return fmt.Sprintf("%s still owed%s: %s; %s runs %s, then push again",
-		kit.Count(len(steps), "step"), of, strings.Join(steps, ", "), wtsync.StackStepsCommand(rec.Work), itOrThem(len(steps)))
+		n, of, names, wtsync.StackStepsCommand(rec.Work), itOrThem(len(o.Steps)+len(o.Checks)))
+}
+
+// owedNames counts and names what o owes.
+func owedNames(o *wtsync.Owed) (count, names string) {
+	var counts, all []string
+	if n := len(o.Steps); n > 0 {
+		counts = append(counts, kit.Count(n, "step"))
+	}
+	for _, s := range o.Steps {
+		name := s.Step
+		if s.Layer != "" {
+			name += " at " + s.Layer
+		}
+		all = append(all, name)
+	}
+	if n := len(o.Checks); n > 0 {
+		counts = append(counts, kit.Count(n, "check"))
+	}
+	return strings.Join(counts, " and "), strings.Join(append(all, o.Checks...), ", ")
 }
 
 // movedSinceRecorded is why the line is not where rec's runs left it, ""

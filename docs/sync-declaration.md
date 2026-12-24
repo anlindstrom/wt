@@ -809,7 +809,10 @@ down before the first one runs, so a run killed partway owes what it had left:
 what it owed before the run. A run killed before it had moved every branch it
 moves is undone before anything else: `wt sync`, `rebase` and `steps` name what is
 left and the undo. Killed before it wrote down which branches those are, it stops
-none of them: they name the ones it may have left. A stack parent's owed
+none of them: they name the ones it may have left. A `--stack` run killed after
+its rebase is finished by `wt sync resume <work>`, which settles the layers and runs
+no step, and then `wt sync steps <work> --stack`; or `wt sync undo <work>` puts the
+line and every layer back. Neither touches a run whose process is still there. A stack parent's owed
 step does not stop the run from rebasing its children.
 
 A `--stack` run or resume that ends with steps owed, its layers verified, keeps
@@ -818,8 +821,8 @@ push refuses, naming the steps, until `wt sync steps <work> --stack` has run
 them. The steps run then pushes the record, or leaves it for the push. Where
 the line moved since the run, `steps` says so and clears nothing: `wt sync
 undo`, or `wt sync push <work> --stack --forget` and a fresh `--no-push` run.
-A run that owes a check it could not run keeps no record, as `steps` cannot
-clear that. Undoing the run that ran the owed steps drops the record of the run
+A run that owes a check it could not run keeps no push record; the check is owed
+like a step, and `steps` runs it. Undoing the run that ran the owed steps drops the record of the run
 that owed them.
 
 A line moved by git itself (a rebase by hand, `git branch -f`, a script) has no

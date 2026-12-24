@@ -133,6 +133,10 @@ type Assessment struct {
 	Rebasing bool
 	Aborted  bool
 	Moved    bool
+	// Settling is a --stack run stopped after its rebase, and AtWork one whose
+	// process may still be running: it waits on nobody (see Way).
+	Settling bool
+	AtWork   bool
 	// Handover is the sidecar a paused worktree holds and PlanFile the
 	// brief beside it. Replaying is the subject of the commit the rebase is
 	// stopped on, read from the sequencer while it is at the stop the
@@ -165,8 +169,8 @@ func (a Assessment) Way() Way {
 	if a.Handover != nil {
 		again = a.Handover.Again
 	}
-	return Way{Again: again, Plan: a.Paused, Rebasing: a.Rebasing, Aborted: a.Aborted, Moved: a.Moved,
-		Finished: a.Paused && !a.Rebasing && !a.Aborted && !a.Moved, Unproven: a.Handover != nil && a.Handover.Head == ""}
+	return Way{Again: again, Plan: a.Paused, Rebasing: a.Rebasing, Aborted: a.Aborted, Moved: a.Moved, Settling: a.Settling, AtWork: a.AtWork,
+		Finished: a.Paused && !a.Rebasing && !a.Aborted && !a.Moved && !a.Settling, Unproven: a.Handover != nil && a.Handover.Head == ""}
 }
 
 // OnlyFastForward reports a branch a run fast-forwards to its own remote and
@@ -229,7 +233,7 @@ func AssessTo(mainRoot string, t Target, cfg *Config, wt repo.Worktree, listed [
 			a.Err = err
 			return a
 		}
-		a.Rebasing, a.Aborted, a.Moved = way.Rebasing, way.Aborted, way.Moved
+		a.Rebasing, a.Aborted, a.Moved, a.Settling, a.AtWork = way.Rebasing, way.Aborted, way.Moved, way.Settling, way.AtWork
 		if ok && a.Rebasing {
 			// The apply backend has no message file; a rebase that moved
 			// past the recorded stop by hand is describing another commit.

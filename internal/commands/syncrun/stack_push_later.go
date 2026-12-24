@@ -30,7 +30,7 @@ import (
 // no safe push, the record has no leases), and a run that moved nothing (refused, restored, nothing to
 // rebase) leaves what an earlier one kept: its tips are checked when it is
 // pushed, so keeping it longer is safe and deleting it early is what costs.
-// A record that cannot be written is said; it never fails the run.
+// A record that cannot be written is said, and EndStack fails the run for it.
 func KeepStackPush(ctx *kit.Context, w io.Writer, run *StackRun, targets []PushTarget, head string) {
 	if run == nil || run.Refused() {
 		return

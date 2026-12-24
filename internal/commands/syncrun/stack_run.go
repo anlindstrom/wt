@@ -89,7 +89,9 @@ type laterPush struct {
 	// unsaved says the record could not be saved; settled that the saved one
 	// was settled; note why it could not be verified then.
 	unsaved, settled bool
-	note             string
+	// unended says EndStack could not write down what comes next.
+	unended bool
+	note    string
 	// pushCommand is for what the record still holds, nil until it is
 	// verified, and when it holds nothing of the run's for that command.
 	// stepsCommand is wt sync steps instead, while owed says the record waits

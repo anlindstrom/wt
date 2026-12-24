@@ -23,6 +23,9 @@ type StepsRecord struct {
 	// Keep leaves the owed record as it is, for a wt sync steps run over a line
 	// that moved since the run that owes.
 	Keep bool
+	// Handover, for a --stack run, is what wt sync resume takes the run up from
+	// until its layers are settled; nil for a branch alone.
+	Handover *SettleHandover
 	// Wrote, when set, runs after each write, for a test to stop the run there.
 	Wrote func(stage string)
 }
@@ -31,6 +34,7 @@ type StepsRecord struct {
 // they are made.
 const (
 	WroteNothing    = "nothing"    // the rebase is done
+	WroteHandover   = "handover"   // a --stack run's handover holds what the next writes will say
 	WroteCleared    = "cleared"    // the push record says an earlier owed record goes
 	WroteBefore     = "before"     // that record is kept for undo
 	WroteOwed       = "owed"       // the owed record holds every step that is due
@@ -54,6 +58,13 @@ func (r *StepsRecord) wrote(stage string) {
 func (r *StepsRecord) Begin(due []OwedStep) error {
 	r.wrote(WroteNothing)
 	r.Owed.Steps = append(r.Owed.Steps, due...)
+	if err := r.handOver(); err != nil {
+		return err
+	}
+	return r.begin()
+}
+
+func (r *StepsRecord) begin() error {
 	if !r.Keep {
 		if err := r.replaceEarlier(); err != nil {
 			return err
@@ -67,6 +78,20 @@ func (r *StepsRecord) Begin(due []OwedStep) error {
 		return err
 	}
 	r.wrote(WroteResult)
+	return nil
+}
+
+// handOver writes what the owed record is to hold to the handover, ahead of the
+// record itself: a step the handover no longer lists is done, whatever the record
+// still says.
+func (r *StepsRecord) handOver() error {
+	if r.Handover == nil {
+		return nil
+	}
+	if err := r.Handover.write(r.Owed, r.Found, r.Keep); err != nil {
+		return fmt.Errorf("the handover for wt sync resume: %w", err)
+	}
+	r.wrote(WroteHandover)
 	return nil
 }
 
@@ -104,10 +129,13 @@ func (r *StepsRecord) MovedBelow() error {
 
 // committing writes down the commit step is about to make.
 func (r *StepsRecord) committing(step string, c pendingCommit) error {
-	if r == nil || r.Keep {
+	if r == nil {
 		return nil
 	}
 	r.Owed.Committing = &OwedCommit{Step: step, pendingCommit: c}
+	if err := r.handOver(); err != nil || r.Keep {
+		return err
+	}
 	if err := WriteOwed(r.MainRoot, &r.Owed); err != nil {
 		return err
 	}
@@ -122,28 +150,44 @@ func (r *StepsRecord) committed(step, tip string) error {
 		return nil
 	}
 	r.wrote(WroteCommit)
+	r.Owed.Tip, r.Owed.Committing = tip, nil
+	r.drop(step)
+	if err := r.handOver(); err != nil {
+		return err
+	}
 	if err := WriteResult(r.MainRoot, r.Owed.Branch, tip, r.Owed.By); err != nil {
 		return err
 	}
 	r.wrote(WroteMoved)
-	r.Owed.Tip, r.Owed.Committing = tip, nil
 	if !r.Keep && r.Owed.Epoch != r.Owed.By {
 		if err := MarkOwedCleared(r.MainRoot, r.Owed.Branch, r.Owed.Epoch, r.Owed.By); err != nil {
 			return err
 		}
 		r.wrote(WroteMarked)
 	}
-	return r.done(step)
+	return r.shorten()
 }
 
-// done takes step out of what is owed.
+// done takes step, which changed nothing, out of what is owed.
 func (r *StepsRecord) done(step string) error {
 	if r == nil {
 		return nil
 	}
+	r.drop(step)
+	if err := r.handOver(); err != nil {
+		return err
+	}
+	return r.shorten()
+}
+
+func (r *StepsRecord) drop(step string) {
 	if i := r.index(step); i >= 0 {
 		r.Owed.Steps = slices.Delete(r.Owed.Steps, i, i+1)
 	}
+}
+
+// shorten writes the owed record once a step is out of it.
+func (r *StepsRecord) shorten() error {
 	if r.Keep {
 		return nil
 	}
@@ -156,7 +200,7 @@ func (r *StepsRecord) done(step string) error {
 
 // notDone writes down why each step of ran that is still owed was not done.
 func (r *StepsRecord) notDone(ran []DeferredResult) error {
-	if r == nil || r.Keep {
+	if r == nil {
 		return nil
 	}
 	r.Owed.Committing = nil
@@ -164,6 +208,9 @@ func (r *StepsRecord) notDone(ran []DeferredResult) error {
 		if i := r.index(d.Step.Run); i >= 0 && (d.Err != nil || d.Blocked != "") {
 			r.Owed.Steps[i].Why = d.owedWhy()
 		}
+	}
+	if err := r.handOver(); err != nil || r.Keep {
+		return err
 	}
 	return WriteOwed(r.MainRoot, &r.Owed)
 }
@@ -208,10 +255,15 @@ func SettleOwed(mainRoot, branch string) (*Owed, error) {
 
 // stoppedAtOwnTip says whether tip is where the run of s left its branch while
 // its steps were under way: the tip its owed record holds, or the one commit past
-// it, or past want, that the record wrote down before git made it. committing is
-// the step whose commit was written down when tip is another commit in its place.
-func stoppedAtOwnTip(mainRoot string, s Safety, want, tip string) (own bool, committing string, err error) {
-	o, err := ReadOwed(mainRoot, s.Branch)
+// it, or past want, that the record wrote down before git made it. handed is what
+// the handover of a --stack run says the record holds, nil for none: it is written
+// first. committing is the step whose commit was written down when tip is another
+// commit in its place.
+func stoppedAtOwnTip(mainRoot string, s Safety, handed *Owed, want, tip string) (own bool, committing string, err error) {
+	o := handed
+	if o == nil {
+		o, err = ReadOwed(mainRoot, s.Branch)
+	}
 	if err != nil || o == nil || o.By != s.Epoch {
 		return false, "", err
 	}
@@ -432,10 +484,10 @@ func StoppedAfterRebase(mainRoot string, cfg *Config, wt repo.Worktree, work str
 func declaresSteps(cfg *Config) bool { return cfg != nil && len(cfg.Defer) > 0 }
 
 // unsettledStack is the record of the run of s when it was a stack's, stopped
-// before the layers it was to move were: the record is still there.
+// before the layers it was to move were settled.
 func unsettledStack(mainRoot string, s Safety) (*StackRecord, bool, error) {
 	rec, ok, err := ReadStackRecord(mainRoot, s.Epoch)
-	return rec, ok && rec.Branch == s.Branch && !IsAlone(mainRoot, s.Epoch), err
+	return rec, ok && rec.Branch == s.Branch && !rec.Settled && !IsAlone(mainRoot, s.Epoch), err
 }
 
 // OwedWayOut is err, with the way out when it is that the file saying what the last
@@ -455,8 +507,15 @@ func OwedWayOut(cfg *Config, work string, err error) error {
 
 // LeftByStep follows a refusal of work's worktree, on branch, for its uncommitted
 // changes, when its last run was stopped in a step: they may be that step's
-// output, and wt does not guess. "" when no run was.
-func LeftByStep(mainRoot, branch, work string) string {
+// output, and wt does not guess. "" when no run was. st is the handover of a
+// --stack run there, the zero State for none: a commit would move its line.
+func LeftByStep(mainRoot, branch, work string, st State) string {
+	if st.Settle != nil {
+		if step := st.Settle.Record.StoppedAt(); step != "" {
+			return fmt.Sprintf("; the last run was stopped while it ran %s, which may have made them: move them away or discard them, then %s settles its layers and leaves the steps not run owed, or %s puts everything back",
+				step, workCommand("resume", work), UndoCommand(work))
+		}
+	}
 	o, err := ReadOwed(mainRoot, branch)
 	step := o.StoppedAt()
 	if err != nil || step == "" {

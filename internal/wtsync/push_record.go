@@ -652,7 +652,7 @@ func MarkOwedCleared(mainRoot, branch string, owing, by int64) error {
 		return err
 	}
 	runs := rec.Runs()
-	if !slices.ContainsFunc(runs, func(r PushRun) bool { return r.Epoch == owing }) {
+	if !slices.ContainsFunc(runs, func(r PushRun) bool { return r.Epoch == owing && !slices.Contains(r.OwedClearedBy, by) }) {
 		return nil
 	}
 	for i := range runs {

@@ -2,6 +2,7 @@ package syncrun
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -47,13 +48,9 @@ type FinishInput struct {
 	// Complete builds CompleteRun's input. It is asked only once the
 	// tracker says rebased.
 	Complete func() CompleteInput
-	// Settled, when not nil, is a finish already past its steps: they are
-	// not run again, and what they left owed is taken from it.
+	// Settled, when not nil, is a finish already past its rebase: no step is run,
+	// and what is owed is taken from it.
 	Settled *wtsync.Settling
-	// KeepSettling, set by a resume that keeps its handover until the layers
-	// are settled (an --edit or a reorder), keeps where the steps left the
-	// line and what is owed, once CompleteRun succeeded.
-	KeepSettling func(head string, owed []string) error
 	// Layers finishes the stack when the rebase was of one, after the
 	// deferred steps ran, with head the tip they left; it is not called when they
 	// ended with an error. restored says an edit run's line was put back;
@@ -61,8 +58,7 @@ type FinishInput struct {
 	Layers func(head string) (restored bool, failure string)
 	// Settle is what the caller does once the layers are settled and
 	// before the report: loose layers, the tips an adopted finish left
-	// unchecked. It returns the checks it owes. cerr is
-	// CompleteRun's error or KeepSettling's.
+	// unchecked. It returns the checks it owes. cerr is CompleteRun's error.
 	Settle func(head string, cerr error, restored bool) (owed []string)
 }
 
@@ -71,7 +67,7 @@ type FinishOutcome struct {
 	Head string
 	// Ran is what each deferred step came to.
 	Ran []wtsync.DeferredResult
-	// Err is CompleteRun's error or KeepSettling's: the rebase stands.
+	// Err is CompleteRun's error: the rebase stands.
 	Err error
 	// Restored says an edit run's line was put back at the tip the run found.
 	Restored bool
@@ -81,6 +77,8 @@ type FinishOutcome struct {
 	// error uses; OwedFailures names each one with the worktree.
 	Owed         []string
 	OwedFailures []string
+	// Checks is those of Owed that no owed record holds.
+	Checks []string
 }
 
 // Finish is what a run and a resume both do once a rebase has finished, in
@@ -101,10 +99,13 @@ func Finish(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTracker,
 		res.LayerSteps = append(res.LayerSteps, in.Adopt()...)
 	}
 	var c Completed
-	var before []string
+	var checks []string
 	if s := in.Settled; s != nil {
-		c = Completed{Head: s.Head}
-		before = s.Owed
+		c = Completed{Head: s.Head, Ran: stepsNotRun(s)}
+		for _, d := range c.Ran {
+			printDeferred(w, d)
+		}
+		checks = s.Owed
 	} else {
 		c = CompleteRun(ctx, w, cfg, t, in.Work, in.Path, func() CompleteInput {
 			ci := in.Complete()
@@ -112,13 +113,10 @@ func Finish(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTracker,
 			return ci
 		})
 	}
-	owed := append(slices.Clone(before), OwedChecks(res.Unchecked)...)
-	owed = append(owed, owedLayerSteps(res.LayerSteps)...)
+	checks = append(slices.Clone(checks), OwedChecks(res.Unchecked)...)
+	owed := append(slices.Clone(checks), owedLayerSteps(res.LayerSteps)...)
 	owed = append(owed, owedSteps(c.Ran)...)
 	cerr := c.Err
-	if cerr == nil && in.KeepSettling != nil {
-		cerr = in.KeepSettling(c.Head, owed)
-	}
 	var restored bool
 	var stackFailure string
 	if cerr == nil {
@@ -133,7 +131,7 @@ func Finish(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTracker,
 	}
 	PrintUnchecked(w, res.Unchecked)
 	stepsCommand := owedStepsCommand(w, ctx.Repo.MainRoot, in)
-	owed = append(owed, tipOwed...)
+	owed, checks = append(owed, tipOwed...), append(checks, tipOwed...)
 	j.SetSync(in.Branch, func(p *SyncParticipant) {
 		p.SafetyRef, p.UndoCommand, p.Deferred = jsonout.Strp(res.Safety.Ref), UndoCommand(in.Work), DeferredSteps(c.Ran)
 		p.LayerSteps = LayerStepsOf(res.LayerSteps)
@@ -142,7 +140,21 @@ func Finish(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTracker,
 			setReplayReport(p, res)
 		}
 	})
-	return FinishOutcome{Head: c.Head, Ran: c.Ran, Err: cerr, Restored: restored, StackFailure: stackFailure, Owed: owed, OwedFailures: owedBy(in.Work, owed)}
+	return FinishOutcome{Head: c.Head, Ran: c.Ran, Err: cerr, Restored: restored, StackFailure: stackFailure, Owed: owed, OwedFailures: owedBy(in.Work, owed), Checks: checks}
+}
+
+// stepsNotRun is the steps after the rebase that the run of s was stopped before.
+func stepsNotRun(s *wtsync.Settling) []wtsync.DeferredResult {
+	if s.Record == nil {
+		return nil
+	}
+	var steps []wtsync.DeferredResult
+	for _, o := range s.Record.Steps {
+		if o.Layer == "" {
+			steps = append(steps, wtsync.DeferredResult{Step: wtsync.Deferred{Run: o.Step}, Why: o.Why, Err: errors.New(o.Why)})
+		}
+	}
+	return steps
 }
 
 // StepsCommand is the argv that runs what work was left owed.
@@ -201,9 +213,10 @@ type CompleteInput struct {
 	// runs them whatever the rebase changed: wt sync steps.
 	Steps      map[string]bool
 	ForceSteps bool
-	// KeepHandover leaves the handover for the caller to remove, once what
-	// it does after this is done.
-	KeepHandover bool
+	// Handover is, for a --stack run, what wt sync resume takes the run up from
+	// until EndStack: asked for once, before anything else is written. nil for a
+	// run nothing but wt sync steps takes up.
+	Handover func() (*wtsync.State, error)
 	// Below is the branches in no worktree that MoveBelow moves with a branch
 	// alone, once they are written down and before the steps run. MoveBelow says
 	// what became of every such branch, those that stay included.
@@ -233,11 +246,11 @@ type Completed struct {
 }
 
 // CompleteRun is what run and resume both do once a rebase has finished: what
-// the run still has to do and where it left the branch, written down; the
-// deferred steps; the handover's removal, before the steps for a branch alone and
-// after them for a stack, which a resume takes up from it; and the undo line.
+// the run still has to do and where it left the branch, written down, for a stack
+// in a handover first; the deferred steps; and the undo line. The handover of a
+// branch alone goes before its steps, and a stack's stays for EndStack.
 // Nothing runs that is not written down first, so a run stopped here is finished
-// by wt sync steps or taken back by undo. The deferred steps that failed are
+// by wt sync steps, or for a stack by wt sync resume, or taken back by undo. The deferred steps that failed are
 // owed: the rebase stands regardless, and whose they are is the caller's to say.
 // The push is the caller's too, once every worktree is done.
 //
@@ -246,7 +259,12 @@ type Completed struct {
 // needs is prepared outside the span an interrupt reports as rebased.
 func CompleteRun(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTracker, work, path string, build func() CompleteInput) Completed {
 	t.Set(&RebaseInFlight{Work: work, Path: path, Rebased: true})
-	defer t.Set(nil)
+	settling := false
+	defer func() {
+		if !settling {
+			t.Set(nil)
+		}
+	}()
 	in := build()
 	// Only ever called once a rebase has finished, so the files moved under
 	// the idle sessions however this returns.
@@ -263,19 +281,20 @@ func CompleteRun(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTra
 	t.Set(&RebaseInFlight{Work: work, Path: path, Rebased: true, Steps: runs})
 	after, err := wtsync.StepsAfter(path, steps, in.Res.OldTip, in.Res.NewTip, in.Unavailable, in.ForceSteps)
 	if err != nil {
-		return Completed{Err: notWrittenDown(work, err)}
+		return Completed{Err: notWrittenDown(work, false, err)}
 	}
-	rec, err := stepsRecord(ctx.Repo.MainRoot, in)
+	rec, err := stepsRecord(ctx.Repo.MainRoot, path, in)
 	if err == nil {
 		err = rec.Begin(wtsync.OwedAfter(after))
+		settling = rec.Handover.Written()
 	}
-	if err == nil && !in.Layered && !in.KeepHandover {
+	if err == nil && in.Handover == nil {
 		// From here wt sync steps takes a stopped run up, which a handover would
 		// keep off the worktree.
 		err = removeHandover(path)
 	}
 	if err != nil {
-		return Completed{Err: notWrittenDown(work, err)}
+		return Completed{Err: notWrittenDown(work, settling, err)}
 	}
 	if in.MoveBelow != nil {
 		t.Set(&RebaseInFlight{Work: work, Path: path, Rebased: true, Recorded: true})
@@ -288,7 +307,7 @@ func CompleteRun(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTra
 		}
 	}
 	runs = runs && len(rec.Owed.Steps) > 0
-	t.Set(&RebaseInFlight{Work: work, Path: path, Rebased: true, Recorded: true, Steps: runs})
+	t.Set(&RebaseInFlight{Work: work, Path: path, Rebased: true, Recorded: true, Steps: runs, Settling: settling})
 	ran, err := wtsync.RunAfterSteps(path, after, w, rec)
 	for _, d := range ran {
 		printDeferred(w, d)
@@ -296,7 +315,7 @@ func CompleteRun(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTra
 	c := Completed{Ran: ran}
 	if err != nil {
 		c.Err = fmt.Errorf("what a step did could not be written down, so the run stopped there: %w; %s",
-			err, wtsync.WayOut(wtsync.Way{Work: work, Result: true, Steps: runs}))
+			err, wtsync.WayOut(wtsync.Way{Work: work, Result: true, Steps: runs, Plan: settling, Settling: settling}))
 		return c
 	}
 	if c.Head, c.Err = git.Run(path, "rev-parse", "HEAD"); c.Err != nil {
@@ -306,17 +325,12 @@ func CompleteRun(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTra
 	if c.Err = wtsync.WriteResult(ctx.Repo.MainRoot, in.Branch, c.Head, in.Epoch); c.Err != nil {
 		return c
 	}
-	if in.Layered && !in.KeepHandover {
-		if c.Err = removeHandover(path); c.Err != nil {
-			return c
-		}
-	}
 	fmt.Fprintf(w, "  ↩ %s\n", wtsync.WayOut(wtsync.Way{Work: work, Result: true, Safety: git.ShortID(in.Res.OldTip, 7)}))
 	return c
 }
 
 // stepsRecord is what the run of in writes down before its steps run.
-func stepsRecord(mainRoot string, in CompleteInput) (*wtsync.StepsRecord, error) {
+func stepsRecord(mainRoot, path string, in CompleteInput) (*wtsync.StepsRecord, error) {
 	rec := &wtsync.StepsRecord{MainRoot: mainRoot, Found: in.Owing.found, Keep: in.Owing.moved != "", Wrote: in.Wrote,
 		Owed: wtsync.Owed{Branch: in.Branch, Epoch: cmp.Or(in.Owing.epoch, in.Epoch), By: in.Epoch,
 			EachCommit: cmp.Or(in.Res.EachCommit, wtsync.EachAll), Base: in.Onto, Tip: in.Res.NewTip, Unmoved: in.Below}}
@@ -324,6 +338,17 @@ func stepsRecord(mainRoot string, in CompleteInput) (*wtsync.StepsRecord, error)
 		if s.Owed() {
 			rec.Owed.Steps = append(rec.Owed.Steps, wtsync.OwedStep{Step: s.Step.Run, Layer: s.Branch, Why: kit.OneLine(s.Why)})
 		}
+	}
+	if in.Handover != nil {
+		st, err := in.Handover()
+		if err != nil {
+			return nil, err
+		}
+		gitDir, err := wtsync.GitDir(path)
+		if err != nil {
+			return nil, err
+		}
+		rec.Handover = &wtsync.SettleHandover{GitDir: gitDir, State: *st}
 	}
 	if in.ForceSteps && !in.Layered {
 		// wt sync steps keeps what it leaves under the run that owes it.
@@ -346,11 +371,19 @@ func removeHandover(path string) error {
 	return wtsync.RemovePlan(gitDir)
 }
 
+func hasHandover(path string) (bool, error) {
+	gitDir, err := wtsync.GitDir(path)
+	if err != nil {
+		return false, err
+	}
+	return wtsync.HasPlan(gitDir)
+}
+
 // notWrittenDown is the failure of a run that could not say on disk what it
-// still has to do.
-func notWrittenDown(work string, err error) error {
+// still has to do; settling is whether its handover does.
+func notWrittenDown(work string, settling bool, err error) error {
 	return fmt.Errorf("what is left to do could not be written down, so no step ran, no layer moved and nothing is pushed: %w; %s",
-		err, wtsync.WayOut(wtsync.Way{Work: work, Moved: true}))
+		err, wtsync.WayOut(wtsync.Way{Work: work, Moved: !settling, Plan: settling, Settling: settling}))
 }
 
 // owedSteps is the deferred steps that failed, by name: owed, to be run by
