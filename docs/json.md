@@ -170,7 +170,7 @@ generating types from it:
 | `wt refs sweep --dry-run --json` | [`schema/refs-sweep-plan.v1.json`](../schema/refs-sweep-plan.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-sweep-plan.v1.json` |
 | `wt refs swept --json` | [`schema/refs-swept.v1.json`](../schema/refs-swept.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-swept.v1.json` |
 | `wt remove <work> --yes --json` | [`schema/remove.v1.json`](../schema/remove.v1.json) | 1.8.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove.v1.json` |
-| `wt remove <work> --dry-run --json` | [`schema/remove-plan.v1.json`](../schema/remove-plan.v1.json) | 1.9.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove-plan.v1.json` |
+| `wt remove <work> --dry-run --json` | [`schema/remove-plan.v1.json`](../schema/remove-plan.v1.json) | 1.10.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove-plan.v1.json` |
 | `wt restore <dir> --json` | [`schema/restore.v1.json`](../schema/restore.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/restore.v1.json` |
 | `wt restore <dir> --dry-run --json` | [`schema/restore-plan.v1.json`](../schema/restore-plan.v1.json) | 1.2.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/restore-plan.v1.json` |
 | `wt session list --json` | [`schema/session-list.v1.json`](../schema/session-list.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/session-list.v1.json` |
@@ -3312,15 +3312,16 @@ what it would leave unreachable, and a token. It changes nothing. `wt remove
 [agent sessions](#sessions--claude-and-codex) and never fetches: merged is measured against
 `origin/<trunk>` as last fetched and `<trunk>`.
 
-An unmerged branch wt made is kept under another name. It carries over where
-it pushed, unless a remote branch it could push to holds commits it lacks, as
-last fetched: a stale copy must not push over what moved on. `branch.staleRoutes`
-lists each such remote branch and the way a push would get there (`via`):
+An unmerged branch wt made keeps its name (outcome `none`, since 1.10.0) when it
+has an upstream, a push, a wt sync record, a place in a `gh stack` or an open pull
+request, as far as this repository can tell; `branch.reason` says which. One that
+nothing uses is renamed (outcome `keep`). `branch.staleRoutes` lists each remote
+branch a push under the new name would reach that holds commits the branch lacks, as
+last fetched, and the way there (`via`; `recorded` and `upstream`, with `dropped`
+true, are not produced since 1.10.0):
 
 | `via` | The route | The removal |
 |---|---|---|
-| `recorded` | where wt records or infers the branch pushes, which the rename would carry along | removes it (`dropped`) |
-| `upstream` | the upstream, where `push.default` sends a plain push to it: `upstream`, or `simple` with the kept name the upstream's | removes it (`dropped`). An upstream nothing pushes to stays |
 | `sameName` | the kept name on the remote a plain push goes to | leaves it, and says that git refuses the push unless forced |
 | `refspec` | a `remote.<name>.push` refspec whose source is the kept branch or `HEAD`, or a pattern that matches it, mapped to its destination | leaves it, and says so; with a `+` it refuses, below |
 
@@ -3363,15 +3364,15 @@ worktree, the main checkout), with the worktree fields null.
 | `branch.base` | string \| null | yes | The base the standing is about. |
 | `branch.ahead` | integer, at least 0 | yes | Commits base lacks; meaningful for unmerged and applied. |
 | `branch.pullRequest` | integer \| null | yes | A pull request GitHub merged into trunk at exactly tip, as wt list or wt sweep recorded it; it makes an unmerged branch deletable. |
-| `branch.outcome` | `"delete"` \| `"keep"` \| `"none"` | yes | delete: merged, applied or pullRequest; deleted after the checkout, only at tip. keep: an unmerged branch wt made; renamed to keepAs. none: left as it is; reason says why. The same names recovery.json's branch.plan uses. |
+| `branch.outcome` | `"delete"` \| `"keep"` \| `"none"` | yes | delete: merged, applied or pullRequest; deleted after the checkout, only at tip. keep: an unmerged branch wt made that nothing else uses by name; renamed to keepAs. none: left as it is. reason says why for keep and none. The same names recovery.json's branch.plan uses. |
 | `branch.keepAs` | string \| null | yes |  |
-| `branch.staleRoutes` | array of object | yes | Since 1.6.0. For outcome keep: every remote branch the kept copy could push to that holds commits the branch lacks, as last fetched, each with how it would get there and what the removal does about it. via: recorded (where wt records or infers the branch pushes; it goes with the rename), upstream (the upstream, where push.default sends a plain push to it), sameName (the kept name on the remote a plain push goes to), refspec (a remote.<name>.push refspec, as remote.<name>.push=<refspec>, which wt does not change: it is the remote's, shared by every checkout). dropped: the removal takes that route away by removing the branch's own setting; false: it stays, and git refuses a plain push unless forced. forces: a refspec with +, which a plain push follows over a branch that moved on; that refuses the removal (problem staleForcedPush) and nothing is changed. The token covers every route and the commit compared. Empty when none, or the branch is not kept. |
+| `branch.staleRoutes` | array of object | yes | Since 1.6.0. For outcome keep: every remote branch the kept copy could push to that holds commits the branch lacks, as last fetched, each with how it would get there and what the removal does about it. via: sameName (the kept name on the remote a plain push goes to), refspec (a remote.<name>.push refspec, as remote.<name>.push=<refspec>, which wt does not change: it is the remote's, shared by every checkout). A plain push there is refused by git unless forced. recorded and upstream, and dropped true, are not produced since 1.10.0: a branch with such a route keeps its name. forces: a refspec with +, which a plain push follows over a branch that moved on; that refuses the removal (problem staleForcedPush) and nothing is changed. The token covers every route and the commit compared. Empty when none, or the branch is not kept. |
 | `branch.staleRoutes[].ref` | string | yes | The remote branch, as origin/feat. |
 | `branch.staleRoutes[].via` | `"recorded"` \| `"upstream"` \| `"sameName"` \| `"refspec"` | yes |  |
 | `branch.staleRoutes[].refspec` | string \| null | yes | For via refspec: the setting, remote.<name>.push=<refspec>. Null otherwise. |
 | `branch.staleRoutes[].forces` | boolean | yes |  |
 | `branch.staleRoutes[].dropped` | boolean | yes |  |
-| `branch.reason` | string \| null | yes | For none: why. |
+| `branch.reason` | string \| null | yes | Why, for none and, since 1.10.0, for keep; its wording may change. Null for delete. |
 | `bases` | array of object | yes | What merged is measured against, first first: origin/<trunk> as last fetched, then <trunk>. Remove never fetches. |
 | `bases[].name` | string | yes |  |
 | `bases[].tip` | string, matching `^[0-9a-f]{40,64}$` | yes |  |
@@ -3874,5 +3875,6 @@ change made it.
 | `refs-restore-plan` 1.2.0, `refs-restore` 1.2.0 | `broken` among the `action` values of an item: the ref at its name here is broken, so the row is not `selected`; it was `create` |
 | `sweep-plan` 1.10.0 | the `kept` code `orcaWorkspace`: a worktree Orca made, in its own directory, is no longer removed by `wt sweep` as merged; it is an `inUse` item |
 | `remove-plan` 1.9.0 | `holder`: the tool whose directory the worktree is in, `superset`, `t3` or `orca`, or null; the plan warns before removing one of Orca's |
+| `remove-plan` 1.10.0 | `branch.reason` is set for the outcome `keep` too; an unmerged branch wt made whose name is in use has the outcome `none`, where it had `keep`; `staleRoutes` has no `recorded`, no `upstream` and no `dropped` that is true any more |
 | `list` 1.0.0 | `wt list --json`, every worktree of the repository with its name, layout, commit and pull request |
 | `list` 1.1.0 | `authoredAt` and `checkout` on each worktree: when its commit was written and what it holds uncommitted, as `wt list`'s CHANGED column shows them; `--sort changed` orders the worktrees |

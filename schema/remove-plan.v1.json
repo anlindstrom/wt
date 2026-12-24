@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove-plan.v1.json",
-  "x-version": "1.9.0",
+  "x-version": "1.10.0",
   "title": "wt remove <work> --dry-run --json",
   "description": "What `wt remove <work>` would do, and the token that holds a later removal to it. Printed by `wt remove <work> --dry-run --json`, and by `wt remove <work> --json` without --yes, as the only thing on stdout; nothing is changed. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
@@ -400,7 +400,7 @@
             "keep",
             "none"
           ],
-          "description": "delete: merged, applied or pullRequest; deleted after the checkout, only at tip. keep: an unmerged branch wt made; renamed to keepAs. none: left as it is; reason says why. The same names recovery.json's branch.plan uses."
+          "description": "delete: merged, applied or pullRequest; deleted after the checkout, only at tip. keep: an unmerged branch wt made that nothing else uses by name; renamed to keepAs. none: left as it is. reason says why for keep and none. The same names recovery.json's branch.plan uses."
         },
         "keepAs": {
           "type": [
@@ -448,14 +448,14 @@
               }
             }
           },
-          "description": "Since 1.6.0. For outcome keep: every remote branch the kept copy could push to that holds commits the branch lacks, as last fetched, each with how it would get there and what the removal does about it. via: recorded (where wt records or infers the branch pushes; it goes with the rename), upstream (the upstream, where push.default sends a plain push to it), sameName (the kept name on the remote a plain push goes to), refspec (a remote.<name>.push refspec, as remote.<name>.push=<refspec>, which wt does not change: it is the remote's, shared by every checkout). dropped: the removal takes that route away by removing the branch's own setting; false: it stays, and git refuses a plain push unless forced. forces: a refspec with +, which a plain push follows over a branch that moved on; that refuses the removal (problem staleForcedPush) and nothing is changed. The token covers every route and the commit compared. Empty when none, or the branch is not kept."
+          "description": "Since 1.6.0. For outcome keep: every remote branch the kept copy could push to that holds commits the branch lacks, as last fetched, each with how it would get there and what the removal does about it. via: sameName (the kept name on the remote a plain push goes to), refspec (a remote.<name>.push refspec, as remote.<name>.push=<refspec>, which wt does not change: it is the remote's, shared by every checkout). A plain push there is refused by git unless forced. recorded and upstream, and dropped true, are not produced since 1.10.0: a branch with such a route keeps its name. forces: a refspec with +, which a plain push follows over a branch that moved on; that refuses the removal (problem staleForcedPush) and nothing is changed. The token covers every route and the commit compared. Empty when none, or the branch is not kept."
         },
         "reason": {
           "type": [
             "string",
             "null"
           ],
-          "description": "For none: why."
+          "description": "Why, for none and, since 1.10.0, for keep; its wording may change. Null for delete."
         }
       }
     },

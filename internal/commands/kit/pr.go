@@ -145,26 +145,47 @@ func BranchPRs(ctx *Context, branches []string, opts PRLookup) PRAnswers {
 	return out
 }
 
-// LandedPR is the pull request that took a branch at tip onto trunk, read from
-// the cache and nowhere else.
-//
-// This is `wt remove`'s only view of GitHub: it runs from git hooks, so it
-// starts no process and makes no network call. The cache answers it because a
-// merge is permanent and the commit it carried never moves, so the TTL does
-// not apply. A branch with no entry leaves remove as it was.
-func LandedPR(ctx *Context, branch, tip string) int {
-	if branch == "" || tip == "" || !ctx.UserConfig().GitHub {
-		return 0
+// cachedPRs is what wt remove knows of GitHub. It runs from git hooks, so it
+// starts no process and makes no network call: the cache is all it has. An
+// empty one for a repository wt asks no GitHub about.
+func cachedPRs(ctx *Context) (PRCache, error) {
+	if !ctx.UserConfig().GitHub {
+		return PRCache{}, nil
 	}
 	remote, ok := ctx.gitHubRemote()
 	if !ok {
+		return PRCache{}, nil
+	}
+	return readPRCache(ctx, remote)
+}
+
+// LandedPR is the pull request that took a branch at tip onto trunk, read from
+// the cache and nowhere else; 0 for none.
+//
+// The cache answers it because a merge is permanent and the commit it carried
+// never moves, so the TTL does not apply.
+func LandedPR(ctx *Context, branch, tip string) int {
+	if branch == "" || tip == "" {
 		return 0
 	}
-	pr, ok := ReadPRCache(ctx, remote).Merged(branch)
+	// A cache that cannot be read proves no merge, and the branch is kept.
+	cache, _ := cachedPRs(ctx)
+	pr, ok := cache.Merged(branch)
 	if !ok || !pr.Landed(tip, Trunks(ctx)...) {
 		return 0
 	}
 	return pr.Number
+}
+
+// OpenPR is the number of the open pull request the cache holds for branch,
+// at any age; 0 for none.
+func OpenPR(ctx *Context, branch string) (int, error) {
+	cache, err := cachedPRs(ctx)
+	if err != nil {
+		return 0, err
+	}
+	pr, _ := cache.Open(branch)
+	return pr.Number, nil
 }
 
 // warnGitHub reports a gh call that was supposed to work and did not: one

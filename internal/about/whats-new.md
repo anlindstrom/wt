@@ -4,6 +4,23 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-24 19:43 — wt sync doctor goes on when a worktree's folder is gone
+
+A worktree whose folder was deleted by hand stopped `wt sync doctor` with an error that read as if git were missing. It
+and `wt doctor` now name the worktree, with `git worktree prune`, and first what would go with it: a commit on no
+branch, what was staged there, or a submodule's repository.
+
+## 2026-12-24 19:42 — wt checkout says what is in a folder that is taken
+
+`wt checkout` into a folder that is taken names the branch there and a command with a work name that is free.
+
+## 2026-12-24 19:41 — wt remove keeps the name of a branch something else uses
+
+An unmerged branch wt made was always renamed out of its `<type>_wt/` prefix when its worktree went, also when it was
+pushed or part of a stack. It now keeps its name when it has an upstream, a push, a wt sync record, a place in a
+`gh stack` or an open pull request, as far as the repository can tell without asking GitHub. The plan says which, or why
+the branch is renamed. Such a branch also keeps where it pushes when its remote branch has moved on, and the plan says so.
+
 ## 2026-12-24 14:33 — wt sync undo works when a branch of the run is gone
 
 A run could not be undone, resumed or started again once one of its branches had been deleted. `wt sync undo` now puts

@@ -4,30 +4,32 @@ Remove the worktree and decide what happens to its branch. A branch
 merged into trunk is deleted, whoever created it: merged means nothing
 is lost. It is moved into a pin under refs/wt-swept/<run>/, as wt refs
 sweep moves backups, so wt refs restore <run> puts it back until wt refs
-purge. An unmerged branch wt made is renamed out of the <type>_wt/
-prefix, so the work survives its worktree; an unmerged branch wt did
-not make is left exactly as it is.
+purge. An unmerged branch always stays. One wt made is renamed out of
+the <type>_wt/ prefix when nothing else uses its name; every other one
+is left exactly as it is.
+
+A branch's name is in use when it has an upstream, a remote has a branch
+of its name as last fetched, wt has pushed it or recorded where it pushes,
+wt sync has a record of it (a run's safety ref, owed steps, a kept push, a
+stack run that is not over), it is in a stack in gh stack's file, or the
+pull request cache wt list fills has an open one for it. Remove asks no
+remote. When one of these cannot be read the name stays too. The plan's
+line on the branch says which it was, or that nothing was found and it is
+renamed.
 
 Merged means the branch's tip is reachable from origin/<trunk> as last
 fetched, or from the local trunk, so a pull request merged on the
 remote counts even while the main checkout's trunk is behind. Remove
 never fetches. A branch that moves after the plan is kept.
 
-A kept branch keeps pushing where it pushed, unless a remote branch it
-could push to has commits the branch lacks, as last fetched: its recorded
-destination, its upstream where `push.default` sends a push to it, and the
-destinations of the remote's push refspecs. A stale copy must not push over
-what moved on. The routes wt owns (the record, an upstream a push uses) are
-removed from the kept copy, the plan says so (`--dry-run`, and `staleRoutes` in
-`--json`, which the token covers), and `wt sync push-to` sets one again. What
-git itself would still do (the kept name on the remote, a refspec without `+`)
-is said: git refuses a push that is not a fast-forward unless forced. A refspec
-with `+` would force it, and the setting is shared, so the removal refuses and
-changes nothing; delete the branch with `git branch -D` after checking it is an
-old copy, or remove the refspec. A push setting git cannot read is not one
-that is absent: the removal refuses then too. Level with or ahead of its remote, or with no
-remote-tracking ref, the branch is kept as it always was; the commits are kept
-either way.
+wt found no push of a renamed branch, but its new name may be on the remote, or
+a push refspec may send it somewhere. Where that remote branch has commits the
+branch lacks, as last fetched, the plan says so (`--dry-run`, and `staleRoutes`
+in `--json`, which the token covers): git refuses a push that is not a
+fast-forward unless forced. A refspec with `+` would force it, and the setting is
+shared, so the removal refuses and changes nothing; delete the branch with
+`git branch -D` after checking it is an old copy, or remove the refspec. A push
+setting git cannot read is not one that is absent: the removal refuses then too.
 
 A squash or rebase merge leaves no such tip, so git reads the branch as
 unmerged for ever. Where `wt list` or `wt sweep` has already recorded
