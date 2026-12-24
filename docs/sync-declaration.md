@@ -815,6 +815,34 @@ no step, and then `wt sync steps <work> --stack`; or `wt sync undo <work>` puts 
 line and every layer back. Neither touches a run whose process is still there. A stack parent's owed
 step does not stop the run from rebasing its children.
 
+A new file is in the step's commit only when the step adds it, with `git add -N <paths>`:
+that stages nothing, so the same line is right once the file is tracked. One the step
+leaves untracked stays out, and the push goes on without it.
+
+Do not edit, stage or commit in the worktree while a step runs. wt commits every
+tracked file that differs when the step is done, and every new one that was added, and
+nothing tells your work from the step's: the report names the files of each commit. Where there is a sign that
+somebody else was there, wt runs no more steps and leaves this one owed:
+
+- **A commit that is not wt's.** It stays on the branch, the branch is not pushed, and a plain
+  `wt sync undo` refuses, as for any branch that moved. wt cannot tell a commit of the
+  step's own from yours, so a step must not commit: declare `commit` instead.
+- **A file staged that was there before the step**, tracked or not, by you or by the step.
+  Nothing is committed, and the index is left as it is. Remove a new file that an earlier
+  try left untracked before you run the step again.
+- **A file in the step's commit that the step did not change**, which a hook or you
+  staged while it was made. That commit stays on the branch like one of yours. A hook may
+  change the message, and the step's own files, but not amend the commit: wt cannot tell
+  that from you doing it.
+- **A worktree on another branch.** Check the branch out there again, and commit or discard what
+  the step left uncommitted, before `wt sync steps` or `wt sync undo`.
+
+A submodule that the rebase moved is not checked out by it. That is no such sign, and the
+old checkout is not committed: a step may run `git submodule update`.
+
+When git or a hook refuses the commit, the index is put back as the step left it, and the
+output stays in the worktree. A file staged meanwhile keeps the index as it is.
+
 A `--stack` run or resume that ends with steps owed, its layers verified, keeps
 its leases and tips for `wt sync push <work> --stack` as any run does, and that
 push refuses, naming the steps, until `wt sync steps <work> --stack` has run

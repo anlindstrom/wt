@@ -266,7 +266,10 @@ a run's checks and steps before it starts. The tail after a finished rebase is
 `FinishLayers` and the journal's record). `CompleteRun` writes every step that is
 due to the owed record and pins the rebased tip (`wtsync.StepsRecord`), moves the
 branches below that are in no worktree, then runs the steps through `wtsync.RunAfterSteps`: each one's commit is written down before
-git makes it, and the step leaves the record after it. A run stopped anywhere in
+git makes it, and the step leaves the record after it. The tip wt left goes from step to
+step (`StepsEnd.Tip`) and on to the layers, the journal, the push and its record; no
+later reading of the branch takes its place, so a commit somebody else makes meanwhile
+is neither pushed nor taken for the run's (`StepsEnd.Moved`). A run stopped anywhere in
 between is finished by `wt sync steps` or taken back by undo from that record
 (`wtsync.SettleOwed`, `stoppedAtOwnTip`); one stopped before the first write is
 told apart by `wtsync.CutShort`, and one stopped before its branches moved

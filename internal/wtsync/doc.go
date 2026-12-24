@@ -91,8 +91,10 @@
 //     progress: its lists, what it rewrote, where it is (RebaseProgress) and
 //     what it was started with (ReadRebaseTarget).
 //   - stage.go: StagedConflicts, read from the index, and Apply.
-//   - defer.go, needs.go: the deferred steps (StepsAfter, RunAfterSteps) and
-//     the needs that can make one unavailable.
+//   - defer.go, needs.go: which deferred steps are due (StepsAfter) and the
+//     needs that can make one unavailable.
+//   - steps_run.go, index_copy.go: the run of those steps and the commits of
+//     their output (RunAfterSteps), and the index as each step found it.
 //   - owed.go, steps_record.go: what a run still has to do, written down before
 //     it is done (Owed, StepsRecord), and what a stopped run left (SettleOwed,
 //     StoppedBeforeMoves, StoppedAfterRebase).

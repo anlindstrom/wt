@@ -339,14 +339,7 @@ func (p *keepPass) pass(recorded string) error {
 	// at: a branch that has moved since is not the keeper's to push.
 	p.unpushed = nil
 	for _, t := range r.Pushable {
-		switch {
-		case contains(r.Pushed, t.Work):
-		case t.Tip == "":
-			// With --push the run has named it already, as not pushed.
-			if p.opts.Push != syncrun.PushAlways {
-				failed = append(failed, t.Work+" (left unpushed: its tip could not be read)")
-			}
-		default:
+		if !contains(r.Pushed, t.Work) {
 			p.unpushed = append(p.unpushed, keepstate.UnpushedTarget{Work: t.Work, Branch: t.Branch, Path: t.Path, Tip: t.Tip})
 		}
 	}
@@ -356,11 +349,13 @@ func (p *keepPass) pass(recorded string) error {
 		}
 	}
 	// A push that did not come off is named with the command that does it
-	// by hand, in the log too; --no-push has syncrun.OfferPush print it already.
+	// by hand, in the log too, while the branch is where the run left it; --no-push
+	// has syncrun.OfferPush print it already.
 	if p.opts.Push == syncrun.PushAlways {
 		for _, u := range p.unpushed {
 			// One with nowhere to push has been named with why already.
-			if to := syncrun.PushOf(ctx, u.Target()); to.Remote != "" {
+			to := syncrun.PushOf(ctx, u.Target())
+			if _, moved := syncrun.NotAtTip(ctx, u.Target()); moved == "" && to.Remote != "" {
 				fmt.Fprintln(w, syncrun.PushLine(u.Target(), to))
 			}
 		}

@@ -1131,6 +1131,30 @@ func TestSyncKeepRunRecordsTheTipItsRunLeft(t *testing.T) {
 	}
 }
 
+// A branch that moved while its push failed gets no command to push it by hand: that
+// would send what is there now.
+func TestSyncKeepRunOffersNoPushOfABranchThatMoved(t *testing.T) {
+	t.Parallel()
+	for name, commit := range map[string]string{"moved": "git commit -q --allow-empty -m mine", "as it was": ":"} {
+		t.Run(strings.ReplaceAll(name, " ", "_"), func(t *testing.T) {
+			t.Parallel()
+			ctx, bump := provisiontest.RunFixture(t, false)
+			testkit.BareOrigin(t, ctx)
+			hooks := t.TempDir()
+			gittest.WriteExecutable(t, filepath.Join(hooks, "pre-push"), "#!/bin/sh\n"+commit+"\nexit 1\n")
+			testkit.GitIn(t, bump, "config", "core.hooksPath", hooks)
+			var out bytes.Buffer
+			err := Run(ctx, keepOpts(syncrun.PushAlways), &out)
+			if offered := strings.Contains(out.String(), "push: "); err == nil || offered == (name == "moved") {
+				t.Errorf("%v, a push command: %v\n%s", err, offered, out.String())
+			}
+			if at := testkit.GitOut(t, bump, "log", "-1", "--format=%s"); (at == "mine") != (name == "moved") {
+				t.Errorf("the branch ends with %q", at)
+			}
+		})
+	}
+}
+
 // failGitWhen puts a git on the PATH that fails the one command whose
 // arguments contain match once the returned file exists, and runs the real
 // git for everything else.
@@ -1153,11 +1177,12 @@ func failGitWhen(t *testing.T, match string) (armed string) {
 	return armed
 }
 
-// A branch whose tip the run could not read is not pushed, and with --push
-// the run has said so: the pass's problem names it once.
+// A branch git cannot read before its push is not pushed, and with --push the run
+// has said so: the pass's problem names it once. The push stays on record, at the
+// commit the run left the branch at.
 func TestSyncKeepRunNamesABranchWithAnUnreadTipOnce(t *testing.T) {
 	// Not parallel: puts a fake git on the process-wide PATH.
-	ctx, _ := provisiontest.RunFixture(t, false)
+	ctx, bump := provisiontest.RunFixture(t, false)
 	testkit.BareOrigin(t, ctx)
 	armed := failGitWhen(t, "%(objecttype) refs/heads/feat_wt/bump")
 	out := &onOutput{mark: "✓ rebased"}
@@ -1170,7 +1195,8 @@ func TestSyncKeepRunNamesABranchWithAnUnreadTipOnce(t *testing.T) {
 	if err == nil || strings.Count(err.Error(), "bump (") != 1 || !strings.Contains(err.Error(), "bump (not pushed: tip unread)") {
 		t.Fatalf("err %v, want bump named once, as not pushed\n%s", err, out.String())
 	}
-	if st := readKeep(t, ctx); len(st.Unpushed) != 0 {
-		t.Errorf("unpushed %+v, want none: a branch with no tip on record is not the keeper's to push", st.Unpushed)
+	tip := testkit.GitOut(t, bump, "rev-parse", "HEAD")
+	if st := readKeep(t, ctx); len(st.Unpushed) != 1 || st.Unpushed[0].Tip != tip {
+		t.Errorf("unpushed %+v, want bump at %s", st.Unpushed, tip)
 	}
 }

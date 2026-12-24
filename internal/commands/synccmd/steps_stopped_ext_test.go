@@ -32,15 +32,17 @@ type stepsRepo struct {
 	block, ran   string
 	regen, after string
 	found        string
+	// during is a script regen runs before it writes its output, when it is there.
+	during string
 }
 
 func newStepsRepo(t *testing.T) *stepsRepo {
 	t.Helper()
 	dir := t.TempDir()
-	s := &stepsRepo{block: filepath.Join(dir, "block"), ran: filepath.Join(dir, "ran")}
+	s := &stepsRepo{block: filepath.Join(dir, "block"), ran: filepath.Join(dir, "ran"), during: filepath.Join(dir, "during")}
 	s.ctx, s.bump = provisiontest.RunFixture(t, false)
 	s.main = s.ctx.Repo.MainRoot
-	s.regen = "echo regen >> " + s.ran + "; cp v.txt gen.txt"
+	s.regen = "echo regen >> " + s.ran + "; test ! -e " + s.during + " || . " + s.during + "; cp v.txt gen.txt"
 	s.after = "echo after >> " + s.ran + "; test ! -e " + s.block
 	yaml, err := os.ReadFile(filepath.Join(s.main, ".wt-sync.yaml"))
 	if err != nil {
@@ -271,7 +273,7 @@ func TestARunStoppedBeforeItWroteAnythingIsNamedAsCutShort(t *testing.T) {
 	}
 }
 
-// A run stopped between staging a step's output and committing it leaves
+// A run stopped between writing down a step's commit and making it leaves
 // changes that may be anybody's: steps and undo keep every one, name the step,
 // and what they advise works.
 func TestARunStoppedBeforeItsCommitKeepsTheOutput(t *testing.T) {
@@ -280,9 +282,12 @@ func TestARunStoppedBeforeItsCommitKeepsTheOutput(t *testing.T) {
 	at := stopAt{wtsync.WroteCommitting, 1}
 	s := newStepsRepo(t)
 	_, _ = s.run(t, 400, &at, nil)
-	tip, staged := s.tip(t), testkit.GitOut(t, s.bump, "diff", "--cached")
-	if staged == "" {
-		t.Fatal("nothing is staged")
+	output := func() string {
+		return testkit.GitOut(t, s.bump, "status", "--porcelain") + "\n" + testkit.GitOut(t, s.bump, "diff", "HEAD")
+	}
+	tip, left := s.tip(t), output()
+	if !strings.Contains(left, "+++ ") {
+		t.Fatalf("the output is gone: %q", left)
 	}
 	stepsOut, stepsErr := s.run(t, 500, nil, &synccmd.StepsOptions{})
 	undoOut, undoErr := s.undo(t, false)
@@ -291,7 +296,7 @@ func TestARunStoppedBeforeItsCommitKeepsTheOutput(t *testing.T) {
 			t.Errorf("%s does not name the step and the way on:\n%s", verb, said)
 		}
 	}
-	if stepsErr == nil || undoErr == nil || s.tip(t) != tip || testkit.GitOut(t, s.bump, "diff", "--cached") != staged {
+	if stepsErr == nil || undoErr == nil || s.tip(t) != tip || output() != left {
 		t.Fatalf("steps %v, undo %v; want both refused and the output as it was", stepsErr, undoErr)
 	}
 	testkit.GitIn(t, s.bump, "reset", "-q", "--hard")

@@ -162,18 +162,18 @@ func OfferPush(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, ta
 		}
 		push = ask.ConfirmPush(works)
 	}
-	if !push {
-		for _, g := range going {
-			fmt.Fprintln(w, PushLine(g.PushTarget, g.to))
-		}
-		return nil, failed, nil
-	}
 	for _, g := range going {
 		t, to := g.PushTarget, g.to
-		if short, why := notAtTip(ctx, t); why != "" {
+		if short, why := NotAtTip(ctx, t); why != "" {
+			// No command either: it would push what is there now.
 			fmt.Fprintf(w, "  ✗ %s not pushed: %s\n", t.Branch, why)
+			if push {
+				failed = append(failed, t.Work+" (not pushed: "+short+")")
+			}
+			continue
+		}
+		if !push {
 			fmt.Fprintln(w, PushLine(t, to))
-			failed = append(failed, t.Work+" (not pushed: "+short+")")
 			continue
 		}
 		where := ""
@@ -203,10 +203,10 @@ func OfferPush(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, ta
 	return pushed, failed, nil
 }
 
-// notAtTip is why t's branch is not pushed, in a few words and in full: it
+// NotAtTip is why t's branch is not pushed, in a few words and in full: it
 // is gone, or no longer at the commit the finish left it at, so what it
 // holds now is nothing the run checked. Both "" when it is still there.
-func notAtTip(ctx *kit.Context, t PushTarget) (short, why string) {
+func NotAtTip(ctx *kit.Context, t PushTarget) (short, why string) {
 	now, ok, err := ctx.Repo.ResolveRef("refs/heads/" + t.Branch)
 	switch {
 	case err != nil:

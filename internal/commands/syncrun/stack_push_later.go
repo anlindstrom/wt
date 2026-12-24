@@ -21,8 +21,7 @@ import (
 // resume may leave unpushed: the moved layers and the line's own branch, with
 // the leases the run took and the tips it left. It runs while the run still
 // holds the line's lock, so a later run, which has to take it, cannot be
-// replaced by this one's save; head is the line's tip as the run left it
-// (empty: read now, for a caller that still holds the lock). The record is
+// replaced by this one's save; head is the line's tip as the run left it. The record is
 // written before anything is pushed; SettleStackPush takes out what the push
 // then sent. A line whose steps are owed (StackRun.KeepsOwed) is kept too: what
 // is owed blocks its push until wt sync steps has run them. Nothing is kept
@@ -37,12 +36,6 @@ func KeepStackPush(ctx *kit.Context, w io.Writer, run *StackRun, targets []PushT
 	}
 	main := ctx.Repo.MainRoot
 	head = cmp.Or(run.provedTip, head)
-	if head == "" {
-		var err error
-		if head, err = git.Tip(main, "refs/heads/"+run.Report.Branch); err != nil {
-			return
-		}
-	}
 	if !movedSomething(run, head) {
 		run.adoptOwing(main, targets)
 		return

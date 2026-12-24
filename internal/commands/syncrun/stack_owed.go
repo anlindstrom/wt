@@ -76,6 +76,13 @@ func (run *StackRun) TakeOwing(o Owing) {
 	}
 }
 
+// Decline keeps the stack from being pushed: why.
+func (run *StackRun) Decline(why string) {
+	if run != nil {
+		run.declined = why
+	}
+}
+
 // KeepsOwed is whether a run that ends owing owed keeps its push record all
 // the same: all of it is steps recorded for wt sync steps, which clears them
 // and so frees the record. A check that was not run is not one.

@@ -2404,7 +2404,7 @@ checked under its lock as the run settles its push:
 | `worktrees[].safetyRef` | string \| null | yes | The ref pinning the branch's tip from before the run: refs/wt-sync/<branch>/<epoch>. |
 | `worktrees[].deferred` | array of object | yes | What each deferred step of a finished rebase came to: step (its run line), result, reason (why failed, skipped or owed) and commit (for committed). |
 | `worktrees[].deferred[].step` | string | yes | The step's run line from .wt-sync.yaml. |
-| `worktrees[].deferred[].result` | `"done"` \| `"committed"` \| `"failed"` \| `"skipped"` \| `"owed"` | yes | owed since 1.5.0: not run, because a need of it did not answer its probe in a run started with --allow-owed; owed like a failed step. |
+| `worktrees[].deferred[].result` | `"done"` \| `"committed"` \| `"failed"` \| `"skipped"` \| `"owed"` | yes | owed since 1.5.0: not run, because a need of it did not answer its probe in a run started with --allow-owed, or because the branch moved or the worktree had changes that are not wt's; owed like a failed step. |
 | `worktrees[].deferred[].reason` | string \| null | yes | Why the step failed, was skipped or is owed. |
 | `worktrees[].deferred[].commit` | string \| null | yes | For committed: the commit. |
 | `worktrees[].undoCommand` | array of string \| null, at least 1 items | yes | What puts it back where the run found it, as an argv; null when there is nothing to undo. For example ["wt", "sync", "undo", work]. |
