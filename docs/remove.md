@@ -53,7 +53,13 @@ right before it is deleted.
 
 It also refuses a worktree an agent session is working in, idle or busy,
 or whose sessions cannot be listed, and one with files git status is
-told not to look at (assume-unchanged, skip-worktree). The session
+told not to look at (assume-unchanged, skip-worktree). An open T3 Code
+thread that works there counts as an idle session though T3 has stopped
+its agent, and as a busy one while a turn runs: wt setup notes the thread
+it runs in, and wt remove and wt sweep ask T3 about it. A settled thread,
+or one that works elsewhere by now, does not count. When T3 cannot be
+asked, or does not know the thread, a warning says so and the removal
+goes on. The session
 running wt remove — the one a WorktreeRemove hook fires in — does not
 count, and without claude on the PATH there are none. A git lock whose
 process has exited is released; one whose holder is still running

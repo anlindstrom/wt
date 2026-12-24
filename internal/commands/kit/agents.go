@@ -22,6 +22,8 @@ type Agents struct {
 	// grace before SIGKILL.
 	Scan func(listed []agents.Agent) (*agents.ProcessScan, error)
 	Reap func(procs []agents.Process, grace time.Duration) []agents.Reaped
+	// Thread asks T3 Code about a thread.
+	Thread func(id string) (agents.T3Thread, error)
 }
 
 // MachineAgents is the machine's own claude, codex and process table. Each
@@ -35,6 +37,7 @@ var MachineAgents = Agents{
 	Ancestors: agents.Ancestors,
 	Scan:      agents.ScanProcesses,
 	Reap:      agents.Reap,
+	Thread:    agents.ReadT3Thread,
 }
 
 // agents is c.Agents over MachineAgents, func by func.
@@ -64,6 +67,9 @@ func (c *Context) agents() Agents {
 	}
 	if o.Reap != nil {
 		a.Reap = o.Reap
+	}
+	if o.Thread != nil {
+		a.Thread = o.Thread
 	}
 	return a
 }

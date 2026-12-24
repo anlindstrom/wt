@@ -156,7 +156,7 @@ generating types from it:
 | `wt checkout --dry-run --json` | [`schema/checkout-plan.v1.json`](../schema/checkout-plan.v1.json) | 1.3.1 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/checkout-plan.v1.json` |
 | `wt config --json` | [`schema/config.v1.json`](../schema/config.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/config.v1.json` |
 | `wt doctor\|sync doctor --json` | [`schema/doctor.v1.json`](../schema/doctor.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/doctor.v1.json` |
-| `wt list --json` | [`schema/list.v1.json`](../schema/list.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/list.v1.json` |
+| `wt list --json` | [`schema/list.v1.json`](../schema/list.v1.json) | 1.2.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/list.v1.json` |
 | `wt new --json` | [`schema/new.v1.json`](../schema/new.v1.json) | 1.3.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/new.v1.json` |
 | `wt new --dry-run --json` | [`schema/new-plan.v1.json`](../schema/new-plan.v1.json) | 1.3.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/new-plan.v1.json` |
 | `wt purge <dir> --yes --json` | [`schema/quarantine-purge.v1.json`](../schema/quarantine-purge.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/quarantine-purge.v1.json` |
@@ -170,7 +170,7 @@ generating types from it:
 | `wt refs sweep --dry-run --json` | [`schema/refs-sweep-plan.v1.json`](../schema/refs-sweep-plan.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-sweep-plan.v1.json` |
 | `wt refs swept --json` | [`schema/refs-swept.v1.json`](../schema/refs-swept.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-swept.v1.json` |
 | `wt remove <work> --yes --json` | [`schema/remove.v1.json`](../schema/remove.v1.json) | 1.9.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove.v1.json` |
-| `wt remove <work> --dry-run --json` | [`schema/remove-plan.v1.json`](../schema/remove-plan.v1.json) | 1.11.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove-plan.v1.json` |
+| `wt remove <work> --dry-run --json` | [`schema/remove-plan.v1.json`](../schema/remove-plan.v1.json) | 1.12.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove-plan.v1.json` |
 | `wt restore <dir> --json` | [`schema/restore.v1.json`](../schema/restore.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/restore.v1.json` |
 | `wt restore <dir> --dry-run --json` | [`schema/restore-plan.v1.json`](../schema/restore-plan.v1.json) | 1.2.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/restore-plan.v1.json` |
 | `wt session list --json` | [`schema/session-list.v1.json`](../schema/session-list.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/session-list.v1.json` |
@@ -346,6 +346,7 @@ from the same rule.
 | `worktrees[].path` | string | yes | The worktree's path. |
 | `worktrees[].isMain` | boolean | yes | The main checkout. |
 | `worktrees[].layout` | `"main"` \| `"wt"` \| `"t3"` \| `"superset"` \| `"orca"` \| `"foreign"` | yes | Whose layout the path follows, as wt list's first column marks it. main: the main checkout. wt: a folder of the kind wt makes, <repo>_wt/<type>_wt/<name>, whatever branch is in it. t3, superset, orca: a folder that tool made and holds (t, s, o in wt list); leave it where it is. foreign: a path no layout wt knows (! in wt list), which wt migrate can move. |
+| `worktrees[].t3Threads` | array of string | yes | Since 1.2.0. The T3 Code threads that ran wt setup in the worktree, by id, oldest first. Noted, not asked about: a thread may since have been settled, deleted or moved elsewhere, which `t3 thread show <id> --json` says. Empty when none did. |
 | `worktrees[].pullRequest` | object \| null | yes | The pull request on the branch, from the same five-minute cache as wt list's PR column. Null when there is none, for the main checkout, with --no-pr, and where GitHub is off or not this repository's host. |
 | `worktrees[].pullRequest.number` | integer | yes | The pull request's number. |
 | `worktrees[].pullRequest.state` | `"OPEN"` \| `"MERGED"` \| `"CLOSED"` | yes | OPEN, MERGED or CLOSED, as GitHub says. |
@@ -1033,7 +1034,7 @@ is still one object, with `error` set and no items, and a non-zero exit.
 | `dirty` | uncommitted changes, untracked files, edits to files status is told to skip, and initialised submodules (their content, or a checked-out commit other than the recorded one) included, whatever git's config says |
 | `statusUnknown` | `git status` failed there, so its changes could not be seen |
 | `detached` | a worktree with no branch whose HEAD trunk contains; sweep never removes one (`wt remove <path>` does) |
-| `session` | an agent session is in it, idle or busy |
+| `session` | an agent session is in it, idle or busy, or an open T3 Code thread works there |
 | `sessionsUnknown` | the sessions could not be listed, so no worktree is known to be free of one |
 | `lockHeld` | git's worktree lock, and its holder is still running |
 | `syncRun` | since 1.8.0: a `wt sync` run, another removal or `wt migrate` holds the worktree: its `wt-sync.lock` is live, or cannot be read |
@@ -3363,7 +3364,7 @@ worktree, the main checkout), with the worktree fields null.
 | `hasSubmodules` | boolean | yes | The checkout has a .gitmodules. |
 | `nestedWorktrees` | array of string | yes | Other worktrees whose checkouts are inside this one. |
 | `operation` | `"rebase"` \| `"merge"` \| `"cherry-pick"` \| `"revert"` \| `"sequencer"` \| `"bisect"` \| `null` | yes | A git operation stopped halfway there; sequencer is a cherry-pick or revert sequence whose HEAD marker is gone. |
-| `sessions` | array of object | yes | {id, name, kind, pid, state} for each agent session in the checkout, other than the one running wt: kind claude or codex (since 1.4.0), state idle or busy. |
+| `sessions` | array of object | yes | {id, name, kind, pid, state} for each agent session in the checkout, other than the one running wt: kind claude or codex (since 1.4.0), state idle or busy. With no session there, each open T3 Code thread that works in the checkout: id is the thread's, name its title, pid null, kind codex for one on Codex and claude for any other (since 1.12.0). |
 | `sessions[].id` | string | yes | Claude's session id. For a Codex session, codex-<pid> for a codex process working in the checkout, the thread id for a thread an app-server runs. |
 | `sessions[].kind` | `"claude"` \| `"codex"` | yes | Since 1.4.0. Whose session it is. |
 | `sessions[].name` | string \| null | yes |  |
@@ -3861,3 +3862,5 @@ change made it.
 | `list` 1.0.0 | `wt list --json`, every worktree of the repository with its name, layout, commit and pull request |
 | `list` 1.1.0 | `authoredAt` and `checkout` on each worktree: when its commit was written and what it holds uncommitted, as `wt list`'s CHANGED column shows them; `--sort changed` orders the worktrees |
 | `session-list` 1.1.0, `session-send` 1.2.0, `session-stop` 1.1.0 | `entrypoint` of a session: what started it, `t3-code` for one in T3 Code |
+| `list` 1.2.0 | `t3Threads` on each worktree: the T3 Code threads that ran `wt setup` there, open or not |
+| `remove-plan` 1.12.0 | `sessions` has the open T3 Code threads that work in the checkout when no session is there, each as an idle or busy session with its title and no `pid` |

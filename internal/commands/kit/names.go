@@ -65,6 +65,9 @@ func WhoLabel(s agents.Sessions) string {
 	if lead == nil || (lead.Name == "" && lead.Kind == "") {
 		return label
 	}
+	if lead.Kind == agents.KindThread {
+		return "open T3 Code thread " + label
+	}
 	if lead.InT3() {
 		return "T3 Code session " + label
 	}

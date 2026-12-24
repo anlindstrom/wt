@@ -28,17 +28,19 @@ type ListDocument struct {
 
 // ListWorktree is one worktree in `wt list --json`.
 type ListWorktree struct {
-	Work        *string          `json:"work"`
-	Type        *string          `json:"type"`
-	Branch      *string          `json:"branch"`
-	Head        *string          `json:"head"`
-	Subject     *string          `json:"subject"`
-	AuthoredAt  *string          `json:"authoredAt"`
-	Checkout    checkout         `json:"checkout"`
-	Path        string           `json:"path"`
-	IsMain      bool             `json:"isMain"`
-	Layout      string           `json:"layout"`
-	PullRequest *ListPullRequest `json:"pullRequest"`
+	Work       *string  `json:"work"`
+	Type       *string  `json:"type"`
+	Branch     *string  `json:"branch"`
+	Head       *string  `json:"head"`
+	Subject    *string  `json:"subject"`
+	AuthoredAt *string  `json:"authoredAt"`
+	Checkout   checkout `json:"checkout"`
+	Path       string   `json:"path"`
+	IsMain     bool     `json:"isMain"`
+	Layout     string   `json:"layout"`
+	// Threads are the T3 Code threads that ran wt setup there, open or not.
+	Threads     jsonout.List[string] `json:"t3Threads"`
+	PullRequest *ListPullRequest     `json:"pullRequest"`
 }
 
 // ListPullRequest is the pull request on a worktree's branch, as the PR column
@@ -109,6 +111,7 @@ func fillList(ctx *kit.Context, opts ListOptions, doc *ListDocument) error {
 			Path:       n.Path,
 			IsMain:     n.IsMain,
 			Layout:     "main",
+			Threads:    kit.RecordedThreads(n.Path),
 		}
 		if !n.IsMain {
 			row.Layout = layoutWord(layoutOf(sch, n))

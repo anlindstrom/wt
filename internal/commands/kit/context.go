@@ -67,6 +67,7 @@ const (
 	WarnDetected   = "detected config"
 	WarnTrunkFetch = "trunk fetch"
 	WarnOrca       = "orca"
+	WarnT3         = "t3" // one topic for each worktree, its path after this
 )
 
 // WarnTo gives the context somewhere to put its warnings, as Open does, and

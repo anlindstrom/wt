@@ -367,6 +367,11 @@ func PlanSweep(ctx *kit.Context, bases []repo.TrunkBase, list func() ([]agents.A
 		}
 		return ctx.ScanProcesses(listed)
 	})
+	paths := make([]string, len(candidates))
+	for i, sb := range candidates {
+		paths[i] = sb.Worktree
+	}
+	threads := ctx.OpenThreads(paths...)
 	for _, sb := range candidates {
 		if _, err := os.Stat(sb.Worktree); err != nil {
 			// git still lists it, so wt remove finds no worktree there and
@@ -382,7 +387,7 @@ func PlanSweep(ctx *kit.Context, bases []repo.TrunkBase, list func() ([]agents.A
 		// this the plan would keep it. Sweep has just read GitHub, so
 		// it answers from that rather than from the cache remove falls back on.
 		rp := planFor(ctx, wt, RemoveOptions{Agents: listed, AgentsErr: listErr,
-			Landed: landedFrom(byBranch, trunkNames), Reap: reap, keepBusy: true, Scan: scan})
+			Landed: landedFrom(byBranch, trunkNames), Reap: reap, keepBusy: true, Scan: scan, threads: threads})
 		sb.Kept, sb.KeptCodes = unsafeToRemove(sb, rp)
 		sb.Processes = rp.Processes
 		sb.Dirty, sb.LockHeld = rp.Dirty, rp.Locked && rp.LockHeld
@@ -1126,6 +1131,9 @@ func changedDuringSweep(ctx *kit.Context, rp Plan, opts SweepOptions) (Plan, str
 	}
 	now := planFor(ctx, worktreeRecord(ctx, rp.Path), RemoveOptions{Agents: listed, Landed: landed, Force: rp.Force,
 		Reap: rp.Reap, keepBusy: rp.keepBusy})
+	if len(now.Sessions) > 0 {
+		return rp, kit.WhoLabel(now.Sessions) + " in it"
+	}
 	if !now.same(rp) {
 		return rp, "it changed during the sweep"
 	}
