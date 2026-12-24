@@ -200,6 +200,13 @@ func TestSyncDoctorNamesWhatGoesWithAGoneWorktree(t *testing.T) {
 			testkit.GitIn(t, dir, "checkout", "-q", "HEAD~1")
 			return tip, ""
 		}, false},
+		{"what a bisect marked", func(t *testing.T, _, dir string) (string, string) {
+			testkit.GitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "bad")
+			tip := testkit.GitOut(t, dir, "rev-parse", "HEAD")
+			testkit.GitIn(t, dir, "bisect", "start", "HEAD", "HEAD~1")
+			testkit.GitIn(t, dir, "checkout", "-q", "--detach", "HEAD~1")
+			return tip, ""
+		}, false},
 		{"what a stopped merge stashed", func(t *testing.T, _, dir string) (string, string) {
 			testkit.WriteFile(t, dir, "v.txt", "edited\n")
 			testkit.GitIn(t, dir, "add", "v.txt")

@@ -158,6 +158,10 @@ func doctor(ctx *kit.Context, f *kit.Findings, withRepos bool) error {
 		}
 		switch layout {
 		case naming.Canonical:
+			if wt.Path != sch.Dir(typ, work) {
+				f.OK("worktrees.layout", "%s (on %q)", wt.Path, wt.Branch)
+				continue
+			}
 			f.OK("worktrees.layout", "%s", wt.Path)
 		case naming.Superset, naming.T3, naming.Orca:
 			// Not a problem: the tool that made it stores the path, so a

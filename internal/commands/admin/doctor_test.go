@@ -124,6 +124,21 @@ func TestDoctorAcceptsOrcasLayout(t *testing.T) {
 	}
 }
 
+// A folder wt makes is no problem whatever branch is in it.
+func TestDoctorAcceptsAnotherBranchInAFolderOfWts(t *testing.T) {
+	t.Parallel()
+	main := testkit.CommittedRepo(t, testkit.MinimalConf)
+	ctx, _ := kit.Open(main, io.Discard)
+	testkit.GitIn(t, main, "worktree", "add", "-q", "-b", "fix_wt/login", filepath.Join(ctx.Repo.Parent, "demo_wt", "feat_wt", "login"))
+	var buf bytes.Buffer
+	if problems, err := Doctor(ctx, &buf); err != nil || problems != 0 || strings.Contains(buf.String(), "wt migrate") {
+		t.Errorf("%d problems, %v\n%s", problems, err, buf.String())
+	}
+	if want := `feat_wt/login (on "fix_wt/login")`; !strings.Contains(buf.String(), want) {
+		t.Errorf("want %q:\n%s", want, buf.String())
+	}
+}
+
 // A pre-migration checkout is the case the migrate advice was written for:
 // nothing else holds the path, so moving it is safe and still recommended.
 func TestDoctorStillReportsAForeignLayout(t *testing.T) {

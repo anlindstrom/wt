@@ -310,9 +310,8 @@ func newestChangeFirst(names []kit.WorkName, commits map[string]repo.Commit) {
 	})
 }
 
-// layoutOf is the layout a linked worktree's path follows: wt's own for the
-// path its work name gives it, else the layout of the tool whose directory
-// holds it, else Foreign. wt list's mark and wt list --json's layout both
+// layoutOf is the layout a linked worktree's path follows: wt's own, that of
+// the tool whose directory holds it, or Foreign. wt list's mark and wt list --json's layout both
 // come from it.
 func layoutOf(sch naming.Scheme, n kit.WorkName) naming.Layout {
 	if n.Work != "" {

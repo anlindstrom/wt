@@ -139,6 +139,8 @@ func TestListPrintsNoLegendWhenEverythingIsCanonical(t *testing.T) {
 	})
 
 	ctx, _ := kit.Open(main, io.Discard)
+	// Where wt checkout put fix_wt/login before it went by the branch's type.
+	testkit.GitIn(t, main, "worktree", "add", "-q", "-b", "fix_wt/login", filepath.Join(ctx.Repo.Parent, "demo_wt", "feat_wt", "login"))
 	var buf bytes.Buffer
 	if err := List(ctx, ListOptions{}, &buf, 0); err != nil {
 		t.Fatal(err)

@@ -207,8 +207,8 @@ func PlanNew(ctx *kit.Context, spec string, opts NewOptions) NewPlan {
 // alone, the remote-tracking refs as last fetched. It writes nothing.
 func PlanCheckout(ctx *kit.Context, arg, work string, opts NewOptions) CheckoutPlan {
 	p := CheckoutPlan{CreatePlan: basePlan(ctx, "checkout", opts)}
-	typ := ctx.Config.DefaultType
 	t, prob := ResolveCheckout(ctx, arg)
+	typ := checkoutType(ctx, t.Branch)
 	p.Type, p.Branch = jsonout.Strp(typ), jsonout.Strp(t.Branch)
 	p.CheckoutSource = t.source()
 	switch t.Source {
@@ -238,7 +238,7 @@ func PlanCheckout(ctx *kit.Context, arg, work string, opts NewOptions) CheckoutP
 		if len(p.Problems) > 0 {
 			again = ""
 		}
-		if why := folderTaken(ctx, path, again, work); why != "" {
+		if why := folderTaken(ctx, path, again, typ, work); why != "" {
 			p.problem(jsonout.ProblemPathExists, "%s", why)
 		}
 	}

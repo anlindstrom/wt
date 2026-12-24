@@ -26,9 +26,11 @@ func newCheckoutCmd() *cobra.Command {
 			"as `git checkout` does. Several remotes having it is refused unless\n" +
 			"checkout.defaultRemote names one. Nothing is fetched: remote branches\n" +
 			"are as the last fetch left them, so `git fetch` first for a new one.\n\n" +
-			"Without <work> a work name is derived from the branch, with the type\n" +
-			"prefix dropped and anything a directory cannot hold replaced. Where\n" +
-			"that folder is taken, the refusal names a <work> that is free.\n\n" +
+			"A branch named as wt new names them goes in its own type's folder,\n" +
+			"any other in the default type's. Without <work> a work name is derived\n" +
+			"from the branch, with the type prefix dropped and anything a directory\n" +
+			"cannot hold replaced. Where that folder is taken, the refusal names a\n" +
+			"<work> that is free.\n\n" +
 			"--dry-run, --json and --expect work as for wt new; the plan's token\n" +
 			"also pins the branch's commit, or the remote-tracking ref's, so\n" +
 			"--expect refuses a branch that has moved since. wt schema checkout-plan\n" +

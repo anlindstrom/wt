@@ -345,7 +345,7 @@ from the same rule.
 | `worktrees[].checkout` | `"clean"` \| `"dirty"` \| `"unknown"` \| `"unreadable"` | yes | What the checkout holds uncommitted, in wt status's words, and the mark after wt list's CHANGED age. clean: nothing. dirty: a changed file, or an untracked one git does not ignore (* in wt list). unknown: its git status did not answer within the listing's two seconds (?). unreadable: git could not read the checkout, as when its directory is gone. |
 | `worktrees[].path` | string | yes | The worktree's path. |
 | `worktrees[].isMain` | boolean | yes | The main checkout. |
-| `worktrees[].layout` | `"main"` \| `"wt"` \| `"t3"` \| `"superset"` \| `"orca"` \| `"foreign"` | yes | Whose layout the path follows, as wt list's first column marks it. main: the main checkout. wt: the path wt itself gives the work. t3, superset, orca: a folder that tool made and holds (t, s, o in wt list); leave it where it is. foreign: a path no layout wt knows (! in wt list), which wt migrate can move. |
+| `worktrees[].layout` | `"main"` \| `"wt"` \| `"t3"` \| `"superset"` \| `"orca"` \| `"foreign"` | yes | Whose layout the path follows, as wt list's first column marks it. main: the main checkout. wt: a folder of the kind wt makes, <repo>_wt/<type>_wt/<name>, whatever branch is in it. t3, superset, orca: a folder that tool made and holds (t, s, o in wt list); leave it where it is. foreign: a path no layout wt knows (! in wt list), which wt migrate can move. |
 | `worktrees[].pullRequest` | object \| null | yes | The pull request on the branch, from the same five-minute cache as wt list's PR column. Null when there is none, for the main checkout, with --no-pr, and where GitHub is off or not this repository's host. |
 | `worktrees[].pullRequest.number` | integer | yes | The pull request's number. |
 | `worktrees[].pullRequest.state` | `"OPEN"` \| `"MERGED"` \| `"CLOSED"` | yes | OPEN, MERGED or CLOSED, as GitHub says. |
@@ -3131,8 +3131,9 @@ suffix such as `~1`, and a full ref name or commit id is that ref or commit.
 
 ## `wt checkout <branch> [<work>] --dry-run --json` — the plan
 
-As `wt new`'s, with `command` `"checkout"`, `type` the default type, and in place
-of `base` and `baseCommit`:
+As `wt new`'s, with `command` `"checkout"`, `type` the branch's own where it is one
+of the repository's types and else the default type, and in place of `base` and
+`baseCommit`:
 
 <!-- json-docs:begin checkout-plan -->
 | Field | Type | Required | Description |
@@ -3145,7 +3146,7 @@ of `base` and `baseCommit`:
 | `configured` | boolean | yes | A wt configuration file that parses. Since 1.2.0, false also for a repository with no file, which runs on detected defaults (what `wt init --yes` would write) with no problem named; before, that repository had no configuration at all. |
 | `types` | array of string | yes | The worktree types this repository declares. |
 | `defaultType` | string \| null | yes | The type a bare work name takes. |
-| `type` | string \| null | yes | As parsed from the argument; null when it does not parse, or when the name or type is not valid. |
+| `type` | string \| null | yes | The branch's own where it is one of types, else defaultType, and null only where that is. |
 | `work` | string \| null | yes | As parsed from the argument; null when it does not parse, or when the name or type is not valid. |
 | `branch` | string \| null | yes | The branch the worktree would be on; null when the name or type is not valid. |
 | `path` | string \| null | yes | The absolute path the worktree would be created at; null when the name or type is not valid. |
