@@ -53,6 +53,23 @@ func upCommand(ctx *kit.Context, work string, opts synccmd.RunOptions) command {
 	return command{name: "up", run: func(w io.Writer) error { return synccmd.Up(ctx, work, opts, w) }}
 }
 
+// cutAfterS1 leaves what a stack run of an older wt left when it stopped after
+// its first layer: the stack's record, and no handover beside it.
+func cutAfterS1(t *testing.T, ctx *kit.Context, s *gittest.StackLine, opts synccmd.RunOptions) {
+	t.Helper()
+	opts.Hooks.AfterMove = stopAfter("s1")
+	if _, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts); err == nil {
+		t.Fatalf("the run was not cut short\n%s", human)
+	}
+	gitDir, err := wtsync.GitDir(s.Paths[gittest.StackTmp])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wtsync.RemovePlan(gitDir); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A record of a wt from before v0.21.0 stops every command that would act on
 // it, which names the file and the release that finishes it, and changes
 // nothing. Both doctors name it too.
@@ -128,19 +145,7 @@ func TestEveryCommandRefusesARecordOfAnOlderWt(t *testing.T) {
 		}},
 		{"the stack of a run cut short", func(t *testing.T) (*kit.Context, string, string, []command) {
 			ctx, s := synccmdtest.StackLine(t, "")
-			opts := noPush
-			opts.Hooks.AfterMove = stopAfter("s1")
-			if _, human, err := synccmdtest.StackRun(t, ctx, line, opts); err == nil {
-				t.Fatalf("the run was not cut short\n%s", human)
-			}
-			// What a run of an older wt left: no handover beside the stack's record.
-			gitDir, err := wtsync.GitDir(s.Paths[line])
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := wtsync.RemovePlan(gitDir); err != nil {
-				t.Fatal(err)
-			}
+			cutAfterS1(t, ctx, s, noPush)
 			path := testkit.StackRecordPath(ctx.Repo.MainRoot, 99)
 			testkit.OlderRecord(t, path)
 			return ctx, path, "wt sync undo " + line, undoCommands(ctx, line)
