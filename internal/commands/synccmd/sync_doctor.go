@@ -33,7 +33,8 @@ func SyncDoctor(ctx *kit.Context, opts DoctorOptions, w io.Writer) error {
 	}
 	// The plan row is built here rather than in wtsync: it names the resume
 	// command, and the work name comes from kit.WorktreeName.
-	holders, err := wtsync.PlanHolders(worktrees)
+	there, _ := wtsync.SplitGone(worktrees)
+	holders, err := wtsync.PlanHolders(there)
 	if err != nil {
 		return err
 	}
@@ -132,6 +133,8 @@ func record(f *kit.Findings, checks []wtsync.Check) {
 			r.WithFix("wt sync doctor --fix")
 		case c.Name == "trunk":
 			r.WithFix("git fetch origin")
+		case c.Command != "":
+			r.WithFix(c.Command)
 		}
 	}
 }

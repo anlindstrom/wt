@@ -43,6 +43,9 @@ type Worktree struct {
 	// none — Claude Code writes its session name and pid in there.
 	Locked     bool
 	LockReason string
+	// Prunable is a worktree whose record git worktree prune would drop: its
+	// folder is gone, or no longer a worktree. Never set for a locked one.
+	Prunable bool
 }
 
 // Repo is the repository containing some directory.
@@ -150,6 +153,8 @@ func (r *Repo) Worktrees() (Worktrees, error) {
 			cur.Detached = true
 		case line == "bare":
 			cur.Bare = true
+		case line == "prunable" || strings.HasPrefix(line, "prunable "):
+			cur.Prunable = true
 		case line == "locked":
 			cur.Locked = true
 		case strings.HasPrefix(line, "locked "):

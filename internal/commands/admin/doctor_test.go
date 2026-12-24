@@ -3,12 +3,15 @@ package admin
 import (
 	"bytes"
 	"io"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
+	"github.com/anlindstrom/wt/internal/jsonout"
 )
 
 // Every Superset workspace sits one segment off the canonical path, by that
@@ -31,6 +34,42 @@ func TestDoctorAcceptsSupersetsLayout(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "Superset") {
 		t.Errorf("want the layout named so it is not mistaken for canonical:\n%s", buf.String())
+	}
+}
+
+// A worktree whose folder was deleted by hand is named as gone, not sent to
+// wt migrate or read for sync records.
+func TestDoctorNamesAWorktreeWhoseFolderIsGone(t *testing.T) {
+	t.Parallel()
+	main := testkit.CommittedRepo(t, testkit.MinimalConf)
+	ctx, _ := kit.Open(main, io.Discard)
+	path := filepath.Join(ctx.Repo.Parent, "elsewhere")
+	testkit.GitIn(t, main, "worktree", "add", "-q", "-b", "feat_wt/layer-a", path)
+	away := filepath.Join(ctx.Repo.Parent, "away")
+	testkit.GitIn(t, main, "worktree", "add", "-q", "--lock", "-b", "feat_wt/layer-b", away)
+	for _, dir := range []string{path, away} {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var buf bytes.Buffer
+	f := kit.NewFindings(&buf)
+	if err := doctor(ctx, f, false); err != nil || f.Problems() != 0 {
+		t.Fatalf("%d problems, %v\n%s", f.Problems(), err, buf.String())
+	}
+	var got []string
+	for _, r := range f.Records() {
+		if r.ID == "worktrees.gone" {
+			got = append(got, r.Status+" "+r.Detail+" | "+jsonout.Deref(r.Fix))
+		}
+	}
+	want := []string{"ok not there, and locked: " + away + " | ",
+		"warn gone: " + path + "; git worktree prune drops git's record | git worktree prune"}
+	if !slices.Equal(got, want) {
+		t.Errorf("records %q, want %q", got, want)
+	}
+	if strings.Contains(buf.String(), "wt migrate") || strings.Contains(buf.String(), "Sync records") {
+		t.Errorf("the worktree is gone, and nothing else is to say of it:\n%s", buf.String())
 	}
 }
 

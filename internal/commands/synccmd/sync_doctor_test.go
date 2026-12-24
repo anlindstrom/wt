@@ -5,11 +5,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/gittest"
+	"github.com/anlindstrom/wt/internal/jsonout"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/provision"
@@ -57,7 +60,7 @@ func DoctorRows(t *testing.T, out string) []string {
 	return lines[1:]
 }
 
-func TestSyncDoctorPrintsFourteenOKRowsForAHealthyFixture(t *testing.T) {
+func TestSyncDoctorPrintsFifteenOKRowsForAHealthyFixture(t *testing.T) {
 	// In its own process: sets HOME for the process.
 	if gittest.OwnProcess(t) {
 		return
@@ -70,8 +73,8 @@ func TestSyncDoctorPrintsFourteenOKRowsForAHealthyFixture(t *testing.T) {
 		t.Fatalf("err %v\n%s", err, out.String())
 	}
 	rows := DoctorRows(t, out.String())
-	if len(rows) != 14 {
-		t.Fatalf("got %d rows, want 14:\n%s", len(rows), out.String())
+	if len(rows) != 15 {
+		t.Fatalf("got %d rows, want 15:\n%s", len(rows), out.String())
 	}
 	for _, row := range rows {
 		fields := strings.Fields(row)
@@ -93,6 +96,172 @@ func TestSyncDoctorFixesRerereOffWithFixFlag(t *testing.T) {
 	}
 	if got := testkit.GitOut(t, ctx.Repo.MainRoot, "config", "--get", "rerere.enabled"); got != "true" {
 		t.Fatalf("rerere.enabled = %q", got)
+	}
+}
+
+// goneRow runs wt sync doctor and gives its row and its record on the
+// worktrees whose folder is gone.
+func goneRow(t *testing.T, ctx *kit.Context) (string, kit.CheckRecord) {
+	t.Helper()
+	var out bytes.Buffer
+	f := kit.NewFindings(io.Discard)
+	if err := SyncDoctor(ctx, DoctorOptions{Findings: f}, &out); err != nil {
+		t.Fatalf("err %v\n%s", err, out.String())
+	}
+	rows := DoctorRows(t, out.String())
+	row := slices.IndexFunc(rows, func(r string) bool { return strings.HasPrefix(r, "worktrees") })
+	rec := slices.IndexFunc(f.Records(), func(r kit.CheckRecord) bool { return r.ID == "sync.worktrees" })
+	if len(rows) != 15 || row < 0 || rec < 0 {
+		t.Fatalf("want 15 rows, with one and a record for the worktrees:\n%s", out.String())
+	}
+	return rows[row], f.Records()[rec]
+}
+
+// A worktree whose folder was deleted by hand does not stop the doctor: it is
+// named as gone, with the command that drops it, and the rest is checked. One
+// that is locked is no finding.
+func TestSyncDoctorNamesAWorktreeWhoseFolderIsGone(t *testing.T) {
+	t.Parallel()
+	ctx := doctorFixture(t, true)
+	main := ctx.Repo.MainRoot
+	parent, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string][]string{
+		"detached": {"--detach", "--no-checkout"}, "branch": {"-b", "feat_wt/layer-a"}, "locked": {"--lock", "-b", "feat_wt/layer-b"},
+	} {
+		dir := filepath.Join(parent, name)
+		testkit.GitIn(t, main, append(append([]string{"worktree", "add", "-q"}, args...), dir)...)
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Git calls no locked one prunable, whatever is left of it.
+	if err := os.Mkdir(filepath.Join(parent, "locked"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	row, rec := goneRow(t, ctx)
+	for _, want := range []string{"warn", "gone: ", filepath.Join(parent, "detached"), filepath.Join(parent, "branch"),
+		"; git worktree prune drops", "not there, and locked: " + filepath.Join(parent, "locked")} {
+		if !strings.Contains(row, want) {
+			t.Errorf("the row should have %q: %s", want, row)
+		}
+	}
+	if rec.Status != kit.CheckWarn || jsonout.Deref(rec.Fix) != "git worktree prune" {
+		t.Errorf("record %+v", rec)
+	}
+	testkit.GitIn(t, main, "worktree", "prune")
+	if row, rec := goneRow(t, ctx); rec.Status != kit.CheckOK || !strings.Contains(row, "locked: ") {
+		t.Errorf("after the prune only the locked one is left, which is no finding: %s", row)
+	}
+}
+
+// git worktree prune drops what only git's record of a worktree has, so the
+// doctor names that first, with what keeps it, and offers no prune as the fix
+// until it is kept.
+func TestSyncDoctorNamesWhatGoesWithAGoneWorktree(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		// lose leaves something only the record of the worktree dir has: a
+		// commit, or else what the row says of it.
+		lose     func(t *testing.T, main, dir string) (commit, says string)
+		conflict bool // the index holds one too
+	}{
+		{"a commit on no branch, in two worktrees", func(t *testing.T, main, dir string) (string, string) {
+			testkit.GitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "on no branch")
+			tip := testkit.GitOut(t, dir, "rev-parse", "HEAD")
+			testkit.GitIn(t, main, "worktree", "add", "-q", "--detach", dir+"-2", tip)
+			if err := os.RemoveAll(dir + "-2"); err != nil {
+				t.Fatal(err)
+			}
+			// A tag of that name is what git would take the short id for.
+			testkit.GitIn(t, main, "tag", tip[:12], "main")
+			return tip, ""
+		}, false},
+		{"where a stopped rebase started", func(t *testing.T, main, dir string) (string, string) {
+			testkit.WriteFile(t, dir, "x.txt", "ours\n")
+			testkit.GitIn(t, dir, "add", "x.txt")
+			testkit.GitIn(t, dir, "commit", "-q", "-m", "ours")
+			tip := testkit.GitOut(t, dir, "rev-parse", "HEAD")
+			testkit.WriteFile(t, main, "x.txt", "theirs\n")
+			testkit.GitIn(t, main, "add", "x.txt")
+			testkit.GitIn(t, main, "commit", "-q", "-m", "theirs")
+			if _, err := git.Run(dir, "rebase", "main"); err == nil {
+				t.Fatal("the rebase should stop")
+			}
+			return tip, ""
+		}, true},
+		{"a ref of the worktree's own", func(t *testing.T, _, dir string) (string, string) {
+			testkit.GitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "saved")
+			tip := testkit.GitOut(t, dir, "rev-parse", "HEAD")
+			testkit.GitIn(t, dir, "update-ref", "refs/worktree/saved", tip)
+			testkit.GitIn(t, dir, "checkout", "-q", "HEAD~1")
+			return tip, ""
+		}, false},
+		{"what a stopped merge stashed", func(t *testing.T, _, dir string) (string, string) {
+			testkit.WriteFile(t, dir, "v.txt", "edited\n")
+			testkit.GitIn(t, dir, "add", "v.txt")
+			stash := testkit.GitOut(t, dir, "stash", "create")
+			testkit.GitIn(t, dir, "reset", "-q", "--hard")
+			testkit.WriteFile(t, testkit.GitOut(t, dir, "rev-parse", "--absolute-git-dir"), "MERGE_AUTOSTASH", stash+"\n")
+			return stash, ""
+		}, false},
+		{"what was staged", func(t *testing.T, _, dir string) (string, string) {
+			testkit.WriteFile(t, dir, "new.txt", "new\n")
+			testkit.GitIn(t, dir, "add", "new.txt")
+			return "", "what was staged in " + dir + " is only there: git --git-dir=" + testkit.GitOut(t, dir, "rev-parse", "--absolute-git-dir") + " diff --cached shows it"
+		}, false},
+		{"a submodule's repository", func(t *testing.T, _, dir string) (string, string) {
+			modules := filepath.Join(testkit.GitOut(t, dir, "rev-parse", "--absolute-git-dir"), "modules")
+			if err := os.MkdirAll(modules, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			return "", "look for unpushed submodule commits in " + modules
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := doctorFixture(t, true)
+			main := ctx.Repo.MainRoot
+			parent, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(parent, "gone")
+			testkit.GitIn(t, main, "worktree", "add", "-q", "--detach", dir)
+			commit, says := tc.lose(t, main, dir)
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			// A folder made again is no worktree, and a prune takes its record too.
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if commit != "" {
+				says = "no branch has the commit " + commit[:12] + ": git branch kept-" + commit[:12] + " " + commit + " keeps it"
+			}
+			row, rec := goneRow(t, ctx)
+			if strings.Count(row, says) != 1 || !strings.Contains(row, "; after that, git worktree prune") || rec.Status != kit.CheckWarn || rec.Fix != nil {
+				t.Fatalf("want %q once and no fix: %s\n%+v", says, row, rec)
+			}
+			if commit == "" {
+				return
+			}
+			testkit.GitIn(t, main, "branch", "kept-"+commit[:12], commit)
+			row, rec = goneRow(t, ctx)
+			if strings.Contains(row, "no branch has") {
+				t.Errorf("the commit is kept, and still named: %s", row)
+			}
+			if tc.conflict {
+				if !strings.Contains(row, "what was staged") || rec.Fix != nil {
+					t.Errorf("the conflict is still in the index: %s", row)
+				}
+			} else if jsonout.Deref(rec.Fix) != "git worktree prune" {
+				t.Errorf("with the commit kept, the prune is the fix: %s", row)
+			}
+		})
 	}
 }
 

@@ -270,9 +270,9 @@ tools, no keeper. An id may repeat, once per finding, such as one
 | `orca.setup` | whether Orca runs `wt setup` in each new worktree of this repository, as its settings say: `unknown` where they cannot be read |
 | `github.cli`, `github.login`, `github.cache` | gh, its login, and whether the pull request cache can be written |
 | `timemachine.tmutil`, `timemachine.excluded` | Time Machine exclusions |
-| `worktrees.nested`, `worktrees.layout`, `worktrees.unmanaged`, `worktrees.list` | where each worktree sits (`worktrees.list`: git could not list them) |
+| `worktrees.nested`, `worktrees.layout`, `worktrees.unmanaged`, `worktrees.gone`, `worktrees.list` | where each worktree sits (`worktrees.gone`: git lists it, and its folder is not there; `worktrees.list`: git could not list them) |
 | `roots.<name>`, `profiles.<name>` | your roots and profiles |
-| `sync.trunk`, `sync.declaration`, `sync.scripts`, `sync.rerere`, `sync.hooks`, `sync.submodules`, `sync.lfs`, `sync.docker`, `sync.env.<NAME>`, `sync.safety-refs`, `sync.locks`, `sync.rebases`, `sync.stopped`, `sync.old-records`, `sync.plan`, `sync.keeper`, `sync.doctor` | the rows of `wt sync doctor` (`sync.doctor`: it could not run). `wt doctor` has a `sync.old-records` record of its own, `warn`, for each record of wt sync an older wt wrote, in every repository; with `--all` in a repository that declares wt sync, those records come beside `wt sync doctor`'s one `sync.old-records` row, which joins the same findings with `; ` |
+| `sync.trunk`, `sync.declaration`, `sync.scripts`, `sync.rerere`, `sync.hooks`, `sync.submodules`, `sync.lfs`, `sync.docker`, `sync.env.<NAME>`, `sync.safety-refs`, `sync.worktrees`, `sync.locks`, `sync.rebases`, `sync.stopped`, `sync.old-records`, `sync.plan`, `sync.keeper`, `sync.doctor` | the rows of `wt sync doctor` (`sync.doctor`: it could not run). `wt doctor` has a `sync.old-records` record of its own, `warn`, for each record of wt sync an older wt wrote, in every repository; with `--all` in a repository that declares wt sync, those records come beside `wt sync doctor`'s one `sync.old-records` row, which joins the same findings with `; ` |
 | `repo.open`, `repos.select` | a repository that could not be opened; a selection that could not be made |
 
 New ids may appear within schema 1.
