@@ -38,7 +38,7 @@ One layout fixes that for both kinds of reader:
 | The path below `<repo>_wt/` is the branch name | Nothing to translate: the path gives the branch and the branch gives the path. |
 | A type: `feat`, `fix`, `research`, `spike`, … | Folder listings and `git branch` read as a list of work grouped by kind. The type is the identity every tool reasons in; `WORKTREE_TYPE_NAMES` (or a person's `type_names`) only changes the word its branches carry, and the folders keep the type. |
 | Out of Time Machine | On macOS wt excludes `<repo>_wt/` from Time Machine when it makes a worktree there, and a worktree it makes or adopts elsewhere by its own folder; never the main checkout. A worktree's commits live in the main checkout's `.git`, which stays backed up. Switched by `timemachine` in the person's own config, never by `worktree.conf`; see [Configuration](configuration.md#your-own-settings). |
-| The `_wt` suffix on the type | Marks a branch as made for a worktree. `wt remove` uses it: a merged branch is deleted (pinned under `refs/wt-swept/<run>/`, so `wt refs restore` can put it back), and an unmerged one `wt` made is renamed out of the prefix so its commits survive. |
+| The `_wt` suffix on the type | Marks a branch as made for a worktree. `wt remove` uses it: a merged branch is deleted (pinned under `refs/wt-swept/<run>/`, so `wt refs restore` can put it back), and an unmerged one `wt` made is renamed out of the prefix when nothing else uses its name, so its commits survive. |
 
 A repo that wants plain `fix/login-crash` branches sets
 `WORKTREE_BRANCH_SUFFIX=""`, and a person who wants it wherever the repo has

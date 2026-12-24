@@ -165,6 +165,8 @@
 //     found when its layers were refused, and AbortRebase, a stack rebase
 //     aborted when its plan could not be recorded.
 //   - doctor.go: Doctor, the check of all of the above.
+//   - gone.go: SplitGone and GoneWorktrees, the worktrees git still lists
+//     although their folder is gone, and what a prune would take with them.
 //   - way.go: Way and WayOut, the one sentence for where a verb left a
 //     worktree.
 //
@@ -172,7 +174,8 @@
 // Acquire, TakeOver, ReadLock, HeldLocks, ProcessRunning, GitDir, State,
 // PlanPath, PlanHolders, RemovePlan, RenderPlan, WritePlanFile, WriteState,
 // ReadState, Owed, OwedStep, ReadOwed, WriteOwed, MayCommitOwed, Undo,
-// UndoBranches, Restored, Doctor, DoctorOptions, Check, Way, HandoverWay, WayOut.
+// UndoBranches, Restored, Doctor, DoctorOptions, Check, SplitGone,
+// GoneWorktrees, Way, HandoverWay, WayOut.
 //
 // # 6. Own remote
 //
@@ -184,7 +187,9 @@
 //     syncrun's (own_remote.go).
 //   - rename.go: RenameKeepingPush, a branch's rename that keeps its pushes
 //     where they went.
+//   - name_in_use.go: NameInUse, what refers to a branch by its name, so that
+//     wt remove leaves the name alone.
 //
-// Used from outside: RenameKeepingPush, Own, ReadOwn, ReadOwnOrUnknown, OwnState, OwnRemote,
+// Used from outside: NameInUse, RenameKeepingPush, Own, ReadOwn, ReadOwnOrUnknown, OwnState, OwnRemote,
 // OwnBlocks, Push, OwnAsk, Remotes.
 package wtsync

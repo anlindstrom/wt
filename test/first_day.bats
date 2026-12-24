@@ -121,24 +121,22 @@ tip() { git -C "$HERE/shop" rev-parse --verify --quiet "$1"; }
     [ ! -e "$(git -C "$WTS/feat_wt/greeting" rev-parse --absolute-git-dir)/rebase-merge" ]
 }
 
-@test "first day, today: an unmerged branch is kept under another name, and checkout makes the old name from origin" {
+@test "first day, today: a pushed branch keeps its name and its new commits, and checkout brings it back" {
     wt new fix/login > /dev/null 2>&1
     commit_in "$WTS/fix_wt/login" pushed login.txt one
     git -C "$WTS/fix_wt/login" push -q -u origin fix_wt/login
-    pushed=$(tip refs/heads/fix_wt/login)
     commit_in "$WTS/fix_wt/login" "not pushed" login.txt two
     newest=$(tip refs/heads/fix_wt/login)
 
     run wt remove login --yes
     [ "$status" -eq 0 ]
-    [[ "$output" == *"branch kept as login"* ]]
-    [ "$(tip refs/heads/login)" = "$newest" ]
-    run ! tip refs/heads/fix_wt/login
+    [[ "$output" == *"the branch keeps its name, fix_wt/login"* ]]
+    [ "$(tip refs/heads/fix_wt/login)" = "$newest" ]
+    run ! tip refs/heads/login
 
-    run wt checkout fix_wt/login
+    run --separate-stderr wt checkout fix_wt/login
     [ "$status" -eq 0 ]
-    [ "$(tip refs/heads/fix_wt/login)" = "$pushed" ]
-    [ "$(tip refs/heads/login)" = "$newest" ]
+    [ "$(git -C "$output" rev-parse HEAD)" = "$newest" ]
 }
 
 @test "first day, today: remove . leaves the shell in the folder that is gone" {

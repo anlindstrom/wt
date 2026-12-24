@@ -171,15 +171,16 @@ func (o RemoveOptions) landed(ctx *kit.Context, branch, tip string) int {
 type BranchOutcome int
 
 const (
-	// BranchUntouched covers a detached HEAD, a branch already gone, and an
-	// unmerged branch this tooling did not create. All keep their branch, or
-	// what is left of it, and lose only the checkout.
+	// BranchUntouched covers a detached HEAD, a branch already gone, an
+	// unmerged branch this tooling did not create, and one it did whose name
+	// something else uses. All keep their branch, or what is left of it, and
+	// lose only the checkout.
 	BranchUntouched BranchOutcome = iota
 	// BranchDeleted is a branch already merged into the main branch, whoever
 	// created it: merged means nothing is lost.
 	BranchDeleted
-	// BranchKept renames an unmerged branch out of the <type>_wt/ prefix, so
-	// unfinished work survives its worktree.
+	// BranchKept renames an unmerged branch nothing else knows by name out of
+	// the <type>_wt/ prefix, so unfinished work survives its worktree.
 	BranchKept
 )
 
@@ -221,11 +222,11 @@ type planFacts struct {
 	Branch  string // the branch checked out there, "" when detached
 	Outcome BranchOutcome
 	KeepAs  string // the name BranchKept will rename the branch to
+	// NameInUse is why an unmerged branch wt made keeps its name.
+	NameInUse string
 	// Stale is every remote branch the kept copy could push to that holds
-	// commits the branch lacks, as last fetched, and what is done about each.
-	// staleDrop is the branch's own settings the rename then removes.
-	Stale     []StaleRoute
-	staleDrop []string
+	// commits the branch lacks, as last fetched.
+	Stale []StaleRoute
 	// StaleError is why Stale may not be every route: a push setting or a
 	// remote-tracking ref git could not read.
 	StaleError string
@@ -533,6 +534,10 @@ func planFor(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions) Plan {
 	case !branchIsOurs(ctx, p.Branch):
 		p.Reason = "not created by wt and not merged"
 	default:
+		if p.NameInUse = nameInUse(ctx, p.Branch); p.NameInUse != "" {
+			p.Reason = "not merged, and it keeps its name because " + p.NameInUse
+			break
+		}
 		p.Outcome = BranchKept
 		p.KeepAs = naming.StripPrefix(p.Branch, ctx.Scheme().Suffix)
 		p.readStale(ctx)
@@ -1246,11 +1251,15 @@ func (p Plan) Render(w io.Writer) {
 		}
 		fmt.Fprintf(w, "  the branch will be deleted (merged into %s)\n", p.Base)
 	case BranchKept:
-		fmt.Fprintf(w, "  the branch will be kept as %q (%s)\n", p.KeepAs, aheadOf(p.Ahead, p.Base))
+		fmt.Fprintf(w, "  the branch will be kept as %q (%s); %s\n", p.KeepAs, aheadOf(p.Ahead, p.Base), whyRenamed)
 		for _, line := range staleLines(p.Stale, p.KeepAs) {
 			fmt.Fprintf(w, "  %s\n", line)
 		}
 	default:
+		if p.NameInUse != "" {
+			fmt.Fprintf(w, "  %s\n", p.keepsName("will keep"))
+			break
+		}
 		fmt.Fprintf(w, "  no branch will be touched: %s\n", p.Reason)
 	}
 	if l, ok := p.lost(LostBranch); ok {
@@ -1258,6 +1267,14 @@ func (p Plan) Render(w io.Writer) {
 			kit.Count(l.Count, "commit"), p.restoreHint(l))
 	}
 	fmt.Fprintln(w)
+}
+
+// whyRenamed is why a kept branch gets another name: nameInUse found nothing.
+const whyRenamed = "renamed, since nothing here uses its name: no upstream, push, wt sync record, gh stack or open pull request"
+
+// keepsName says that an unmerged branch wt made stays as it is, and why.
+func (p Plan) keepsName(keeps string) string {
+	return fmt.Sprintf("the branch %s its name, %s (%s), because %s", keeps, p.Branch, aheadOf(p.Ahead, p.Base), p.NameInUse)
 }
 
 // lost is the tip of that kind the removal leaves unreachable, if any.
@@ -1558,22 +1575,13 @@ func (p Plan) branchStep(ctx *kit.Context) (result, msg string, err error) {
 		}
 		return quarantine.BranchDeleted, msg, nil
 	case BranchKept:
+		// A push since recheck goes along with the rename.
 		kept, err := wtsync.RenameKeepingPush(ctx.Repo, ctx.Config.MainBranch, p.Branch, p.KeepAs)
 		if err != nil {
 			return quarantine.BranchFailed, "", fmt.Errorf("branch %s is kept under that name (%s): renaming it to %s failed: %s",
 				p.Branch, aheadOf(p.Ahead, p.Base), p.KeepAs, gitSaid(err))
 		}
 		msg = fmt.Sprintf("branch kept as %s (%s)", p.KeepAs, aheadOf(p.Ahead, p.Base))
-		if len(p.staleDrop) > 0 {
-			// The rename moved the push settings along; a copy the remote has
-			// moved on from gives up the ones that send it there, and the
-			// commits stay on the branch.
-			if err := dropPush(ctx, p.KeepAs, p.staleDrop); err != nil {
-				return quarantine.BranchFailed, "", fmt.Errorf("branch %s is kept as %s, but it may still push to a remote branch that moved on "+
-					"and removing its settings failed: %s; git config --unset-all branch.%s.<%s> undoes it",
-					p.Branch, p.KeepAs, gitSaid(err), p.KeepAs, strings.Join(p.staleDrop, "|"))
-			}
-		}
 		if lines := staleLines(p.Stale, p.KeepAs); len(lines) > 0 {
 			return quarantine.BranchRenamed, msg + "; " + strings.Join(lines, "; "), nil
 		}
@@ -1582,7 +1590,10 @@ func (p Plan) branchStep(ctx *kit.Context) (result, msg string, err error) {
 		}
 		return quarantine.BranchRenamed, msg, nil
 	}
-	return quarantine.BranchUntouched, "", nil
+	if p.NameInUse != "" {
+		msg = p.keepsName("keeps")
+	}
+	return quarantine.BranchUntouched, msg, nil
 }
 
 // beginQuarantine writes the folder p.Quarantine and its journal, before
@@ -1861,8 +1872,8 @@ func (p Plan) clearProcesses(w io.Writer) ([]agents.Reaped, error) {
 // and a file written or a commit made since is work it never saw, a session
 // that turned busy or arrived one it never weighed. A session refuses unless
 // --force names its state now. The sessions are listed first, because that
-// can take seconds, and the checkout is read last, as close to the delete as
-// it gets. lockErr is why the removal could not take wt sync's lock, nil when
+// can take seconds, then what uses the name of a branch to be renamed, and the
+// checkout is read last, as close to the delete as it gets. lockErr is why the removal could not take wt sync's lock, nil when
 // it did. It returns that reading, and why is nil when it can still go.
 func (p Plan) recheck(lockErr error) (now Plan, why error) {
 	now = Plan{planFacts: planFacts{Path: p.Path, Force: p.Force}, deps: planDeps{who: p.deps.who}}
@@ -1872,12 +1883,19 @@ func (p Plan) recheck(lockErr error) (now Plan, why error) {
 	}
 	now.setSessions(p.deps.who.SessionsIn(listed, err, p.Path))
 	now.setSyncLock(lockErr)
+	used := ""
+	if p.Outcome == BranchKept {
+		used = nameInUse(p.deps.who, p.Branch)
+	}
 	now.readCheckout()
 	if now.Head != p.Head && now.StatusError == "" {
 		return now, fmt.Errorf("its HEAD %w", ErrMovedSincePlan)
 	}
 	if why := now.refusal(); why != "" {
 		return now, errors.New("it changed since the plan was made: " + why)
+	}
+	if used != "" {
+		return now, fmt.Errorf("it changed since the plan was made: %s was to be renamed, and now %s", p.Branch, used)
 	}
 	return now, nil
 }

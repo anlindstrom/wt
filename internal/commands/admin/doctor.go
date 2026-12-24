@@ -120,7 +120,18 @@ func doctor(ctx *kit.Context, f *kit.Findings, withRepos bool) error {
 		return err
 	}
 	sch := ctx.Scheme()
-	for _, wt := range worktrees {
+	there, gone := wtsync.SplitGone(worktrees)
+	detail, fix, locked := wtsync.GoneWorktrees(ctx.Repo.MainRoot, gone)
+	if locked != "" {
+		f.Note("worktrees.gone", kit.CheckOK, "%s", locked)
+	}
+	if detail != "" {
+		r := f.Note("worktrees.gone", kit.CheckWarn, "%s", detail)
+		if fix != "" {
+			r.WithFix(fix)
+		}
+	}
+	for _, wt := range there {
 		if wt.IsMain {
 			continue
 		}
@@ -159,7 +170,7 @@ func doctor(ctx *kit.Context, f *kit.Findings, withRepos bool) error {
 		}
 	}
 
-	doctorUnreadRecords(ctx, f, worktrees)
+	doctorUnreadRecords(ctx, f, there)
 
 	if withRepos {
 		doctorRepos(ctx.UserConfig(), f)

@@ -28,6 +28,9 @@ type Check struct {
 	// Prune marks a check --prune clears up rather than --fix: it deletes
 	// what an old run left behind rather than repairing a setting.
 	Prune bool
+	// Command settles what Detail describes, where it is a command of git's
+	// for the person to run; "" for none.
+	Command string
 	// Unknown marks a check that could not tell: git or a tool gave no
 	// answer.
 	Unknown bool
@@ -87,7 +90,10 @@ func Doctor(mainRoot, trunk string, worktrees []repo.Worktree, opts DoctorOption
 	checks = append(checks, safety)
 
 	// One git dir per worktree: the lock, rebase and old-records checks all
-	// need them, and asking git twice per worktree is the same answer twice.
+	// need them, and asking git twice per worktree is the same answer twice. Git
+	// cannot be run in a worktree that is gone.
+	worktrees, gone := SplitGone(worktrees)
+	checks = append(checks, worktreesCheck(mainRoot, gone))
 	dirs := WorktreeDirs(worktrees)
 	gitDirs := make(map[string]string, len(worktrees))
 	for _, d := range dirs {
@@ -118,6 +124,17 @@ func Doctor(mainRoot, trunk string, worktrees []repo.Worktree, opts DoctorOption
 	checks = append(checks, Check{Name: "old-records", OK: len(unread) == 0, Detail: strings.Join(unread, "; ")})
 
 	return checks, nil
+}
+
+// worktreesCheck names the worktrees that are gone. A locked one alone
+// is no finding.
+func worktreesCheck(mainRoot string, gone []repo.Worktree) Check {
+	detail, fix, locked := GoneWorktrees(mainRoot, gone)
+	c := Check{Name: "worktrees", OK: detail == "", Detail: detail, Command: fix}
+	if locked != "" {
+		c.Detail = strings.TrimPrefix(detail+"; "+locked, "; ")
+	}
+	return c
 }
 
 // WorktreeDir is a worktree and its own git dir, or why git could not name it.

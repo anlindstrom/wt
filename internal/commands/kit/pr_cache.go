@@ -3,6 +3,7 @@ package kit
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -104,6 +105,16 @@ func (c PRCache) Merged(branch string) (github.PR, bool) {
 	return *e.PR, true
 }
 
+// Open is the pull request the cache holds for branch, at any age, when it was
+// open then. It may be closed by now, which a caller has to be able to stand.
+func (c PRCache) Open(branch string) (github.PR, bool) {
+	e, ok := c.Branches[branch]
+	if !ok || e.PR == nil || !e.PR.Open() {
+		return github.PR{}, false
+	}
+	return *e.PR, true
+}
+
 // PRCachePath is the cache file, or "" when the git dir cannot be resolved.
 func PRCachePath(ctx *Context) string {
 	dir, err := ctx.Repo.GitDir()
@@ -116,22 +127,35 @@ func PRCachePath(ctx *Context) string {
 // ReadPRCache is what the file holds for this remote. No file, a corrupt one
 // or a different remote is an empty cache: it never makes a command fail.
 func ReadPRCache(ctx *Context, r github.Remote) PRCache {
-	path := PRCachePath(ctx)
-	if path == "" {
-		return PRCache{}
-	}
-	data, err := os.ReadFile(path)
+	c, err := readPRCache(ctx, r)
 	if err != nil {
 		return PRCache{}
 	}
+	return c
+}
+
+// readPRCache is ReadPRCache with the error of a file that is there and
+// cannot be read.
+func readPRCache(ctx *Context, r github.Remote) (PRCache, error) {
+	path := PRCachePath(ctx)
+	if path == "" {
+		return PRCache{}, nil
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return PRCache{}, nil
+	}
+	if err != nil {
+		return PRCache{}, err
+	}
 	var c PRCache
 	if err := json.Unmarshal(data, &c); err != nil {
-		return PRCache{}
+		return PRCache{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if c.Version != prCacheVersion || c.Host != r.Host || c.Slug != r.Slug {
-		return PRCache{}
+		return PRCache{}, nil
 	}
-	return c
+	return c, nil
 }
 
 // WritePRCache records what GitHub just said about the branches in answers, a

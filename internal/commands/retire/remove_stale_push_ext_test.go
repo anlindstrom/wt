@@ -2,6 +2,7 @@ package retire_test
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -10,282 +11,177 @@ import (
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/provision/provisiontest"
-	"github.com/anlindstrom/wt/internal/commands/quarantinecmd/quarantinecmdtest"
 	"github.com/anlindstrom/wt/internal/commands/retire"
 	"github.com/anlindstrom/wt/internal/commands/retire/retiretest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/jsonout"
 )
 
-// remoteMoved says how the remote branch stands against the worktree's
-// branch once both have gone their ways.
-type remoteMoved int
-
-const (
-	remoteEqual remoteMoved = iota
-	remoteBehind
-	remoteDiverged
-	remoteAhead
-	remoteNotFetched
-)
-
-const stalePushWork = "fix/stale-push"
-
-// stalePushWorktree is a worktree whose branch was pushed to a bare origin,
-// then left as how says: the remote moved on by a commit (behind), both gone
-// their own way (diverged), only the branch moved (ahead), neither (equal),
-// or the remote-tracking ref gone (never fetched, or pruned). The remote's
-// moves are fetched, so they are what wt last fetched.
-func stalePushWorktree(t *testing.T, how remoteMoved) (*kit.Context, string) {
+// stalePushWorktree is a worktree on fix_wt/stale-push, which a removal
+// renames: it has no upstream and was never pushed under its name. origin
+// has its commit as dest, and moved on from there.
+func stalePushWorktree(t *testing.T, dest string) (*kit.Context, string) {
 	t.Helper()
-	ctx, path := provisiontest.SafetyWorktree(t, stalePushWork)
-	main := ctx.Repo.MainRoot
+	if testing.Short() {
+		t.Skip("integration: real repositories with an origin to push to")
+	}
+	ctx, path := provisiontest.SafetyWorktree(t, "fix/stale-push")
 	testkit.GitIn(t, path, "commit", "-q", "--allow-empty", "-m", "work")
 	bare := filepath.Join(t.TempDir(), "origin.git")
-	testkit.GitOut(t, main, "init", "-q", "--bare", bare)
-	testkit.GitOut(t, main, "remote", "add", "origin", bare)
-	testkit.GitOut(t, path, "push", "-q", "-u", "origin", "fix_wt/stale-push")
-	other := func(msg string) {
-		clone := filepath.Join(t.TempDir(), "clone")
-		testkit.GitOut(t, filepath.Dir(clone), "clone", "-q", "-b", "fix_wt/stale-push", bare, clone)
-		testkit.GitIn(t, clone, "-c", "user.name=O", "-c", "user.email=o@example.com", "commit", "-q", "--allow-empty", "-m", msg)
-		testkit.GitIn(t, clone, "push", "-q", "origin", "fix_wt/stale-push")
-		testkit.GitIn(t, main, "fetch", "-q", "origin")
-	}
-	switch how {
-	case remoteBehind:
-		other("moved on")
-	case remoteDiverged:
-		other("moved on")
-		testkit.GitIn(t, path, "commit", "-q", "--allow-empty", "-m", "mine")
-	case remoteAhead:
-		testkit.GitIn(t, path, "commit", "-q", "--allow-empty", "-m", "mine")
-	case remoteNotFetched:
-		testkit.GitIn(t, main, "update-ref", "-d", "refs/remotes/origin/fix_wt/stale-push")
-	}
+	testkit.GitOut(t, ctx.Repo.MainRoot, "init", "-q", "--bare", bare)
+	testkit.GitOut(t, ctx.Repo.MainRoot, "remote", "add", "origin", bare)
+	testkit.GitOut(t, path, "push", "-q", "origin", "fix_wt/stale-push:refs/heads/"+dest)
+	movedRemote(t, ctx.Repo.MainRoot, dest)
 	return ctx, path
 }
 
-// config is a branch's value for one key, "" when it has none.
-func branchConfig(t *testing.T, main, branch, key string) string {
+// movedRemote moves branch on origin by a commit and fetches it, as another
+// machine's push would.
+func movedRemote(t *testing.T, main, branch string) {
 	t.Helper()
-	return strings.TrimSpace(testkit.GitTry(t, main, "config", "--local", "--get", "branch."+branch+"."+key))
+	bare := strings.TrimSpace(testkit.GitOut(t, main, "config", "--get", "remote.origin.url"))
+	clone := filepath.Join(t.TempDir(), "clone")
+	testkit.GitOut(t, filepath.Dir(clone), "clone", "-q", "-b", branch, bare, clone)
+	testkit.GitIn(t, clone, "-c", "user.name=O", "-c", "user.email=o@example.com", "commit", "-q", "--allow-empty", "-m", "moved on")
+	testkit.GitIn(t, clone, "push", "-q", "origin", branch)
+	testkit.GitIn(t, main, "fetch", "-q", "origin")
 }
 
-// A kept branch whose remote branch holds commits it lacks does not push
-// there, and the removal says why. Ahead, equal and no remote ref are as
-// they were. Every case keeps the commits: the branch under its new name, the
-// quarantine's pin, and a restore that gives the name back.
-func TestRemoveKeepsWhereAKeptBranchPushesOnlyWhenTheRemoteHasNotMovedOn(t *testing.T) {
+// removeKept is wt remove with a quarantine, and what it printed.
+func removeKept(t *testing.T, ctx *kit.Context, path string) (string, error) {
+	t.Helper()
+	var out bytes.Buffer
+	err := retire.RemoveAt(ctx, path, retire.RemoveOptions{Quarantine: testkit.TrashFor(t, ctx)}, &out)
+	return out.String(), err
+}
+
+// untouched says a refused removal changed nothing: the worktree, the branch
+// under its own name, and no kept copy.
+func untouched(t *testing.T, ctx *kit.Context, path string) {
+	t.Helper()
+	if !testkit.Exists(path) || !ctx.Repo.BranchExists("fix_wt/stale-push") || ctx.Repo.BranchExists("stale-push") {
+		t.Errorf("a refused removal changes nothing: worktree there %v, branch there %v, copy there %v",
+			testkit.Exists(path), ctx.Repo.BranchExists("fix_wt/stale-push"), ctx.Repo.BranchExists("stale-push"))
+	}
+}
+
+// Renamed, the branch would push to a remote branch of its new name that
+// holds commits it lacks. The plan and the removal say so, and the token
+// follows that remote branch.
+func TestRemoveSaysWhenTheKeptNameIsOnARemoteThatMovedOn(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name  string
-		how   remoteMoved
-		stale bool
-	}{
-		{"behind", remoteBehind, true},
-		{"diverged", remoteDiverged, true},
-		{"ahead", remoteAhead, false},
-		{"equal", remoteEqual, false},
-		{"no remote ref", remoteNotFetched, false},
+	ctx, path := stalePushWorktree(t, "stale-push")
+	want := jsonout.List[retire.RemoveStaleRoute]{{Ref: "origin/stale-push", Via: retire.ViaSameName}}
+	before, err := retire.RemovePlanOf(t, ctx, path, retire.RemoveOptions{})
+	if err != nil || !reflect.DeepEqual(before.Branch.StaleRoutes, want) {
+		t.Fatalf("%v, routes %+v, want %+v", err, before.Branch.StaleRoutes, want)
+	}
+	movedRemote(t, ctx.Repo.MainRoot, "stale-push")
+	if _, err := retiretest.RemoveJSON(t, ctx, path, retire.RemoveOptions{Expect: jsonout.Deref(before.Token)}); err == nil {
+		t.Error("the token of a plan read before the remote moved further must refuse")
+	}
+	untouched(t, ctx, path)
+	out, err := removeKept(t, ctx, path)
+	if err != nil {
+		t.Fatalf("RemoveAt: %v\n%s", err, out)
+	}
+	line := "a plain git push from stale-push goes to origin/stale-push, which has moved on; git refuses it unless forced"
+	if strings.Count(out, line) != 2 {
+		t.Errorf("the plan and the result should each say %q:\n%s", line, out)
+	}
+}
+
+// A refspec without + is refused by git unless forced, so the plan and the
+// result say it, in --json too, and the removal goes ahead.
+func TestRemoveSaysWhenAnUnforcedPushRefspecReachesTheRemoteThatMovedOn(t *testing.T) {
+	t.Parallel()
+	ctx, path := stalePushWorktree(t, "review")
+	const spec = "HEAD:refs/heads/review"
+	testkit.GitIn(t, ctx.Repo.MainRoot, "config", "--local", "remote.origin.push", spec)
+	want := jsonout.List[retire.RemoveStaleRoute]{
+		{Ref: "origin/review", Via: retire.ViaRefspec, Refspec: jsonout.Strp("remote.origin.push=" + spec)}}
+	p, err := retire.RemovePlanOf(t, ctx, path, retire.RemoveOptions{})
+	if err != nil || !reflect.DeepEqual(p.Branch.StaleRoutes, want) {
+		t.Fatalf("%v, routes %+v, want %+v", err, p.Branch.StaleRoutes, want)
+	}
+	var out bytes.Buffer
+	if err := retire.RemoveAt(ctx, path, retire.RemoveOptions{DryRun: true}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if line := "remote.origin.push sends stale-push to origin/review, which has moved on; git refuses it unless forced"; !strings.Contains(out.String(), line) {
+		t.Errorf("the plan should say %q:\n%s", line, out.String())
+	}
+	r, err := retiretest.RemoveJSON(t, ctx, path, retire.RemoveOptions{Expect: jsonout.Deref(p.Token)})
+	if err != nil || !reflect.DeepEqual(r.StaleRoutes, want) {
+		t.Errorf("the result repeats them: %v, %+v", err, r.StaleRoutes)
+	}
+}
+
+// A refspec that forces makes a plain git push from the kept copy overwrite a
+// branch that moved on, whichever way it is written. The removal refuses
+// before changing anything; the remote's setting is left alone.
+func TestRemoveRefusesWhenAForcingPushRefspecReachesTheRemoteThatMovedOn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, refspec, dest string }{
+		{"HEAD", "+HEAD:refs/heads/review", "review"},
+		{"a revision of HEAD", "+HEAD~0:refs/heads/review", "review"},
+		{"the kept branch", "+refs/heads/stale-push:refs/heads/review", "review"},
+		{"a pattern", "+refs/heads/*:refs/heads/team/*", "team/stale-push"},
+		{"matching", "+:", "stale-push"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if testing.Short() {
-				t.Skip("integration: real repositories with an origin to push to")
-			}
-			ctx, path := stalePushWorktree(t, tc.how)
+			ctx, path := stalePushWorktree(t, tc.dest)
 			main := ctx.Repo.MainRoot
-			tip := strings.TrimSpace(testkit.GitOut(t, path, "rev-parse", "HEAD"))
-			dir := testkit.TrashFor(t, ctx)
-			var out bytes.Buffer
-			if err := retire.RemoveAt(ctx, path, retire.RemoveOptions{Quarantine: dir}, &out); err != nil {
-				t.Fatalf("RemoveAt: %v\n%s", err, out.String())
+			testkit.GitIn(t, main, "config", "--local", "remote.origin.push", tc.refspec)
+			p, err := retire.RemovePlanOf(t, ctx, path, retire.RemoveOptions{})
+			if err == nil || p.Token != nil || !slices.Contains(retire.ProblemCodes(p.Problems), retire.ProblemStaleForcedPush) {
+				t.Errorf("the plan refuses with its own code and no token: %v, %+v", err, p.Problems)
 			}
-			pushes := branchConfig(t, main, "stale-push", "wtPushTo")
-			remote, merge := branchConfig(t, main, "stale-push", "remote"), branchConfig(t, main, "stale-push", "merge")
-			if tc.stale {
-				if pushes != "" || remote != "" || merge != "" || branchConfig(t, main, "stale-push", "pushRemote") != "" {
-					t.Errorf("a copy the remote moved on from must not push there: wtPushTo %q remote %q merge %q",
-						pushes, remote, merge)
-				}
-				for _, want := range []string{"origin/fix_wt/stale-push has moved on", "stale-push", "won't push there", "wt sync push-to"} {
-					if !strings.Contains(out.String(), want) {
-						t.Errorf("the removal should say %q:\n%s", want, out.String())
-					}
-				}
-				if strings.Contains(out.String(), "wt still pushes it") {
-					t.Errorf("it must not say it still pushes:\n%s", out.String())
-				}
-			} else {
-				if remote != "origin" || merge != "refs/heads/fix_wt/stale-push" {
-					t.Errorf("the upstream is kept: remote %q merge %q", remote, merge)
-				}
-				if strings.Contains(out.String(), "has moved on") {
-					t.Errorf("nothing has moved on:\n%s", out.String())
-				}
-				if tc.how != remoteNotFetched && (pushes != "origin fix_wt/stale-push" ||
-					!strings.Contains(out.String(), "; wt still pushes it to origin/fix_wt/stale-push")) {
-					t.Errorf("it still pushes where it did: wtPushTo %q\n%s", pushes, out.String())
+			out, err := removeKept(t, ctx, path)
+			if err == nil {
+				t.Fatalf("the removal must refuse:\n%s", out)
+			}
+			for _, want := range []string{"remote.origin.push", tc.refspec, "origin/" + tc.dest, "git branch -D"} {
+				if !strings.Contains(out+err.Error(), want) {
+					t.Errorf("the refusal should name %q:\n%s\n%v", want, out, err)
 				}
 			}
-			// The work is kept either way.
-			if got := strings.TrimSpace(testkit.GitOut(t, main, "rev-parse", "refs/heads/stale-push")); got != tip {
-				t.Fatalf("the kept branch is at %s, want %s", got, tip)
-			}
-			if ctx.Repo.BranchExists("fix_wt/stale-push") {
-				t.Error("the prefixed name is renamed away")
-			}
-			if pins := testkit.GitOut(t, main, "for-each-ref", "--format=%(objectname)", "refs/wt-quarantine/"); !strings.Contains(pins, tip) {
-				t.Errorf("the quarantine's pin must hold the tip %s:\n%s", tip, pins)
-			}
-			quarantinecmdtest.Restore(t, ctx, dir)
-			if got := strings.TrimSpace(testkit.GitOut(t, main, "rev-parse", "refs/heads/fix_wt/stale-push")); got != tip {
-				t.Errorf("restore gives the branch back at %s, want %s", got, tip)
+			untouched(t, ctx, path)
+			if got := strings.TrimSpace(testkit.GitOut(t, main, "config", "--local", "--get", "remote.origin.push")); got != tc.refspec {
+				t.Errorf("the remote's setting is shared and left alone: %q", got)
 			}
 		})
 	}
 }
 
-// The plan shows the decision, in its text and in --json, and its token
-// follows the remote: a plan read while the remote had not moved on no
-// longer matches once it has.
-func TestRemovePlanShowsThatAKeptBranchWillNotPushToAMovedRemote(t *testing.T) {
+// Git reads its configuration from every scope, and so does wt.
+func TestRemoveReadsAPushRefspecFromAnIncludedFile(t *testing.T) {
 	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: real repositories with an origin to push to")
-	}
-	ctx, path := stalePushWorktree(t, remoteEqual)
-	main := ctx.Repo.MainRoot
-	level, err := retire.RemovePlanOf(t, ctx, path, retire.RemoveOptions{})
-	if err != nil {
+	ctx, path := stalePushWorktree(t, "review")
+	extra := filepath.Join(t.TempDir(), "extra.conf")
+	if err := os.WriteFile(extra, []byte("[remote \"origin\"]\n\tpush = +HEAD:refs/heads/review\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if level.Branch == nil || len(level.Branch.StaleRoutes) != 0 {
-		t.Fatalf("a remote level with the branch has not moved on: %+v", level.Branch)
+	testkit.GitIn(t, ctx.Repo.MainRoot, "config", "--local", "include.path", extra)
+	out, err := removeKept(t, ctx, path)
+	if err == nil || !strings.Contains(out+err.Error(), "remote.origin.push") {
+		t.Fatalf("the removal must refuse over the included refspec: %v\n%s", err, out)
 	}
-
-	clone := filepath.Join(t.TempDir(), "clone")
-	bare := strings.TrimSpace(testkit.GitOut(t, main, "config", "--get", "remote.origin.url"))
-	testkit.GitOut(t, filepath.Dir(clone), "clone", "-q", "-b", "fix_wt/stale-push", bare, clone)
-	testkit.GitIn(t, clone, "-c", "user.name=O", "-c", "user.email=o@example.com", "commit", "-q", "--allow-empty", "-m", "moved on")
-	testkit.GitIn(t, clone, "push", "-q", "origin", "fix_wt/stale-push")
-	testkit.GitIn(t, main, "fetch", "-q", "origin")
-
-	moved, err := retire.RemovePlanOf(t, ctx, path, retire.RemoveOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if moved.Branch == nil || len(moved.Branch.StaleRoutes) != 1 || moved.Branch.StaleRoutes[0].Ref != "origin/fix_wt/stale-push" {
-		t.Fatalf("the plan should name the remote branch that moved on: %+v", moved.Branch)
-	}
-	if jsonout.Deref(moved.Token) == jsonout.Deref(level.Token) {
-		t.Error("a token taken before the remote moved on must not match after it")
-	}
-	// A remote that moves on further is a different plan: the token follows
-	// the commit compared, not only the name.
-	movedRemote(t, main, "fix_wt/stale-push")
-	staler, err := retire.RemovePlanOf(t, ctx, path, retire.RemoveOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if jsonout.Deref(staler.Token) == jsonout.Deref(moved.Token) {
-		t.Error("a token taken before the stale remote moved further must not match after it")
-	}
-	moved = staler
-	if _, err := retiretest.RemoveJSON(t, ctx, path, retire.RemoveOptions{Expect: jsonout.Deref(level.Token)}); err == nil {
-		t.Error("--expect with the old token must refuse")
-	}
-	if !ctx.Repo.BranchExists("fix_wt/stale-push") {
-		t.Fatal("a refused removal changes nothing")
-	}
-
-	var text bytes.Buffer
-	if err := retire.RemoveAt(ctx, path, retire.RemoveOptions{DryRun: true}, &text); err != nil {
-		t.Fatalf("dry run: %v\n%s", err, text.String())
-	}
-	if want := `origin/fix_wt/stale-push has moved on; the kept copy, stale-push, won't push there`; !strings.Contains(text.String(), want) {
-		t.Errorf("the dry run should say %q:\n%s", want, text.String())
-	}
-
-	r, err := retiretest.RemoveJSON(t, ctx, path, retire.RemoveOptions{Expect: jsonout.Deref(moved.Token)})
-	if err != nil {
-		t.Fatalf("%v %+v", err, r)
-	}
-	if len(r.StaleRoutes) != 1 || r.StaleRoutes[0].Ref != "origin/fix_wt/stale-push" || jsonout.Deref(r.KeepAs) != "stale-push" {
-		t.Errorf("the result repeats the decision: staleRoutes %+v keepAs %v", r.StaleRoutes, r.KeepAs)
-	}
-	if got := branchConfig(t, main, "stale-push", "wtPushTo"); got != "" {
-		t.Errorf("the kept copy must not push to the remote that moved on: %q", got)
-	}
+	untouched(t, ctx, path)
 }
 
-// Each stale route is in the plan and the result with its own destination,
-// whichever way it goes. An unforced refspec is left and said; the token
-// covers it.
-func TestRemoveJSONPairsEachStaleRouteWithItsOwnDestination(t *testing.T) {
+// A refspec that sends the branch elsewhere is not a route to the remote
+// branch that moved on, and nothing is said of it.
+func TestRemoveIgnoresAPushRefspecToAnotherBranch(t *testing.T) {
 	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: real repositories with an origin to push to")
-	}
-	ctx, path := stalePushWorktree(t, remoteBehind)
-	main := ctx.Repo.MainRoot
-	testkit.GitIn(t, path, "push", "-q", "origin", "fix_wt/stale-push:review")
-	movedRemote(t, main, "review")
-	without, err := retire.RemovePlanOf(t, ctx, path, retire.RemoveOptions{})
+	ctx, path := stalePushWorktree(t, "stale-push")
+	testkit.GitIn(t, ctx.Repo.MainRoot, "config", "--local", "remote.origin.push", "+HEAD:refs/heads/elsewhere")
+	out, err := removeKept(t, ctx, path)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("RemoveAt: %v\n%s", err, out)
 	}
-	const spec = "HEAD:refs/heads/review"
-	testkit.GitIn(t, main, "config", "--local", "remote.origin.push", spec)
-	with, err := retire.RemovePlanOf(t, ctx, path, retire.RemoveOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := jsonout.List[retire.RemoveStaleRoute]{
-		{Ref: "origin/fix_wt/stale-push", Via: retire.ViaRecorded, Dropped: true},
-		{Ref: "origin/review", Via: retire.ViaRefspec, Refspec: jsonout.Strp("remote.origin.push=" + spec)},
-	}
-	if !reflect.DeepEqual(with.Branch.StaleRoutes, want) {
-		t.Fatalf("routes %+v\nwant   %+v", with.Branch.StaleRoutes, want)
-	}
-	if len(without.Branch.StaleRoutes) != 1 || without.Branch.StaleRoutes[0].Ref != "origin/fix_wt/stale-push" {
-		t.Errorf("without the refspec: %+v", without.Branch.StaleRoutes)
-	}
-	if jsonout.Deref(with.Token) == jsonout.Deref(without.Token) {
-		t.Error("the token covers the routes")
-	}
-	r, err := retiretest.RemoveJSON(t, ctx, path, retire.RemoveOptions{Expect: jsonout.Deref(with.Token)})
-	if err != nil {
-		t.Fatalf("%v %+v", err, r)
-	}
-	if !reflect.DeepEqual(r.StaleRoutes, want) {
-		t.Errorf("the result repeats them: %+v", r.StaleRoutes)
-	}
-}
-
-// A refspec that forces over a remote branch that moved on is a problem of
-// the plan with its own code, which refuses it and its token.
-func TestRemoveJSONRefusesAForcingRefspecAsAProblem(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: real repositories with an origin to push to")
-	}
-	ctx, path := stalePushWorktree(t, remoteBehind)
-	testkit.GitIn(t, ctx.Repo.MainRoot, "config", "--local", "remote.origin.push", "+HEAD:refs/heads/fix_wt/stale-push")
-	p, err := retire.RemovePlanOf(t, ctx, path, retire.RemoveOptions{})
-	if err == nil || p.Token != nil {
-		t.Fatalf("a refused plan has an error and no token: %v %v", err, p.Token)
-	}
-	if codes := retire.ProblemCodes(p.Problems); !slices.Contains(codes, retire.ProblemStaleForcedPush) {
-		t.Errorf("problems %v", codes)
-	}
-	rs := p.Branch.StaleRoutes
-	if len(rs) != 2 || !rs[1].Forces || rs[1].Dropped || rs[1].Via != retire.ViaRefspec {
-		t.Errorf("routes %+v", rs)
-	}
-	r, _ := retiretest.RemoveJSON(t, ctx, path, retire.RemoveOptions{})
-	if r.Outcome != retire.RemoveRefused || !ctx.Repo.BranchExists("fix_wt/stale-push") {
-		t.Errorf("a refused removal changes nothing: %+v", r)
+	if strings.Contains(out, "remote.origin.push") || strings.Contains(out, "moved on") {
+		t.Errorf("no route to say:\n%s", out)
 	}
 }

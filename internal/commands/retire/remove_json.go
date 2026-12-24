@@ -222,11 +222,11 @@ func hashRemove(t *jsonout.Token, ctx *kit.Context, p Plan) *jsonout.Token {
 		t.Str("bases.Name", b.Name).Str("bases.Tip", b.Tip)
 	}
 	t.Str("Path", p.Path).Str("AdminDir", p.AdminDir).Str("Head", p.Head).Str("Branch", p.Branch).Str("Tip", p.Tip).
-		Str("Outcome", outcomeNames[p.Outcome]).Str("KeepAs", p.KeepAs)
+		Str("Outcome", outcomeNames[p.Outcome]).Str("KeepAs", p.KeepAs).Str("NameInUse", p.NameInUse)
 	t.Int("Stale", int64(len(p.Stale))).Str("StaleError", p.StaleError)
 	for _, r := range p.Stale {
 		t.Str("Stale.Ref", r.Ref).Str("Stale.Tip", r.Tip).Str("Stale.Via", r.Via).Str("Stale.Refspec", r.Refspec).
-			Bool("Stale.Forces", r.Forces).Bool("Stale.Dropped", r.Dropped)
+			Bool("Stale.Forces", r.Forces)
 	}
 	if p.KeepAs != "" {
 		// A name taken meanwhile turns the rename into a failure.
@@ -309,8 +309,11 @@ func removePlanOutput(ctx *kit.Context, p Plan, token string) RemovePlanOutput {
 			n := p.MergedPR
 			b.PullRequest = &n
 		}
-		if p.Outcome == BranchUntouched {
+		switch p.Outcome {
+		case BranchUntouched:
 			b.Reason = jsonout.Strp(p.Reason)
+		case BranchKept:
+			b.Reason = jsonout.Strp(whyRenamed)
 		}
 		o.Branch = b
 	}
@@ -693,13 +696,14 @@ type RemoveStaleRoute struct {
 	Via     string  `json:"via"`
 	Refspec *string `json:"refspec"`
 	Forces  bool    `json:"forces"`
-	Dropped bool    `json:"dropped"`
+	// Dropped is always false: a branch with a route of its own keeps its name.
+	Dropped bool `json:"dropped"`
 }
 
 func staleRoutesOf(routes []StaleRoute) []RemoveStaleRoute {
 	var out []RemoveStaleRoute
 	for _, r := range routes {
-		out = append(out, RemoveStaleRoute{Ref: r.Ref, Via: r.Via, Refspec: jsonout.Strp(r.Refspec), Forces: r.Forces, Dropped: r.Dropped})
+		out = append(out, RemoveStaleRoute{Ref: r.Ref, Via: r.Via, Refspec: jsonout.Strp(r.Refspec), Forces: r.Forces})
 	}
 	return out
 }

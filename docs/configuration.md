@@ -145,11 +145,11 @@ still name their own branches. `wt config` and `wt doctor` print which file
 decided.
 
 A suffixed branch says at a glance that wt made it, and `wt remove` renames an
-unmerged one out of the prefix to keep its commits (`fix_wt/login-crash` →
-`login-crash`). Without a suffix, any `<word>/<name>` branch, such as
-`dependabot/npm-x` or an agent's `claude/…`, reads as a worktree branch of type
-`<word>`. Nothing breaks, because every lookup goes through `git worktree list`;
-only the names change.
+unmerged one that nothing else uses out of the prefix to keep its commits
+(`fix_wt/login-crash` → `login-crash`). Without a suffix, any `<word>/<name>`
+branch, such as `dependabot/npm-x` or an agent's `claude/…`, reads as a worktree
+branch of type `<word>`. Nothing breaks, because every lookup goes through
+`git worktree list`; only the names change.
 
 ### What each type is called
 

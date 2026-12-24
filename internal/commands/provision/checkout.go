@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"regexp"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/naming"
 	"github.com/anlindstrom/wt/internal/repo"
+	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
 var unsafeInWorkName = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
@@ -162,7 +164,59 @@ func Checkout(ctx *kit.Context, arg, work string, opts NewOptions, w io.Writer) 
 	}
 
 	path := ctx.Scheme().Dir(ctx.Config.DefaultType, work)
+	if why := checkedOut(ctx, t); why != "" {
+		return "", errors.New(why)
+	}
+	if why := folderTaken(ctx, path, arg, work); why != "" {
+		return "", errors.New(why)
+	}
 	return AddAndProvision(ctx, path, CheckoutAdd(ctx, path, t, nil, w), opts, w, nil)
+}
+
+// checkedOut is where t's branch has its worktree, as a refusal; "" when it
+// has none.
+func checkedOut(ctx *kit.Context, t CheckoutTarget) string {
+	if t.Source != SourceLocal {
+		return ""
+	}
+	if all, err := ctx.Repo.Worktrees(); err == nil {
+		if wt, ok := all.ByBranch(t.Branch); ok {
+			return fmt.Sprintf("branch %s is checked out at %s; git gives a branch only one worktree", t.Branch, wt.Path)
+		}
+	}
+	return ""
+}
+
+// folderTaken is why no worktree can go at path, the folder of work; "" when
+// nothing is there. It says what is, and the wt checkout of arg into a free
+// folder; arg is "" where no folder would help.
+func folderTaken(ctx *kit.Context, path, arg, work string) string {
+	if _, err := os.Stat(path); err != nil {
+		return ""
+	}
+	why := path + " already exists"
+	if all, err := ctx.Repo.Worktrees(); err == nil {
+		if wt, ok := all.ByPath(path); ok && wt.Branch != "" {
+			why = path + " holds " + wt.Branch
+		} else if ok {
+			why = path + " holds a worktree on no branch"
+		}
+	}
+	if arg == "" {
+		return why
+	}
+	var free string
+	for n := 2; ; n++ {
+		free = fmt.Sprintf("%s-%d", work, n)
+		if _, err := os.Stat(ctx.Scheme().Dir(ctx.Config.DefaultType, free)); err != nil {
+			break
+		}
+	}
+	command := "wt checkout "
+	if strings.HasPrefix(arg, "-") || strings.HasPrefix(free, "-") {
+		command += "-- "
+	}
+	return fmt.Sprintf("%s; to check out %s in another folder: %s%s %s", why, arg, command, wtsync.ShellArg(arg), wtsync.ShellArg(free))
 }
 
 // CheckoutAdd is wt checkout's add: a worktree on the local branch as it is,
