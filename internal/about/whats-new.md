@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-24 09:47 — wt doctor no longer names an undo that would take back a later run
+
+For a stack record from before v0.21.0, `wt doctor` and `wt sync doctor` always said `wt sync undo <branch>`, which
+takes back the branch's latest run: newer work, if the branch was rebased since. They now name undo only where it
+takes back the record's own run, and otherwise say that the record is left over and which file to delete.
+
 ## 2026-12-24 00:01 — wt sync undo no longer overwrites a file git does not track
 
 `wt sync undo` replaced an untracked or ignored file, or a folder of them, where the branch's old tip has a file

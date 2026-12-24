@@ -7,6 +7,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"github.com/anlindstrom/wt/internal/repo"
 )
 
 // The last release that reads a record an older wt wrote, from before formats
@@ -41,17 +43,19 @@ func (run PushRun) Older() bool {
 // it is, and the command that finishes or drops that run. A worktree or a
 // record that cannot be read is a line too. It changes nothing.
 func OlderRecords(mainRoot string, dirs []WorktreeDir) ([]string, error) {
-	ways, lines := worktreeWays(dirs)
+	ways, unread := worktreeWays(dirs)
+	lines := unread
 	for _, w := range ways {
 		lines = append(lines, w.older()...)
 	}
-	scan := recordScan{mainRoot: mainRoot, handovers: map[int64]string{}, checkedOut: map[string]bool{}}
+	scan := recordScan{mainRoot: mainRoot, unread: len(unread) > 0, handovers: map[int64]string{}, checkedOut: map[string]bool{}}
 	for _, w := range ways {
 		if w.st != nil {
 			scan.handovers[w.st.Epoch] = w.way
 		}
 	}
 	for _, d := range dirs {
+		scan.worktrees = append(scan.worktrees, d.Worktree)
 		if !d.IsMain && d.Branch != "" {
 			scan.checkedOut[d.Branch] = true
 		}
@@ -134,12 +138,21 @@ type recordScan struct {
 	mainRoot   string
 	handovers  map[int64]string
 	checkedOut map[string]bool
+	worktrees  repo.Worktrees
+	// unread is that a worktree's records could not be read, so handovers may
+	// lack one.
+	unread bool
 }
 
 // stackRecords is the lines for the stack records an older wt wrote: a run
-// with a handover is left the way its handover is, any other by undo.
+// with a handover is left the way its handover is, any other by undo where undo
+// takes back that very run, and by deleting its file where it does not.
 func (s recordScan) stackRecords() ([]string, error) {
 	epochs, err := stackRecordEpochs(s.mainRoot)
+	if err != nil {
+		return nil, err
+	}
+	all, err := ListSafety(s.mainRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +173,17 @@ func (s recordScan) stackRecords() ([]string, error) {
 		work := cmp.Or(rec.Work, rec.Branch)
 		way, held := s.handovers[epoch]
 		if !held {
-			way = s.reached(path, rec.Branch, UndoCommand(work)+" puts the line back")
+			by, err := undoReaches(s.mainRoot, all, epoch, rec.Branch, s.worktrees)
+			switch {
+			case err != nil:
+				return nil, err
+			case by != "":
+				way = UndoCommand(by) + " puts the line back"
+			case s.unread:
+				way = "no wt sync undo takes back its run; a worktree's records are not read, so keep it until they are"
+			default:
+				way = "it is left over, for no wt sync undo takes back its run: rm " + ShellArg(path) + " drops it"
+			}
 		}
 		lines = append(lines, older(path, fmt.Sprintf("the record of %s on %s", RunRef{Epoch: epoch}.Name(), work), way))
 	}
