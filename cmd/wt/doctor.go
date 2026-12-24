@@ -126,7 +126,7 @@ func repoDir(repoPath string) (string, error) {
 	if repoPath != "" {
 		return repoPath, nil
 	}
-	return os.Getwd()
+	return git.StartDir()
 }
 
 // unopened ends a doctor whose repository at path did not open, as a record

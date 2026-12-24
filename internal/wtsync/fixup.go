@@ -72,11 +72,11 @@ type StagedFile struct {
 	Path   string `json:"path"`
 }
 
-// IndexOverride is the environment variable that points git at another index
-// or repository than the worktree's own, "" for none.
+// IndexOverride names the variable, set now or when wt was started, that points
+// git at another index or repository than the worktree's own; "" for none.
 func IndexOverride() string {
 	for _, name := range []string{"GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"} {
-		if _, set := os.LookupEnv(name); set {
+		if _, set := os.LookupEnv(name); set || git.CallerSet(name) {
 			return name
 		}
 	}

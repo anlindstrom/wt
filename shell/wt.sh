@@ -83,7 +83,15 @@ wt_exec() {
     local pattern="$1"; shift
     local _wt_resolved
     _wt_resolve "$pattern" || return $?
-    ( cd "$_wt_resolved" && "$@" )
+    ( _wt_leave_callers_repo; cd "$_wt_resolved" && "$@" )
+}
+
+# git sets these for the hooks and aliases it runs. With them, a command run in
+# another worktree would still work on the one that git was in. The binary drops
+# the same ones for itself.
+_wt_leave_callers_repo() {
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
+        GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX GIT_SHALLOW_FILE GIT_GRAFT_FILE
 }
 
 # Opening a session is the shell's to do because `claude` may be a shell
@@ -119,13 +127,13 @@ _wt_attach_run() {
     esac
     case "$verb" in
         attach)
-            claude attach "$id"
+            ( _wt_leave_callers_repo; claude attach "$id" )
             ;;
         continue)
-            ( cd "$wt_path" && claude --continue )
+            ( _wt_leave_callers_repo; cd "$wt_path" && claude --continue )
             ;;
         resume)
-            ( cd "$wt_path" && claude --resume "$id" )
+            ( _wt_leave_callers_repo; cd "$wt_path" && claude --resume "$id" )
             ;;
         *)
             [ -z "$1" ] || printf '%s\n' "$1"
@@ -147,12 +155,12 @@ wt_ls() {
 wt_rm_me() {
     _wt_require || return 1
     local main here
-    main=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
+    main=$(_wt_leave_callers_repo; git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
         echo "wt: not in a git repository" >&2
         return 1
     }
     main=${main%/.git}
-    here=$(git rev-parse --show-toplevel 2>/dev/null) || return 1
+    here=$(_wt_leave_callers_repo; git rev-parse --show-toplevel 2>/dev/null) || return 1
     if [ "$here" = "$main" ]; then
         echo "wt: refusing to remove the main checkout" >&2
         return 1

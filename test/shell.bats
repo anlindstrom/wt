@@ -384,3 +384,21 @@ fake_gh() {
     run wt exec odd sh -c 'case "$PWD" in *odd?) exit 0 ;; *) exit 1 ;; esac'
     [ "$status" -eq 0 ]
 }
+
+# git names its own worktree in the environment of a hook or alias.
+@test "wt_exec runs its command on the worktree it names, whatever GIT_DIR says" {
+    export GIT_DIR="$REPO/.git" GIT_WORK_TREE="$REPO"
+    run wt_exec login-crash git branch --show-current
+    [ "$output" = fix_wt/login-crash ]
+    [ "$GIT_DIR" = "$REPO/.git" ]
+}
+
+@test "wt_rm_me goes by the folder it runs in, whatever GIT_DIR says" {
+    wt new fix/other >/dev/null
+    other="$WT_ROOTS/demo_wt/fix_wt/other"
+    cd "$other"
+    export GIT_DIR="$REPO/.git/worktrees/login-crash" GIT_WORK_TREE="$WT_ROOTS/demo_wt/fix_wt/login-crash"
+    yes | wt_rm_me
+    [ ! -e "$other" ]
+    [ -e "$GIT_WORK_TREE/.git" ]
+}

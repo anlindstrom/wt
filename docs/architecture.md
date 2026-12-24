@@ -563,6 +563,11 @@ wt's job is to move branches without losing anything. Every change keeps these:
   is not rebased or moved, and `wt remove` refuses it unless `--force` names
   what may go; remove also counts untracked files and commits on no other ref.
   Quarantine moves by rename only.
+- **A question about a worktree is answered from that worktree.** git sets
+  `GIT_DIR` and its relatives for the aliases, hooks and `rebase --exec`
+  commands it runs. `Execute` takes them out of the environment before anything
+  asks git (`git.LeaveCallersRepository`), and a command starts from
+  `git.StartDir`, not `os.Getwd`.
 - **No lost stash.** wt never runs `git stash`; the stash is shared by every
   worktree of a repository.
 - **One run per worktree** ([sync-declaration.md](sync-declaration.md#locks--one-run-per-worktree)). `wtsync.Acquire` takes `wt-sync.lock` in the
