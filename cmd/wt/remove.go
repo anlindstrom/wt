@@ -24,8 +24,7 @@ func newRemoveCmd() *cobra.Command {
 			"The plan shows what will happen to the checkout and branch. A merged\n" +
 			"branch is moved into a pin under refs/wt-swept/<run>/, which\n" +
 			"wt refs restore <run> puts back (with --move-to, wt restore does);\n" +
-			"an unmerged one is kept, and one wt made that nothing else uses is\n" +
-			"renamed out of <type>_wt/.\n" +
+			"an unmerged one is left as it is.\n" +
 			"A terminal asks for confirmation; --yes skips it. Hooks are not asked.\n" +
 			"--dry-run shows the plan. --json plans unless --yes is also given;\n" +
 			"--expect <token> with --yes --json applies only that plan.\n" +

@@ -79,7 +79,7 @@ each_the_same() {
     [ ! -e "$WORK" ]
     [ -e "$CLEAN/.git" ]
     git show-ref --verify refs/heads/feat_wt/clean
-    [ "$(git for-each-ref --format='%(objectname)' refs/heads/work)" = "$tip" ]
+    [ "$(git for-each-ref --format='%(objectname)' refs/heads/feat_wt/work)" = "$tip" ]
 }
 
 @test "an alias gets the answers of a plain shell" { each_the_same alias; }

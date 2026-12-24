@@ -38,7 +38,7 @@ One layout fixes that for both kinds of reader:
 | The path below `<repo>_wt/` is the branch name | Nothing to translate: the path gives the branch and the branch gives the path. The exception is `wt checkout`, whose folder can have another name than its branch. |
 | A type: `feat`, `fix`, `research`, `spike`, … | Folder listings and `git branch` read as a list of work grouped by kind. The type is the identity every tool reasons in; `WORKTREE_TYPE_NAMES` (or a person's `type_names`) only changes the word its branches carry, and the folders keep the type. |
 | Out of Time Machine | On macOS wt excludes `<repo>_wt/` from Time Machine when it makes a worktree there, and a worktree it makes or adopts elsewhere by its own folder; never the main checkout. A worktree's commits live in the main checkout's `.git`, which stays backed up. Switched by `timemachine` in the person's own config, never by `worktree.conf`; see [Configuration](configuration.md#your-own-settings). |
-| The `_wt` suffix on the type | Marks a branch as made for a worktree. `wt remove` uses it: a merged branch is deleted (pinned under `refs/wt-swept/<run>/`, so `wt refs restore` can put it back), and an unmerged one `wt` made is renamed out of the prefix when nothing else uses its name, so its commits survive. |
+| The `_wt` suffix on the type | Marks a branch as made for a worktree. |
 
 A repo that wants plain `fix/login-crash` branches sets
 `WORKTREE_BRANCH_SUFFIX=""`, and a person who wants it wherever the repo has
@@ -228,8 +228,8 @@ fall back to its own. That is why `wt t3 enable` keeps `t3.json` out of git, in
 worktrees again; `wt doctor` says which it is.
 
 wt names no `worktreeLayout.remove`. T3 removes the checkout itself and keeps
-the branch, which it needs to bring a thread back; `wt remove` would rename an
-unmerged one. `wt sweep` clears the merged ones.
+the branch, which it needs to bring a thread back. `wt sweep` clears the merged
+ones.
 
 T3 still makes the worktree itself, without the command, for a pull request's
 thread and for one that checks out a branch that exists. The setup script below

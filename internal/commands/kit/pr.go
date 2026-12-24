@@ -147,16 +147,18 @@ func BranchPRs(ctx *Context, branches []string, opts PRLookup) PRAnswers {
 
 // cachedPRs is what wt remove knows of GitHub. It runs from git hooks, so it
 // starts no process and makes no network call: the cache is all it has. An
-// empty one for a repository wt asks no GitHub about.
-func cachedPRs(ctx *Context) (PRCache, error) {
+// empty one for a repository wt asks no GitHub about, and for a cache that
+// cannot be read, which proves no merge.
+func cachedPRs(ctx *Context) PRCache {
 	if !ctx.UserConfig().GitHub {
-		return PRCache{}, nil
+		return PRCache{}
 	}
 	remote, ok := ctx.gitHubRemote()
 	if !ok {
-		return PRCache{}, nil
+		return PRCache{}
 	}
-	return readPRCache(ctx, remote)
+	cache, _ := readPRCache(ctx, remote)
+	return cache
 }
 
 // LandedPR is the pull request that took a branch at tip onto trunk, read from
@@ -168,24 +170,11 @@ func LandedPR(ctx *Context, branch, tip string) int {
 	if branch == "" || tip == "" {
 		return 0
 	}
-	// A cache that cannot be read proves no merge, and the branch is kept.
-	cache, _ := cachedPRs(ctx)
-	pr, ok := cache.Merged(branch)
+	pr, ok := cachedPRs(ctx).Merged(branch)
 	if !ok || !pr.Landed(tip, Trunks(ctx)...) {
 		return 0
 	}
 	return pr.Number
-}
-
-// OpenPR is the number of the open pull request the cache holds for branch,
-// at any age; 0 for none.
-func OpenPR(ctx *Context, branch string) (int, error) {
-	cache, err := cachedPRs(ctx)
-	if err != nil {
-		return 0, err
-	}
-	pr, _ := cache.Open(branch)
-	return pr.Number, nil
 }
 
 // warnGitHub reports a gh call that was supposed to work and did not: one

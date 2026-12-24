@@ -198,11 +198,10 @@ re-reads the plan and refuses if it changed, and only then `plan.run`. Its
 `Plan.remove` takes `wt-sync.lock`, checks the checkout and the sessions once
 more under it (`recheck`), and deletes the checkout or, with `--move-to`, moves
 it into the folder (`beginQuarantine`, `moveIntoQuarantine`). An unmerged
-branch wt made is renamed only when `nameInUse` (`retire/name_in_use.go`, over
-`wtsync.NameInUse`) finds nothing that knows its name. A merged branch
-it deletes is pinned first (`refpins.BranchPins`), so `wt refs restore`
-can bring it back. `wt sweep` (`retire/sweep.go`) does the same for every
-landed worktree. [remove.md](remove.md) lists every check.
+branch is left as it is. A merged branch it deletes is pinned first
+(`refpins.BranchPins`), so `wt refs restore` can bring it back. `wt sweep`
+(`retire/sweep.go`) does the same for every landed worktree.
+[remove.md](remove.md) lists every check.
 
 ### `wt sync`, the overview
 

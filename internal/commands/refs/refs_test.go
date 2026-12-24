@@ -14,6 +14,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/provision/provisiontest"
 	"github.com/anlindstrom/wt/internal/commands/retire"
+	"github.com/anlindstrom/wt/internal/commands/retire/retiretest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/gittest"
 	"github.com/anlindstrom/wt/internal/jsonout"
@@ -163,6 +164,20 @@ func TestRefsSweepKeepsWhatAQuarantineNames(t *testing.T) {
 	if printed := human.String(); !strings.Contains(printed, "a worktree moved aside") ||
 		strings.Contains(printed, "quarantine") {
 		t.Errorf("the printed plan:\n%s", printed)
+	}
+}
+
+// So is one an older wt kept under another name.
+func TestRefsSweepKeepsTheNameAQuarantineKeptABranchUnder(t *testing.T) {
+	t.Parallel()
+	ctx, _, _, _, _ := retiretest.Quarantined(t, "fix/renamed", true)
+	ctx.User.RefSweepPatterns = []string{"renamed"}
+	p, err := RefsPlanJSON(t, ctx, Options{NoFetch: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := RefPlanItem(t, p, "refs/heads/renamed"); it.Category != RefKept || !slices.Contains(it.Kept, KeptQuarantine) {
+		t.Errorf("renamed = %+v", it)
 	}
 }
 

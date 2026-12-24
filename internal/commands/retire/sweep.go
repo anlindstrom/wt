@@ -379,7 +379,7 @@ func PlanSweep(ctx *kit.Context, bases []repo.TrunkBase, list func() ([]agents.A
 		wt, _ := worktrees.ByPath(sb.Worktree)
 		wt.Path = sb.Worktree
 		// git reads a squash- or rebase-merged branch as unmerged, so without
-		// this the plan would rename it aside. Sweep has just read GitHub, so
+		// this the plan would keep it. Sweep has just read GitHub, so
 		// it answers from that rather than from the cache remove falls back on.
 		rp := planFor(ctx, wt, RemoveOptions{Agents: listed, AgentsErr: listErr,
 			Landed: landedFrom(byBranch, trunkNames), Reap: reap, keepBusy: true, Scan: scan})

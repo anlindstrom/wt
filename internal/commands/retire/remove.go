@@ -103,14 +103,12 @@ type RemoveResult struct {
 	CheckoutMoved bool
 	AdminMoved    bool
 	// Branch is what the branch step came to — quarantine.BranchDeleted,
-	// Renamed, Untouched, Kept or Failed — and "" when the run did not get
-	// that far. BranchName and BranchTip are the branch the plan read;
-	// KeepAs the name a kept branch was to get. Pin is where a deleted
-	// branch was moved to, "" when it was not.
+	// Untouched, Kept or Failed — and "" when the run did not get that
+	// far. BranchName and BranchTip are the branch the plan read. Pin is
+	// where a deleted branch was moved to, "" when it was not.
 	Branch     string
 	BranchName string
 	BranchTip  string
-	KeepAs     string
 	Pin        string
 	// RunID is the run under refs/wt-swept/ the branch was moved into, ""
 	// when there is none.
@@ -171,17 +169,12 @@ func (o RemoveOptions) landed(ctx *kit.Context, branch, tip string) int {
 type BranchOutcome int
 
 const (
-	// BranchUntouched covers a detached HEAD, a branch already gone, an
-	// unmerged branch this tooling did not create, and one it did whose name
-	// something else uses. All keep their branch, or what is left of it, and
-	// lose only the checkout.
+	// BranchUntouched is an unmerged branch, whoever created it, a detached
+	// HEAD and a branch already gone: only the checkout goes.
 	BranchUntouched BranchOutcome = iota
 	// BranchDeleted is a branch already merged into the main branch, whoever
 	// created it: merged means nothing is lost.
 	BranchDeleted
-	// BranchKept renames an unmerged branch nothing else knows by name out of
-	// the <type>_wt/ prefix, so unfinished work survives its worktree.
-	BranchKept
 )
 
 // MergeState is what is known about a branch's relation to the main branch.
@@ -207,9 +200,9 @@ const (
 // Plan is what a removal is about to do, assembled before anything is touched.
 //
 // It exists because the branch outcome is the surprising half of this command —
-// a worktree is obviously deleted, but whether the branch is deleted, renamed
-// or left alone depends on facts the user cannot see from the argument they
-// typed. Printing it first turns a destructive command into one you can check.
+// a worktree is obviously deleted, but whether the branch is deleted or kept
+// depends on facts the user cannot see from the argument they typed. Printing
+// it first turns a destructive command into one you can check.
 type Plan struct {
 	planFacts
 	deps planDeps
@@ -221,16 +214,7 @@ type planFacts struct {
 	Path    string
 	Branch  string // the branch checked out there, "" when detached
 	Outcome BranchOutcome
-	KeepAs  string // the name BranchKept will rename the branch to
-	// NameInUse is why an unmerged branch wt made keeps its name.
-	NameInUse string
-	// Stale is every remote branch the kept copy could push to that holds
-	// commits the branch lacks, as last fetched.
-	Stale []StaleRoute
-	// StaleError is why Stale may not be every route: a push setting or a
-	// remote-tracking ref git could not read.
-	StaleError string
-	Reason     string // why an outcome of BranchUntouched was reached
+	Reason  string // why an outcome of BranchUntouched was reached
 	// Dirty is anything uncommitted in the checkout, its submodules
 	// included, read so that no configuration can hide it. StatusError is
 	// why it could not be read, which refuses rather than reads as clean.
@@ -410,7 +394,7 @@ func removeWorktreeResult(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions
 		return res, fmt.Errorf("no worktree at %s", wt.Path)
 	}
 	plan := planFor(ctx, wt, opts)
-	res.BranchName, res.BranchTip, res.KeepAs = plan.Branch, plan.Tip, plan.KeepAs
+	res.BranchName, res.BranchTip = plan.Branch, plan.Tip
 	plan.Render(w)
 	if opts.Expect != "" || opts.Journal != nil {
 		token := removeToken(ctx, plan)
@@ -528,19 +512,8 @@ func planFor(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions) Plan {
 		// Merged first, and whoever created the branch: nothing is lost, and
 		// leaving it behind because wt did not make it only leaves litter.
 		p.Outcome = BranchDeleted
-	case p.Merge == MergeUnknown && !branchIsOurs(ctx, p.Branch):
-		p.Reason = "not created by wt, and " + repo.NoTrunkHere(ctx.Config.MainBranch) +
-			" to compare it with"
-	case !branchIsOurs(ctx, p.Branch):
-		p.Reason = "not created by wt and not merged"
 	default:
-		if p.NameInUse = nameInUse(ctx, p.Branch); p.NameInUse != "" {
-			p.Reason = "not merged, and it keeps its name because " + p.NameInUse
-			break
-		}
-		p.Outcome = BranchKept
-		p.KeepAs = naming.StripPrefix(p.Branch, ctx.Scheme().Suffix)
-		p.readStale(ctx)
+		p.Reason = p.standing()
 	}
 	p.readReach(ctx)
 	return p
@@ -637,9 +610,9 @@ func (p *Plan) setSyncLock(err error) { p.SyncLock = syncrun.SyncLockRefusal("it
 // readReach works out what the whole removal leaves unreachable: the
 // branch it deletes and this checkout's HEAD, each counted against every
 // ref and worktree HEAD that survives it, and the commits of submodules
-// whose repositories go with the checkout. A branch kept or renamed
-// survives, so a HEAD on it loses nothing. It also finds the worktrees
-// nested inside this one, which would go with it.
+// whose repositories go with the checkout. A branch kept survives, so a HEAD
+// on it loses nothing. It also finds the worktrees nested inside this one,
+// which would go with it.
 func (p *Plan) readReach(ctx *kit.Context) {
 	worktrees, err := ctx.Repo.Worktrees()
 	if err != nil {
@@ -757,13 +730,6 @@ func (p Plan) problems() []problem {
 	}
 	if p.ReachError != "" {
 		add(KeptReachUnknown, "cannot tell what the removal would leave unreachable ("+p.ReachError+")", 0)
-	}
-	if why := staleRefusal(p.Stale, p.KeepAs); why != "" {
-		add(ProblemStaleForcedPush, why, 0)
-	}
-	if p.StaleError != "" {
-		add(ProblemStaleRoutesUnknown, "cannot tell where the kept copy "+p.KeepAs+" would push ("+p.StaleError+
-			"); nothing was changed", 0)
 	}
 	if p.QuarantineError != "" {
 		add(ProblemQuarantineUnusable, "it cannot be moved aside: "+p.QuarantineError, 0)
@@ -1080,16 +1046,14 @@ func removedMeanwhile(ctx *kit.Context, plan Plan, w io.Writer) (vanished bool, 
 	if plan.Branch == "" {
 		return true, nil
 	}
-	now, ok, err := ctx.Repo.ResolveRef("refs/heads/" + plan.Branch)
+	_, ok, err := ctx.Repo.ResolveRef("refs/heads/" + plan.Branch)
 	switch {
 	case err != nil:
 		fmt.Fprintf(w, "  whether branch %s is still here, git could not say: %s\n", plan.Branch, gitSaid(err))
 	case !ok:
 		fmt.Fprintf(w, "  branch %s is gone too\n", plan.Branch)
-	case now == plan.Tip && plan.Outcome == BranchKept:
-		fmt.Fprintf(w, "  branch %s is still here (%s); wt sweep lists it\n", plan.Branch, aheadOf(plan.Ahead, plan.Base))
 	default:
-		fmt.Fprintf(w, "  branch %s is still here; wt sweep deletes it once merged\n", plan.Branch)
+		fmt.Fprintf(w, "  branch %s is still here\n", plan.Branch)
 	}
 	return true, nil
 }
@@ -1159,11 +1123,6 @@ func stillMerged(ctx *kit.Context, p Plan) error {
 	}
 	return fmt.Errorf("branch %s was merged into %s when the plan was made and %s now; "+
 		"nothing was deleted", p.Branch, p.Base, found)
-}
-
-func branchIsOurs(ctx *kit.Context, branch string) bool {
-	_, _, ok := ctx.Scheme().Parse(branch)
-	return ok
 }
 
 // Render writes the plan as the two things a user needs to check: which
@@ -1250,14 +1209,9 @@ func (p Plan) Render(w io.Writer) {
 			break
 		}
 		fmt.Fprintf(w, "  the branch will be deleted (merged into %s)\n", p.Base)
-	case BranchKept:
-		fmt.Fprintf(w, "  the branch will be kept as %q (%s); %s\n", p.KeepAs, aheadOf(p.Ahead, p.Base), whyRenamed)
-		for _, line := range staleLines(p.Stale, p.KeepAs) {
-			fmt.Fprintf(w, "  %s\n", line)
-		}
 	default:
-		if p.NameInUse != "" {
-			fmt.Fprintf(w, "  %s\n", p.keepsName("will keep"))
+		if p.keepsBranch() {
+			fmt.Fprintf(w, "  the branch will be kept: %s (%s)\n", p.Branch, p.Reason)
 			break
 		}
 		fmt.Fprintf(w, "  no branch will be touched: %s\n", p.Reason)
@@ -1269,13 +1223,8 @@ func (p Plan) Render(w io.Writer) {
 	fmt.Fprintln(w)
 }
 
-// whyRenamed is why a kept branch gets another name: nameInUse found nothing.
-const whyRenamed = "renamed, since nothing here uses its name: no upstream, push, wt sync record, gh stack or open pull request"
-
-// keepsName says that an unmerged branch wt made stays as it is, and why.
-func (p Plan) keepsName(keeps string) string {
-	return fmt.Sprintf("the branch %s its name, %s (%s), because %s", keeps, p.Branch, aheadOf(p.Ahead, p.Base), p.NameInUse)
-}
+// keepsBranch says the removal leaves a branch behind, under its own name.
+func (p Plan) keepsBranch() bool { return p.Outcome == BranchUntouched && p.Tip != "" }
 
 // lost is the tip of that kind the removal leaves unreachable, if any.
 func (p Plan) lost(kind string) (Lost, bool) {
@@ -1384,7 +1333,7 @@ func (p Plan) run(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 // remove is run without Superset.
 func (p Plan) remove(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 	res := RemoveResult{Outcome: RemoveRefused, Worktree: WorktreeKept, Quarantine: p.Quarantine,
-		BranchName: p.Branch, BranchTip: p.Tip, KeepAs: p.KeepAs}
+		BranchName: p.Branch, BranchTip: p.Tip}
 	// Before the last look at the checkout: a process may write a file as
 	// it stops, and that file is then work the recheck sees.
 	if p.Reap || p.keepBusy {
@@ -1471,9 +1420,6 @@ func (p Plan) remove(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 		fmt.Fprintf(w, "✓ %s\n", removed)
 	} else {
 		fmt.Fprintf(w, "✓ %s; %s\n", removed, msg)
-	}
-	if p.Outcome == BranchKept {
-		fmt.Fprintf(w, "  delete it later with: git branch -d %s\n", p.KeepAs)
 	}
 	fmt.Fprintf(w, "%s", restore)
 	if l, ok := p.lost(LostBranch); ok && res.Pin == "" && p.Outcome == BranchDeleted {
@@ -1574,24 +1520,9 @@ func (p Plan) branchStep(ctx *kit.Context) (result, msg string, err error) {
 			msg = fmt.Sprintf("branch %s was merged into %s and has been deleted", p.Branch, p.Base)
 		}
 		return quarantine.BranchDeleted, msg, nil
-	case BranchKept:
-		// A push since recheck goes along with the rename.
-		kept, err := wtsync.RenameKeepingPush(ctx.Repo, ctx.Config.MainBranch, p.Branch, p.KeepAs)
-		if err != nil {
-			return quarantine.BranchFailed, "", fmt.Errorf("branch %s is kept under that name (%s): renaming it to %s failed: %s",
-				p.Branch, aheadOf(p.Ahead, p.Base), p.KeepAs, gitSaid(err))
-		}
-		msg = fmt.Sprintf("branch kept as %s (%s)", p.KeepAs, aheadOf(p.Ahead, p.Base))
-		if lines := staleLines(p.Stale, p.KeepAs); len(lines) > 0 {
-			return quarantine.BranchRenamed, msg + "; " + strings.Join(lines, "; "), nil
-		}
-		if kept != nil {
-			msg += fmt.Sprintf("; wt still pushes it to %s", kept)
-		}
-		return quarantine.BranchRenamed, msg, nil
 	}
-	if p.NameInUse != "" {
-		msg = p.keepsName("keeps")
+	if p.keepsBranch() {
+		msg = fmt.Sprintf("branch %s is kept (%s)", p.Branch, p.Reason)
 	}
 	return quarantine.BranchUntouched, msg, nil
 }
@@ -1624,13 +1555,10 @@ func (p Plan) beginQuarantine(ctx *kit.Context, admin string) (*quarantine.Recor
 		Head: jsonout.Strp(p.Head)}
 	if p.Branch != "" && p.Tip != "" {
 		plan := quarantine.BranchPlanNone
-		switch p.Outcome {
-		case BranchDeleted:
+		if p.Outcome == BranchDeleted {
 			plan = quarantine.BranchPlanDelete
-		case BranchKept:
-			plan = quarantine.BranchPlanKeep
 		}
-		rec.Branch = &quarantine.Branch{Name: p.Branch, Tip: p.Tip, Plan: plan, KeepAs: jsonout.Strp(p.KeepAs)}
+		rec.Branch = &quarantine.Branch{Name: p.Branch, Tip: p.Tip, Plan: plan}
 	}
 	r, err := quarantine.Begin(dir, rec, p.deps.quarantineHooks)
 	if err != nil {
@@ -1872,9 +1800,9 @@ func (p Plan) clearProcesses(w io.Writer) ([]agents.Reaped, error) {
 // and a file written or a commit made since is work it never saw, a session
 // that turned busy or arrived one it never weighed. A session refuses unless
 // --force names its state now. The sessions are listed first, because that
-// can take seconds, then what uses the name of a branch to be renamed, and the
-// checkout is read last, as close to the delete as it gets. lockErr is why the removal could not take wt sync's lock, nil when
-// it did. It returns that reading, and why is nil when it can still go.
+// can take seconds, and the checkout last, as close to the delete as it gets.
+// lockErr is why the removal could not take wt sync's lock, nil when it did.
+// It returns that reading, and why is nil when it can still go.
 func (p Plan) recheck(lockErr error) (now Plan, why error) {
 	now = Plan{planFacts: planFacts{Path: p.Path, Force: p.Force}, deps: planDeps{who: p.deps.who}}
 	listed, err := p.listSessionsAgain()
@@ -1883,19 +1811,12 @@ func (p Plan) recheck(lockErr error) (now Plan, why error) {
 	}
 	now.setSessions(p.deps.who.SessionsIn(listed, err, p.Path))
 	now.setSyncLock(lockErr)
-	used := ""
-	if p.Outcome == BranchKept {
-		used = nameInUse(p.deps.who, p.Branch)
-	}
 	now.readCheckout()
 	if now.Head != p.Head && now.StatusError == "" {
 		return now, fmt.Errorf("its HEAD %w", ErrMovedSincePlan)
 	}
 	if why := now.refusal(); why != "" {
 		return now, errors.New("it changed since the plan was made: " + why)
-	}
-	if used != "" {
-		return now, fmt.Errorf("it changed since the plan was made: %s was to be renamed, and now %s", p.Branch, used)
 	}
 	return now, nil
 }

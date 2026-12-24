@@ -4,6 +4,12 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-24 23:31 — wt remove no longer renames a branch
+
+A branch that is kept keeps its name, always. `wt remove` took an unmerged branch wt had made, and nothing else used, out of
+its `<type>_wt/` prefix (`fix_wt/login` became `login`); now it leaves every unmerged branch as it is. `wt restore` still gives
+back the name of a branch an older wt renamed. In `--json`, `keepAs` is always null and `staleRoutes` always empty.
+
 ## 2026-12-24 23:00 — Setup reads worktree.conf as bash does, and copies only into the worktree
 
 A list in `worktree.conf` whose `)` stood at the end of its last item's line swallowed the settings after it, so a new worktree

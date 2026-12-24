@@ -2,7 +2,6 @@ package synccmd
 
 import (
 	"bytes"
-	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +10,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/provision/provisiontest"
 	"github.com/anlindstrom/wt/internal/commands/quarantinecmd/quarantinecmdtest"
 	"github.com/anlindstrom/wt/internal/commands/retire"
+	"github.com/anlindstrom/wt/internal/commands/retire/retiretest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 )
 
@@ -103,24 +103,18 @@ func TestSyncPushToRecordsSaysAndForgets(t *testing.T) {
 }
 
 // A pushed branch keeps its name and its upstream through wt remove and wt
-// restore. One wt remove renamed that has a push recorded since, as a wt before
-// this one left it, pushes under its own name again once wt restore gives the
-// name back.
+// restore. One that wt v0.28.0 or older renamed, with a push recorded since,
+// pushes under its own name again once wt restore gives the name back.
 func TestRemoveAndRestoreKeepWhereAKeptBranchPushes(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration: real repositories with an origin to push to")
 	}
-	ctx, path := provisiontest.SafetyWorktree(t, "fix/kept-push")
+	ctx, path, _, _, dir := retiretest.Quarantined(t, "fix/kept-push", true)
 	main := ctx.Repo.MainRoot
-	testkit.GitIn(t, path, "commit", "-q", "--allow-empty", "-m", "work")
 	bare := filepath.Join(t.TempDir(), "origin.git")
 	testkit.GitOut(t, main, "init", "-q", "--bare", bare)
 	testkit.GitOut(t, main, "remote", "add", "origin", bare)
-	dir := testkit.TrashFor(t, ctx)
-	if err := retire.RemoveAt(ctx, path, retire.RemoveOptions{Quarantine: dir}, io.Discard); err != nil {
-		t.Fatal(err)
-	}
 	testkit.GitOut(t, main, "push", "-q", "origin", "kept-push:refs/heads/fix_wt/kept-push")
 	testkit.GitIn(t, main, "branch", "--set-upstream-to=origin/fix_wt/kept-push", "kept-push")
 	testkit.GitIn(t, main, "config", "--local", "branch.kept-push.wtPushTo", "origin fix_wt/kept-push")
@@ -133,7 +127,7 @@ func TestRemoveAndRestoreKeepWhereAKeptBranchPushes(t *testing.T) {
 	if err := retire.RemoveAt(ctx, path, retire.RemoveOptions{Quarantine: dir}, &out); err != nil {
 		t.Fatalf("RemoveAt: %v\n%s", err, out.String())
 	}
-	if !strings.Contains(out.String(), "the branch keeps its name, fix_wt/kept-push") || ctx.Repo.BranchExists("kept-push") {
+	if !strings.Contains(out.String(), "the branch will be kept: fix_wt/kept-push") || ctx.Repo.BranchExists("kept-push") {
 		t.Fatalf("a pushed branch keeps its name:\n%s", out.String())
 	}
 	quarantinecmdtest.Restore(t, ctx, dir)

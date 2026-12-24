@@ -20,7 +20,8 @@ func newRestoreCmd() *cobra.Command {
 			"--move-to was deleted: there is no folder, and nothing to put back.\n\n" +
 			"The branch comes back too, never under a name that has gone:\n" +
 			"  still there at its commit    nothing to do\n" +
-			"  kept under another name      renamed back, its config with it\n" +
+			"  renamed by wt v0.28.0        renamed back, its config with it\n" +
+			"  or older\n" +
 			"  deleted, and the name free   made again at its commit, with the\n" +
 			"                               config the removal recorded\n" +
 			"  its name holds another       HEAD names the kept branch, if that is\n" +
