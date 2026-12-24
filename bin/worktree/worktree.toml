@@ -1,8 +1,7 @@
 # wt's own worktree configuration.
 #
-# Without this file config.Load returns ErrNoConfig and every command that
-# builds the normal repository context refuses — so wt could not make or list
-# its own worktrees. It uses the typed format it prefers over the bash subset.
+# Without this file wt runs on the defaults it detects. It uses the typed
+# format, which wt prefers over the bash subset.
 
 main_branch = "main"
 

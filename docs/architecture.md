@@ -276,7 +276,7 @@ later reading of the branch takes its place, so a commit somebody else makes mea
 is neither pushed nor taken for the run's (`StepsEnd.Moved`). A run stopped anywhere in
 between is finished by `wt sync steps` or taken back by undo from that record
 (`wtsync.SettleOwed`, `stoppedAtOwnTip`); one stopped before the first write is
-told apart by `cutShort` (`wtsync/steps_record.go`), and one stopped before its branches moved
+told apart by `cutShort` (`internal/wtsync/steps_record.go`), and one stopped before its branches moved
 is refused by steps, which moves none (`wtsync.StoppedAfterRebase`). A `--stack`
 run is taken up by resume instead, from a handover written before all of that
 (`wtsync.SettleHandover`): it lists each write before the write is made, and goes
@@ -723,8 +723,7 @@ it and refuses to launch below the schema versions it pins. So:
 - `x-version` is MAJOR.MINOR.PATCH; an added field or enum value is a minor;
   anything that breaks a reader (a rename, a removal, a changed type or
   meaning) is a new major in a new file, `*.v2.json`, never an edit to v1
-  (`schema/schema_test.go` holds the major to the file name; the embed pattern
-  in `schema/schema.go` names `*.v1.json`, so a v2 widens it);
+  (`schema/schema_test.go` holds the major to the file name);
 - tests validate real output against the schemas (`testkit.ValidateJSON`)
   with every object closed, so a new field fails until the schema declares
   it; the shipped schemas stay open, so a reader tolerates an added field;

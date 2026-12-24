@@ -1,7 +1,7 @@
 # Testing wt
 
 Run the tests that cover what you changed while you work, and the whole
-check once before you hand the work back. The full suite takes about 4
+check once before you hand the work back. The full check takes about 15
 minutes on the shared Mac mini. The packages run side by side, most of their
 tests run in parallel within them, and they build real git repositories;
 the slowest are `internal/commands/synccmd` and `syncfix`. Run the suite
@@ -13,15 +13,15 @@ once, in the background, and keep working; never run it in a loop.
 |---|---|---:|
 | `make test-unit` | the packages whose tests build no git repository, with `-short` | about 8 s |
 | `make test-fast` | `go test -short -timeout 20m ./...` | minutes |
-| `make test` | `go test -timeout 30m ./...` | about 4 minutes |
+| `make test` | `go test -timeout 30m ./...` | most of `make check` |
 | `make test-race` | `make test` under the race detector, as CI runs it | slower than `make test` |
 | `make bats` | builds `bin/wt`, then every `test/*.bats` | about 140 s |
 | `make test-mod` | the wt mod's suite, `claude plugin test mods/wt` | about 2 s |
-| `make lint` | `golangci-lint run` | |
-| `make check` | lint, test, bats and test-mod | about 7 minutes |
+| `make lint` | `golangci-lint run`, then the checks that every skip has a reason and that docs/json.md and docs/architecture.md match the schemas and the imports | |
+| `make check` | lint, test, bats and test-mod | about 15 minutes |
 
-The `make test` time was measured on the Mac mini on 2026-11-21 with other
-jobs sharing it; the suite itself drives the load past 50, so it is bound by
+The `make check` time was measured on the Mac mini on 2026-12-24, without
+test-mod; the suite itself drives the load past 50, so it is bound by
 CPU, and a machine with fewer cores gains less from the parallel tests. The
 other times are older. Several full runs at once can pass the 30 minute
 timeout.
@@ -41,10 +41,9 @@ knows the names, so run it there before a push:
 
     WT_FLEET_NAMES=... go test -count=1 ./cmd/wt -run 'FleetName|IllustrativeNames'
 
-`make test-unit` covers internal/config, find, naming, about, quarantine,
-gittest, superset, textwrap, jsonout, refpins, atomicfile, schema, and
-internal/commands/testkit. internal/git, internal/github and
-internal/reposel are not in it: their tests build real git repositories.
+`make test-unit` covers the packages `UNIT` lists in the Makefile.
+internal/git, internal/github and internal/reposel are not in it: their
+tests build real git repositories.
 
 ## On the Mac mini
 
@@ -327,7 +326,7 @@ part spent before the first parallel test started.
 | everything else | under 12 each | | most build no git repository |
 
 The whole `go test ./...` took 6 min 18 s in that run and 11 min 7 s with
-`-race`.
+`-race`; the suite has grown since.
 
 Go runs the packages side by side, so the suite takes about as long as
 the slowest package, and with every core busy a package takes longer in the

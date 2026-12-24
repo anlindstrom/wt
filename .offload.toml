@@ -46,7 +46,7 @@ name = "bats"
 argv = ["make", "bats"]
 summary = "the shell suite in test/, against a fresh build"
 
-# Apple's git (2.54) fails three tests; Homebrew's comes first on the host's path_prepend.
+# Apple's git (2.54) fails two tests (docs/testing.md); Homebrew's comes first on the host's path_prepend.
 [[prerequisites]]
 name = "git 2.56 or later"
 check = ["sh", "-c", 'v=$(git --version | awk "{print \$3}"); printf "%s\n" "$v"; printf "%s\n2.56.0\n" "$v" | sort -V -C -r']
