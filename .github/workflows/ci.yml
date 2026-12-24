@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   # The two slowest packages under -race run as jobs of their own beside the
   # rest, so each job stays well under its limit and the suite still gates
@@ -54,6 +57,10 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16.0
+      # The rest of `make lint`.
+      - run: go run ./internal/tools/checkskips
+      - run: go run ./internal/tools/jsondocs -check
+      - run: go run ./internal/tools/archdocs -check
 
   shell:
     runs-on: ubuntu-latest

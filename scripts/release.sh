@@ -23,6 +23,18 @@ if [ -n "$(git status --porcelain)" ]; then
     exit 1
 fi
 
+# The release after v0.26.0 refuses the records an older wt wrote
+# (docs/architecture.md, "On-disk state"), so none goes out while the code
+# that reads them is still here.
+refuse_with_old_readers() {
+    local readers
+    readers=$(git ls-tree --full-tree --name-only HEAD internal/wtsync/older_records.go)
+    if [ -n "$readers" ] && [ "$(printf '%s\n' "${1%%-*}" v0.26.0 | sort -V | tail -n 1)" != v0.26.0 ]; then
+        echo "release: $1 must refuse the records written before v0.21.0, and the code $readers lists still reads them; take the old readers out first" >&2
+        exit 1
+    fi
+}
+
 git fetch -q --tags origin
 head=$(git rev-parse HEAD)
 if ! git branch -r --contains "$head" | grep -q .; then
@@ -31,6 +43,7 @@ if ! git branch -r --contains "$head" | grep -q .; then
 fi
 
 if tag=$(git describe --exact-match --match 'v[0-9]*' HEAD 2>/dev/null); then
+    refuse_with_old_readers "$tag"
     echo "release: HEAD is already $tag"
     git push -q origin "refs/tags/$tag"
     exit 0
@@ -45,6 +58,7 @@ minor) minor=$((minor + 1)) patch=0 ;;
 major) major=$((major + 1)) minor=0 patch=0 ;;
 esac
 tag="v$major.$minor.$patch"
+refuse_with_old_readers "$tag"
 
 git tag -a "$tag" -m "$tag" "$head"
 git push -q origin "refs/tags/$tag"

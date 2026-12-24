@@ -33,6 +33,14 @@ git 2.54 checks and replays some rebases differently, and two tests,
 version they found: put `/opt/homebrew/bin` first on the PATH. A new test that
 depends on a newer git's behaviour does the same.
 
+With `WT_FLEET_NAMES` set to a comma-separated list of private names, the
+`cmd/wt` tests also fail on every tracked file, file path, help text or commit
+not yet on origin/main that holds one, and say where without printing the name.
+CI and the offloaded check do not set it: the list belongs on the machine that
+knows the names, so run it there before a push:
+
+    WT_FLEET_NAMES=... go test -count=1 ./cmd/wt -run 'FleetName|IllustrativeNames'
+
 `make test-unit` covers internal/config, find, naming, about, quarantine,
 gittest, superset, textwrap, jsonout, refpins, atomicfile, schema, and
 internal/commands/testkit. internal/git, internal/github and
