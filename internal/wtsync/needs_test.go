@@ -18,10 +18,11 @@ func TestRunDeferredOwesAStepWhoseNeedDidNotAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rs, err := RunAfterSteps(wt, after, nil, nil)
+	end, err := RunAfterSteps(wt, "feature", cur, after, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	rs := end.Ran
 	if rs[0].Ran || rs[0].Err == nil || !strings.Contains(rs[0].Why, "docker did not answer") {
 		t.Fatalf("the step that needs docker: %+v", rs[0])
 	}

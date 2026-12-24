@@ -39,7 +39,9 @@ type settleLine struct {
 	// trunk.txt, which regen alone changes.
 	check, checked, made string
 	// hold is a file that keeps regen from ending, and fails it once it is gone.
-	hold   string
+	hold string
+	// during is a script regen runs before it writes its output, when it is there.
+	during string
 	before string
 }
 
@@ -52,7 +54,7 @@ func newSettleLine(t *testing.T, steps bool) *settleLine {
 			return yaml
 		}
 		return yaml + "defer:\n  - run: \"echo regen >> " + l.ran + "; if test -e " + l.hold + "; then while test -e " + l.hold + "; do sleep 0.1; done; exit 1; fi; " +
-			"test ! -e " + l.fail + " || exit 1; cat *.txt | wc -l > gen.txt; echo regen >> trunk.txt\"\n    paths: ['*.txt']\n    commit: \"chore: regen\"\n" +
+			"test ! -e " + l.fail + " || exit 1; test ! -e " + l.during + " || . " + l.during + "; cat *.txt | wc -l > gen.txt; echo regen >> trunk.txt\"\n    paths: ['*.txt']\n    commit: \"chore: regen\"\n" +
 			"  - run: \"echo after >> " + l.ran + "; test ! -e " + l.block + "\"\n    paths: ['*.txt']\n"
 	})
 }
@@ -61,7 +63,7 @@ func newSettleLine(t *testing.T, steps bool) *settleLine {
 func newSettleLineWith(t *testing.T, declare func(l *settleLine) string) *settleLine {
 	t.Helper()
 	dir := t.TempDir()
-	l := &settleLine{ran: filepath.Join(dir, "ran"), block: filepath.Join(dir, "block"), check: filepath.Join(dir, "check"), hold: filepath.Join(dir, "hold"), fail: filepath.Join(dir, "fail"),
+	l := &settleLine{ran: filepath.Join(dir, "ran"), block: filepath.Join(dir, "block"), check: filepath.Join(dir, "check"), hold: filepath.Join(dir, "hold"), fail: filepath.Join(dir, "fail"), during: filepath.Join(dir, "during"),
 		checked: filepath.Join(dir, "checked"), made: filepath.Join(dir, "made")}
 	ctx := builtLine(t, declare(l), func(g gitLine) {
 		g.commit("feat: a", "a.txt", "gen.txt")

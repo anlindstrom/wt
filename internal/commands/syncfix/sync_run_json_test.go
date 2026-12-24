@@ -3,6 +3,7 @@ package syncfix
 import (
 	"bytes"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -70,6 +71,8 @@ func TestSyncResumeJSONReportsTheTipItLeftNotOneMovedWhileItAskedToPush(t *testi
 	}
 	if p := r.Worktrees[0]; p.After == nil || *p.After != left {
 		t.Errorf("after is not %s, the tip the resume left: %+v", left, p)
+	} else if p.PushCommand != nil || p.NoPushReason == nil || !strings.Contains(*p.NoPushReason, "it moved since the rebase") {
+		t.Errorf("push %q, not for %v; want no command that sends what is there now, and why", p.PushCommand, p.NoPushReason)
 	}
 }
 

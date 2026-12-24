@@ -93,6 +93,13 @@ type UpParticipant struct {
 	Layers jsonout.List[LayerBranch] `json:"layers"`
 }
 
+// LeaveUnpushed records a branch the run left at tip and does not push, for why:
+// it is somewhere else since.
+func (p *UpParticipant) LeaveUnpushed(tip, why string) {
+	p.Result, p.After = ResultRebasedStepFailed, jsonout.Strp(tip)
+	p.FailedSteps = append(p.FailedSteps, "finish: "+why)
+}
+
 // The results of a layer branch.
 const (
 	LayerMoved = "moved"

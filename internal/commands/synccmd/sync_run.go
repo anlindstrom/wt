@@ -486,14 +486,17 @@ func (r *RunPlan) run(works []string) error {
 	}
 	r.Pushed = pushed
 	for _, t := range r.Pushable {
+		went := slices.Contains(pushed, t.Work)
 		opts.Journal.Set(t.Branch, func(jp *syncrun.UpParticipant) {
 			if moved := r.stack.Moved(); moved != "" && t.Branch == r.stack.Report.Branch {
+				jp.PushCommand, jp.NoPushReason, jp.FixCommand = nil, jsonout.Strp(moved), nil
+			} else if _, moved := syncrun.NotAtTip(r.ctx, t); moved != "" && !went {
 				jp.PushCommand, jp.NoPushReason, jp.FixCommand = nil, jsonout.Strp(moved), nil
 			} else if jp.NoPushReason != nil {
 				// An answer to the push question may have given it a destination.
 				jp.PushCommand, jp.NoPushReason, jp.FixCommand = r.stack.OfferJSON(r.ctx, t)
 			}
-			jp.Pushed = slices.Contains(pushed, t.Work)
+			jp.Pushed = went
 			if jp.Pushed && r.stack != nil {
 				jp.NoPushReason = nil
 			}
@@ -1815,13 +1818,14 @@ func (r *RunPlan) completeRebase(b string, p *participant, req wtsync.Request, r
 		Layers: func(head string) (bool, string) {
 			return r.finishStack(b, p, res, head), ""
 		},
-		Settle: func(head string, cerr error, _ bool) []string {
-			p.head = head
+		Settle: func(head string, cerr error, restored bool) []string {
+			p.head, after = head, head
+			if restored {
+				after = r.stack.Report.Head
+			}
 			if cerr != nil {
 				r.leaveLoose(b, p, "the run did not finish")
 			}
-			// The journal's record: a tip git cannot read is recorded as none.
-			after, _, _ = ctx.Repo.ResolveRef("refs/heads/" + b)
 			return nil
 		},
 	})
@@ -1847,6 +1851,16 @@ func (r *RunPlan) completeRebase(b string, p *participant, req wtsync.Request, r
 		Run: r.stack, Unverified: r.unverified})
 	r.noted = nil
 	r.Rebased = append(r.Rebased, p.work)
+	if out.Moved != "" {
+		r.stack.Decline(out.Moved)
+		r.settle("rebased", "✗ "+p.work+"  "+out.Moved+"; it is not pushed", p.work+" (moved)")
+		f.tip = after
+		j.Set(b, func(jp *syncrun.UpParticipant) {
+			jp.FailedSteps = append(jp.FailedSteps, owed...)
+			jp.LeaveUnpushed(after, out.Moved)
+		})
+		return f
+	}
 	if len(owed) > 0 {
 		next := "run it by hand, then push"
 		if r.opts.Stack != nil && r.stack.Pushable() && r.stack.KeepsOwed(ctx, owed) {

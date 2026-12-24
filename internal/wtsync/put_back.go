@@ -1,7 +1,6 @@
 package wtsync
 
 import (
-	"cmp"
 	"fmt"
 	"strings"
 
@@ -17,10 +16,9 @@ import (
 // a reset would lose a staged version the pin does not hold, so with one
 // the line stays rebased and undo is named. restored says the line is back
 // at the old tip; why is the refusal with what was done. finished is the tip
-// the run and its steps left, "" for the worktree's HEAD: what is kept, so
-// that a second go, once the line is back, keeps the same. unkept says what the
-// line came to is not all kept yet: the caller keeps the run's record and its
-// marks, to keep it again.
+// the run and its steps left: what is kept, so that a second go, once the line
+// is back, keeps the same. unkept says what the line came to is not all kept yet:
+// the caller keeps the run's record and its marks, to keep it again.
 func PutBackLine(main string, rec *StackRecord, finished, why string) (_ string, restored, unkept bool) {
 	old, path, branch := rec.Line.Head, rec.Path, rec.Branch
 	undo := fmt.Sprintf("wt sync undo %s puts it back", rec.Work)
@@ -31,7 +29,6 @@ func PutBackLine(main string, rec *StackRecord, finished, why string) (_ string,
 	if err != nil {
 		return fmt.Sprintf("%s; the line is not put back (%v); %s", why, err, undo), false, true
 	}
-	finished = cmp.Or(finished, head)
 	if finished == old && head == old {
 		return why, true, false
 	}

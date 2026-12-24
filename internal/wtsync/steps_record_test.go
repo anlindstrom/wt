@@ -19,7 +19,7 @@ func TestStepsRecordKeepsTheStepsAFailureLeftUnrun(t *testing.T) {
 	if err := r.Begin(OwedAfter(after)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := RunAfterSteps(wt, after, nil, r); err != nil {
+	if _, err := RunAfterSteps(wt, "feature", cur, after, nil, r); err != nil {
 		t.Fatal(err)
 	}
 	owed, err := ReadOwed(wt, "b")

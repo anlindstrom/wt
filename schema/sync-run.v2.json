@@ -99,7 +99,7 @@
             "required": ["step", "result", "reason", "commit"],
             "properties": {
               "step": { "type": "string", "description": "The step's run line from .wt-sync.yaml." },
-              "result": { "enum": ["done", "committed", "failed", "skipped", "owed"], "description": "owed since 1.5.0: not run, because a need of it did not answer its probe in a run started with --allow-owed; owed like a failed step." },
+              "result": { "enum": ["done", "committed", "failed", "skipped", "owed"], "description": "owed since 1.5.0: not run, because a need of it did not answer its probe in a run started with --allow-owed, or because the branch moved or the worktree had changes that are not wt's; owed like a failed step." },
               "reason": { "type": ["string", "null"], "description": "Why the step failed, was skipped or is owed." },
               "commit": { "type": ["string", "null"], "description": "For committed: the commit." }
             }

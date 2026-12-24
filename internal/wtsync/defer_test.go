@@ -29,7 +29,8 @@ func runDeferred(wtPath string, steps []Deferred, oldTip, newTip string, timeout
 	if err != nil {
 		return nil, err
 	}
-	return runAfterSteps(wtPath, after, nil, timeout, nil)
+	end, err := (&stepsRun{path: wtPath, branch: "feature", tip: newTip, timeout: timeout}).runAll(after)
+	return end.Ran, err
 }
 
 func TestChangedPathsIsTheDiffBetweenTheTips(t *testing.T) {
@@ -60,7 +61,7 @@ func TestRunDeferredRunsAMatchingStepAndCommitsTrackedOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := rs[0]
-	if !r.Ran || r.Err != nil || r.Commit == "" || r.Files != 1 || !strings.Contains(r.Output, "regenerated") {
+	if !r.Ran || r.Err != nil || r.Commit == "" || len(r.Files) != 1 || !strings.Contains(r.Output, "regenerated") {
 		t.Fatalf("result %+v", r)
 	}
 	if gitIn(t, wt, "log", "-1", "--format=%s") != "chore: regenerate" {

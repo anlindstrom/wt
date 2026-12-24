@@ -604,8 +604,7 @@ type checkAndMoveInput struct {
 // tree guard's strictness depends on it), and the fold's report inputs. No
 // field has a default.
 type CallerInput struct {
-	// Head is the tip the rebase and the steps after it left, "" when the
-	// worktree's HEAD says it.
+	// Head is where the run left the line: Completed's.
 	Head   string
 	OldTip string // the line's tip before the rebase
 	Own    *wtsync.Own
@@ -700,12 +699,7 @@ func checkAndMoveLayers(ctx *kit.Context, w io.Writer, in checkAndMoveInput) (ru
 		return f.refuse(why)
 	}
 	run.reordered = len(rec.Reorders) > 0
-	if run.provedTip = in.Head; run.provedTip == "" {
-		var err error
-		if run.provedTip, err = git.Tip(main, "refs/heads/"+rec.Line.Branch); err != nil {
-			return run, "", err
-		}
-	}
+	run.provedTip = in.Head
 	// The fork plans follow the rebase as the layers' do, for the commands
 	// --alone prints as much as for the carry.
 	var ferr error

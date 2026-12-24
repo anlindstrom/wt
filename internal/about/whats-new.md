@@ -10,6 +10,14 @@ For a stack record from before v0.21.0, `wt doctor` and `wt sync doctor` always 
 takes back the branch's latest run: newer work, if the branch was rebased since. They now name undo only where it
 takes back the record's own run, and otherwise say that the record is left over and which file to delete.
 
+## 2026-12-24 05:57 — a commit you make while a wt sync step runs stays yours
+
+`wt sync` took whatever was on the branch after its steps for its own work: a commit you made meanwhile was pushed, and
+undo dropped it. It now names that commit, stops the steps and pushes nothing, and a plain `wt sync undo` refuses. A tracked
+file staged while a step runs is not committed either. The line of each step names the files wt committed.
+A step that runs `git commit` itself, or `git add` on a tracked file, is now left owed, and so is one whose commit a
+hook amends: declare `commit:` in `.wt-sync.yaml`, let wt commit, and add new files with `git add -N`.
+
 ## 2026-12-24 04:34 — wt sync resume finishes a stack run killed after its rebase
 
 A `--stack` run killed after its rebase left its layers behind, and only undo took it back. `wt sync resume <work>` now

@@ -29,7 +29,8 @@ type CheckFailed struct {
 	Error   string `json:"error"`
 }
 
-// DeferredOwed did not run because a need of it did not answer; owed.
+// DeferredOwed did not run because a need of it did not answer, or somebody else
+// was in the worktree; owed.
 const DeferredOwed = "owed"
 
 // Prober probes each need once for a verb, however many worktrees ask.

@@ -178,7 +178,9 @@ type resume struct {
 
 	target repo.Worktree
 	gitDir string
-	st     wtsync.State
+	// tip is where the finish left the branch, which is what may be pushed.
+	tip string
+	st  wtsync.State
 	// reorder is a run of order! commits, planned its reorder as the rebase
 	// leg checked it.
 	reorder bool
@@ -961,6 +963,7 @@ func (r *resume) complete(res wtsync.Result) error {
 		Settle: func(head string, cerr error, _ bool) []string { return r.checkAdoptedTips(res, head, cerr) },
 	})
 	cerr, owed := out.Err, out.Owed
+	r.tip = out.Head
 	r.stack.TakeOwing(owing)
 	r.checks = out.Checks
 	if cerr == nil {
@@ -1000,6 +1003,14 @@ func (r *resume) complete(res wtsync.Result) error {
 	if stackFailure != "" {
 		failures = append(failures, name+" ("+stackFailure+")")
 	}
+	if out.Moved != "" {
+		r.stack.Decline(out.Moved)
+		r.j.Set(st.Branch, func(p *syncrun.UpParticipant) { p.LeaveUnpushed(r.tip, out.Moved) })
+		if err := r.endStack(nil); err != nil {
+			return err
+		}
+		return fmt.Errorf("not completed: %s", strings.Join(append(failures, name+" (moved)"), ", "))
+	}
 	if len(failures) > 0 {
 		if r.pushesStack() && len(out.OwedFailures) == 0 {
 			// Layers held, as in a run: the ones that moved are still pushed,
@@ -1038,7 +1049,7 @@ func (r *resume) endStack(targets []syncrun.PushTarget) error {
 		return nil
 	}
 	return syncrun.EndStack(r.ctx, r.w, syncrun.StackEnd{Run: r.stack, Work: r.name, Path: r.target.Path, Epoch: r.st.Epoch,
-		Targets: targets, Checks: r.checks, Tracker: r.tracker, Wrote: r.opts.Hooks.Wrote})
+		Targets: targets, Head: r.tip, Checks: r.checks, Tracker: r.tracker, Wrote: r.opts.Hooks.Wrote})
 }
 
 // pushesStack reports a --stack resume that will push the layers it moved:
@@ -1408,14 +1419,11 @@ func (r *resume) adoptedChecks(head string) []string {
 func (r *resume) push() error {
 	ctx, st := r.ctx, r.st
 	r.sayKeptNoPush()
-	// The tip the finish left, read under the resume's lock: unread is no
-	// tip, and no push.
-	tip, _, _ := ctx.Repo.ResolveRef("refs/heads/" + st.Branch)
-	t := syncrun.PushTarget{Work: r.name, Branch: st.Branch, Path: r.target.Path, Tip: tip}
+	t := syncrun.PushTarget{Work: r.name, Branch: st.Branch, Path: r.target.Path, Tip: r.tip}
 	targets := []syncrun.PushTarget{t}
 	unverified := r.stacked && !r.stack.Pushable()
 	r.j.Set(st.Branch, func(p *syncrun.UpParticipant) {
-		p.After = jsonout.Strp(tip)
+		p.After = jsonout.Strp(r.tip)
 		if unverified {
 			why := syncrun.Unverified(r.name)
 			if r.reorder {
@@ -1445,6 +1453,8 @@ func (r *resume) push() error {
 	failed = append(slices.Clone(r.held), failed...)
 	r.j.Set(st.Branch, func(p *syncrun.UpParticipant) {
 		if moved := r.stack.Moved(); moved != "" {
+			p.PushCommand, p.NoPushReason, p.FixCommand = nil, jsonout.Strp(moved), nil
+		} else if _, moved := syncrun.NotAtTip(ctx, t); moved != "" && len(pushed) == 0 && !unverified {
 			p.PushCommand, p.NoPushReason, p.FixCommand = nil, jsonout.Strp(moved), nil
 		} else if p.NoPushReason != nil && !unverified {
 			// An answer to the push question may have given it a destination.

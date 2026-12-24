@@ -64,7 +64,9 @@ type FinishInput struct {
 
 // FinishOutcome is what Finish came to.
 type FinishOutcome struct {
-	Head string
+	// Head and Moved are Completed's.
+	Head  string
+	Moved string
 	// Ran is what each deferred step came to.
 	Ran []wtsync.DeferredResult
 	// Err is CompleteRun's error: the rebase stands.
@@ -140,7 +142,7 @@ func Finish(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTracker,
 			setReplayReport(p, res)
 		}
 	})
-	return FinishOutcome{Head: c.Head, Ran: c.Ran, Err: cerr, Restored: restored, StackFailure: stackFailure, Owed: owed, OwedFailures: owedBy(in.Work, owed), Checks: checks}
+	return FinishOutcome{Head: c.Head, Moved: c.Moved, Ran: c.Ran, Err: cerr, Restored: restored, StackFailure: stackFailure, Owed: owed, OwedFailures: owedBy(in.Work, owed), Checks: checks}
 }
 
 // stepsNotRun is the steps after the rebase that the run of s was stopped before.
@@ -234,9 +236,11 @@ type CompleteInput struct {
 
 // Completed is what CompleteRun came to.
 type Completed struct {
-	// Head is the tip the deferred steps left; "" when they could not run
-	// or HEAD could not be read.
-	Head string
+	// Head is where the run left the branch: the rebased tip, or the last commit
+	// wt made of a step's output. Moved is why the branch is not there any more,
+	// "" when it is: a commit that is not wt's, which stays and is not pushed.
+	Head  string
+	Moved string
 	// Ran is what each deferred step came to.
 	Ran []wtsync.DeferredResult
 	// Err is why the steps did not run or did not all run: what they are could
@@ -281,7 +285,7 @@ func CompleteRun(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTra
 	t.Set(&RebaseInFlight{Work: work, Path: path, Rebased: true, Steps: runs})
 	after, err := wtsync.StepsAfter(path, steps, in.Res.OldTip, in.Res.NewTip, in.Unavailable, in.ForceSteps)
 	if err != nil {
-		return Completed{Err: notWrittenDown(work, false, err)}
+		return Completed{Head: in.Res.NewTip, Err: notWrittenDown(work, false, err)}
 	}
 	rec, err := stepsRecord(ctx.Repo.MainRoot, path, in)
 	if err == nil {
@@ -294,35 +298,37 @@ func CompleteRun(ctx *kit.Context, w io.Writer, cfg *wtsync.Config, t *RebaseTra
 		err = removeHandover(path)
 	}
 	if err != nil {
-		return Completed{Err: notWrittenDown(work, settling, err)}
+		return Completed{Head: in.Res.NewTip, Err: notWrittenDown(work, settling, err)}
 	}
 	if in.MoveBelow != nil {
 		t.Set(&RebaseInFlight{Work: work, Path: path, Rebased: true, Recorded: true})
 		in.MoveBelow()
 		if len(in.Below) > 0 {
 			if err := rec.MovedBelow(); err != nil {
-				return Completed{Err: fmt.Errorf("that the branches below were moved could not be written down, so no step ran: %w; %s",
+				return Completed{Head: in.Res.NewTip, Err: fmt.Errorf("that the branches below were moved could not be written down, so no step ran: %w; %s",
 					err, wtsync.WayOut(wtsync.Way{Work: work, Result: true}))}
 			}
 		}
 	}
 	runs = runs && len(rec.Owed.Steps) > 0
 	t.Set(&RebaseInFlight{Work: work, Path: path, Rebased: true, Recorded: true, Steps: runs, Settling: settling})
-	ran, err := wtsync.RunAfterSteps(path, after, w, rec)
-	for _, d := range ran {
+	end, err := wtsync.RunAfterSteps(path, in.Branch, in.Res.NewTip, after, w, rec)
+	for _, d := range end.Ran {
 		printDeferred(w, d)
 	}
-	c := Completed{Ran: ran}
+	c := Completed{Head: end.Tip, Moved: end.Moved, Ran: end.Ran}
 	if err != nil {
 		c.Err = fmt.Errorf("what a step did could not be written down, so the run stopped there: %w; %s",
 			err, wtsync.WayOut(wtsync.Way{Work: work, Result: true, Steps: runs, Plan: settling, Settling: settling}))
 		return c
 	}
-	if c.Head, c.Err = git.Run(path, "rev-parse", "HEAD"); c.Err != nil {
-		c.Head = ""
+	switch {
+	case end.Elsewhere:
+		way := wtsync.Way{Work: work, Result: true, Steps: !in.Layered && len(owedSteps(end.Ran)) > 0}
+		fmt.Fprintf(w, "  ✗ %s; %s is not pushed; check it out there again with nothing uncommitted, and %s\n", c.Moved, in.Branch, wtsync.WayOut(way))
 		return c
-	}
-	if c.Err = wtsync.WriteResult(ctx.Repo.MainRoot, in.Branch, c.Head, in.Epoch); c.Err != nil {
+	case c.Moved != "":
+		fmt.Fprintf(w, "  ✗ %s; it stays, and %s is not pushed; %s\n", c.Moved, in.Branch, wtsync.WayOut(wtsync.Way{Work: work, Moved: true, Result: true}))
 		return c
 	}
 	fmt.Fprintf(w, "  ↩ %s\n", wtsync.WayOut(wtsync.Way{Work: work, Result: true, Safety: git.ShortID(in.Res.OldTip, 7)}))
@@ -445,10 +451,19 @@ func printDeferred(w io.Writer, d wtsync.DeferredResult) {
 			fmt.Fprintf(w, "    %s\n", l)
 		}
 	case d.Commit != "":
-		fmt.Fprintf(w, "  ✓ %s  %s  committed %s (+%d −%d) as %s\n", d.Step.Run, wtsync.FormatDuration(d.Elapsed), kit.Count(d.Files, "file"), d.Insertions, d.Deletions, d.Commit)
+		fmt.Fprintf(w, "  ✓ %s  %s  committed %s (+%d −%d) as %s: %s\n", d.Step.Run, wtsync.FormatDuration(d.Elapsed), kit.Count(len(d.Files), "file"), d.Insertions, d.Deletions, d.Commit, filesNamed(d))
 	default:
 		fmt.Fprintf(w, "  ✓ %s  %s\n", d.Step.Run, wtsync.FormatDuration(d.Elapsed))
 	}
+}
+
+// filesNamed is the files d's commit holds, the first of many.
+func filesNamed(d wtsync.DeferredResult) string {
+	const most = 10
+	if len(d.Files) <= most {
+		return strings.Join(d.Files, ", ")
+	}
+	return fmt.Sprintf("%s and %d more (git show --stat %s)", strings.Join(d.Files[:most], ", "), len(d.Files)-most, d.Commit)
 }
 
 func lastLines(s string, n int) []string {
