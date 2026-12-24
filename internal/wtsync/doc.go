@@ -155,7 +155,10 @@
 //     (WritePlanFile, WriteState, ReadState) and the one-line wordings of the
 //     verbs' outcomes.
 //   - format.go: the format each durable record carries, and the refusal of
-//     one a newer wt wrote (Format, NewerError).
+//     one a newer wt or one from before v0.21.0 wrote (Format, NewerError,
+//     OlderError).
+//   - unread_records.go: the records on disk that no command takes, for the
+//     doctors (UnreadRecords).
 //   - owed.go: the deferred steps a run left owed.
 //   - undo.go: Undo and UndoBranches, putting a line back.
 //   - put_back.go: PutBackLine, an edit run's line put back at the tip the run

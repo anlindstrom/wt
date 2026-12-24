@@ -376,10 +376,9 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    left names every moved layer nothing says where to push. A record whose runs
    disagree on a destination ends pointing at `--dry-run` instead. It
    refuses the whole push, printing the per-branch commands, when the line was
-   not left pushable, the record has no leases, the line's branch has no safe
-   push, a layer the run left unchanged is not level with its remote branch
-   (`unsentLayer`, as the later push checks it), or a remote's push URL is no
-   longer the one recorded. After a
+   not left pushable, the line's branch has no safe push, a layer the run left
+   unchanged is not level with its remote branch (`unsentLayer`, as the later
+   push checks it), or a remote's push URL is no longer the one recorded. After a
    transport failure it reads the pushed refs back (`wtsync.RemoteBranchTips`)
    before saying where each branch is. The push and the read-back go to the
    endpoint URL the record holds, not the remote's name, and wt moves the
@@ -396,8 +395,7 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    `syncrun.SettleStackPush` takes out what its push sent, only while it is
    still the record that run wrote. Unpushed runs add up: `wtsync.AddPushRun`
    keeps the earlier runs' contributions (`PushRecord.Earlier`, oldest first;
-   the record's own fields are the newest run's, so a record of one run is the
-   shape older builds wrote), and `PushRecord.Merged` is the push they make:
+   the record's own fields are the newest run's), and `PushRecord.Merged` is the push they make:
    per branch the newest run's tip over the oldest run's lease, or over the
    newest's where the leases differ (`MergedItem.LeasesDiffer`), and a
    `PushConflict` when the runs disagree on the remote branch or the endpoint.
@@ -432,8 +430,7 @@ on it (in a worktree or not), moved by one rebase of the top. A `--stack`,
    while it is still the record pushed from), re-reads it after the question,
    and refuses with no record, with a branch no longer at
    the newest run's recorded tip, with a conflicted branch or a differing lease
-   the remote is not at, with a run that
-   kept no layers (an older build), with a layer it does not send that is not
+   the remote is not at, with a layer it does not send that is not
    at its recorded tip or not level with its remote branch (`unsentLayers`), or when
    `checkEndpoints` fails, all before pushing, and
    otherwise goes through the same `pushRemotes` as step 5 over the recorded
@@ -655,15 +652,21 @@ A read refuses a format above the one its build writes (`NewerError`), so an
 older build never reads a newer record in part or writes it back in its own
 shape.
 
-A record with no `format` was written before formats were kept (v0.21.0), and
-so was a push record's run with no `layersRead`, with a moved layer left out
-that has no `own`, or with a lease that has no `seen`: a run this build adds to
-an older push record gives the record its format, so the format does not tell
-a run's age. A rebase holding `wt-sync-layer-start` was stopped by an older wt
-too. Those are read through v0.26.0 and refused by the release after it.
-`wt doctor` and `wt sync doctor` name each one still there, with what finishes
-or drops its run (`wtsync.OlderRecords`; each record's test is its `Older`
-method).
+A handover, a stack record or an owed record with no `format` was written
+before formats were kept (v0.21.0). A push record is judged by its runs, since
+a wt through v0.26.0 gave an older record its own format when it added a run:
+a run is older with no `layersRead`, with a moved layer left out that has no
+`own`, or with a lease that has no `seen`. A rebase holding
+`wt-sync-layer-start` was stopped by an older wt too. A read refuses each of
+these (`OlderError`): it names the file, v0.26.0 as the last release that reads
+it, and the command that finishes or drops the run there. A run, a resume or
+an undo that would leave an older owed or push record unfit for the line is
+refused before anything moves (`RefuseOlderPending`,
+`RefuseOlderBeside` for the layers and side branches of a stack,
+`undo.refuseOlder`). No
+command changes or deletes one, except `wt sync push --stack --forget`, which
+drops a push record it cannot read. `wt doctor` and `wt sync doctor` name each one still there
+(`wtsync.UnreadRecords`), with the `rm` for one no command reaches.
 
 In each worktree's own git dir (`.git/worktrees/<name>/`):
 
@@ -680,9 +683,7 @@ Inside the rebase's own directory, so git's abort removes them:
 and the next one start and the layer state, which a resume's stack record also
 keeps past the rebase's end), `wt-sync-folding` (what a layer's steps did to
 HEAD, a step's commit recorded before it is made), `wt-sync-before`,
-`wt-sync-edit`, `wt-sync-amended`, none with a format. A rebase an older wt
-stopped has `wt-sync-layer-start` in place of `wt-sync-layer-end`, and it is
-still read.
+`wt-sync-edit`, `wt-sync-amended`, none with a format.
 
 Refs: `refs/wt-sync/`, `refs/wt-sync-result/`, `refs/wt-sync-ff/`,
 `refs/wt-sync-kept/`, `refs/wt-stack-map/`, `refs/wt-stack-fork/`,

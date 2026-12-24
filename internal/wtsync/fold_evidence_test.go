@@ -164,7 +164,7 @@ func TestAWatchDoesNotConfirmAFoldBehindAnotherPick(t *testing.T) {
 func TestAResumeRecordsTheFoldsItSettlesBeforeItReturns(t *testing.T) {
 	t.Parallel()
 	dir, _, fixup, plan := foldRepo(t, false, false, false)
-	if err := WriteStackRecord(dir, &StackRecord{Epoch: 9, Branch: "feat", Replay: plan}); err != nil {
+	if err := WriteStackRecord(dir, &StackRecord{Format: StackFormat, Epoch: 9, Branch: "feat", Replay: plan}); err != nil {
 		t.Fatal(err)
 	}
 	resolveTarget(t, dir)
@@ -188,7 +188,7 @@ func TestAResumeRecordsTheFoldsItSettlesBeforeItReturns(t *testing.T) {
 func TestASkippedTargetStaysUnconfirmedThroughASecondHandover(t *testing.T) {
 	t.Parallel()
 	dir, _, fixup, plan := foldRepo(t, true, false, false)
-	if err := WriteStackRecord(dir, &StackRecord{Epoch: 9, Branch: "feat", Replay: plan}); err != nil {
+	if err := WriteStackRecord(dir, &StackRecord{Format: StackFormat, Epoch: 9, Branch: "feat", Replay: plan}); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := gittest.Try(t, dir, "rebase", "--skip"); err == nil {

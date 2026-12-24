@@ -35,7 +35,7 @@ func TestSyncPushSaysALeaseRefusalOnce(t *testing.T) {
 	for epoch, lease := range []string{strings.Repeat("a", 40), strings.Repeat("b", 40)} {
 		rec := &wtsync.PushRecord{Branch: gittest.StackTmp, Work: gittest.StackTmp, Epoch: int64(epoch + 1), Written: time.Now(), LayersRead: true,
 			Items: []wtsync.PushRecordItem{{New: s.Tips["s1"], BranchPush: wtsync.BranchPush{Branch: "s1", Remote: "origin", RemoteBranch: "s1",
-				Lease: lease, Endpoint: bare, Rule: "its own name"}}}}
+				Lease: lease, Endpoint: bare, Rule: "its own name", Seen: wtsync.SeenBranch{Remote: "origin", Branch: "s1", Endpoint: bare}}}}}
 		if _, err := wtsync.AddPushRun(main, rec); err != nil {
 			t.Fatal(err)
 		}

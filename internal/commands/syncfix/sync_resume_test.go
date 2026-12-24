@@ -407,8 +407,6 @@ func TestSyncResumeFinishesARebaseFinishedByHandAndRunsTheDeferredSteps(t *testi
 	if err := json.Unmarshal(raw, &sidecar); err != nil {
 		t.Fatal(err)
 	}
-	delete(sidecar, "format")
-	delete(sidecar, "head")
 	sidecar["resolved"], sidecar["strategy"], sidecar["deleted"] = map[string]any{}, map[string]any{}, nil
 	sidecar["left"], sidecar["stopped"] = []string{"a.txt", "v.txt"}, []string{"a.txt", "v.txt"}
 	raw, err = json.MarshalIndent(sidecar, "", "  ")
@@ -418,7 +416,7 @@ func TestSyncResumeFinishesARebaseFinishedByHandAndRunsTheDeferredSteps(t *testi
 	if err := os.WriteFile(wtsync.StatePath(gitDir), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if st2, _, _ := wtsync.ReadState(gitDir); st2.Head != "" || len(st2.Resolved) != 0 || st2.Total != st.Total {
+	if st2, _, _ := wtsync.ReadState(gitDir); len(st2.Resolved) != 0 || st2.Total != st.Total {
 		t.Fatalf("sidecar %+v; the rewrite did not take", st2)
 	}
 	testkit.WriteFile(t, bump, "a.txt", "merged by hand\n")

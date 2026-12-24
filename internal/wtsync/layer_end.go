@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 
 	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/git"
@@ -33,20 +31,20 @@ func layerEndPath(wtPath string) (string, error) {
 	return filepath.Join(dir, "wt-sync-layer-end"), nil
 }
 
-// layerStartPath is the note an older wt kept, in a rebase it stopped, in
-// place of the layer end's.
-func layerStartPath(wtPath string) (string, error) {
-	dir, err := rebaseDir(wtPath)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "wt-sync-layer-start"), nil
-}
-
-// readLayerEnd reads the note; nil when no layer end of the rebase ran.
+// readLayerEnd reads the note; nil when no layer end of the rebase ran. A rebase
+// a wt from before v0.21.0 stopped keeps wt-sync-layer-start in its place, and is
+// refused.
 func readLayerEnd(wtPath string) (*layerEndNote, error) {
 	path, err := layerEndPath(wtPath)
 	if err != nil {
+		return nil, err
+	}
+	start := filepath.Join(filepath.Dir(path), "wt-sync-layer-start")
+	if _, err := os.Stat(start); err == nil {
+		return nil, &OlderError{File: start, Way: fmt.Sprintf(
+			"%s or %s takes its rebase, and git -C %s rebase --abort ends one they do not know",
+			workCommand("resume", wtPath), workCommand("undo", wtPath), ShellArg(wtPath))}
+	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
 	b, err := os.ReadFile(path)
@@ -226,34 +224,5 @@ func (d *driver) layerStart(n int) (string, error) {
 	if note != nil && note.Layer == n-1 {
 		return note.Tip, nil
 	}
-	starts, err := olderLayerStarts(d.req.Path)
-	if err != nil {
-		return "", fmt.Errorf("where layer %d starts could not be read: %w", n, err)
-	}
-	sha, ok := starts[n]
-	if !ok {
-		return "", fmt.Errorf("where layer %d starts was not noted: the end of layer %d did not run in this rebase", n, n-1)
-	}
-	return sha, nil
-}
-
-// olderLayerStarts is the note of where each layer starts that a rebase an
-// older wt stopped keeps in place of the layer end's note.
-func olderLayerStarts(wtPath string) (map[int]string, error) {
-	path, err := layerStartPath(wtPath)
-	if err != nil {
-		return nil, err
-	}
-	b, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	starts := map[int]string{}
-	for _, line := range strings.Split(string(b), "\n") {
-		at, sha, ok := strings.Cut(strings.TrimSpace(line), " ")
-		if n, err := strconv.Atoi(at); ok && err == nil {
-			starts[n] = sha
-		}
-	}
-	return starts, nil
+	return "", fmt.Errorf("where layer %d starts was not noted: the end of layer %d did not run in this rebase", n, n-1)
 }

@@ -393,7 +393,7 @@ func TestPutBackLineLeavesTheLineWhereAFileIsInTheWay(t *testing.T) {
 	finishedRun(t, dir, wt, cfg, 5)
 	tip := gitIn(t, wt, "rev-parse", "HEAD")
 	gittest.WriteFile(t, filepath.Join(wt, "gone.log"), "mine\n")
-	rec := &StackRecord{Epoch: 5, Work: "feature", Branch: "feature", Path: wt, Onto: gitIn(t, dir, "rev-parse", "main"),
+	rec := &StackRecord{Format: StackFormat, Epoch: 5, Work: "feature", Branch: "feature", Path: wt, Onto: gitIn(t, dir, "rev-parse", "main"),
 		Line: Line{Base: gitIn(t, dir, "merge-base", "main", old), Head: old}, Edit: &EditStop{Commit: old, Amended: tip}}
 	why, restored, _ := PutBackLine(dir, rec, tip, "refused")
 	if restored || !strings.Contains(why, `"gone.log"`) || !strings.Contains(why, "wt sync undo feature") {

@@ -106,6 +106,11 @@ func stackLookAt(ctx *kit.Context, base, trunkSHA string, cfg *wtsync.Config, ta
 		syncrun.SetSides(s, sides, sideHolders, aloneSides(look.Alone))
 		looked.sides = sides
 	}
+	if !look.Alone {
+		if err := wtsync.RefuseOlderBeside(ctx.Repo.MainRoot, line, looked.sides); err != nil {
+			return looked, err
+		}
+	}
 	if look.Autosquash {
 		progress.phase("analysing fixup context")
 		looked.fixups = syncrun.ReadFixups(path, line.Commits, nil, cfg)

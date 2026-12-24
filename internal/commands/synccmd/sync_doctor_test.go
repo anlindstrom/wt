@@ -108,7 +108,7 @@ func TestSyncDoctorReportsAWorktreeWaitingOnAPerson(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := wtsync.WriteState(gitDir, wtsync.State{Branch: "feat_wt/bump", Work: "bump"}); err != nil {
+	if err := wtsync.WriteState(gitDir, wtsync.State{Format: wtsync.StateFormat, Branch: "feat_wt/bump", Work: "bump"}); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer

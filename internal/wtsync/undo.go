@@ -62,6 +62,9 @@ func Undo(mainRoot string, list func() (repo.Worktrees, error), listed []agents.
 	}
 	u := newUndo(mainRoot, run, worktrees, now)
 	u.list, u.branch = list, branch
+	if err := u.refuseOlder(); err != nil {
+		return nil, err
+	}
 	defer u.release()
 	if err := u.lockCheckouts(listed, now, force); err != nil {
 		return nil, err
@@ -358,8 +361,6 @@ func (u *undo) checkHandover(s Safety, wt repo.Worktree, st State, stateOK, forc
 	// rebase --continue made before stopping again. The abort would
 	// discard them and nothing but a reflog would name them, so a
 	// plain undo refuses and a forced one pins the HEAD it discards.
-	// A handover from before the head was recorded cannot prove
-	// there are none, and is treated as carrying some.
 	in, err := CommittedInside(wt.Path, st)
 	if err != nil {
 		foreign.Inside = 1 // commits it cannot name, which an abort loses
@@ -375,13 +376,9 @@ func (u *undo) checkHandover(s Safety, wt repo.Worktree, st State, stateOK, forc
 		u.aborting[s.Branch] = true
 		return nil
 	}
-	if len(in.Commits) > 0 || in.Unproven {
+	if len(in.Commits) > 0 {
 		if !force {
-			work := cmp.Or(st.Work, s.Branch)
-			if in.Unproven {
-				return unprovenRefusal(work, len(in.Commits))
-			}
-			return insideRefusal(work, in.Commits)
+			return insideRefusal(cmp.Or(st.Work, s.Branch), in.Commits)
 		}
 		u.insideHead[s.Branch] = in.Head
 	}
@@ -707,6 +704,25 @@ func (u *undo) disown() error {
 	return derr
 }
 
+// refuseOlder refuses the undo of a run beside what an older wt left of its
+// branches. It comes before any lock is taken: a refusal under one would drop the
+// lock a handover kept.
+func (u *undo) refuseOlder() error {
+	var older *OlderError
+	if _, _, err := ReadStackRecord(u.mainRoot, u.run[0].Epoch); errors.As(err, &older) {
+		return fmt.Errorf("%w; nothing undone", err)
+	}
+	for _, s := range u.run {
+		if _, err := ReadOwed(u.mainRoot, s.Branch); errors.As(err, &older) {
+			return fmt.Errorf("%s: %w; undo this run with that wt too; nothing undone", s.Branch, err)
+		}
+	}
+	if err := refuseOlderPushOf(u.mainRoot, u.run[0].Epoch, u.branch); err != nil {
+		return fmt.Errorf("%w; nothing undone", err)
+	}
+	return nil
+}
+
 // startOwed is startOwedUndo for every branch of the run.
 func (u *undo) startOwed() error {
 	for _, s := range u.run {
@@ -768,18 +784,6 @@ func insideRefusal(work string, inside []Commit) error {
 		what, them = fmt.Sprintf("%d commits made inside the handed-over rebase (first: %s)", len(inside), first), "them"
 	}
 	return fmt.Errorf("%s has %s; undo would discard %s: %s", work, what, them, WayOut(Way{Work: work, Plan: true, Rebasing: true, Inside: len(inside)}))
-}
-
-// unprovenRefusal is the plain undo's answer to a handover written before
-// the sidecar recorded HEAD: it cannot tell the run's picks from a person's
-// commits, so it names both ways of keeping whatever is there. n is how
-// many commits sit on top of what the run rebased onto.
-func unprovenRefusal(work string, n int) error {
-	on := ""
-	if n > 0 {
-		on = fmt.Sprintf(" (%d commit%s on top of what it rebased onto)", n, pluralPlan(n))
-	}
-	return fmt.Errorf("%s was handed over by an older wt that did not record where it left HEAD; undo cannot tell whether commits were made inside the rebase%s: %s", work, on, WayOut(Way{Work: work, Plan: true, Rebasing: true, Unproven: true}))
 }
 
 // abortRebase aborts the rebase in wt and checks the abort took.
@@ -972,7 +976,7 @@ func (u *undo) noPlanFinished(s Safety) bool {
 // the old one, every stop's HEAD carries that amend. A commit made by hand
 // inside a later stop is not the edit's, and is refused as any other is.
 func editKept(wtPath string, st State, in Inside) (bool, error) {
-	if st.Edit == nil || in.Unproven {
+	if st.Edit == nil {
 		return false, nil
 	}
 	if st.AtEdit {

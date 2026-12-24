@@ -19,8 +19,7 @@ type stepsBase struct {
 	sha               string
 	// label says which base it is, for the run's "replaying after" line.
 	label string
-	// fellBack says why the record gave no base to use; empty when it gave one
-	// or an older wt recorded none.
+	// fellBack says why the record gave no base to use; empty when it gave one.
 	fellBack string
 }
 

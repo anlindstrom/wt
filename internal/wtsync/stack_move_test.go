@@ -26,7 +26,7 @@ func rebasedLine(t *testing.T, s *gittest.StackLine, epoch int64) (*StackRecord,
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := &StackRecord{Epoch: epoch, Work: gittest.StackTmp, Branch: gittest.StackTmp, Path: s.Paths[gittest.StackTmp],
+	rec := &StackRecord{Format: StackFormat, Epoch: epoch, Work: gittest.StackTmp, Branch: gittest.StackTmp, Path: s.Paths[gittest.StackTmp],
 		Onto: "origin/main", Line: line, Plans: res.Layers}
 	return rec, tips
 }

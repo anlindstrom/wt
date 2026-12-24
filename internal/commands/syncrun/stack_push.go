@@ -152,8 +152,6 @@ func (f *stackFinisher) planLayerPush(m wtsync.LayerMove, empty bool) (command [
 	// The command comes from the destination and lease the push itself goes
 	// over, never from a reading made since.
 	switch {
-	case len(rec.Pushes) == 0:
-		return layerPush(f.in.Own, m.Branch, m.Path, f.main)
 	case empty && (bp.Pushes() && bp.Lease == "" || bp.Own == wtsync.OwnNone):
 		return nil, noCommitsOfItsOwn
 	case bp.Pushes():
@@ -161,30 +159,6 @@ func (f *stackFinisher) planLayerPush(m wtsync.LayerMove, empty bool) (command [
 		return pushArgv(m.Branch, m.Path, f.main, bp.Remote, bp.RemoteBranch, bp.Lease, bp.SetUpstream && bp.Lease == ""), ""
 	}
 	return nil, bp.Why
-}
-
-// layerPush is the push of a moved layer for a run whose record holds no
-// leases: to the branch's own remote, with a lease on the commit wt last
-// fetched there, or why there is no safe one.
-func layerPush(own *wtsync.Own, branch, path, mainRoot string) ([]string, string) {
-	if own == nil {
-		return nil, "its own remote was not read"
-	}
-	to := own.Push(branch)
-	if to.Remote == "" {
-		return nil, to.Why
-	}
-	st := own.State(branch)
-	switch st.State {
-	case wtsync.OwnNone, wtsync.OwnGone:
-		return nil, wtsync.NoRemoteBranchYet
-	case wtsync.OwnBehind, wtsync.OwnDiverged:
-		return nil, own.HasMore(branch, st, to.Ref())
-	case wtsync.OwnInSync, wtsync.OwnAhead, wtsync.OwnRebased:
-	default:
-		return nil, "it cannot be compared with " + to.Ref() + ": " + st.Why
-	}
-	return pushArgv(branch, path, mainRoot, to.Remote, to.Branch, st.Commit, false), ""
 }
 
 // noCommitsOfItsOwn is why a layer a run emptied gets no remote branch: its
@@ -228,8 +202,7 @@ func (run *StackRun) HasPush() bool {
 // branch. A held layer, and a layer with nowhere safe to push, are left out;
 // they were named when the layers moved. Anything that would leave the stack
 // half pushed refuses the whole push instead: the line was not left pushable
-// (a check or step failed or is owed), the record has no leases, the line's
-// own branch has nowhere safe to push, or a remote no longer means what it
+// (a check or step failed or is owed), the line's own branch has nowhere safe to push, or a remote no longer means what it
 // did. Nothing is pushed then, and the commands are printed as they are
 // without a push. It pushes only when told to or when the person says yes;
 // with --no-push, or with nobody to ask, it changes nothing. The targets

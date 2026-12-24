@@ -43,11 +43,12 @@ func rebasedLine(t *testing.T) (*kit.Context, checkAndMoveInput) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := &wtsync.StackRecord{Epoch: 9, Work: "line", Branch: "line", Path: dir, Onto: onto,
+	rec := &wtsync.StackRecord{Format: wtsync.StackFormat, Epoch: 9, Work: "line", Branch: "line", Path: dir, Onto: onto,
 		Line: wtsync.Line{Branch: "line", Base: base, Head: oldTip, Commits: []string{layer, oldTip},
 			Layers: []wtsync.LineLayer{{Branch: "s1", Tip: layer, Count: 1, Subject: "layer"}}},
-		Plans:  []wtsync.LayerPlan{{Branch: "s1", Old: layer, Ref: marker, Expect: 1, Subject: "layer", Mapped: wtsync.MappedTip}},
-		Pushes: []wtsync.BranchPush{{Branch: "line", Remote: "origin", RemoteBranch: "line", Lease: oldTip}}}
+		Plans: []wtsync.LayerPlan{{Branch: "s1", Old: layer, Ref: marker, Expect: 1, Subject: "layer", Mapped: wtsync.MappedTip}},
+		Pushes: []wtsync.BranchPush{{Branch: "s1", Own: wtsync.OwnNone, Why: wtsync.NoRemoteBranchYet},
+			{Branch: "line", Remote: "origin", RemoteBranch: "line", Lease: oldTip, Seen: wtsync.SeenBranch{Remote: "origin", Branch: "line"}}}}
 	return ctx, checkAndMoveInput{CallerInput: CallerInput{Head: newTip, OldTip: oldTip, Confirmed: true}, Record: rec, NewTip: newTip, Onto: onto, Now: time.Now()}
 }
 
@@ -90,7 +91,7 @@ func TestOnlyAStackItsFinishVerifiedIsPushedOrKept(t *testing.T) {
 			if got != c.want {
 				t.Errorf("ended %+v, want %+v (refusal %q, error %v)", got, c.want, str(run.Report.Refusal), err)
 			}
-			if err := wtsync.WritePushRecord(ctx.Repo.MainRoot, &wtsync.PushRecord{Branch: "line", Work: "line", Epoch: earlier, Written: time.Now(), Head: in.OldTip}); err != nil {
+			if err := wtsync.WritePushRecord(ctx.Repo.MainRoot, &wtsync.PushRecord{Branch: "line", Work: "line", Epoch: earlier, Written: time.Now(), Head: in.OldTip, LayersRead: true}); err != nil {
 				t.Fatal(err)
 			}
 			KeepStackPush(ctx, io.Discard, run, []PushTarget{{Work: "line", Branch: "line"}}, in.NewTip)

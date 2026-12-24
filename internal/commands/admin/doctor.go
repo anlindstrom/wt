@@ -159,7 +159,7 @@ func doctor(ctx *kit.Context, f *kit.Findings, withRepos bool) error {
 		}
 	}
 
-	doctorOldRecords(ctx, f, worktrees)
+	doctorUnreadRecords(ctx, f, worktrees)
 
 	if withRepos {
 		doctorRepos(ctx.UserConfig(), f)
@@ -183,18 +183,18 @@ func doctor(ctx *kit.Context, f *kit.Findings, withRepos bool) error {
 	return nil
 }
 
-// doctorOldRecords names the sync records an older wt wrote, in every
+// doctorUnreadRecords names the sync records no command takes, in every
 // repository: a record outlives the declaration of the run that wrote it.
-func doctorOldRecords(ctx *kit.Context, f *kit.Findings, worktrees []repo.Worktree) {
-	old, err := wtsync.OlderRecords(ctx.Repo.MainRoot, wtsync.WorktreeDirs(worktrees))
-	if err == nil && len(old) == 0 {
+func doctorUnreadRecords(ctx *kit.Context, f *kit.Findings, worktrees []repo.Worktree) {
+	unread, err := wtsync.UnreadRecords(ctx.Repo.MainRoot, wtsync.WorktreeDirs(worktrees))
+	if err == nil && len(unread) == 0 {
 		return
 	}
 	f.Printf("Sync records:\n")
 	if err != nil {
 		f.Note("sync.old-records", kit.CheckUnknown, "%v", err)
 	}
-	for _, line := range old {
+	for _, line := range unread {
 		f.Note("sync.old-records", kit.CheckWarn, "%s", line)
 	}
 }

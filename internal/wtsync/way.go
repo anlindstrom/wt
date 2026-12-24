@@ -32,7 +32,6 @@ type Way struct {
 	Result   bool   // the run pinned its result: a plain undo puts it back
 	Safety   string // the old tip, as a ref or a short id, when the sentence should name it
 	Inside   int    // commits made inside the handed-over rebase
-	Unproven bool   // an old sidecar: whether commits were made inside cannot be told
 	Foreign  bool   // the rebase in progress is not the one the handover describes
 	Restart  bool   // the stop cannot be continued as it stands: undo, then run again
 	Again    string // what starts the run again; "" for wt sync rebase <work>
@@ -59,15 +58,14 @@ type Way struct {
 // aborted by hand, a branch VerifyHandedOver certifies means it was finished
 // by hand and resume runs what is left, and anything else (a commit made
 // inside, HEAD reset elsewhere, a reflog that shows another move) is a
-// branch that moved, which only the forced undo puts back. A handover that
-// did not record HEAD cannot show what was committed inside its rebase.
-// Work and Path are the caller's to fill.
+// branch that moved, which only the forced undo puts back. Work and Path are
+// the caller's to fill.
 func HandoverWay(wtPath string, st State) (Way, error) {
 	busy, err := RebaseInProgress(wtPath)
 	if err != nil {
 		return Way{}, err
 	}
-	w := Way{Plan: true, Rebasing: busy, Again: st.Again, Unproven: st.Head == ""}
+	w := Way{Plan: true, Rebasing: busy, Again: st.Again}
 	if busy {
 		return w, nil
 	}
@@ -153,11 +151,6 @@ func WayOut(w Way) string {
 			return fmt.Sprintf("finish that rebase yourself, or abort it (%s) and lose those commits, then %s", abort, then)
 		}
 		return fmt.Sprintf("finish or abort that rebase yourself (%s), then %s", abort, then)
-	case w.Plan && w.Rebasing && w.Unproven:
-		// I, for a sidecar written before HEAD was recorded: nothing tells
-		// the run's picks from a person's commits, so both ways keep what
-		// is there.
-		return fmt.Sprintf("%s carries on; %s aborts and keeps what is at HEAD under a safety ref", resume, force)
 	case w.Plan && w.Rebasing && w.Inside > 0:
 		// I: commits a person made inside the run's rebase.
 		them := "it"

@@ -73,7 +73,7 @@ func TestTheOwedAndPushRecordsAreWrittenWithTheirFormat(t *testing.T) {
 	if err := WriteOwed(dir, &Owed{Branch: "tmp/line", Steps: []OwedStep{{Step: "./gen.sh"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AddPushRun(dir, &PushRecord{Branch: "tmp/line", Epoch: 1700000000}); err != nil {
+	if _, err := AddPushRun(dir, &PushRecord{Branch: "tmp/line", Epoch: 1700000000, LayersRead: true}); err != nil {
 		t.Fatal(err)
 	}
 	files := recordFiles(t, dir, "")
@@ -133,29 +133,5 @@ func TestARecordOfANewerFormatIsRefusedByName(t *testing.T) {
 	}
 	if b, err := os.ReadFile(files["push"]); err != nil || !bytes.Equal(b, newer) {
 		t.Errorf("the newer push record was changed: %s %v", b, err)
-	}
-}
-
-// A record written before formats were kept, as that build wrote it, reads.
-func TestARecordOfFormat0StillReads(t *testing.T) {
-	t.Parallel()
-	dir := gittest.NewRepo(t, t.TempDir(), "r")
-	gitDir := t.TempDir()
-	for kind, path := range recordFiles(t, dir, gitDir) {
-		b, err := os.ReadFile(filepath.Join("testdata", "format0-"+kind+".json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		placeRecord(t, path, b)
-		if f, err := readRecord(dir, gitDir, kind); err != nil || f != 0 {
-			t.Errorf("%s: format %d, %v", kind, f, err)
-		}
-	}
-	s, _, _ := ReadState(gitDir)
-	o, _ := ReadOwed(dir, "tmp/line")
-	r, _, _ := ReadStackRecord(dir, 1700000000)
-	p, _, _ := ReadPushRecord(dir, "tmp/line")
-	if s.Branch != "feature-a" || o == nil || o.Tip == "" || r == nil || len(r.Plans) != 1 || p == nil || len(p.Items) != 2 {
-		t.Errorf("a fixture read short: state %+v owed %+v stack %+v push %+v", s, o, r, p)
 	}
 }

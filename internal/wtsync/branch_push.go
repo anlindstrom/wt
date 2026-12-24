@@ -57,12 +57,7 @@ type SeenBranch struct {
 // SawAt reports that the remote branch a push to endpoint would write, branch
 // of remote, was there when b was read.
 func (b BranchPush) SawAt(remote, branch, endpoint string) bool {
-	seen := b.Seen
-	if seen == (SeenBranch{}) && b.Lease != "" {
-		// A record that kept only the lease.
-		seen = SeenBranch{b.Remote, b.RemoteBranch, b.Endpoint}
-	}
-	return endpoint != "" && seen == SeenBranch{remote, branch, endpoint}
+	return endpoint != "" && b.Seen == SeenBranch{remote, branch, endpoint}
 }
 
 // Pushes reports that the branch has a safe push.
@@ -75,7 +70,7 @@ func (b BranchPush) Pushes() bool { return b.Remote != "" }
 func (b BranchPush) Creates() bool { return b.Pushes() && b.Lease == "" && b.Rule != "recorded" }
 
 // NoRemoteBranchYet is why a layer with no remote branch to push over is left
-// out. Push records keep it, and older ones are read by it.
+// out. Push records keep it.
 const NoRemoteBranchYet = "there is no remote branch of its own yet"
 
 // BranchPush is the push of a branch of a stack run, from the state the

@@ -12,8 +12,8 @@ import (
 // line's records.
 func TestReplacePushRecordKeepsARecordSavedWhileItSettles(t *testing.T) {
 	dir := gittest.NewRepo(t, t.TempDir(), "r")
-	older := &PushRecord{Branch: "tmp/stack", Epoch: 1, Written: time.Unix(100, 0).UTC()}
-	newer := &PushRecord{Branch: "tmp/stack", Epoch: 2, Written: time.Unix(200, 0).UTC()}
+	older := &PushRecord{Branch: "tmp/stack", Epoch: 1, Written: time.Unix(100, 0).UTC(), LayersRead: true}
+	newer := &PushRecord{Branch: "tmp/stack", Epoch: 2, Written: time.Unix(200, 0).UTC(), LayersRead: true}
 	older, err := AddPushRun(dir, older)
 	if err != nil {
 		t.Fatal(err)

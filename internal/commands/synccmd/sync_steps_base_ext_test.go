@@ -11,7 +11,6 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
-	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/gittest"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
@@ -187,24 +186,6 @@ func TestSyncStepsSaysWhenTheRecordedBaseIsGone(t *testing.T) {
 	}
 }
 
-// A record an older build wrote has no base: a branch with a stack parent
-// replays from its merge-base with it.
-func TestSyncStepsTakesTheParentMergeBaseWhenNoBaseWasRecorded(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	s := newStepsBase(t, true, "")
-	s.rebaseOwed(t)
-	testkit.OlderRecord(t, testkit.OwedRecordPath(s.main, "layer-b"), "base", "tip")
-	human, err := s.steps(t, synccmdtest.NoAgents())
-	if err != nil {
-		t.Fatalf("steps: %v\n%s", err, human)
-	}
-	s.assertInside(t, human)
-	if !strings.Contains(human, "its merge-base with layer-a "+s.newA[:7]) {
-		t.Errorf("the run does not name the parent's merge-base:\n%s", human)
-	}
-}
-
 // layer-a gains a commit after the rebase and layer-b is restacked onto it by
 // hand: the recorded base is still under layer-b, but the commits above it are
 // not the ones the run replayed, so the output must not go into layer-a's new
@@ -369,13 +350,23 @@ func TestSyncStepsRefusesWhenTheFallbackParentChangedBeforeTheLock(t *testing.T)
 	skipShort(t)
 	s := newStepsBase(t, true, "")
 	s.rebaseOwed(t)
-	testkit.OlderRecord(t, testkit.OwedRecordPath(s.main, "layer-b"), "base", "tip")
-	out := s.refused(t, func() {
+	if err := wtsync.WriteOwed(s.main, &wtsync.Owed{Branch: "layer-b", Epoch: 1, Steps: []wtsync.OwedStep{{Step: s.step, Why: "exit 1"}}, Unfinished: true}); err != nil {
+		t.Fatal(err)
+	}
+	tip := s.tipOf(t, "layer-b")
+	opts := synccmdtest.NoAgents()
+	opts.Steps = &synccmd.StepsOptions{All: true}
+	opts.Relist = func() ([]agents.Agent, error) {
 		gittest.Git(t, s.main, "branch", "mid", "layer-b~2")
 		gittest.Git(t, s.main, "worktree", "add", "-q", filepath.Join(filepath.Dir(s.bPath), "mid"), "mid")
-	})
-	if !strings.Contains(out, "run wt sync steps again") {
-		t.Errorf("no way out in:\n%s", out)
+		return []agents.Agent{}, nil
+	}
+	human, err := s.steps(t, opts)
+	if err == nil || !strings.Contains(human+err.Error(), "run wt sync steps again") {
+		t.Fatalf("err %v, want the run refused with the way out\n%s", err, human)
+	}
+	if got := s.tipOf(t, "layer-b"); got != tip {
+		t.Errorf("a refused run moved layer-b from %s to %s", tip, got)
 	}
 }
 
@@ -399,68 +390,4 @@ func TestSyncStepsIsAssessedOnItsOwnBaseNotTrunk(t *testing.T) {
 		t.Errorf("the run announces a stop trunk would make:\n%s", human)
 	}
 	s.assertInside(t, human)
-}
-
-// An owed record an older wt wrote is named with the wt sync steps that runs
-// what it owes, and that run takes it away.
-func TestDoctorNamesAnOwedRecordAnOlderWtWrote(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	s := newStepsBase(t, false, "")
-	s.rebaseOwed(t)
-	if got := synccmdtest.OlderRecords(t, s.ctx); got != "" {
-		t.Fatalf("a current owed record is named:\n%s", got)
-	}
-	testkit.OlderRecord(t, testkit.OwedRecordPath(s.main, "layer-b"))
-	want := "layer-b.json: the steps layer-b owes, from an older wt; a wt after v0.26.0 refuses it: wt sync steps layer-b runs them"
-	if got := synccmdtest.OlderRecords(t, s.ctx); !strings.Contains(got, want) {
-		t.Fatalf("doctor lacks %q:\n%s", want, got)
-	}
-	if human, err := s.steps(t, synccmdtest.NoAgents()); err != nil {
-		t.Fatalf("steps: %v\n%s", err, human)
-	}
-	if got := synccmdtest.OlderRecords(t, s.ctx); got != "" {
-		t.Errorf("named after wt sync steps:\n%s", got)
-	}
-}
-
-// No command reaches a record whose branch no worktree has checked out: the
-// line names the file to delete, and deleting it is the end of it.
-func TestDoctorNamesTheFileOfAnOlderRecordNoWorktreeReaches(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	s := newStepsBase(t, false, "")
-	s.rebaseOwed(t)
-	path := testkit.OwedRecordPath(s.main, "layer-b")
-	testkit.OlderRecord(t, path)
-	gittest.Git(t, s.main, "worktree", "remove", "--force", s.bPath)
-	got := synccmdtest.OlderRecords(t, s.ctx)
-	if want := "the steps layer-b owes, from an older wt; a wt after v0.26.0 refuses it: no worktree has layer-b checked out for a command to reach it: rm "; !strings.Contains(got, want) || !strings.Contains(got, "layer-b.json drops it") {
-		t.Fatalf("doctor lacks %q, the file and its rm:\n%s", want, got)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if got := synccmdtest.OlderRecords(t, s.ctx); got != "" {
-		t.Errorf("named after the file is gone:\n%s", got)
-	}
-}
-
-// A worktree whose directory is gone is a line of its own, and the records
-// of the rest are still read.
-func TestDoctorReadsTheOtherRecordsWhenAWorktreeIsGone(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	s := newStepsBase(t, true, "")
-	s.rebaseOwed(t)
-	testkit.OlderRecord(t, testkit.OwedRecordPath(s.main, "layer-b"))
-	if err := os.RemoveAll(s.aPath); err != nil {
-		t.Fatal(err)
-	}
-	got := synccmdtest.OlderRecords(t, s.ctx)
-	for _, want := range []string{"layer-a: ", "; its records are not read", "the steps layer-b owes, from an older wt"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("doctor lacks %q:\n%s", want, got)
-		}
-	}
 }

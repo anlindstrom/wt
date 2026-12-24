@@ -103,22 +103,6 @@ func TestSyncStepsKeepsTheEachCommitOfTheRunThatOwedThem(t *testing.T) {
 	}
 }
 
-// A record written before the mode was kept names none: steps runs as it
-// always did, and says so in one line.
-func TestSyncStepsFallsBackToAllForAnOldOwedRecord(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	ctx, checks := stepsAfterTips(t)
-	testkit.OlderRecord(t, testkit.OwedRecordPath(ctx.Repo.MainRoot, gittest.FoldTmp), "eachCommit")
-	human := stepsRun(t, ctx, "", 500)
-	if want := "each_commit: all, the default: the record of what was owed names no mode (an older wt wrote it)\n"; !strings.Contains(human, want) {
-		t.Errorf("missing %q in\n%s", want, human)
-	}
-	if n := len(ranAt(t, checks)); n < 7 {
-		t.Errorf("the check ran %d times, want every commit's under all", n)
-	}
-}
-
 // A run under targets folded fixups; steps folds none, so what it can honestly
 // keep is the tips, and the header says that is what it did.
 func TestSyncStepsTurnsRecordedTargetsIntoTipsAndSaysSo(t *testing.T) {

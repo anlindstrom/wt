@@ -1,9 +1,7 @@
 package wtsync
 
 import (
-	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,11 +11,15 @@ import (
 )
 
 func item(branch, lease, tip string) PushRecordItem {
-	return PushRecordItem{BranchPush: BranchPush{Branch: branch, Remote: "origin", RemoteBranch: branch, Lease: lease, Endpoint: "u", Rule: "its own name"}, New: tip}
+	it := PushRecordItem{BranchPush: BranchPush{Branch: branch, Remote: "origin", RemoteBranch: branch, Lease: lease, Endpoint: "u", Rule: "its own name"}, New: tip}
+	if lease != "" {
+		it.Seen = SeenBranch{Remote: "origin", Branch: branch, Endpoint: "u"}
+	}
+	return it
 }
 
 func run(epoch int64, items ...PushRecordItem) *PushRecord {
-	return &PushRecord{Branch: "line", Work: "line", Epoch: epoch, Written: time.Unix(epoch, 0).UTC(), Items: items}
+	return &PushRecord{Branch: "line", Work: "line", Epoch: epoch, Written: time.Unix(epoch, 0).UTC(), Items: items, LayersRead: true}
 }
 
 func TestMergedTakesTheOldestLeaseAndTheNewestTip(t *testing.T) {
@@ -184,43 +186,6 @@ func TestWithoutTakesASentBranchOutOfEveryRun(t *testing.T) {
 	}
 }
 
-// A record as ce3bfb4 wrote it (one run, its fields at the top, no earlier
-// runs) is one contribution.
-func TestReadsTheOldSingleRunShape(t *testing.T) {
-	dir := gittest.NewRepo(t, t.TempDir(), "r")
-	old := `{"branch":"line","work":"line","epoch":7,"written":"2026-11-20T10:00:00Z","head":"h","base":"b","commits":2,"subject":"s",
-	  "items":[{"branch":"s1","remote":"origin","remoteBranch":"s1","lease":"l1","endpoint":"u","new":"n1"},{"branch":"line","remote":"origin","remoteBranch":"line","lease":"l2","endpoint":"u","new":"n2","top":true}],
-	  "left":[{"branch":"s3","tip":"t","why":"held: x"}]}`
-	path, err := pushRecordPath(dir, "line")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(strings.TrimSuffix(path, "/line.json"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rec, ok, err := ReadPushRecord(dir, "line")
-	if err != nil || !ok {
-		t.Fatalf("read: ok %v err %v", ok, err)
-	}
-	items, conflicts := rec.Merged()
-	if len(rec.Runs()) != 1 || rec.Runs()[0].Epoch != 7 || len(items) != 2 || len(conflicts) != 0 || len(rec.LeftOut()) != 1 {
-		t.Errorf("runs %d items %+v conflicts %+v left %+v", len(rec.Runs()), items, conflicts, rec.LeftOut())
-	}
-	// A single run is written back in that shape too.
-	b, _ := json.Marshal(rec)
-	if strings.Contains(string(b), "earlier") {
-		t.Errorf("a one-run record is not in the old shape: %s", b)
-	}
-	// And a later run adds to it.
-	got, err := AddPushRun(dir, run(8, item("line", "l2", "m2")))
-	if err != nil || len(got.Runs()) != 2 {
-		t.Fatalf("add: %+v %v", got, err)
-	}
-}
-
 // A push that sent an earlier-only layer rewrites the record while a newer
 // run still waits to settle from its snapshot: the snapshot must not pass for
 // the record, though the newest run's epoch and time are unchanged.
@@ -268,8 +233,7 @@ func TestBranchesPutTheLineLast(t *testing.T) {
 	}
 }
 
-// noRemoteBranch is the reason older builds wrote for a layer with no remote
-// branch.
+// noRemoteBranch is the reason of a layer with no remote branch.
 const noRemoteBranch = "no safe push: there is no remote branch of its own yet"
 
 // leftNew is a run that moved branches and left them out, each for why.
@@ -305,19 +269,6 @@ func TestWithoutKeepsACreationUnderANewerPushThatFailed(t *testing.T) {
 	back, ok, err := ReadPushRecord(dir, "line")
 	if err != nil || !ok || len(back.Awaiting()) != 1 || back.Awaiting()[0].Branch != "d" {
 		t.Errorf("want d still to be created: %+v %v %v", back, ok, err)
-	}
-}
-
-// An older build's record says only why it left a layer out: one that found a
-// remote branch there is never created.
-func TestAwaitingReadsAnOlderRecordByItsReason(t *testing.T) {
-	for why, want := range map[string]int{
-		noRemoteBranch: 1,
-		"no safe push: origin/d has commits this branch never had": 0,
-	} {
-		if got := leftNew(1, why, "", "d").Awaiting(); len(got) != want {
-			t.Errorf("%q: awaiting %+v, want %d", why, got, want)
-		}
 	}
 }
 

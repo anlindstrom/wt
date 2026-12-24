@@ -235,7 +235,7 @@ type StackRecord struct {
 	Line  Line        `json:"line"`
 	Plans []LayerPlan `json:"plans"`
 	// Replay is what the rebase planned for the line's commits, for the
-	// report of what it emptied; nil in a record that predates it.
+	// report of what it emptied; nil until the rebase has planned it.
 	Replay *ReplayPlan `json:"replay,omitempty"`
 	// Sides is the branches that hang off the line, as read before the
 	// rebase, and Forks what the rebase planned for the commits they fork
@@ -259,14 +259,13 @@ type StackRecord struct {
 	// FoldTargets is the commit each fixup of the fold names, read before the
 	// run moved anything: a name a fixup gives by revision is not the same
 	// commit once the rebase moves HEAD, or in another checkout. nil for a run
-	// that folds none, and in a record that predates it.
+	// that folds none.
 	FoldTargets FoldTargets `json:"foldTargets"`
 	// Context is what the run found of its fixups' context, which a resume
-	// goes on with. nil for a run that folds none, one whose analysis failed,
-	// and in a record that predates it.
+	// goes on with. nil for a run that folds none and one whose analysis failed.
 	Context *RunContext `json:"context,omitempty"`
 	// Noted is the fixups the run could not say apply, which its end closes;
-	// nil where there are none, and in a record that predates it.
+	// nil where there are none.
 	Noted *NotedFixups `json:"noted,omitempty"`
 	// PassedOver is the commits the run's checks passed over as unchanged, each
 	// with what it counts as, kept past the rebase's end.
@@ -303,6 +302,27 @@ func WriteStackRecord(mainRoot string, rec *StackRecord) error {
 		return err
 	}
 	return atomicfile.WriteDurable(path, append(b, '\n'))
+}
+
+// olderStack refuses the record rec at path of an older wt's run of epoch. It names
+// undo only where that takes back this run: a line may have a later one.
+func olderStack(mainRoot, path string, epoch int64, rec *StackRecord) error {
+	all, err := ListSafety(mainRoot)
+	if err != nil {
+		return err
+	}
+	worktrees, err := (&repo.Repo{MainRoot: mainRoot}).Worktrees()
+	if err != nil {
+		return err
+	}
+	by, err := undoReaches(mainRoot, all, epoch, rec.Branch, worktrees)
+	if err != nil {
+		return err
+	}
+	if by == "" {
+		return &OlderError{File: path, Unreached: "is left over, for no wt sync undo takes back its run"}
+	}
+	return &OlderError{File: path, Way: undoWay(by)}
 }
 
 // undoReaches is a checked-out branch by which undo takes back the run of epoch,
@@ -345,6 +365,9 @@ func ReadStackRecord(mainRoot string, epoch int64) (*StackRecord, bool, error) {
 	var rec StackRecord
 	if err := json.Unmarshal(b, &rec); err != nil {
 		return nil, false, fmt.Errorf("%s: %w", path, err)
+	}
+	if rec.Format == 0 {
+		return nil, false, olderStack(mainRoot, path, epoch, &rec)
 	}
 	if err := refuseNewer(path, rec.Format, StackFormat); err != nil {
 		return nil, false, err

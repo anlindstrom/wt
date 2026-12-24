@@ -111,11 +111,11 @@ func Doctor(mainRoot, trunk string, worktrees []repo.Worktree, opts DoctorOption
 
 	checks = append(checks, stoppedCheck(mainRoot, cfg, worktrees))
 
-	older, err := OlderRecords(mainRoot, dirs)
+	unread, err := UnreadRecords(mainRoot, dirs)
 	if err != nil {
 		return nil, err
 	}
-	checks = append(checks, Check{Name: "old-records", OK: len(older) == 0, Detail: strings.Join(older, "; ")})
+	checks = append(checks, Check{Name: "old-records", OK: len(unread) == 0, Detail: strings.Join(unread, "; ")})
 
 	return checks, nil
 }

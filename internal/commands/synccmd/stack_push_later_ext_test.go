@@ -343,7 +343,7 @@ func TestKeepStackPushLeavesTheRecordOfARunThatMovedNothing(t *testing.T) {
 	}
 	ctx, s := synccmdtest.StackLine(t, "")
 	main := ctx.Repo.MainRoot
-	rec := &wtsync.PushRecord{Branch: gittest.StackTmp, Work: gittest.StackTmp, Epoch: 7, Written: time.Now(), Head: s.Tips[gittest.StackTmp]}
+	rec := &wtsync.PushRecord{Branch: gittest.StackTmp, Work: gittest.StackTmp, Epoch: 7, Written: time.Now(), Head: s.Tips[gittest.StackTmp], LayersRead: true}
 	if err := wtsync.WritePushRecord(main, rec); err != nil {
 		t.Fatal(err)
 	}

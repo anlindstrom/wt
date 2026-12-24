@@ -416,7 +416,7 @@ func GapsJSON(gaps []wtsync.ContextGap) []StackContextGap {
 	var out []StackContextGap
 	for _, g := range gaps {
 		out = append(out, StackContextGap{Fixup: g.Fixup, FixupSubject: g.FixupSubject, Target: g.Target,
-			TargetSubject: g.TargetSubject, Path: g.Path, Lines: g.Lines, Needs: g.Needs, NeedsSubject: g.NeedsSubject, Message: g.Line(), Change: string(g.Kind())})
+			TargetSubject: g.TargetSubject, Path: g.Path, Lines: g.Lines, Needs: g.Needs, NeedsSubject: g.NeedsSubject, Message: g.Line(), Change: string(g.Change)})
 	}
 	return out
 }
@@ -668,9 +668,6 @@ func checkAndMoveLayers(ctx *kit.Context, w io.Writer, in checkAndMoveInput) (ru
 	s.ContextUnchecked = append(s.ContextUnchecked, in.Unchecked...)
 	run = &StackRun{Report: s, outcome: stackUnfinished, work: rec.Work, epoch: rec.Epoch, linePush: pushOf(rec, rec.Line.Branch),
 		movedLayers: map[string]movedLayer{}}
-	if len(rec.Pushes) == 0 {
-		run.declined = "the run's record has no leases (an older wt wrote it), and a lease read now would be on whatever was fetched since"
-	}
 	f := &stackFinisher{w: w, main: main, rec: rec, in: in, run: run}
 	if ierr := wtsync.IncompleteMove(rec); ierr != nil {
 		// Before any check that could refuse and forget the record: undo

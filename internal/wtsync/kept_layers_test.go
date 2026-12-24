@@ -34,7 +34,7 @@ func TestKeepLayerMapHoldsAMarkToTheEndAStepLeft(t *testing.T) {
 	step := gitIn(t, dir, "rev-parse", "HEAD")
 	gitIn(t, dir, "cherry-pick", "--no-gpg-sign", two)
 	head := gitIn(t, dir, "rev-parse", "HEAD")
-	rec := &StackRecord{Epoch: 7, Branch: "line", Onto: base,
+	rec := &StackRecord{Format: StackFormat, Epoch: 7, Branch: "line", Onto: base,
 		Line: Line{Branch: "line", Base: base, Head: old, Commits: []string{one, two}}}
 	var plan LayerPlan
 	if err := json.Unmarshal([]byte(`{"Branch":"low","Old":"`+one+`","Picks":["`+one+`"],"StepEnd":true,"Subject":"feat: one","StepTip":"`+step+`"}`), &plan); err != nil {
@@ -69,7 +69,7 @@ func TestKeepLayerMapKeepsWhatWasMadeAtTheStopOutOfTheLayerBelow(t *testing.T) {
 	gitIn(t, dir, "commit", "-q", "--amend", "--no-verify", "-m", "feat: lib, fixed")
 	amended := gitIn(t, dir, "rev-parse", "HEAD")
 	added := commit("note.txt", "feat: note")
-	rec := &StackRecord{Epoch: 7, Branch: "line", Onto: base,
+	rec := &StackRecord{Format: StackFormat, Epoch: 7, Branch: "line", Onto: base,
 		Line: Line{Branch: "line", Base: base, Head: stopped, Commits: []string{one, stopped}}}
 	plan := LayerPlan{Branch: "low", Old: one, Picks: []string{one}}
 	edit := &EditStop{Commit: stopped, Parent: one, Amended: added}
@@ -100,7 +100,7 @@ func TestKeepLayerMapLeavesALayerWhoseLastPickHasATwinUnresolved(t *testing.T) {
 	gitIn(t, dir, "reset", "-q", "--hard", base)
 	gitIn(t, dir, "cherry-pick", "--no-gpg-sign", two)
 	head := gitIn(t, dir, "rev-parse", "HEAD")
-	rec := &StackRecord{Epoch: 7, Branch: "line", Onto: base,
+	rec := &StackRecord{Format: StackFormat, Epoch: 7, Branch: "line", Onto: base,
 		Line: Line{Branch: "line", Base: base, Head: two, Commits: []string{one, two}}}
 	plan := LayerPlan{Branch: "low", Old: one, Picks: []string{one}}
 	m, err := keepLayerMap(dir, EditKeptRef("line", 7), head, rec, []LayerPlan{plan}, nil, func(LayerPlan) (string, error) { return head, nil })

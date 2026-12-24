@@ -96,6 +96,9 @@ func syncResume(ctx *kit.Context, work string, opts ResumeOptions, w io.Writer) 
 	if err := r.checkRecordKept(); err != nil {
 		return err
 	}
+	if err := r.refuseOlder(); err != nil {
+		return err
+	}
 	if r.st.Settle != nil {
 		if err := r.verifySettling(); err != nil {
 			return err
@@ -119,6 +122,9 @@ func syncResume(ctx *kit.Context, work string, opts ResumeOptions, w io.Writer) 
 		return err
 	}
 	if err := r.checkRecordKept(); err != nil {
+		return err
+	}
+	if err := r.refuseOlder(); err != nil {
 		return err
 	}
 	if err := r.keepNoPush(); err != nil {
@@ -239,8 +245,6 @@ type resume struct {
 	unverified string
 	line       wtsync.Line
 	onto       string
-	// doubt is why a finished resume cannot verify any of noted.
-	doubt string
 	// checks is the checks the finish leaves owed.
 	checks []string
 	// keptNoPush says the run's --no-push turned a yes to the push (--yes,
@@ -270,7 +274,7 @@ func (r *resume) joinJournal() {
 	if rec, ok, err := wtsync.ReadStackRecord(r.ctx.Repo.MainRoot, st.Epoch); err == nil && ok {
 		fold = syncrun.FoldOf(rec)
 		if n := rec.Noted; n != nil {
-			r.noted, r.doubt, r.line, r.onto = n.Fixups, n.Doubt, rec.Line, rec.Onto
+			r.noted, r.line, r.onto = n.Fixups, rec.Line, rec.Onto
 		}
 	}
 	r.j.SetSync(st.Branch, func(p *syncrun.SyncParticipant) {
@@ -318,8 +322,7 @@ func (r *resume) readHandover(work string) error {
 		return fmt.Errorf("the handover in %s is for %s, not %s; nothing is resumed", r.gitDir, st.Branch, r.target.Branch)
 	}
 	// One name from here on: the one the run recorded, so every message and
-	// a fresh handover say what the run said, whichever form was typed. An
-	// old sidecar without one falls back to the argument, never the branch.
+	// a fresh handover say what the run said, whichever form was typed.
 	st.Work = cmp.Or(st.Work, work)
 	r.st, r.name = st, st.Work
 	r.stacked = st.Stack || st.Reorder || st.Edit != nil || st.Settle != nil
@@ -541,6 +544,28 @@ func (r *resume) checkRecordKept() error {
 	return r.recordGone()
 }
 
+// refuseOlder refuses a run stopped beside what an older wt left of a branch it
+// moves.
+func (r *resume) refuseOlder() error {
+	main := r.ctx.Repo.MainRoot
+	rec, ok, err := wtsync.ReadStackRecord(main, r.st.Epoch)
+	if err != nil {
+		return fmt.Errorf("%s: the stack's record: %w", r.name, err)
+	}
+	err = wtsync.RefuseOlderPending(main, r.st.Branch)
+	if err == nil && ok && !wtsync.IsAlone(main, r.st.Epoch) {
+		err = wtsync.RefuseOlderBeside(main, rec.Line, rec.Sides)
+	}
+	var older *wtsync.OlderError
+	if errors.As(err, &older) && older.Way != "" {
+		return fmt.Errorf("%s: %w; resume or undo its stopped run with that wt first", r.name, err)
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w; nothing is resumed", r.name, err)
+	}
+	return nil
+}
+
 // recordGone is the refusal of a --stack run whose record is gone, naming the
 // undo that takes it.
 func (r *resume) recordGone() error {
@@ -705,7 +730,7 @@ func (r *resume) takeLock() error {
 
 // plannedReplay is what the run planned, for the report of what the rebase
 // emptied. A run with no record was no stack, so it folded nothing. A fold
-// whose record has no plan, an older one, is nil: nobody knows what it folded.
+// whose record has no plan is nil: nobody knows what it folded.
 func plannedReplay(rec *wtsync.StackRecord, hasRec bool) *wtsync.ReplayPlan {
 	switch {
 	case hasRec && rec.Replay != nil:
@@ -781,7 +806,7 @@ func (r *resume) rebase() (wtsync.Result, error) {
 			return wtsync.Result{}, err
 		}
 	}
-	req.Closes = len(r.noted) > 0 && r.doubt == ""
+	req.Closes = len(r.noted) > 0
 	if l := st.Layers; l != nil {
 		req.Steps, req.ForceSteps = l.StepSelection(), l.ForceSteps
 	}
@@ -852,20 +877,15 @@ func (r *resume) fixupContext(rec *wtsync.StackRecord) ([]wtsync.ContextGap, []s
 		wtsync.OfferByGit(r.ctx.Repo.MainRoot, rec.Line.Commits, r.st.Trunk, c.Gaps)
 		return c.Gaps, c.Unchecked
 	}
-	unchecked := []string{"the stack's record names no commit its fixups name (an older wt wrote it): " +
-		"which fixups lack their context is not known, and a later stop is not checked for dropped lines"}
-	if rec.FoldTargets != nil {
-		read := syncrun.ReadFixups(r.ctx.Repo.MainRoot, rec.Line.Commits, rec.FoldTargets, r.cfg)
-		if read.Err == nil {
-			wtsync.OfferByGit(r.ctx.Repo.MainRoot, rec.Line.Commits, r.st.Trunk, read.Gaps)
-			return read.Gaps, read.Unchecked
-		}
-		unchecked = read.Unchecked
+	read := syncrun.ReadFixups(r.ctx.Repo.MainRoot, rec.Line.Commits, rec.FoldTargets, r.cfg)
+	if read.Err == nil {
+		wtsync.OfferByGit(r.ctx.Repo.MainRoot, rec.Line.Commits, r.st.Trunk, read.Gaps)
+		return read.Gaps, read.Unchecked
 	}
-	for _, why := range unchecked {
+	for _, why := range read.Unchecked {
 		fmt.Fprintf(r.w, "  note: %s\n", why)
 	}
-	return nil, unchecked
+	return nil, read.Unchecked
 }
 
 // handOverAgain hands a rebase that stopped again at a stop a person owns
@@ -968,7 +988,7 @@ func (r *resume) complete(res wtsync.Result) error {
 	r.checks = out.Checks
 	if cerr == nil {
 		syncrun.CloseFold(r.w, syncrun.Closing{Main: r.ctx.Repo.MainRoot, Noted: r.noted, Line: r.line, Onto: r.onto, Res: res,
-			Run: r.stack, Unverified: cmp.Or(r.unverified, r.doubt)})
+			Run: r.stack, Unverified: r.unverified})
 		r.noted = nil
 	}
 	r.j.SetSync(st.Branch, func(p *syncrun.SyncParticipant) {

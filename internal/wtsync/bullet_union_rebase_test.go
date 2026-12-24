@@ -83,7 +83,7 @@ func TestBulletUnionFinishesAStackRunAndUndoRestoresIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := &StackRecord{Epoch: 9, Work: "feature", Branch: "feature", Path: wt, Onto: "origin/main", Line: line, Plans: res.Layers}
+	rec := &StackRecord{Format: StackFormat, Epoch: 9, Work: "feature", Branch: "feature", Path: wt, Onto: "origin/main", Line: line, Plans: res.Layers}
 	if err := MoveLayers(dir, rec, tips, moveOpts(t)); err != nil {
 		t.Fatal(err)
 	}

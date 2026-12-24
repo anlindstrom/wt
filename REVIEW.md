@@ -135,5 +135,3 @@ two records can now disagree about the same run.
 - **Theoretical races between two people on one machine.** wt is a tool for one account.
 - **Style that `golangci-lint` accepts**, and the generated tables in `docs/json.md` and
   `docs/architecture.md`.
-- **Readers of records from before v0.21.0**, until the release `wt doctor` names as the
-  last to read them.
