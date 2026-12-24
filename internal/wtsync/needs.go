@@ -141,11 +141,6 @@ func ProbeNeedsWith(probes map[string]func() error, needs []string) map[string]e
 	return got
 }
 
-// ProbeNeeds is ProbeNeedsWith over KnownNeeds.
-func ProbeNeeds(needs []string) map[string]error {
-	return ProbeNeedsWith(KnownNeeds, needs)
-}
-
 // hasNeed reports whether any of needs is in want.
 func hasNeed(needs []string, want string) bool {
 	for _, n := range needs {

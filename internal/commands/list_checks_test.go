@@ -71,7 +71,7 @@ func TestPRCacheKeepsTheChecks(t *testing.T) {
 	}
 	now := time.Now()
 	failing := provisiontest.WithChecks(testkit.OpenPR(13, "fix_wt/failing", "Failing"), "FAILURE")
-	kit.WritePRCacheChecks(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/failing": &failing}, now, true)
+	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/failing": &failing}, now, true)
 
 	pr, _, ok := kit.ReadPRCache(ctx, testkit.GhRepo).Fresh("fix_wt/failing", now, true)
 	if !ok || pr.ChecksLabel() != "failing" {
@@ -145,7 +145,7 @@ func TestPRCacheWithoutChecksDoesNotAnswerAListing(t *testing.T) {
 	}
 	now := time.Now()
 	pr := testkit.OpenPR(12, "fix_wt/login-crash", "Login crash")
-	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/login-crash": &pr, "fix_wt/none": nil}, now)
+	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/login-crash": &pr, "fix_wt/none": nil}, now, false)
 
 	c := kit.ReadPRCache(ctx, testkit.GhRepo)
 	if _, _, ok := c.Fresh("fix_wt/login-crash", now, false); !ok {

@@ -141,7 +141,7 @@ func BranchPRs(ctx *Context, branches []string, opts PRLookup) PRAnswers {
 		answers[b] = &pr
 		out.ByBranch[b] = pr
 	}
-	WritePRCacheChecks(ctx, gh.Remote, answers, now, opts.Checks)
+	WritePRCache(ctx, gh.Remote, answers, now, opts.Checks)
 	return out
 }
 

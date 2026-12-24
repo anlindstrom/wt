@@ -410,7 +410,7 @@ func TestRemoveDoesNotDeleteABranchThatGainedWorkAfterThePlan(t *testing.T) {
 	testkit.GitIn(t, dst, "commit", "-q", "--allow-empty", "-m", "landed in the window")
 
 	var buf bytes.Buffer
-	err := plan.apply(ctx, &buf)
+	_, err := plan.run(ctx, &buf)
 	if err == nil {
 		t.Fatal("want a refusal once the branch is no longer merged")
 	}
@@ -437,7 +437,7 @@ func TestRemoveDoesNotDeleteWhenTheMainBranchDisappears(t *testing.T) {
 	testkit.GitIn(t, main, "branch", "-m", "main", "renamed-trunk")
 
 	var buf bytes.Buffer
-	err := plan.apply(ctx, &buf)
+	_, err := plan.run(ctx, &buf)
 	if err == nil {
 		t.Fatal("want a refusal when the comparison cannot be made")
 	}
@@ -659,7 +659,7 @@ func TestRemoveDoesNotDeleteABranchThatMovedAfterThePlan(t *testing.T) {
 	testkit.GitIn(t, main, "update-ref", "refs/heads/someones-work", "main")
 
 	var buf bytes.Buffer
-	err := plan.apply(ctx, &buf)
+	_, err := plan.run(ctx, &buf)
 	if err == nil {
 		t.Fatal("want a refusal once the branch has moved")
 	}
@@ -719,7 +719,7 @@ func TestRemoveKeepsABranchThatMovedAfterTheFinalCheck(t *testing.T) {
 	testkit.AddWork(t, main, "main", 1)
 
 	var buf bytes.Buffer
-	err := plan.apply(ctx, &buf)
+	_, err := plan.run(ctx, &buf)
 	if !ctx.Repo.BranchExists("someones-work") {
 		t.Fatal("a branch that moved after the plan was deleted")
 	}

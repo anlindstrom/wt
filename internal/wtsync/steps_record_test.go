@@ -45,7 +45,7 @@ func TestCutShortIsOnlyARunStoppedAfterItsRebase(t *testing.T) {
 	}
 	is := func(want bool, when string) {
 		t.Helper()
-		if got, err := CutShort(wt, branch); err != nil || got != want {
+		if got, err := newestCutShort(wt, branch); err != nil || got != want {
 			t.Errorf("%s: %v %v, want %v", when, got, err, want)
 		}
 	}
@@ -70,7 +70,7 @@ func TestARunStoppedBeforeItsRebaseIsNotCutShort(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitIn(t, wt, "commit", "-q", "--allow-empty", "-m", "since")
-	if got, err := CutShort(wt, branch); err != nil || got {
+	if got, err := newestCutShort(wt, branch); err != nil || got {
 		t.Errorf("cut short: %v %v", got, err)
 	}
 }
@@ -95,7 +95,7 @@ func TestARebasePutBackAndMadeAgainByHandIsNotCutShort(t *testing.T) {
 	if head := gitIn(t, wt, "rev-parse", "HEAD"); head == old {
 		t.Fatal("the rebase by hand moved nothing")
 	}
-	if got, err := CutShort(wt, branch); err != nil || got {
+	if got, err := newestCutShort(wt, branch); err != nil || got {
 		t.Errorf("cut short: %v %v", got, err)
 	}
 }
@@ -121,4 +121,13 @@ func TestOwedWayOutNamesNoStepsWhereNoneIsDeclared(t *testing.T) {
 	if !strings.HasSuffix(got, "f: bad; move that file away and run this again") {
 		t.Errorf("got %q", got)
 	}
+}
+
+// newestCutShort is cutShort of the newest run of branch.
+func newestCutShort(dir, branch string) (bool, error) {
+	s, ok, err := LatestSafety(dir, branch)
+	if err != nil || !ok {
+		return false, err
+	}
+	return cutShort(dir, s)
 }

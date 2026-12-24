@@ -156,7 +156,7 @@ func TestEndpointAndBehindAhead(t *testing.T) {
 	dir := linearRepo(t,
 		[]map[string]string{{"v.txt": "1.0.5\n"}, {"a.txt": "a2\n"}},
 		[]map[string]string{{"v.txt": "1.0.1\n"}})
-	conflicts, err := Endpoint(dir, "main", "feature")
+	conflicts, err := endpointFrom(dir, "", "main", "feature")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestEndpointAndBehindAhead(t *testing.T) {
 	if err != nil || behind != 2 || ahead != 1 {
 		t.Errorf("behind/ahead = %d/%d, %v", behind, ahead, err)
 	}
-	clean, err := Endpoint(dir, "main", "main")
+	clean, err := endpointFrom(dir, "", "main", "main")
 	if err != nil || clean != nil {
 		t.Errorf("clean endpoint = %+v, %v", clean, err)
 	}

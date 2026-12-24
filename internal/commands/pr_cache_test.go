@@ -114,7 +114,7 @@ func TestPRCacheMisses(t *testing.T) {
 	}
 	now := time.Now()
 	pr := testkit.OpenPR(12, "fix_wt/login-crash", "Login crash")
-	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/login-crash": &pr}, now)
+	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/login-crash": &pr}, now, false)
 
 	if _, _, ok := kit.ReadPRCache(ctx, testkit.GhRepo).Fresh("fix_wt/login-crash", now.Add(kit.PRCacheTTL/2), false); !ok {
 		t.Error("a young entry for the same repository must be a hit")
@@ -155,7 +155,7 @@ func TestPRCacheRemembersThatThereIsNone(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"feat_wt/alone": nil}, now)
+	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"feat_wt/alone": nil}, now, false)
 	pr, _, ok := kit.ReadPRCache(ctx, testkit.GhRepo).Fresh("feat_wt/alone", now, false)
 	if !ok {
 		t.Fatal("a fetched answer of \"none\" was not remembered")
@@ -176,9 +176,9 @@ func TestPRCacheWriteKeepsTheOtherBranches(t *testing.T) {
 	}
 	now := time.Now()
 	first := testkit.OpenPR(12, "fix_wt/one", "One")
-	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/one": &first}, now)
+	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/one": &first}, now, false)
 	second := testkit.OpenPR(13, "fix_wt/two", "Two")
-	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/two": &second}, now)
+	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/two": &second}, now, false)
 
 	c := kit.ReadPRCache(ctx, testkit.GhRepo)
 	for branch, want := range map[string]int{"fix_wt/one": 12, "fix_wt/two": 13} {
@@ -199,9 +199,9 @@ func TestPRCacheForgetsTheLongDead(t *testing.T) {
 	now := time.Now()
 	old := testkit.OpenPR(1, "fix_wt/ancient", "Ancient")
 	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/ancient": &old},
-		now.Add(-kit.PRCacheRetention-time.Hour))
+		now.Add(-kit.PRCacheRetention-time.Hour), false)
 	fresh := testkit.OpenPR(2, "fix_wt/today", "Today")
-	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/today": &fresh}, now)
+	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/today": &fresh}, now, false)
 
 	c := kit.ReadPRCache(ctx, testkit.GhRepo)
 	if _, ok := c.Branches["fix_wt/ancient"]; ok {
@@ -225,7 +225,7 @@ func TestPRCacheMergedOutlivesTheTTL(t *testing.T) {
 		HeadRefOid: "abc123", State: "MERGED"}
 	open := testkit.OpenPR(35, "fix_wt/doing", "Doing")
 	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{
-		"fix_wt/done": &merged, "fix_wt/doing": &open}, long)
+		"fix_wt/done": &merged, "fix_wt/doing": &open}, long, false)
 
 	c := kit.ReadPRCache(ctx, testkit.GhRepo)
 	if _, _, ok := c.Fresh("fix_wt/done", time.Now(), false); ok {

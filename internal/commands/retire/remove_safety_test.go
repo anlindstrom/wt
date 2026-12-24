@@ -228,7 +228,7 @@ func TestApplyReadsTheWorktreeAgainBeforeDeleting(t *testing.T) {
 	testkit.MustWrite(t, filepath.Join(path, "late.txt"), "written after the plan")
 
 	var buf bytes.Buffer
-	if err := plan.apply(ctx, &buf); err == nil {
+	if _, err := plan.run(ctx, &buf); err == nil {
 		t.Fatalf("want a refusal\n%s", buf.String())
 	}
 	if _, err := os.Stat(filepath.Join(path, "late.txt")); err != nil {
@@ -248,7 +248,7 @@ func TestApplyReadsASubmoduleWorktreeAgainBeforeDeleting(t *testing.T) {
 	testkit.MustWrite(t, filepath.Join(path, "sm", "late.txt"), "written after the plan")
 
 	var buf bytes.Buffer
-	if err := plan.apply(ctx, &buf); err == nil {
+	if _, err := plan.run(ctx, &buf); err == nil {
 		t.Fatalf("want a refusal\n%s", buf.String())
 	}
 	if _, err := os.Stat(filepath.Join(path, "sm", "late.txt")); err != nil {
@@ -266,7 +266,7 @@ func TestApplyRefusesAHeadThatMovedAfterThePlan(t *testing.T) {
 	testkit.GitIn(t, dst, "commit", "-q", "--allow-empty", "-m", "after the plan")
 
 	var buf bytes.Buffer
-	if err := plan.apply(ctx, &buf); err == nil {
+	if _, err := plan.run(ctx, &buf); err == nil {
 		t.Fatalf("want a refusal: HEAD moved\n%s", buf.String())
 	}
 	if _, err := os.Stat(dst); err != nil {

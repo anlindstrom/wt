@@ -170,7 +170,7 @@ func backdatePRCache(t *testing.T, ctx *kit.Context, r github.Remote, by time.Du
 				answers[branch] = e.PR
 			}
 		}
-		kit.WritePRCacheChecks(ctx, r, answers, time.Now().Add(-by), checks)
+		kit.WritePRCache(ctx, r, answers, time.Now().Add(-by), checks)
 	}
 }
 

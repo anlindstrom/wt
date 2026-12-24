@@ -241,16 +241,11 @@ func SimulateRebaseTo(mainRoot string, t Target, branch string, cfg *Config, pro
 	return rep, nil
 }
 
-// Endpoint merges the two tips and returns the conflicts, nil when clean. A
-// conflict merge-tree reports only in its messages (no three blobs) comes
-// back as one Conflict with Incomplete set and the message as its path
-// description.
-func Endpoint(mainRoot, onto, branch string) ([]Conflict, error) {
-	return endpointFrom(mainRoot, "", onto, branch)
-}
-
-// endpointFrom is Endpoint with the merge base given: the cutoff of a
-// rebase that replays only the commits above it. Empty lets git find it.
+// endpointFrom merges the two tips and returns the conflicts, nil when clean.
+// base is the merge base, the cutoff of a rebase that replays only the commits
+// above it; empty lets git find it. A conflict merge-tree reports only in its
+// messages (no three blobs) comes back as one Conflict with Incomplete set and
+// the message as its path description.
 func endpointFrom(mainRoot, base, onto, branch string) ([]Conflict, error) {
 	_, clean, conflicts, messages, err := mergeTree(mainRoot, base, onto, branch)
 	if err != nil {

@@ -27,16 +27,6 @@ func Text(version, buildDate, commitDate string, width int) string {
 	return render(version, buildDate, commitDate, whatsNew, width)
 }
 
-// NewestHeading names the newest what's-new entry.
-func NewestHeading() string {
-	entries := sections(whatsNew)
-	if len(entries) == 0 {
-		return ""
-	}
-	heading, _, _ := strings.Cut(entries[0], "\n")
-	return heading
-}
-
 func render(version, buildDate, commitDate, md string, width int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "wt %s\n", version)

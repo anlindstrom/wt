@@ -312,14 +312,6 @@ func SessionsAt(agents []Agent, path string) Sessions {
 	return in
 }
 
-// AgentAt returns the shallowest session in the worktree at path, or nil.
-func AgentAt(agents []Agent, path string) *Agent {
-	if s := SessionsAt(agents, path); len(s) > 0 {
-		return &s[0]
-	}
-	return nil
-}
-
 // Busy is the sessions that are not idle.
 func (s Sessions) Busy() Sessions {
 	var busy Sessions

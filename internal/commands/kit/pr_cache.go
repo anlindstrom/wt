@@ -150,15 +150,10 @@ func readPRCache(ctx *Context, r github.Remote) (PRCache, error) {
 
 // WritePRCache records what GitHub just said about the branches in answers, a
 // nil value being "no pull request on this one", and keeps what the file held
-// about the others. The write goes through a rename so a reader never sees
-// half of it; an unwritable git dir costs the cache, not the command.
-func WritePRCache(ctx *Context, r github.Remote, answers map[string]*github.PR, now time.Time) {
-	WritePRCacheChecks(ctx, r, answers, now, false)
-}
-
-// WritePRCacheChecks is WritePRCache for answers read with the checks asked
-// for, when checks is true.
-func WritePRCacheChecks(ctx *Context, r github.Remote, answers map[string]*github.PR, now time.Time, checks bool) {
+// about the others. checks says the answers were read with the checks asked for.
+// The write goes through a rename so a reader never sees half of it; an
+// unwritable git dir costs the cache, not the command.
+func WritePRCache(ctx *Context, r github.Remote, answers map[string]*github.PR, now time.Time, checks bool) {
 	path := PRCachePath(ctx)
 	if path == "" {
 		return

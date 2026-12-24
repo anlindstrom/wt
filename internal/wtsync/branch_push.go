@@ -54,12 +54,6 @@ type SeenBranch struct {
 	Endpoint string `json:"endpoint"`
 }
 
-// SawAt reports that the remote branch a push to endpoint would write, branch
-// of remote, was there when b was read.
-func (b BranchPush) SawAt(remote, branch, endpoint string) bool {
-	return endpoint != "" && b.Seen == SeenBranch{remote, branch, endpoint}
-}
-
 // Pushes reports that the branch has a safe push.
 func (b BranchPush) Pushes() bool { return b.Remote != "" }
 

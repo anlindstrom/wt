@@ -276,7 +276,7 @@ later reading of the branch takes its place, so a commit somebody else makes mea
 is neither pushed nor taken for the run's (`StepsEnd.Moved`). A run stopped anywhere in
 between is finished by `wt sync steps` or taken back by undo from that record
 (`wtsync.SettleOwed`, `stoppedAtOwnTip`); one stopped before the first write is
-told apart by `wtsync.CutShort`, and one stopped before its branches moved
+told apart by `cutShort` (`wtsync/steps_record.go`), and one stopped before its branches moved
 is refused by steps, which moves none (`wtsync.StoppedAfterRebase`). A `--stack`
 run is taken up by resume instead, from a handover written before all of that
 (`wtsync.SettleHandover`): it lists each write before the write is made, and goes

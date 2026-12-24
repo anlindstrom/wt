@@ -78,7 +78,7 @@ func TestProbeNeedsRunsDockerInfoOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	got := ProbeNeeds([]string{NeedDocker, NeedDocker})
+	got := ProbeNeedsWith(KnownNeeds, []string{NeedDocker, NeedDocker})
 	if got[NeedDocker] == nil || !strings.Contains(got[NeedDocker].Error(), "docker info") {
 		t.Fatalf("answer %v", got[NeedDocker])
 	}
