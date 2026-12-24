@@ -10,6 +10,13 @@ For a stack record from before v0.21.0, `wt doctor` and `wt sync doctor` always 
 takes back the branch's latest run: newer work, if the branch was rebased since. They now name undo only where it
 takes back the record's own run, and otherwise say that the record is left over and which file to delete.
 
+## 2026-12-24 06:09 — the keeper remembers what it has not pushed
+
+A `wt sync keep` pass that ended early, at a fetch that failed for one, forgot the branches earlier passes had left
+unpushed, and one killed during its pushes had written none of them down. They now stay on record as long as the branch
+is where the pass left it: `wt sync keep status` names them, and the next pass pushes them, or with `--no-push` prints
+the command. A pass that cannot write them down pushes nothing.
+
 ## 2026-12-24 05:57 — a commit you make while a wt sync step runs stays yours
 
 `wt sync` took whatever was on the branch after its steps for its own work: a commit you made meanwhile was pushed, and

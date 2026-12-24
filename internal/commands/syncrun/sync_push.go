@@ -3,6 +3,7 @@ package syncrun
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -32,6 +33,12 @@ type PushTarget struct {
 	// Tip is the commit the finish left the branch at: the only commit
 	// OfferPush sends, and only while the branch is still there.
 	Tip string
+}
+
+// HasBranch is whether branch is one of targets. A work name does not tell two
+// branches apart: feat_wt/x and fix_wt/x are both x.
+func HasBranch(targets []PushTarget, branch string) bool {
+	return slices.ContainsFunc(targets, func(t PushTarget) bool { return t.Branch == branch })
 }
 
 // PushOf is where t's branch pushes, read now: after the rebase, and after
@@ -89,9 +96,9 @@ type EndPush struct {
 
 // PushAtEnd ends a run or a resume that has kept its line's push record: the
 // stack's push and its settling under the lock, then OfferPush with what that
-// left, and the command that pushes the rest later. It returns the works
+// left, and the command that pushes the rest later. It returns the branches
 // pushed and the pushes that did not come off, the stack's first.
-func PushAtEnd(ctx *kit.Context, w io.Writer, in EndPush) (pushed, failed []string, err error) {
+func PushAtEnd(ctx *kit.Context, w io.Writer, in EndPush) (pushed []PushTarget, failed []string, err error) {
 	left, leftMode, pushed, failed := PushStack(ctx, w, in.Options.Push, in.Options, in.Run, in.Targets)
 	SettleStackPush(ctx, w, in.Run)
 	in.Release()
@@ -108,9 +115,9 @@ func PushAtEnd(ctx *kit.Context, w io.Writer, in EndPush) (pushed, failed []stri
 // when there is nobody to ask. A branch with nowhere to push is named with
 // why, and is a failure only when a push was asked for; one whose
 // destination is a choice is put to the person first, and the answer
-// recorded. It returns the works it pushed, and the pushes that did not come
+// recorded. It returns the branches it pushed, and the pushes that did not come
 // off, named the way the not-completed error names them.
-func OfferPush(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, targets []PushTarget) (pushed, failed []string, err error) {
+func OfferPush(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, targets []PushTarget) (pushed []PushTarget, failed []string, err error) {
 	if len(targets) == 0 {
 		return nil, nil, nil
 	}
@@ -193,7 +200,7 @@ func OfferPush(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, ta
 			continue
 		}
 		fmt.Fprintf(w, "  ✓ pushed %s%s  %s → %s\n", t.Branch, where, from, git.ShortID(t.Tip, 7))
-		pushed = append(pushed, t.Work)
+		pushed = append(pushed, t)
 		if to.SetUpstream && ctx.Repo.Upstream(t.Branch) == "" {
 			if err := wtsync.SetUpstream(ctx.Repo.MainRoot, to.Remote, to.Branch, t.Branch); err != nil {
 				fmt.Fprintf(w, "    note: %s was pushed, but its upstream could not be set: %s\n", t.Branch, pushReason(err))
@@ -205,7 +212,9 @@ func OfferPush(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, ta
 
 // NotAtTip is why t's branch is not pushed, in a few words and in full: it
 // is gone, or no longer at the commit the finish left it at, so what it
-// holds now is nothing the run checked. Both "" when it is still there.
+// holds now is nothing the run checked; or its worktree, where git runs the
+// push, is not this repository's, and has an origin of its own. Both "" when it
+// is still there.
 func NotAtTip(ctx *kit.Context, t PushTarget) (short, why string) {
 	now, ok, err := ctx.Repo.ResolveRef("refs/heads/" + t.Branch)
 	switch {
@@ -218,6 +227,16 @@ func NotAtTip(ctx *kit.Context, t PushTarget) (short, why string) {
 	case now != t.Tip:
 		return "moved since the rebase", fmt.Sprintf("it moved since the rebase left it at %s, to %s, which this run did not check",
 			git.ShortID(t.Tip, 7), git.ShortID(now, 7))
+	}
+	ours, err := git.CommonDir(ctx.Repo.MainRoot)
+	if err != nil {
+		return "repository unread", "its repository could not be read: " + pushReason(err)
+	}
+	switch its, err := git.CommonDir(t.Path); {
+	case err != nil:
+		return "worktree unread", "its worktree could not be read: " + pushReason(err)
+	case its != ours:
+		return "not its worktree", t.Path + " is another repository's now"
 	}
 	return "", ""
 }

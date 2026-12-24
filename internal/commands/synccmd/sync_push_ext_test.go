@@ -240,3 +240,38 @@ func TestSyncRunSaysABranchDeletedWhileTheQuestionWaitedIsGone(t *testing.T) {
 		t.Errorf("out %s", out.String())
 	}
 }
+
+// git runs a push in the branch's worktree, so one whose folder is another
+// repository's by then, or is no repository, is not pushed and gets no command.
+func TestOfferPushLeavesABranchWhoseWorktreeIsNotItsOwn(t *testing.T) {
+	t.Parallel()
+	skipShort(t)
+	ctx, bump := provisiontest.RunFixture(t, false)
+	testkit.PushOrigin(t, ctx)
+	testkit.WriteFile(t, bump, "p.txt", "push me\n")
+	testkit.GitOut(t, bump, "add", "-A")
+	testkit.GitOut(t, bump, "commit", "-q", "-m", "ahead of origin")
+	dir := t.TempDir()
+	testkit.GitOut(t, dir, "clone", "-q", "--bare", ctx.Repo.MainRoot, "theirs.git")
+	testkit.GitOut(t, dir, "clone", "-q", "theirs.git", "theirs")
+	bare := filepath.Join(dir, "theirs.git")
+	testkit.GitOut(t, bare, "update-ref", "-d", "refs/heads/feat_wt/bump")
+	theirs := testkit.GitOut(t, bare, "for-each-ref")
+	for path, why := range map[string]string{
+		filepath.Join(dir, "theirs"): "is another repository's now",
+		t.TempDir():                  "its worktree could not be read",
+		filepath.Join(dir, "gone"):   "its worktree could not be read",
+	} {
+		target := syncrun.PushTarget{Work: "bump", Branch: "feat_wt/bump", Path: path, Tip: testkit.GitOut(t, bump, "rev-parse", "HEAD")}
+		for _, mode := range []syncrun.PushMode{syncrun.PushAlways, syncrun.PushNever} {
+			var out bytes.Buffer
+			pushed, failed, err := syncrun.OfferPush(ctx, &out, mode, syncrun.PushOptions{}, []syncrun.PushTarget{target})
+			if err != nil || len(pushed) != 0 || (len(failed) == 1) != (mode == syncrun.PushAlways) || !strings.Contains(out.String(), why) || strings.Contains(out.String(), "push: ") {
+				t.Errorf("%s: pushed %v, failed %v, %v; want %q\n%s", path, pushed, failed, err, why, out.String())
+			}
+		}
+	}
+	if got := testkit.GitOut(t, bare, "for-each-ref"); got != theirs {
+		t.Errorf("the other repository's origin has\n%s\nwas\n%s", got, theirs)
+	}
+}
