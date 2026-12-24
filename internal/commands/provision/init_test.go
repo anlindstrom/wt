@@ -67,8 +67,9 @@ func TestInitMakesAConfiglessRepoOpenable(t *testing.T) {
 func TestInitWritesTheAnsweredValues(t *testing.T) {
 	t.Parallel()
 	r := bareRepo(t)
+	const build = `printf "a\\n" && make build`
 	ask := func(kit.Answers) (kit.Answers, error) {
-		return kit.Answers{MainBranch: "trunk", BranchPrefix: "chore_wt", BuildCommand: "make build"}, nil
+		return kit.Answers{MainBranch: "trunk", BranchPrefix: "chore_wt", BuildCommand: build}, nil
 	}
 
 	var buf bytes.Buffer
@@ -89,8 +90,8 @@ func TestInitWritesTheAnsweredValues(t *testing.T) {
 	if ctx.Config.DefaultType != "chore" {
 		t.Errorf("DefaultType = %q, want %q", ctx.Config.DefaultType, "chore")
 	}
-	if ctx.Config.BuildInitCommand != "make build" {
-		t.Errorf("BuildInitCommand = %q, want %q", ctx.Config.BuildInitCommand, "make build")
+	if ctx.Config.BuildInitCommand != build {
+		t.Errorf("BuildInitCommand = %q, want %q", ctx.Config.BuildInitCommand, build)
 	}
 	if !ctx.Config.BuildInitEnabled {
 		t.Error("BuildInitEnabled = false, want true when a build command was given")

@@ -191,6 +191,50 @@ func TestSetupRefusesConfigEntriesThatEscapeTheWorktree(t *testing.T) {
 	}
 }
 
+// A branch that made a folder of the declared paths a symlink out of the
+// worktree gets no copy through it, at the start of the path or halfway down;
+// one that stays inside is followed, and what is there already is left alone.
+func TestSetupCopiesNoConfigThroughASymlinkOutOfTheWorktree(t *testing.T) {
+	t.Parallel()
+	main := testkit.FixtureRepo(t, "MAIN_BRANCH=main\nBUILD_INIT_ENABLED=false\n"+
+		"DEVELOPER_CONFIG_DIRS=(out/.idea a/b/out/.idea in/.idea)\n"+
+		"DEVELOPER_CONFIG_FILES=(out/app.env a/b/out/deep/app.env in/app.env dangling.env inside.env there/app.env)\n")
+	for _, f := range []string{"out/.idea/x", "a/b/out/.idea/x", "in/.idea/x", "out/app.env", "a/b/out/deep/app.env", "in/app.env", "dangling.env", "inside.env", "there/app.env"} {
+		testkit.MustWrite(t, filepath.Join(main, f), "SECRET=1")
+	}
+	target, outside, there := t.TempDir(), t.TempDir(), t.TempDir()
+	testkit.MustWrite(t, filepath.Join(there, "app.env"), "MINE=1")
+	testkit.MustMkdir(t, filepath.Join(target, "a", "b"))
+	testkit.MustMkdir(t, filepath.Join(target, "real"))
+	for link, to := range map[string]string{"out": outside, "a/b/out": outside, "in": "real", "there": there,
+		"dangling.env": filepath.Join(outside, "made.env"), "inside.env": "real/made.env"} {
+		if err := os.Symlink(to, filepath.Join(target, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, _ := kit.Open(main, io.Discard)
+	var buf bytes.Buffer
+	if err := Setup(ctx, target, SetupOptions{SourceDir: main}, &buf); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+		t.Errorf("made outside the worktree: %v, %v\n%s", entries, err, buf.String())
+	}
+	for _, entry := range []string{"out/.idea", "a/b/out/.idea", "out/app.env", "a/b/out/deep/app.env", "dangling.env"} {
+		if !strings.Contains(buf.String(), " ! failed to copy "+entry+": ") {
+			t.Errorf("%s is not refused by name\n%s", entry, buf.String())
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(there, "app.env")); err != nil || string(b) != "MINE=1" || !strings.Contains(buf.String(), " - there/app.env already exists, skipping") {
+		t.Errorf("there/app.env holds %q, %v\n%s", b, err, buf.String())
+	}
+	for _, f := range []string{"real/.idea/x", "real/app.env", "real/made.env"} {
+		if _, err := os.Stat(filepath.Join(target, f)); err != nil {
+			t.Errorf("%v\n%s", err, buf.String())
+		}
+	}
+}
+
 // Modelled on a real configuration: nested paths, and declared files
 // that do not exist in the source. Everything present must arrive; everything
 // absent must be skipped without failing the setup.
