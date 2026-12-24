@@ -25,13 +25,13 @@ func newNewCmd() *cobra.Command {
 			"starts with a type carries it: `wt new fix_login-crash` also creates\n" +
 			"fix_wt/login-crash.\n\n" +
 			"Trunk is fetched from origin first, as wt sync does (--no-fetch cuts\n" +
-			"from it as last fetched; --base cuts from what it names and fetches\n" +
-			"nothing). The branch is cut from whichever of local trunk and\n" +
-			"origin/<trunk> is newer: local trunk when it is equal, ahead or\n" +
-			"diverged (diverged warns, with both counts), origin/<trunk> when local\n" +
-			"trunk is behind it. Local trunk is then fast-forwarded to origin's when\n" +
-			"no worktree has it checked out, and left alone, with a line saying so,\n" +
-			"when one does. A fetch that fails or takes over 45 seconds is said in\n" +
+			"from it as last fetched; --base cuts from what it names, a branch\n" +
+			"before a tag of the same name, and fetches nothing). The branch is cut\n" +
+			"from whichever of local trunk and origin/<trunk> is newer: local trunk\n" +
+			"when it is equal, ahead or diverged (diverged warns, with both counts),\n" +
+			"origin/<trunk> when local trunk is behind it. Local trunk is then\n" +
+			"fast-forwarded to origin's when no worktree has it checked out, and\n" +
+			"left alone, with a line saying so, when one does. A fetch that fails or takes over 45 seconds is said in\n" +
 			"one line, and wt new goes on with what was last fetched. A line names\n" +
 			"the commit it cut from, and why when that is not local trunk.\n\n" +
 			"The path alone goes to stdout, so `cd \"$(wt new fix/login-crash)\"`\n" +

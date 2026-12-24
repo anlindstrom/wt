@@ -271,6 +271,44 @@ same() {
     [ "$(sort -u "$HERE/shared/shop/.git/steps")" = real ]
 }
 
+# base_of <copy> <branch>: the commit a new branch was cut from.
+base_of() { git -C "$HERE/$1/shop" rev-parse "refs/heads/$2"; }
+
+@test "ref names: a new branch is cut from the branch --base names" {
+    local shop="$HERE/shared/shop"
+    same wt new fix/from-trunk --base origin/main --no-setup
+    [ "$(base_of shared fix_wt/from-trunk)" = "$(git -C "$shop" rev-parse refs/remotes/origin/main)" ]
+    same wt new fix/from-low --base feat_wt/low --no-setup
+    [ "$(base_of shared fix_wt/from-low)" = "$(git -C "$shop" rev-parse refs/heads/feat_wt/low)" ]
+    same wt new fix/above-low --base feat_wt/low~1 --no-setup
+    [ "$(base_of shared fix_wt/above-low)" = "$(git -C "$shop" rev-parse refs/heads/feat_wt/low~1)" ]
+    same wt new fix/before-trunk --base origin/main~1 --no-setup
+    [ "$(base_of shared fix_wt/before-trunk)" = "$(git -C "$shop" rev-parse refs/remotes/origin/main~1)" ]
+    same wt new fix/planned --base origin/main --no-setup --dry-run --json
+    [ "$(jq -r .baseCommit <<< "$output")" = "$(git -C "$shop" rev-parse refs/remotes/origin/main)" ]
+    same wt new fix/from-json --base feat_wt/low --no-setup --json
+    [ "$(base_of shared fix_wt/from-json)" = "$(git -C "$shop" rev-parse refs/heads/feat_wt/low)" ]
+}
+
+@test "ref names: a base that is no commit is refused, and nothing is made" {
+    cd "$HERE/shared/shop"
+    for base in -x --detach ^main nowhere nowhere~1 origin/nowhere refs/heads/nowhere; do
+        run wt new fix/nothing "--base=$base" --no-setup
+        [ "$status" -ne 0 ]
+        [[ "$output" == *"\"$base\" is not a commit here"* ]]
+        run wt new fix/nothing "--base=$base" --no-setup --dry-run --json
+        [ "$(jq -r '.problems[].code' <<< "$output")" = baseMissing ]
+    done
+    mkdir -p bin/worktree
+    printf 'main_branch = "gone"\n' > bin/worktree/worktree.toml
+    run wt new fix/nothing --no-setup --no-fetch
+    [ "$status" -ne 0 ]
+    [[ "$output" == *'"gone" is not a commit here'* ]]
+    [ ! -e ../shop_wt/fix_wt ]
+    run git rev-parse --verify --quiet refs/heads/fix_wt/nothing
+    [ "$status" -ne 0 ]
+}
+
 @test "ref names: a branch named like an option syncs, and so do the others" {
     cd "$HERE/shared/shop"
     git worktree add -q --detach ../shop_wt/feat_wt/odd refs/heads/main~1

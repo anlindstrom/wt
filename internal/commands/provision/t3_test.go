@@ -136,6 +136,51 @@ func TestT3CreateBases(t *testing.T) {
 	}
 }
 
+// A name T3 sends in full, and origin/<branch>, is that ref: not a local branch
+// or a tag whose own name reads the same.
+func TestT3CreateTakesAFullNameForThatRef(t *testing.T) {
+	f := newT3Fixture(t)
+	f.moveOrigin(t, 2)
+	trunk, decoy := f.rev(t, f.other, "main"), f.rev(t, f.main, "HEAD")
+	for _, name := range []string{"origin/main", "refs/remotes/origin/main", trunk} {
+		testkit.GitIn(t, f.main, "update-ref", "refs/heads/"+name, decoy)
+	}
+	testkit.GitIn(t, f.main, "tag", "noted")
+	below := f.rev(t, f.other, "main~1")
+	testkit.GitIn(t, f.main, "fetch", "-q", "origin", "main:two")
+	testkit.GitIn(t, f.main, "tag", "v1", below)
+	for _, name := range []string{"refs/tags/v1", below} {
+		gittest.Git(t, f.other, "push", "-q", "origin", "main:refs/heads/"+name)
+		testkit.GitIn(t, f.main, "update-ref", "refs/remotes/origin/"+name, trunk)
+	}
+	testkit.GitIn(t, f.main, "update-ref", "refs/heads/origin/local", decoy)
+	for _, c := range []struct{ name, base, want string }{
+		{"origins", "origin/main", trunk},
+		{"origins-in-full", "refs/remotes/origin/main", trunk},
+		{"id", trunk, trunk},
+		{"local-in-full", "refs/heads/origin/main", decoy},
+		{"local-only", "origin/local", decoy},
+		{"below-local-in-full", "refs/heads/two~1", below},
+		{"tag-in-full", "refs/tags/v1", below},
+		{"id-origin-has-as-a-branch", below, below},
+	} {
+		req := f.another(c.name, c.base)
+		f.mustCreate(t, req)
+		if got := f.rev(t, req.Root, "HEAD"); got != c.want {
+			t.Errorf("%s: cut from %s, want %s", c.name, got, c.want)
+		}
+	}
+	if out, err := f.create(t, f.request("t3/1a2b", "refs/heads/noted")); err == nil {
+		t.Errorf("a tag was taken for the branch refs/heads/noted:\n%s", out)
+	}
+	for _, gone := range []string{"refs/tags/gone", strings.Repeat("ab", 20), strings.Repeat("CD", 20)} {
+		gittest.Git(t, f.other, "push", "-q", "origin", "main:refs/heads/"+gone)
+		if out, err := f.create(t, f.request("t3/1a2b", gone)); err == nil {
+			t.Errorf("origin's branch %s was taken for what it is named like, which is not here:\n%s", gone, out)
+		}
+	}
+}
+
 // A clone that tracks one branch only has no origin/<branch> to say that its
 // own copy of another is behind.
 func TestT3CreateRefreshesABranchOriginIsNotTrackedFor(t *testing.T) {

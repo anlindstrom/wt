@@ -208,7 +208,7 @@ func t3Add(ctx *kit.Context, path string, req T3Request, w io.Writer) error {
 	if base.Branch == ctx.Config.MainBranch {
 		bringTrunkUp(ctx, base, w)
 	}
-	if err := newAdd(ctx, path, req.Branch, base.Ref, base.cutFrom(), w)(); err != nil {
+	if err := newAdd(ctx, path, req.Branch, base, w)(); err != nil {
 		return err
 	}
 	recordT3Base(ctx, req.Branch, base, w)
@@ -235,16 +235,20 @@ func baseIsElsewhere(req T3Request) bool {
 // errNoBase is a base the repository does not have.
 var errNoBase = errors.New("no such branch or commit to start from, here or on origin")
 
-// t3Base is what a thread's new branch is cut from. A branch that is here is
-// the newer of it and origin's, as wt new takes trunk; origin/<branch>, and a
-// branch only origin has, are origin's; anything else is the commit it names,
-// a tag too unless origin has a branch of that name. No base, or the HEAD a client sends for none, is trunk.
+// t3Base is what a thread's new branch is cut from. origin/<branch> is origin's
+// where origin has it; a branch that is here is the newer of it and origin's, as
+// wt new takes trunk; a branch only origin has is origin's; anything else is the
+// commit it names (commitNamed), a short tag name too unless origin has a branch
+// of that name. No base, or the HEAD a client sends for none, is trunk.
 func t3Base(ctx *kit.Context, name string, w io.Writer) (baseChoice, error) {
 	noBase := fmt.Errorf("%s has %w: %q", ctx.Repo.Name, errNoBase, name)
 	if strings.HasPrefix(name, "-") {
-		return baseChoice{}, noBase // git would read it as an option
+		return baseChoice{}, noBase // git fetch would read it as an option
 	}
-	name, wantsBranch := strings.CutPrefix(name, "refs/heads/")
+	branch, wantsBranch := strings.CutPrefix(name, "refs/heads/")
+	if wantsBranch = wantsBranch && (branch == "" || canNameABranch(ctx, branch)); wantsBranch {
+		name = branch
+	}
 	if name == "" || name == "HEAD" {
 		name, wantsBranch = ctx.Config.MainBranch, true
 	}
@@ -253,31 +257,54 @@ func t3Base(ctx *kit.Context, name string, w io.Writer) (baseChoice, error) {
 			fmt.Fprintln(w, line)
 		}
 	}
-
-	if here, err := ctx.Repo.LookupBranch(name); err != nil {
-		return baseChoice{}, err
-	} else if here {
-		fetch(name)
-		return chooseNewer(ctx, name), nil
-	}
-	commit, isCommit, err := ctx.Repo.ResolveRef(name)
-	if err != nil {
-		return baseChoice{}, err
-	}
-	branch, ofOrigin := strings.CutPrefix(strings.TrimPrefix(name, "refs/remotes/"), "origin/")
-	_, tracked, _ := ctx.Repo.ResolveRef("refs/remotes/origin/" + branch)
-	// topic~1 is a commit and no branch, though git reads it behind any prefix.
-	_, notABranch := git.Run(ctx.Repo.MainRoot, "check-ref-format", "refs/heads/"+branch)
-	if notABranch == nil && (wantsBranch || ofOrigin || tracked || !isCommit) {
+	// ofOrigin is origin's branch, fetched, and nothing when it has none.
+	ofOrigin := func(branch string) (baseChoice, error) {
+		// topic~1 is a commit and no branch, though git reads it behind any prefix.
+		if !canNameABranch(ctx, branch) {
+			return baseChoice{}, nil
+		}
 		fetch(branch)
-		if id, ok, err := ctx.Repo.ResolveRef("refs/remotes/origin/" + branch); err != nil {
+		id, ok, err := ctx.Repo.ResolveRef("refs/remotes/origin/" + branch)
+		if err != nil || !ok {
 			return baseChoice{}, err
-		} else if ok {
-			return baseChoice{Ref: "origin/" + branch, Source: BaseRemote, Branch: branch, Commit: id,
-				Note: fmt.Sprintf("cut from origin/%s @ %s", branch, git.ShortID(id, 10))}, nil
+		}
+		return baseChoice{Ref: "origin/" + branch, Source: BaseRemote, Branch: branch, Commit: id,
+			Note: fmt.Sprintf("cut from origin/%s @ %s", branch, git.ShortID(id, 10))}, nil
+	}
+
+	theirs, origins := strings.CutPrefix(strings.TrimPrefix(name, "refs/remotes/"), "origin/")
+	if origins && !wantsBranch {
+		if c, err := ofOrigin(theirs); err != nil || c.Commit != "" {
+			return c, err
 		}
 	}
-	if !isCommit {
+	if wantsBranch || !namedInFull(name) {
+		if here, err := ctx.Repo.LookupBranch(name); err != nil {
+			return baseChoice{}, err
+		} else if here {
+			fetch(name)
+			if c := chooseNewer(ctx, name); c.Commit != "" {
+				return c, nil
+			}
+			return baseChoice{}, noBase
+		}
+	}
+	commit := ""
+	if !wantsBranch {
+		var err error
+		if commit, err = commitNamed(ctx, name); err != nil {
+			return baseChoice{}, err
+		}
+	}
+	if !origins || wantsBranch {
+		_, tracked, _ := ctx.Repo.ResolveRef("refs/remotes/origin/" + name)
+		if wantsBranch || !namedInFull(name) && (commit == "" || tracked) {
+			if c, err := ofOrigin(name); err != nil || c.Commit != "" {
+				return c, err
+			}
+		}
+	}
+	if commit == "" {
 		return baseChoice{}, noBase
 	}
 	return baseChoice{Ref: name, Source: BaseGiven, Commit: commit,

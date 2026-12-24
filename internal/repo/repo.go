@@ -636,7 +636,8 @@ func (r *Repo) AddWorktree(path, branch, commit string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	_, err := git.Run(r.MainRoot, "worktree", "add", "--no-track", "-b", branch, path, commit)
+	// With ^0, or git takes a branch that has the id for its name.
+	_, err := git.Run(r.MainRoot, "worktree", "add", "--no-track", "-b", branch, path, commit+"^0")
 	return err
 }
 

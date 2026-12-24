@@ -69,17 +69,8 @@ type NewPlan struct {
 	// BaseSource is where the base comes from: BaseLocal, BaseRemote or
 	// BaseGiven.
 	BaseSource string `json:"baseSource"`
-	// choice is the trunk base this plan chose; zero for --base.
+	// choice is the base this plan chose.
 	choice baseChoice
-}
-
-// cutFrom is what git is given to cut from: the commit the plan pinned for a
-// trunk base, else the base as named.
-func (p NewPlan) cutFrom() string {
-	if p.choice.Commit != "" && p.BaseCommit != nil {
-		return *p.BaseCommit
-	}
-	return *p.Base
 }
 
 // CheckoutPlan is the one object wt checkout --dry-run --json prints.
@@ -176,12 +167,9 @@ func basePlan(ctx *kit.Context, command string, opts NewOptions) CreatePlan {
 // writes nothing.
 func PlanNew(ctx *kit.Context, spec string, opts NewOptions) NewPlan {
 	p := NewPlan{CreatePlan: basePlan(ctx, "new", opts)}
-	base, source := opts.Base, BaseGiven
-	if base == "" {
-		p.choice = chooseTrunkBase(ctx)
-		base, source = p.choice.Ref, p.choice.Source
-	}
-	p.Base, p.BaseSource = jsonout.Strp(base), source
+	var baseErr error
+	p.choice, baseErr = chooseBase(ctx, opts)
+	p.Base, p.BaseSource, p.BaseCommit = jsonout.Strp(p.choice.Ref), p.choice.Source, jsonout.Strp(p.choice.Commit)
 	if err := dotOrRoot(spec); err != nil {
 		p.problem(jsonout.ProblemInvalidName, "%v", err)
 	} else if typ, work, err := naming.ParseSpec(spec, ctx.Config.DefaultType, ctx.Vocab()); err != nil {
@@ -206,17 +194,8 @@ func PlanNew(ctx *kit.Context, spec string, opts NewOptions) NewPlan {
 			}
 		}
 	}
-	// No base at all is no trunk and no --base: noConfiguration says so.
-	if p.choice.Commit != "" {
-		// Trunk: the commit chosen, not a second resolve of its shorthand.
-		p.BaseCommit = jsonout.Strp(p.choice.Commit)
-	} else if oid, ok, err := ctx.Repo.ResolveRef(base); err != nil {
-		// No code says "git failed"; baseMissing refuses, and the message says why.
-		p.problem(jsonout.ProblemBaseMissing, "git could not read %q: %s", base, git.Reason(err))
-	} else if ok {
-		p.BaseCommit = jsonout.Strp(oid)
-	} else if base != "" {
-		p.problem(jsonout.ProblemBaseMissing, "%q is not a commit here", base)
+	if baseErr != nil {
+		p.problem(jsonout.ProblemBaseMissing, "%v", baseErr)
 	}
 	if len(p.Problems) == 0 {
 		p.Token = newTokenOf(ctx, p).Strp()
@@ -377,7 +356,7 @@ func NewJSON(ctx *kit.Context, spec string, opts NewOptions, expect string, j *C
 		fmt.Fprintln(w, p.choice.Note)
 	}
 	bringTrunkUp(ctx, p.choice, w)
-	path, err := AddAndProvision(ctx, *p.Path, newAdd(ctx, *p.Path, *p.Branch, *p.Base, p.cutFrom(), w), opts, w, j)
+	path, err := AddAndProvision(ctx, *p.Path, newAdd(ctx, *p.Path, *p.Branch, p.choice, w), opts, w, j)
 	if path != "" {
 		j.addressed(devports.Addresses(path))
 	}

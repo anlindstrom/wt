@@ -399,6 +399,53 @@ func TestNewCutsFromTheChosenCommitNotAShadowingTag(t *testing.T) {
 	f.check(t, path, want{branch: remote, local: remote}, nil)
 }
 
+// A full ref name and a whole commit id are what they say, whatever local
+// branch has that for its name.
+func TestNewBaseInFullIsNotReadAsABranchsName(t *testing.T) {
+	t.Parallel()
+	f := newBaseFixture(t)
+	decoy := f.rev(t, f.main, "HEAD")
+	f.commitLocal(t, 1)
+	local := f.rev(t, f.main, "HEAD")
+	for _, base := range []string{"refs/heads/main", local} {
+		testkit.GitIn(t, f.main, "update-ref", "refs/heads/"+base, decoy)
+		c, err := chooseBase(f.ctx(t), NewOptions{Base: base})
+		if err != nil || c.Commit != local {
+			t.Errorf("--base %s = %s, %v; want %s", base, c.Commit, err, local)
+		}
+	}
+	testkit.GitIn(t, f.main, "update-ref", "refs/heads/refs/heads/gone", decoy)
+	if c, err := chooseBase(f.ctx(t), NewOptions{Base: "refs/heads/gone"}); err == nil {
+		t.Errorf("--base refs/heads/gone = %+v, want it refused", c)
+	}
+}
+
+func TestNewBaseWithASuffixIsReadOnTheSameRef(t *testing.T) {
+	t.Parallel()
+	f := newBaseFixture(t)
+	decoy := f.rev(t, f.main, "HEAD")
+	f.commitLocal(t, 2)
+	testkit.GitIn(t, f.main, "branch", "a@b")
+	for _, tag := range []string{"main", "a@b"} {
+		testkit.GitIn(t, f.main, "tag", tag, decoy)
+	}
+	testkit.GitIn(t, f.main, "tag", "v1", "refs/heads/main")
+	below := f.rev(t, f.main, "refs/heads/main~1")
+	testkit.GitIn(t, f.main, "update-ref", "refs/remotes/origin/main", below)
+	testkit.GitIn(t, f.main, "branch", "-q", "--set-upstream-to=refs/remotes/origin/main", "main")
+	origin := below
+	for base, want := range map[string]string{
+		"main~1": below, "main^": below, "main@{1}": below, "a@b~1": below, "v1~1": below, "HEAD~1": below,
+		"refs/heads/main~1": below, "main^{commit}": f.rev(t, f.main, "refs/heads/main"), below[:12] + "~1": decoy,
+		"main@{upstream}": origin, "main@{U}": origin, "main@{push}": origin, "main@{u}~1": decoy,
+		"main~9": "", "a@b@{u}": "", "^main": "", "nowhere~1": "",
+	} {
+		if c, err := chooseBase(f.ctx(t), NewOptions{Base: base}); c.Commit != want || (err == nil) != (want != "") {
+			t.Errorf("--base %s = %q, %v; want %q", base, c.Commit, err, want)
+		}
+	}
+}
+
 // A bisect started from main holds it as a checkout does: it is not moved.
 func TestNewLeavesTrunkAloneWhileABisectHoldsIt(t *testing.T) {
 	t.Parallel()
@@ -430,7 +477,10 @@ func TestBringTrunkUpHoldsToTheCommitCompared(t *testing.T) {
 	f.moveOrigin(t, 2)
 	testkit.GitIn(t, f.main, "fetch", "-q", "origin")
 	ctx := f.ctx(t)
-	c := chooseTrunkBase(ctx)
+	c, err := chooseBase(ctx, NewOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !c.behind {
 		t.Fatalf("setup: %+v", c)
 	}
