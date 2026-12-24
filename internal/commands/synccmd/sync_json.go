@@ -571,7 +571,7 @@ func (r *RunPlan) overviewRow(wt repo.Worktree, a wtsync.Assessment, byBranch ma
 	row := OverviewWorktree{
 		Work: kit.WorktreeName(ctx, wt.Branch, wt.Path), Branch: jsonout.Strp(wt.Branch), Path: wt.Path,
 		Class: a.Class.String(), Verified: !a.Unverified,
-		Behind: a.Behind, Ahead: a.Ahead, Dirty: a.Dirty, HandedOver: a.Paused, PlanFile: jsonout.Strp(a.PlanFile),
+		Behind: a.Behind, Ahead: a.Ahead, Dirty: a.Dirty, HandedOver: a.Paused && !a.AtWork, PlanFile: jsonout.Strp(a.PlanFile),
 		Notes: a.Notes, OwnRemote: syncrun.OwnRemoteOf(a.Own),
 	}
 	if a.Err != nil {

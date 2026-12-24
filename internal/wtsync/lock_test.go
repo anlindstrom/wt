@@ -163,7 +163,7 @@ func TestTakeOverReclaimsTheRunsOwnLock(t *testing.T) {
 	}
 	l.Keep() // the run left it behind on purpose
 
-	got, err := TakeOver(dir, now, LeftLock{PID: l.PID, Started: l.Started.Unix()})
+	got, err := TakeOver(dir, now, State{Lock: LeftLock{PID: l.PID, Started: l.Started.Unix()}})
 	if err != nil {
 		t.Fatalf("TakeOver = %v, want the lock", err)
 	}
@@ -191,7 +191,7 @@ func TestTakeOverRespectsSomebodyElsesLock(t *testing.T) {
 		{PID: l.PID, Started: l.Started.Unix() + 1},
 		{PID: l.PID, Started: l.Started.Unix() - 1},
 	} {
-		if _, err := TakeOver(dir, now, prev); err == nil {
+		if _, err := TakeOver(dir, now, State{Lock: prev}); err == nil {
 			t.Fatalf("TakeOver took a lock that is not the run's: %+v", prev)
 		}
 	}

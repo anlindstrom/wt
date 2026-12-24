@@ -65,7 +65,8 @@ func TestRunPushRefusesWhenItsRunCannotJoinTheRecord(t *testing.T) {
 	if got := bareRefs(t, p.bare); got != remote {
 		t.Errorf("run B pushed without A's s1: origin is\n%s\nwas\n%s\n%s", got, remote, human)
 	}
-	if !strings.Contains(human, "✗ stack not pushed: this run could not be added to the record of what earlier runs left unpushed") {
+	if !strings.Contains(human, "✗ stack not pushed: what comes after the rebase could not be written down") ||
+		!strings.Contains(human, "the push left for later could not be written down, so nothing is pushed") {
 		t.Errorf("the refusal does not say why:\n%s", human)
 	}
 	if after, ok, _ := wtsync.ReadPushRecord(main, gittest.StackTmp); !ok || after.Rev != recA.Rev {

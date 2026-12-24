@@ -2,6 +2,7 @@ package wtsync
 
 import (
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -420,17 +421,25 @@ func (d *driver) noteUntouched(n int) {
 // whole run went unchecked.
 func (d *driver) sayUnchanged() {
 	d.sayUntouched()
+	if d.log != nil {
+		SayPassedOver(d.log, d.passedLines())
+	}
+}
+
+// SayPassedOver prints how many unchanged commits went unchecked, by the lines a
+// run recorded of those it passed over; nothing for none.
+func SayPassedOver(w io.Writer, lines []string) {
 	counted, unknown := 0, false
-	for _, c := range d.passedOver {
-		switch c.what {
+	for _, line := range lines {
+		switch _, c, _ := readPassed(line); c.what {
 		case passedCounted:
 			counted++
 		case passedUnknown:
 			unknown = true
 		}
 	}
-	if d.log != nil && (counted > 0 || unknown) {
-		fmt.Fprintf(d.log, "  ⏭ %s\n", UncheckedLine(counted, unknown))
+	if counted > 0 || unknown {
+		fmt.Fprintf(w, "  ⏭ %s\n", UncheckedLine(counted, unknown))
 	}
 }
 

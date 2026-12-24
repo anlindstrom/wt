@@ -135,7 +135,6 @@ func TestResumeRefusesAfterARefOnlyMoveWasCutShort(t *testing.T) {
 		Agents: []agents.Agent{}, Now: func() time.Time { return time.Unix(5, 0) },
 	}, StepOptions: syncrun.StepOptions{Probes: synccmdtest.DockerUp()}}
 	ropts.Push = syncrun.PushNever
-	putBack := synccmdtest.KeepHandover(t, tmp, &ropts.Hooks.AfterKeepStop)
 	ropts.Hooks.Between = func(stage string, m wtsync.LayerMove) error {
 		if stage == wtsync.StageAfterRef && m.Branch == "s2" {
 			return errors.New("interrupted")
@@ -154,7 +153,6 @@ func TestResumeRefusesAfterARefOnlyMoveWasCutShort(t *testing.T) {
 	if i := slices.IndexFunc(rec.Moves, func(m wtsync.LayerMove) bool { return m.Branch == "s2" }); i < 0 || rec.Moves[i].Result != wtsync.MoveMoving {
 		t.Fatalf("s2's move is not recorded as under way: %+v", rec.Moves)
 	}
-	putBack()
 	refs := testkit.GitOut(t, main, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/")
 	remote := bareRefs(t, p.bare)
 

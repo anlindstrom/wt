@@ -2,6 +2,7 @@ package wtsync
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -132,7 +133,7 @@ func TestTakeOverDisplacesAnOldKeptLockOfALivingProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.Keep()
-	got, err := TakeOver(dir, t0.Add(LockExpiry+time.Hour), LeftLock{PID: l.PID, Started: l.Started.Unix()})
+	got, err := TakeOver(dir, t0.Add(LockExpiry+time.Hour), State{Lock: LeftLock{PID: l.PID, Started: l.Started.Unix()}})
 	if err != nil {
 		t.Fatalf("TakeOver = %v", err)
 	}
@@ -240,5 +241,54 @@ func TestAStuckPSCountsAsRunningAndReturnsWithinTheBound(t *testing.T) {
 	}
 	if took := time.Since(began); took > 5*time.Second {
 		t.Fatalf("ProcessRunning took %v with ps stuck", took)
+	}
+}
+
+// A run in a container over the same checkout has a process nothing here can see: its
+// lock is not taken from it until the lock is too old to believe.
+func TestTakeOverLeavesTheLockOfARunOnAnotherHost(t *testing.T) {
+	t.Parallel()
+	const gone = 1 << 30
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, host string
+		age        time.Duration
+		taken      bool
+	}{
+		{"here", host, 0, true},
+		{"elsewhere", "elsewhere.invalid", 0, false},
+		{"unsaid", "", 0, false},
+		{"elsewhere and old", "elsewhere.invalid", 2 * LockExpiry, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir, now := t.TempDir(), time.Now()
+			started := now.Add(-c.age).Unix()
+			if err := os.WriteFile(filepath.Join(dir, LockName), fmt.Appendf(nil, "pid=%d\nstart=%d\nowner=o\n", gone, started), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			l, err := TakeOver(dir, now, State{Settle: &Settling{Record: &Owed{}}, Lock: LeftLock{PID: gone, Started: started, Host: c.host}})
+			if (err == nil) != c.taken {
+				t.Fatalf("%v, want it taken: %v", err, c.taken)
+			}
+			if until := time.Unix(started, 0).Add(LockExpiry).Format(time.RFC3339); err != nil && (!strings.Contains(err.Error(), "holds until "+until) || strings.Contains(err.Error(), "stopping it")) {
+				t.Errorf("%v, want it to say that the lock holds until %s", err, until)
+			}
+			if err == nil {
+				_ = l.Release()
+			}
+		})
+	}
+}
+
+// Init of this host, which has the pid of a container's wt, says nothing of that wt.
+func TestAProcessHereIsNotARunOnAnotherHost(t *testing.T) {
+	t.Parallel()
+	st := State{Settle: &Settling{Record: &Owed{}}, Lock: LeftLock{PID: 1, Started: time.Now().Add(-2 * LockExpiry).Unix(), Host: "elsewhere.invalid"}}
+	if st.AtWork() {
+		t.Error("a run on another host is at work for longer than its lock is believed")
 	}
 }

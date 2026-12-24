@@ -98,6 +98,8 @@ func HeldLocks() []*Lock {
 type LockHeld struct {
 	Lock
 	Running bool
+	// Until is set for a run on another host, whose process cannot be seen.
+	Until time.Time
 }
 
 func (e *LockHeld) Error() string {
@@ -113,7 +115,10 @@ func (e *LockHeld) Error() string {
 		holder = c + ", " + holder + ","
 	}
 	msg := fmt.Sprintf("locked by %s since %s", holder, e.Started.Format(time.RFC3339))
-	if e.Running {
+	switch {
+	case !e.Until.IsZero():
+		msg += "; it was taken on another host, and holds until " + e.Until.Format(time.RFC3339)
+	case e.Running:
 		msg += "; that process is still running, and stopping it frees the worktree"
 	}
 	return msg
@@ -373,21 +378,31 @@ func (l *Lock) Moved(dir string) {
 // TakeOver acquires the lock, displacing the one a run left behind when it
 // handed a stop over. It tries an ordinary Acquire first and only displaces
 // a lock whose pid and start time are exactly what the run recorded in its
-// sidecar, so a live run, or any lock that is not this handover's, is
-// respected the way Acquire respects it.
-func TakeOver(gitDir string, now time.Time, prev LeftLock) (*Lock, error) {
+// sidecar st, so a live run, or any lock that is not this handover's, is
+// respected the way Acquire respects it. A run whose rebase is done has its
+// handover on disk while it works, so its lock goes only once its process has.
+func TakeOver(gitDir string, now time.Time, st State) (*Lock, error) {
 	l, err := Acquire(gitDir, now)
 	if err == nil {
 		return l, nil
 	}
+	prev := st.Lock
 	var busy *LockHeld
 	if !errors.As(err, &busy) || prev.PID == 0 || busy.PID != prev.PID || busy.Started.Unix() != prev.Started {
 		return nil, err
 	}
+	atWork := false
 	if _, err := breakLock(gitDir, func(cur *Lock) bool {
-		return cur.PID == prev.PID && cur.Started.Unix() == prev.Started
+		if cur.PID != prev.PID || cur.Started.Unix() != prev.Started {
+			return false
+		}
+		atWork = st.AtWork()
+		return !atWork
 	}); err != nil {
 		return nil, err
+	}
+	if atWork {
+		return nil, &LockHeld{Lock: busy.Lock, Running: true, Until: prev.BelievedUntil()}
 	}
 	return Acquire(gitDir, now)
 }

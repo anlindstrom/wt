@@ -607,18 +607,25 @@ func testStepsRefusesAStoppedStack(t *testing.T, stage string, owes bool) {
 	if left == before {
 		t.Fatal("the line was not rebased")
 	}
-	force, undo := stage == wtsync.WroteNothing, "wt sync undo "+gittest.FoldTmp
+	// Before its handover is written only undo --force takes the run up.
+	force, why, undo := stage == wtsync.WroteNothing, "its layers are not settled: wt sync resume "+gittest.FoldTmp, "wt sync undo "+gittest.FoldTmp
 	if force {
-		undo = "wt sync undo --force " + gittest.FoldTmp
+		why, undo = "the layers of its stack", "wt sync undo --force "+gittest.FoldTmp
 	}
 	plain := synccmdtest.NoAgents()
 	plain.Steps, plain.Push = &synccmd.StepsOptions{}, syncrun.PushAlways
 	var human bytes.Buffer
 	plainErr := synccmd.SyncRebase(l.ctx, []string{gittest.FoldTmp}, plain, &human)
 	stackOut, stackErr := l.steps(t, syncrun.PushNever, 500)
-	for verb, err := range map[string]error{"steps": plainErr, "steps --stack": stackErr} {
-		if err == nil || !strings.Contains(err.Error(), "the layers of its stack") || !strings.Contains(err.Error(), undo) {
-			t.Errorf("%s: %v, want undo named\n%s%s", verb, err, human.String(), stackOut)
+	refusals := map[string]error{"steps": plainErr, "steps --stack": stackErr}
+	if !force {
+		again := synccmdtest.NoAgents()
+		again.Now, again.Push = func() time.Time { return time.Unix(0, 550) }, syncrun.PushNever
+		_, _, refusals["rebase --stack"] = synccmdtest.StackRun(t, l.ctx, gittest.FoldTmp, again)
+	}
+	for verb, err := range refusals {
+		if err == nil || !strings.Contains(err.Error(), why) || !strings.Contains(err.Error(), undo) {
+			t.Errorf("%s: %v, want %q and %q\n%s%s", verb, err, why, undo, human.String(), stackOut)
 		}
 	}
 	if line() != left {

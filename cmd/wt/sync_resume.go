@@ -49,7 +49,10 @@ func newSyncResumeCmd() *cobra.Command {
 			"again. wt sync undo <work> aborts a handed-over rebase and puts the branch\n" +
 			"back instead.\n\n" +
 			"A --stack run handed over moves its layers here, once the rebase is\n" +
-			"finished, exactly as the run would have.\n\n" +
+			"finished, exactly as the run would have. One that was killed after its\n" +
+			"rebase is finished here too: the layers are settled, and the steps and\n" +
+			"checks it had left stay owed, which wt sync steps <work> --stack runs.\n" +
+			"While that run's process is still there, this refuses.\n\n" +
 			"A rebase you finished by hand and then committed on top of is refused:\n" +
 			"resume cannot tell your commits from a deferred step's. --adopt takes it\n" +
 			"over when the branch's reflog proves that shape: the rebase's own finish,\n" +

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -134,11 +135,15 @@ func syncResume(ctx *kit.Context, work string, opts ResumeOptions, w io.Writer) 
 			return err
 		}
 	}
-	if err := r.checkReorderKept(); err != nil {
-		return err
-	}
-	if s := r.st.Settle; s != nil {
-		if err := r.complete(r.settledResult(*s)); err != nil {
+	if r.st.Settle != nil {
+		if err := r.takeUp(); err != nil {
+			return err
+		}
+		res, err := r.settledResult()
+		if err != nil {
+			return err
+		}
+		if err := r.complete(res); err != nil {
 			return err
 		}
 		return r.push()
@@ -234,6 +239,8 @@ type resume struct {
 	onto       string
 	// doubt is why a finished resume cannot verify any of noted.
 	doubt string
+	// checks is the checks the finish leaves owed.
+	checks []string
 	// keptNoPush says the run's --no-push turned a yes to the push (--yes,
 	// or a person to ask) into none.
 	keptNoPush bool
@@ -501,7 +508,17 @@ func (r *resume) verifySettling() error {
 	if busy {
 		return fmt.Errorf("%s: a rebase is under way in %s, which this run's finished one is not; nothing is resumed: wt sync undo %s puts the run back", r.name, r.target.Path, r.name)
 	}
-	fmt.Fprintf(r.w, "%s  the rebase and its steps are done; settling the layers\n", r.name)
+	if r.st.AtWork() {
+		if until := r.st.Lock.BelievedUntil(); !until.IsZero() {
+			return fmt.Errorf("%s: the run that rebased it was started on another host, and counts as still at work until %s; nothing is resumed", r.name, until.Format(time.RFC3339))
+		}
+		return fmt.Errorf("%s: the run that rebased it is still at work: wait for it to end, or stop it; nothing is resumed", r.name)
+	}
+	done := "the rebase and its steps are done"
+	if r.st.Settle.Record != nil {
+		done = "the rebase is done"
+	}
+	fmt.Fprintf(r.w, "%s  %s; settling the layers\n", r.name, done)
 	return nil
 }
 
@@ -541,29 +558,67 @@ func (r *resume) recordGone() error {
 	return fmt.Errorf("%s: the stack's record is gone, so what the run left cannot be checked; nothing is resumed or pushed: %s%s", name, undo, name)
 }
 
-// checkReorderKept holds a retry of a reorder to what the run left: once the
-// rebase is kept as done, the tip the steps left is the one proved and pushed.
-func (r *resume) checkReorderKept() error {
-	st, name := r.st, r.name
-	if !st.Reorder || st.Settle == nil {
-		return nil
+// takeUp finishes, under the lock, what the run was stopped in the middle of
+// writing down, and holds the line to where that run left it: the tip proved and
+// pushed is the one it says.
+func (r *resume) takeUp() error {
+	st, err := wtsync.TakeUp(r.ctx.Repo.MainRoot, r.gitDir, r.st)
+	if err == nil && r.st.Settle.Record == nil && r.st.Reorder {
+		var tip string
+		if tip, err = git.Tip(r.target.Path, "refs/heads/"+r.st.Branch); err == nil && tip != r.st.Settle.Head {
+			err = wtsync.ErrMoved
+		}
 	}
-	tip, err := git.Tip(r.target.Path, "refs/heads/"+st.Branch)
+	if errors.Is(err, wtsync.ErrMoved) {
+		return fmt.Errorf("%s: %s %w, from %s: nothing is moved or pushed; %s puts the line back",
+			r.name, r.st.Branch, err, git.ShortID(r.st.Settle.Head, 7), wtsync.UndoCommand(r.name))
+	}
 	if err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return fmt.Errorf("%s: %w; nothing is moved or pushed", r.name, err)
 	}
-	if tip != st.Settle.Head {
-		return fmt.Errorf("%s: %s moved since its rebase finished (%s, was %s): nothing is moved or pushed; wt sync undo %s puts the line back",
-			name, st.Branch, git.ShortID(tip, 7), git.ShortID(st.Settle.Head, 7), name)
-	}
+	r.st = st
 	return nil
 }
 
-// settledResult is the result a finished rebase left in the handover.
-func (r *resume) settledResult(s wtsync.Settling) wtsync.Result {
+// settledResult is the result a finished rebase left in the handover and the
+// stack's record.
+func (r *resume) settledResult() (wtsync.Result, error) {
 	st := r.st
-	return wtsync.Result{Branch: st.Branch, OldTip: st.OldTip, NewTip: s.NewTip, Edit: st.Edit, Layered: true,
-		EachCommit: st.EachCommit, Safety: wtsync.Safety{Branch: st.Branch, Epoch: st.Epoch, Ref: st.Safety, Tip: r.pinned}}
+	s := *st.Settle
+	res := wtsync.Result{Branch: st.Branch, OldTip: st.OldTip, NewTip: s.NewTip, Edit: st.Edit, Layered: true, EachCommit: st.EachCommit,
+		Emptied: s.Emptied, Safety: wtsync.Safety{Branch: st.Branch, Epoch: st.Epoch, Ref: st.Safety, Tip: r.pinned}}
+	if s.Record == nil {
+		return res, nil
+	}
+	rec, ok, err := wtsync.ReadStackRecord(r.ctx.Repo.MainRoot, st.Epoch)
+	if err != nil {
+		return res, fmt.Errorf("%s: the stack's record: %w", r.name, err)
+	}
+	if !ok {
+		return res, r.recordGone()
+	}
+	res.Replay = rec.Replay
+	wtsync.SayPassedOver(r.w, rec.PassedOver)
+	if rec.Autosquash {
+		r.gaps, r.unchecked = r.fixupContext(rec)
+	}
+	if s.Adopting {
+		for _, c := range r.adoptedChecks(s.Head) {
+			if !slices.Contains(s.Owed, c) {
+				st.Settle.Owed = append(st.Settle.Owed, c)
+			}
+		}
+	}
+	top := len(rec.Line.Layers) + 1
+	for _, o := range s.Record.Steps {
+		if o.Layer == "" {
+			continue
+		}
+		n := 1 + slices.IndexFunc(rec.Line.Layers, func(l wtsync.LineLayer) bool { return l.Branch == o.Layer })
+		res.LayerSteps = append(res.LayerSteps, wtsync.LayerStep{Layer: cmp.Or(n, top), Layers: top, Branch: o.Layer,
+			Step: wtsync.Deferred{Run: o.Step}, Why: o.Why, Result: wtsync.LayerOwed})
+	}
+	return res, nil
 }
 
 // probeNeeds probes the needs of the steps the rest of the rebase may run,
@@ -613,7 +668,7 @@ func (r *resume) probeNeeds() error {
 // takeLock takes over the lock the handover kept, and checks the handover
 // did not change while the checks ran without it.
 func (r *resume) takeLock() error {
-	lock, err := wtsync.TakeOver(r.gitDir, r.opts.Clock(), r.st.Lock)
+	lock, err := wtsync.TakeOver(r.gitDir, r.opts.Clock(), r.st)
 	if err != nil {
 		return fmt.Errorf("%s: %w; nothing is resumed", r.name, err)
 	}
@@ -621,13 +676,29 @@ func (r *resume) takeLock() error {
 	r.ctx.NoteLock(r.gitDir)
 	// The checks ran without the lock. Another wt that ended this run in
 	// between had to hold it to do so, so with the lock in hand the handover
-	// is either still the one they read or gone.
-	if cur, ok, err := wtsync.ReadState(r.gitDir); err != nil {
+	// is either still the one they read or gone. A run whose rebase is done
+	// writes on in it until it ends.
+	cur, ok, err := wtsync.ReadState(r.gitDir)
+	if err != nil {
 		return err
-	} else if !ok || cur.Epoch != r.st.Epoch {
+	}
+	if !ok || cur.Epoch != r.st.Epoch || (cur.Settle == nil) != (r.st.Settle == nil) {
 		return fmt.Errorf("the handover in %s changed while resume was checking it; nothing is resumed", r.name)
 	}
-	return nil
+	if cur.Settle != nil {
+		r.st = cur
+		r.st.Work = r.name
+	}
+	if r.st.Settle == nil || r.st.Settle.Record == nil {
+		// settleHandover names this resume once it has finished the rebase. A
+		// handover of an older wt counts as left behind by whoever it names
+		// (State.AtWork), which this run is not.
+		return nil
+	}
+	r.st.Lock = lock.Left()
+	// Before anything else, so that the lock of a resume that is killed is known
+	// for one its handover names.
+	return wtsync.WriteState(r.gitDir, r.st)
 }
 
 // plannedReplay is what the run planned, for the report of what the rebase
@@ -848,25 +919,16 @@ func (r *resume) complete(res wtsync.Result) error {
 			stepsCommand = syncrun.StepsCommand(name)
 		}
 	}
-	// A reorder's handover stays likewise: a resume cut short before its
-	// layers are settled goes on from it.
-	keeps := st.Edit != nil || r.reorder
-	// An edit run's handover stays until its layers are settled: a refusal
-	// there still has a line to keep and put back.
-	var settling func(string, []string) error
-	if keeps {
-		settling = func(head string, owed []string) error { return r.keepSettling(res, head, owed) }
-	}
 	if st.Settle != nil {
 		line = "  ✓ rebased"
 	}
-	var owing syncrun.Owing
+	owing := syncrun.OwingOf(name, st.Settle)
 	if r.stacked && st.Settle == nil && st.Layers != nil && st.Layers.ForceSteps {
 		owing = syncrun.ReadOwing(r.ctx, r.w, name, st.Branch, r.pinned)
 	}
 	out := syncrun.Finish(r.ctx, r.w, r.cfg, r.tracker, r.j, syncrun.FinishInput{
 		Owing:   owing,
-		Settled: st.Settle, KeepSettling: settling, StepsCommand: stepsCommand,
+		Settled: st.Settle, StepsCommand: stepsCommand,
 		Work: name, Path: r.target.Path, Branch: st.Branch, Epoch: st.Epoch, Onto: st.Onto, Res: res,
 		Headline: line, Layered: res.Layered, Extra: extra, Adopt: adopt,
 		Complete: func() syncrun.CompleteInput {
@@ -875,7 +937,7 @@ func (r *resume) complete(res wtsync.Result) error {
 			done := res
 			done.OldTip = r.pinned
 			return syncrun.CompleteInput{
-				Branch: st.Branch, Epoch: st.Epoch, Res: done, KeepHandover: keeps,
+				Branch: st.Branch, Epoch: st.Epoch, Res: done, Handover: r.settleHandover(res),
 				Tell: r.sessions, TrunkName: cmp.Or(st.OntoRef, strings.TrimPrefix(st.TrunkRef, "origin/")), Landed: r.landed,
 				Check:       syncrun.PathsOnce(st.Stopped, st.Left, st.ResolvedPaths(), st.Deleted, wtsync.StopPaths(res.Stops)),
 				Unavailable: r.unavailable,
@@ -886,10 +948,12 @@ func (r *resume) complete(res wtsync.Result) error {
 		},
 		Layers: func(head string) (bool, string) {
 			settled := res
+			// The layers are where the rebase itself finished; the commits made
+			// after it stay on the line.
 			if a := res.Adopted; a != nil {
-				// The layers are where the rebase itself finished; the commits made
-				// after it stay on the line.
 				settled.NewTip = a.Finish
+			} else if s := st.Settle; s != nil && s.Finish != "" {
+				settled.NewTip = s.Finish
 			}
 			stackFailure = r.finishStack(settled, head)
 			return r.stack.Restored(), stackFailure
@@ -898,9 +962,7 @@ func (r *resume) complete(res wtsync.Result) error {
 	})
 	cerr, owed := out.Err, out.Owed
 	r.stack.TakeOwing(owing)
-	if cerr == nil && keeps && !r.stack.Unkept() {
-		cerr = wtsync.RemovePlan(r.gitDir)
-	}
+	r.checks = out.Checks
 	if cerr == nil {
 		syncrun.CloseFold(r.w, syncrun.Closing{Main: r.ctx.Repo.MainRoot, Noted: r.noted, Line: r.line, Onto: r.onto, Res: res,
 			Run: r.stack, Unverified: cmp.Or(r.unverified, r.doubt)})
@@ -921,6 +983,11 @@ func (r *resume) complete(res wtsync.Result) error {
 			p.Result, p.After, p.Reason = syncrun.ResultRestored, jsonout.Strp(r.stack.Report.Head), r.stack.Report.Refusal
 		}
 	})
+	if cerr != nil || r.stack.Unkept() {
+		if err := r.endStack(nil); err != nil {
+			return err
+		}
+	}
 	if cerr != nil {
 		return cerr
 	}
@@ -951,13 +1018,27 @@ func (r *resume) complete(res wtsync.Result) error {
 			if r.stack.Pushable() {
 				kept = []syncrun.PushTarget{{Work: name, Branch: st.Branch, Path: r.target.Path}}
 			}
-			syncrun.KeepStackPush(r.ctx, r.w, r.stack, kept, "")
+			if err := r.endStack(kept); err != nil {
+				return err
+			}
 			syncrun.SettleStackPush(r.ctx, r.w, r.stack)
 			syncrun.SayPushLater(r.w, r.stack)
+		} else if err := r.endStack(nil); err != nil {
+			return err
 		}
 		return fmt.Errorf("not completed: %s", strings.Join(failures, ", "))
 	}
 	return nil
+}
+
+// endStack is syncrun.EndStack for a --stack resume, which keeps targets for a
+// later push.
+func (r *resume) endStack(targets []syncrun.PushTarget) error {
+	if !r.stacked {
+		return nil
+	}
+	return syncrun.EndStack(r.ctx, r.w, syncrun.StackEnd{Run: r.stack, Work: r.name, Path: r.target.Path, Epoch: r.st.Epoch,
+		Targets: targets, Checks: r.checks, Tracker: r.tracker, Wrote: r.opts.Hooks.Wrote})
 }
 
 // pushesStack reports a --stack resume that will push the layers it moved:
@@ -1047,10 +1128,11 @@ func (r *resume) checkAdoptedTips(res wtsync.Result, head string, cerr error) []
 	r.j.SetSync(r.st.Branch, func(p *syncrun.SyncParticipant) {
 		p.Adopted, p.UndoCommand, p.PlanFile = syncrun.AdoptedOf(res.Adopted), syncrun.UndoCommand(r.name), nil
 	})
-	r.tracker.Set(&syncrun.RebaseInFlight{Work: r.name, Path: r.target.Path, Rebased: true, Adopted: res.Adopted.Kept})
+	settling := r.tracker.Get()
+	r.tracker.Set(&syncrun.RebaseInFlight{Work: r.name, Path: r.target.Path, Rebased: true, Adopted: res.Adopted.Kept, Settling: r.stacked})
 	r.probeLate(head)
 	checks := wtsync.CheckTips(r.target.Path, r.cfg, r.tipsOf(head), r.unavailable, res.Timings, r.w)
-	r.tracker.Set(nil)
+	r.tracker.Set(settling)
 	syncrun.PrintUnchecked(r.w, checks.Unchecked)
 	owed := syncrun.OwedChecks(checks.Unchecked)
 	for _, f := range checks.Failed {
@@ -1230,15 +1312,16 @@ func (r *resume) finishStack(res wtsync.Result, head string) string {
 
 // amendRecord brings the run's record up to what the rebase made of it: the
 // plan as the layer stops changed it, the edit as it was amended, and the
-// commits a reorder made.
-func amendRecord(rec *wtsync.StackRecord, res wtsync.Result) {
+// commits a reorder made, which it has already for a rebase this resume did not
+// drive.
+func (r *resume) amendRecord(rec *wtsync.StackRecord, res wtsync.Result) {
 	if res.Layers != nil {
 		rec.Plans = res.Layers
 	}
 	if res.Edit != nil {
 		rec.Edit = res.Edit
 	}
-	if len(rec.Reorders) > 0 && res.LayerSteps != nil {
+	if r.st.Settle == nil && len(rec.Reorders) > 0 && res.LayerSteps != nil {
 		rec.Made = syncrun.StepCommits(res.LayerSteps)
 	}
 }
@@ -1246,11 +1329,13 @@ func amendRecord(rec *wtsync.StackRecord, res wtsync.Result) {
 // callerInput is what this resume knows of the finish. It amends rec, and
 // keeps every path stopped on with the handover for a retry.
 func (r *resume) callerInput(rec *wtsync.StackRecord, res wtsync.Result, head string) (syncrun.CallerInput, error) {
-	amendRecord(rec, res)
+	r.amendRecord(rec, res)
 	confirmed := r.confirmed
 	// A resume that only settles the layers drives no rebase: what the
 	// handover kept says whether the one before it was driven by hand.
-	if len(rec.Reorders) > 0 && r.st.Settle != nil {
+	if s := r.st.Settle; s != nil && s.Record != nil {
+		confirmed = s.Confirmed
+	} else if s != nil && len(rec.Reorders) > 0 {
 		confirmed = !r.st.ByHand
 	}
 	stopped := append(append(slices.Clone(r.st.Stopped), wtsync.StopPaths(res.Stops)...), res.ByHand...)
@@ -1269,30 +1354,54 @@ func (r *resume) callerInput(rec *wtsync.StackRecord, res wtsync.Result, head st
 	}, nil
 }
 
-// keepSettling records, once the rebase and its steps are done and before
-// any layer is settled, what a resume needs to go straight on to the layers:
-// the record with the plan and the edit as the rebase left them, and in the
-// handover the tips.
-func (r *resume) keepSettling(res wtsync.Result, head string, owed []string) error {
-	main := r.ctx.Repo.MainRoot
-	rec, ok, err := wtsync.ReadStackRecord(main, r.st.Epoch)
-	if err != nil || !ok {
-		return err
+// settleHandover is what a resume takes this one up from once its rebase is done,
+// with the record brought up to what the rebase made of it; nil for a branch alone.
+func (r *resume) settleHandover(res wtsync.Result) func() (*wtsync.State, error) {
+	if !r.stacked {
+		return nil
 	}
-	amendRecord(rec, res)
-	if err := wtsync.WriteStackRecord(main, rec); err != nil {
-		return err
+	return func() (*wtsync.State, error) {
+		main := r.ctx.Repo.MainRoot
+		rec, ok, err := wtsync.ReadStackRecord(main, r.st.Epoch)
+		if err != nil {
+			return nil, fmt.Errorf("the stack's record: %w", err)
+		}
+		if !ok {
+			return nil, r.recordGone()
+		}
+		r.amendRecord(rec, res)
+		if err := wtsync.WriteStackRecord(main, rec); err != nil {
+			return nil, err
+		}
+		st := r.st
+		st.Edit, st.AtEdit, st.Check = rec.Edit, false, nil
+		st.Stopped = syncrun.PathsOnce(st.Stopped, wtsync.StopPaths(res.Stops), res.ByHand)
+		st.Lock = r.lock.Left()
+		st.Settle = &wtsync.Settling{NewTip: res.NewTip, Owed: syncrun.OwedChecks(res.Unchecked), Confirmed: r.confirmed, Emptied: res.Emptied}
+		if a := res.Adopted; a != nil {
+			st.Settle.Finish, st.Settle.Adopting = a.Finish, r.st.EachCommit != wtsync.EachOff
+			st.Settle.Owed = append(st.Settle.Owed, r.adoptedChecks(a.Head)...)
+		}
+		r.st.Stopped = st.Stopped
+		return &st, nil
 	}
-	st := r.st
-	st.Edit, st.AtEdit, st.Check = rec.Edit, false, nil
-	st.Stopped = syncrun.PathsOnce(st.Stopped, wtsync.StopPaths(res.Stops), res.ByHand)
-	st.Settle = &wtsync.Settling{NewTip: res.NewTip, Head: head, Owed: owed}
-	st.Lock = wtsync.LeftLock{PID: r.lock.PID, Started: r.lock.Started.Unix()}
-	if err := wtsync.WriteState(r.gitDir, st); err != nil {
-		return fmt.Errorf("what is left of the run could not be kept with the handover, so no layer is settled: %w", err)
+}
+
+// adoptedChecks is the checks an adopted line at head is due, none of which has
+// run; every declared one when that cannot be told.
+func (r *resume) adoptedChecks(head string) []string {
+	if r.st.EachCommit == wtsync.EachOff {
+		return nil
 	}
-	r.st.Stopped = st.Stopped
-	return nil
+	steps, err := wtsync.TipsDue(r.target.Path, r.cfg, r.tipsOf(head))
+	if err != nil {
+		steps = r.cfg.EachCommit
+	}
+	var names []string
+	for _, s := range steps {
+		names = append(names, s.Run)
+	}
+	return names
 }
 
 // push offers the rebased branch's push, as a run does.
@@ -1320,7 +1429,13 @@ func (r *resume) push() error {
 	if unverified {
 		targets = nil
 	}
-	syncrun.KeepStackPush(ctx, r.w, r.stack, targets, "")
+	if err := r.endStack(targets); err != nil {
+		r.j.Set(st.Branch, func(p *syncrun.UpParticipant) {
+			p.Result, p.PushCommand, p.NoPushReason = syncrun.ResultRebasedStepFailed, nil, jsonout.Strp(err.Error())
+			p.FailedSteps = append(p.FailedSteps, "finish: "+err.Error())
+		})
+		return err
+	}
 	pushed, failed, err := syncrun.PushAtEnd(ctx, r.w, syncrun.EndPush{
 		Run: r.stack, Targets: targets, Options: r.opts.PushOptions, Release: r.releaseLock,
 	})

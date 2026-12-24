@@ -378,8 +378,9 @@ func inProgress(ctx *kit.Context, work string, line wtsync.Line, worktrees repo.
 	switch owed, err := wtsync.ReadOwed(ctx.Repo.MainRoot, line.Branch); {
 	case err != nil:
 		return "what the line still owes could not be read (" + err.Error() + ")"
-	case owed != nil && len(owed.Steps) > 0:
-		return fmt.Sprintf("a wt sync run of %s still owes %s: %s runs them first", work, kit.Count(len(owed.Steps), "step"), wtsync.StackStepsCommand(work))
+	case owed != nil && len(owed.Steps)+len(owed.Checks) > 0:
+		n, _ := owedNames(owed)
+		return fmt.Sprintf("a wt sync run of %s still owes %s: %s runs them first", work, n, wtsync.StackStepsCommand(work))
 	}
 	return ""
 }

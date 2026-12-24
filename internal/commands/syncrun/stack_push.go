@@ -261,6 +261,8 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, ru
 	switch {
 	case run.declined != "":
 		return refuse(run.declined)
+	case run.later.unended:
+		return refuse("what comes after the rebase could not be written down")
 	case top == nil:
 		if rec, ok, err := wtsync.ReadPushRecord(ctx.Repo.MainRoot, run.Report.Branch); err == nil && ok {
 			if why := owedWhy(ctx.Repo.MainRoot, rec); why != "" {

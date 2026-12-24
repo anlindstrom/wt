@@ -130,9 +130,12 @@ func TestNoPushStackRunEndsWithTheStackPush(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(common, "wt-sync-push"), []byte("in the way\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		human := m.noPush(t, nil)
-		if got := pushLines(human); len(got) != 0 || !strings.Contains(human, "tmp/x not pushed, and no push of it is printed") {
-			t.Errorf("push lines %q, want none and the line said to be left\n%s", got, human)
+		opts := synccmdtest.NoAgents()
+		opts.Push, opts.Stack = syncrun.PushNever, &synccmd.StackOptions{Layers: []string{"tmp/layer/*"}}
+		_, human, err := synccmdtest.StackRun(t, m.ctx, mappedTop, opts)
+		if got := pushLines(human); err == nil || len(got) != 0 ||
+			!strings.Contains(human, "the push left for later could not be written down, so nothing is pushed; ") || !strings.Contains(human, "wt sync resume tmp/x") {
+			t.Errorf("%v, push lines %q; want the run failed, none of them and the resume named\n%s", err, got, human)
 		}
 	})
 }

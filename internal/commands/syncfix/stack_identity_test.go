@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/anlindstrom/wt/internal/agents"
-	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/gittest"
@@ -117,12 +116,21 @@ func TestResumeWithoutTheRecordChecksTheMovedLayersToo(t *testing.T) {
 	ctx, s, epoch := amendedCheckStop(t)
 	ropts := noResumeAgents()
 	ropts.Push = syncrun.PushNever
-	putBack := synccmdtest.KeepHandover(t, s.Paths[gittest.StackTmp], &ropts.Hooks.AfterKeepStop)
-	var first bytes.Buffer
-	if err := SyncResume(ctx, gittest.StackTmp, ropts, &first); err == nil {
-		t.Fatalf("the finish with held layers reported success\n%s", first.String())
+	ropts.Hooks.Wrote = func(stage string) {
+		if stage == syncrun.StackSettled {
+			panic(stage)
+		}
 	}
-	putBack()
+	var first bytes.Buffer
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatalf("the resume was not stopped\n%s", first.String())
+			}
+		}()
+		_ = SyncResume(ctx, gittest.StackTmp, ropts, &first)
+	}()
+	ropts.Hooks.Wrote = nil
 	if testkit.GitOut(t, ctx.Repo.MainRoot, "rev-parse", "s1") == s.Tips["s1"] {
 		t.Fatalf("s1 did not move\n%s", first.String())
 	}

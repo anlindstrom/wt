@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
@@ -140,6 +141,31 @@ func resumedAgain(t *testing.T) (human string, checked []string) {
 	human = resume(t, ctx)
 	wantStepCommit(t, ctx, human+"\n"+out)
 	return human, subjects(t, log)
+}
+
+// settledAndStepped is resumedAgain for a run cut short in its steps: the resume
+// settles the layers and leaves the steps owed, and wt sync steps runs them.
+func settledAndStepped(t *testing.T) {
+	t.Helper()
+	out, status := testkit.InterruptedChild(t)
+	ctx, _ := interrupted(t, out, status)
+	var settled bytes.Buffer
+	err := syncfix.SyncResume(ctx, "tmp/low", syncfix.ResumeOptions{VerbOptions: synccmdtest.NoAgents().VerbOptions}, &settled)
+	if err == nil || !strings.Contains(err.Error(), "owed") {
+		t.Fatalf("the resume: %v, want the steps owed\n%s\n%s", err, settled.String(), out)
+	}
+	wantStepCommit(t, ctx, settled.String()+"\n"+out)
+	opts := synccmdtest.NoAgents()
+	opts.Now = func() time.Time { return time.Unix(0, 500) } // the run was at 99
+	opts.Steps = &synccmd.StepsOptions{}
+	_, human, err := synccmdtest.StackRun(t, ctx, "tmp/low", opts)
+	if err != nil {
+		t.Fatalf("steps: %v\n%s", err, human)
+	}
+	wantStepCommit(t, ctx, human)
+	if o, err := wtsync.ReadOwed(ctx.Repo.MainRoot, "tmp/low"); err != nil || o != nil {
+		t.Errorf("owed %+v, %v; want nothing\n%s", o, err, human)
+	}
 }
 
 func wantStepCommit(t *testing.T, ctx *kit.Context, said string) {
@@ -284,7 +310,7 @@ func TestAResumeCutShortAfterTheRebaseKeepsWhatTheLayerEndsDid(t *testing.T) {
 		cutShortResume(t, fixupLine, afterTheRebase())
 	}
 	t.Parallel()
-	resumedAgain(t)
+	settledAndStepped(t)
 }
 
 // With no fixup folded away, the line has one commit more than its picks.
@@ -294,7 +320,7 @@ func TestAResumeCutShortAfterARebaseThatFoldedNothingCountsTheStepsCommit(t *tes
 		cutShortResume(t, noFixupLine, afterTheRebase())
 	}
 	t.Parallel()
-	resumedAgain(t)
+	settledAndStepped(t)
 }
 
 // A later step's fold into a step's commit gives that commit a new id.
@@ -306,7 +332,7 @@ func TestAResumeCutShortAfterTheRebaseCountsAStepsCommitAFoldRewrote(t *testing.
 		cutShortResume(t, noFixupLine, point)
 	}
 	t.Parallel()
-	resumedAgain(t)
+	settledAndStepped(t)
 }
 
 // Past the layer end, going back to it would lose the commits replayed since.
@@ -379,7 +405,12 @@ func TestARebaseFinishedWithAStepsCommitIsNotSaidToHaveMoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A rebase finished by hand has nothing written down of its steps.
+	// A stop whose rebase a person finished has none of what the run writes down
+	// after its own.
+	st.Settle, st.Format = nil, wtsync.StateFormat
+	if err := wtsync.WriteState(gitDir, st); err != nil {
+		t.Fatal(err)
+	}
 	if err := wtsync.WriteOwed(ctx.Repo.MainRoot, &wtsync.Owed{Branch: st.Branch}); err != nil {
 		t.Fatal(err)
 	}

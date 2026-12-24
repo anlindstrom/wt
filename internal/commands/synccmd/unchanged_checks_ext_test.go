@@ -278,6 +278,17 @@ func resume(t *testing.T, ctx *kit.Context) string {
 	return human.String()
 }
 
+// resumeOwing is a resume that ends with a step owed.
+func resumeOwing(t *testing.T, ctx *kit.Context) string {
+	t.Helper()
+	var human bytes.Buffer
+	err := syncfix.SyncResume(ctx, "tmp/low", syncfix.ResumeOptions{VerbOptions: synccmdtest.NoAgents().VerbOptions}, &human)
+	if err == nil || !strings.Contains(err.Error(), "owed: ") {
+		t.Fatalf("%v, want the step owed\n%s", err, human.String())
+	}
+	return human.String()
+}
+
 func oweAt(t *testing.T, ctx *kit.Context, step, layer string) {
 	t.Helper()
 	owed := &wtsync.Owed{Branch: "tmp/low", Epoch: 1, Steps: []wtsync.OwedStep{{Step: step, Layer: layer, Why: "docker did not answer"}}}
@@ -425,9 +436,7 @@ func TestTheUnchangedCountSurvivesAnInterruptAfterTheRebase(t *testing.T) {
 	if os.Getenv(testkit.InterruptChild) == "" {
 		out, status := testkit.InterruptedChild(t)
 		ctx, _ := interrupted(t, out, status)
-		if human := resume(t, ctx); !strings.Contains(human, "⏭ 3 unchanged commits not checked\n") {
-			t.Errorf("the last resume does not say the count:\n%s\n%s", human, out)
-		}
+		wantAll(t, resumeOwing(t, ctx), "⏭ 3 unchanged commits not checked\n")
 		return
 	}
 	flags := t.TempDir()
@@ -711,7 +720,7 @@ func TestAnUnamendedEditFinishedUnderAnInterruptCompletes(t *testing.T) {
 	if os.Getenv(testkit.InterruptChild) == "" {
 		out, status := testkit.InterruptedChild(t)
 		ctx, _ := interrupted(t, out, status)
-		wantAll(t, resume(t, ctx), "⏭ 2 unchanged commits not checked\n")
+		wantAll(t, resumeOwing(t, ctx), "⏭ 2 unchanged commits not checked\n")
 		return
 	}
 	kill := filepath.Join(t.TempDir(), "kill")

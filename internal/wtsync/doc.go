@@ -96,6 +96,8 @@
 //   - owed.go, steps_record.go: what a run still has to do, written down before
 //     it is done (Owed, StepsRecord), and what a stopped run left (SettleOwed,
 //     StoppedBeforeMoves, StoppedAfterRebase).
+//   - settle_handover.go: the handover of a --stack run whose rebase is done
+//     (SettleHandover), and what a resume of it finishes first (TakeUp).
 //   - owed_before.go: what an earlier run left owed, kept for undo of the run
 //     that wrote over it (startOwedUndo, ForgetOwedOfRun).
 //   - rewrite_due.go: RewriteDue, the checks and steps a fold, edit or steps

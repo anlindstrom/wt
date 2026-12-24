@@ -271,7 +271,9 @@ func (pl *upPlanner) judgeWorktree() {
 	if gitDir, err := wtsync.GitDir(wt.Path); err == nil {
 		// As the run's triage asks it: a handover that is there, readable
 		// or not.
-		if handedOver, err := wtsync.HasPlan(gitDir); handedOver || err != nil {
+		if st, _, err := wtsync.ReadState(gitDir); err == nil && st.AtWork() {
+			pl.ineligible(IneligibleHandedOver, "a wt sync run is still at work here: wait for it to end, or stop it")
+		} else if handedOver, err := wtsync.HasPlan(gitDir); handedOver || err != nil {
 			pl.ineligible(IneligibleHandedOver, "an earlier wt sync rebase is waiting on you here: wt sync resume or wt sync undo")
 		}
 	}

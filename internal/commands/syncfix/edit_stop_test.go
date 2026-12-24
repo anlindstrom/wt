@@ -1018,8 +1018,8 @@ func TestSyncResumeOfAnEditKeepsTheMarksUntilTheLayerMapIsWritten(t *testing.T) 
 		t.Errorf("the line is on %s, want the step's commit on %s", got, rebased)
 	}
 	// What status and doctor say is to resume, though a step moved the line.
-	if way, err := wtsync.HandoverWay(c.tmp, c.state(t)); err != nil || !way.Finished || way.Moved {
-		t.Errorf("the handover reads as %+v, %v, want finished", way, err)
+	if way, err := wtsync.HandoverWay(c.tmp, c.state(t)); err != nil || !way.Settling || way.Moved {
+		t.Errorf("the handover reads as %+v, %v, want its layers to settle", way, err)
 	}
 	testkit.GitIn(t, c.main, "update-ref", "-d", kept+"-layers/e3")
 	_, human, err := c.resume(t)
