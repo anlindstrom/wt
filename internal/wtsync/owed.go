@@ -14,23 +14,32 @@ import (
 // Owed is what the last run of a branch left owed: the deferred steps that
 // did not run or failed, for wt sync steps to run. It is kept under the
 // common git dir, one file per branch, written by every run that finishes
-// the branch's rebase and removed once nothing is owed.
+// the branch's rebase, before its steps run, and removed once nothing is owed.
 type Owed struct {
-	Format Format     `json:"format"`
-	Branch string     `json:"branch"`
-	Epoch  int64      `json:"epoch"`
-	Steps  []OwedStep `json:"steps"`
+	Format Format `json:"format"`
+	Branch string `json:"branch"`
+	// Epoch is the run that owes the steps, and By the one that ran them last and
+	// wrote this: another only for wt sync steps. By is 0 in a record an older
+	// build wrote.
+	Epoch int64      `json:"epoch"`
+	By    int64      `json:"by,omitempty"`
+	Steps []OwedStep `json:"steps"`
+	// Unmoved is the branches in no worktree on the line below, until the run has
+	// moved them: wt sync steps does not.
+	Unmoved []string `json:"unmoved,omitempty"`
+	// Committing is the commit a step is about to make, until the step is done.
+	Committing *OwedCommit `json:"committing,omitempty"`
 	// EachCommit is the --each-commit mode of the run that left these steps
 	// owed, which wt sync steps keeps. Empty for a record an older build wrote.
 	EachCommit string `json:"eachCommit,omitempty"`
 	// Base is the commit the owing run rebased the branch onto, as a full
-	// SHA: the commits it replayed sit on it. Tip is the commit that run left
-	// the branch at. Both are empty for a record an older build wrote.
+	// SHA: the commits it replayed sit on it. Tip is the commit wt last left the
+	// branch at. Both are empty for a record an older build wrote.
 	Base string `json:"base,omitempty"`
 	Tip  string `json:"tip,omitempty"`
-	// Unfinished says the run that wrote this could not read the branch it
-	// left, so no range is known to replay from: wt sync steps refuses to
-	// guess one unless --all asks for every step.
+	// Unfinished says no range is known to replay from, and Steps may lack some
+	// that are due: the run could not read the branch it left, or was stopped before
+	// it wrote this. wt sync steps refuses to guess unless --all asks for every step.
 	Unfinished bool `json:"unfinished,omitempty"`
 }
 
@@ -40,6 +49,30 @@ type OwedStep struct {
 	Step  string `json:"step"`
 	Layer string `json:"layer,omitempty"`
 	Why   string `json:"why"`
+}
+
+// OwedCommit is a commit written down before a step makes it.
+type OwedCommit struct {
+	Step string `json:"step"`
+	pendingCommit
+}
+
+// NotRunYet is why a step is owed from before the first step runs until it is
+// that step's turn: in a record left on disk, the run was stopped there.
+const NotRunYet = "the run was stopped before it was done"
+
+// StoppedAt is the step that was running when the run that wrote o was stopped,
+// "" when it was not stopped at one.
+func (o *Owed) StoppedAt() string {
+	if o == nil || o.By == 0 {
+		return ""
+	}
+	for _, s := range o.Steps {
+		if s.Layer == "" && s.Why == NotRunYet {
+			return s.Step
+		}
+	}
+	return ""
 }
 
 // StepSet is the owed steps by their run line.
@@ -54,18 +87,21 @@ func (o *Owed) StepSet() map[string]bool {
 	return set
 }
 
+// nothing is whether o owes nothing, which no record says.
+func (o *Owed) nothing() bool { return len(o.Steps) == 0 && len(o.Unmoved) == 0 }
+
 func owedPath(mainRoot, branch string) (string, error) {
 	return recordPath(mainRoot, owedDir, branch)
 }
 
-// WriteOwed records o for its branch, atomically; with no steps it removes
-// the branch's record.
+// WriteOwed records o for its branch, atomically; with no step and no branch
+// left to move it removes the branch's record.
 func WriteOwed(mainRoot string, o *Owed) error {
 	path, err := owedPath(mainRoot, o.Branch)
 	if err != nil {
 		return err
 	}
-	if len(o.Steps) == 0 {
+	if o.nothing() {
 		return atomicfile.Remove(path)
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -79,11 +115,26 @@ func WriteOwed(mainRoot string, o *Owed) error {
 	return atomicfile.WriteDurable(path, append(b, '\n'))
 }
 
-// ReadOwed reads what the last run of branch left owed; nil when nothing.
+// OwedUnread is a record of what is owed that is there and is not one.
+type OwedUnread struct{ Err error }
+
+func (e *OwedUnread) Error() string { return e.Err.Error() }
+func (e *OwedUnread) Unwrap() error { return e.Err }
+
+// ReadOwed reads what the last run of branch left owed; nil when nothing. An undo
+// stopped before it put that back is read as done.
 func ReadOwed(mainRoot, branch string) (*Owed, error) {
 	path, err := owedPath(mainRoot, branch)
 	if err != nil {
 		return nil, err
+	}
+	if r, err := undoneRun(mainRoot, branch); err != nil {
+		return nil, err
+	} else if r != nil {
+		if r.Owed.nothing() {
+			return nil, nil
+		}
+		return &r.Owed, nil
 	}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -94,10 +145,13 @@ func ReadOwed(mainRoot, branch string) (*Owed, error) {
 	}
 	var o Owed
 	if err := json.Unmarshal(b, &o); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, &OwedUnread{fmt.Errorf("%s: %w", path, err)}
 	}
 	if err := refuseNewer(path, o.Format, owedFormat); err != nil {
 		return nil, err
+	}
+	if o.Branch != branch {
+		return nil, &OwedUnread{fmt.Errorf("%s: it is of %q, not of %s", path, o.Branch, branch)}
 	}
 	return &o, nil
 }

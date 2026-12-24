@@ -18,6 +18,7 @@ func TestWayOutCoversEverySituation(t *testing.T) {
 		abort  = "rebase --abort"
 		add    = "git add"
 		run    = "wt sync rebase"
+		steps  = "wt sync steps"
 	)
 	named := func(w Way) Way { w.Work, w.Path = "bump", "/w/bump"; return w }
 	for _, tc := range []struct {
@@ -61,6 +62,14 @@ func TestWayOutCoversEverySituation(t *testing.T) {
 			[]string{force + " bump puts the old tip back", "safety ref"}, []string{resume, abort}},
 		{"H: a completed run", Way{Result: true, Safety: "a1d198b"},
 			[]string{undo + " bump puts it back (was a1d198b)"}, []string{force, resume, abort}},
+		{"M: stopped in its steps", Way{Result: true, Steps: true},
+			[]string{"the rebase stands", steps + " bump runs", undo + " bump puts the branch back"}, []string{"--all", force, resume, abort}},
+		{"M: stopped before it wrote its steps down", Way{Moved: true, Steps: true},
+			[]string{"the rebase stands", steps + " bump --all runs every step", force + " bump puts the branch back"}, []string{resume, abort}},
+		{"M for a shell", Way{Result: true, Steps: true, Work: "a&b"},
+			[]string{steps + " 'a&b' runs", undo + " 'a&b' puts"}, nil},
+		{"M for a shell, every step", Way{Moved: true, Steps: true, Work: "-x"},
+			[]string{steps + " --all -- -x runs", force + " -- -x puts"}, nil},
 		{"I: one commit inside", Way{Plan: true, Rebasing: true, Inside: 1},
 			[]string{resume + " bump keeps it", force + " bump aborts and keeps it"}, []string{add, abort}},
 		{"I: two commits inside", Way{Plan: true, Rebasing: true, Inside: 2},
@@ -75,7 +84,7 @@ func TestWayOutCoversEverySituation(t *testing.T) {
 			[]string{resume + " bump carries on", force + " bump aborts and keeps what is at HEAD"}, []string{add, abort, "keeps it"}},
 	} {
 		w := tc.w
-		if !strings.Contains(tc.name, "without a name") {
+		if w.Work == "" && !strings.Contains(tc.name, "without a name") {
 			w = named(w)
 		}
 		got := WayOut(w)

@@ -38,7 +38,8 @@ type Restored struct {
 // it: a branch that has moved since is refused rather than rewound, because
 // the reset would discard commits the run never made. force turns that
 // refusal into a fresh safety ref at the current tip, so the forced undo is
-// itself undoable; a branch with a later run is refused either way.
+// itself undoable; a run stopped while it ran its steps is known by what it wrote
+// down (stoppedAtOwnTip); a branch with a later run is refused either way.
 //
 // A rebase a run handed over is the one mid-rebase checkout undo accepts:
 // its lock is taken over rather than waited out, and the rebase is aborted
@@ -77,6 +78,9 @@ func Undo(mainRoot string, list func() (repo.Worktrees, error), listed []agents.
 	if err := u.checkFiles(); err != nil {
 		return nil, err
 	}
+	if err := u.startOwed(); err != nil {
+		return nil, err
+	}
 	if err := WriteRun(mainRoot, u.forceEpoch, u.pins); err != nil {
 		return nil, err
 	}
@@ -94,11 +98,16 @@ func Undo(mainRoot string, list func() (repo.Worktrees, error), listed []agents.
 	if err != nil {
 		return out, err
 	}
-	derr := u.disown()
+	derr := errors.Join(u.pinPutBack(), u.disown())
 	// A run of a stack held on one line leaves its markers and its record
 	// when it stopped part way: undone, they describe nothing.
 	if ferr := ForgetStack(mainRoot, run[0].Epoch); ferr != nil {
 		derr = errors.Join(derr, fmt.Errorf("everything is back, but the stack's markers or record are left: %w", ferr))
+	}
+	for _, s := range run {
+		if ferr := ForgetOwedOfRun(mainRoot, s.Branch, s.Epoch); ferr != nil {
+			derr = errors.Join(derr, fmt.Errorf("everything is back, but what the run left owed on %s could not be removed: %w", s.Branch, ferr))
+		}
 	}
 	// The push a --no-push run left for later names tips that are gone now.
 	if ferr := ForgetPushRecordOfRun(mainRoot, run[0].Epoch); ferr != nil {
@@ -296,10 +305,15 @@ func (u *undo) lockCheckouts(listed []agents.Agent, now time.Time, force bool) e
 			}
 		}
 		if stand.Dirty {
-			return fmt.Errorf("%s has tracked changes; nothing undone", s.Branch)
+			return fmt.Errorf("%s has tracked changes%s; nothing undone", s.Branch, LeftByStep(u.mainRoot, s.Branch, u.workOf(s)))
 		}
 	}
 	return nil
+}
+
+// workOf is what a person calls the worktree of s's branch.
+func (u *undo) workOf(s Safety) string {
+	return cmp.Or(u.states[s.Branch].Work, s.Branch)
 }
 
 // checkHandover checks a checkout found mid-rebase: only a rebase the run
@@ -395,10 +409,17 @@ func (u *undo) checkBranches(all []Safety, force bool) error {
 			}
 			continue
 		}
+		own, committing, oerr := stoppedAtOwnTip(u.mainRoot, s, want, tip)
+		if own {
+			continue
+		}
 		// Past a broken ref a forced undo goes on with want "": it keeps the
 		// tip it discards, whoever made it.
 		if unreadable && !force {
 			return u.unreadableRefusal(s, err)
+		}
+		if oerr != nil && !force {
+			return fmt.Errorf("%s: what that run left owed could not be read, so its tip cannot be told from a commit of yours: %w; nothing undone", s.Branch, oerr)
 		}
 		if u.noPlanFinished(s) {
 			// The run's own rebase, finished by hand, and with no plan resume
@@ -409,7 +430,7 @@ func (u *undo) checkBranches(all []Safety, force bool) error {
 			continue
 		}
 		if !force {
-			return u.movedRefusal(s, want, tip)
+			return u.movedRefusal(s, want, tip, committing)
 		}
 		// A branch moved by hand whose rebase also carries a person's
 		// commits is two things to keep, and a forced undo pins one.
@@ -519,8 +540,9 @@ func leftAt(mainRoot string, s Safety) (string, error) {
 }
 
 // movedRefusal is a plain undo's answer to a branch that is neither where
-// the run found it nor where the run left it.
-func (u *undo) movedRefusal(s Safety, want, tip string) error {
+// the run found it nor where the run left it. committing is the step whose
+// commit the run had written down, when another is there in its place.
+func (u *undo) movedRefusal(s Safety, want, tip, committing string) error {
 	// A handed-over rebase somebody finished with git alone leaves
 	// the branch rebased and the handover behind: the run's own
 	// rebase, which resume runs the rest of, not a branch that
@@ -536,6 +558,10 @@ func (u *undo) movedRefusal(s Safety, want, tip string) error {
 	// it comes to: the count refuses it as the run's, so the way out
 	// is the forced undo, and the refusal has to say so.
 	moved := WayOut(Way{Work: cmp.Or(st.Work, s.Branch), Plan: stateOK, Moved: true})
+	if committing != "" {
+		return fmt.Errorf("%s: the run was stopped while it committed the output of %s, and the commit there is not the one it wrote down: a hook changed it, or it is yours; undo would discard it: %s",
+			s.Branch, committing, moved)
+	}
 	return fmt.Errorf("%s has moved since that run (%s commits ahead of it); undo would discard them: %s", s.Branch, aheadCount(u.mainRoot, want, tip), moved)
 }
 
@@ -659,6 +685,36 @@ func (u *undo) disown() error {
 		}
 	}
 	return derr
+}
+
+// startOwed is startOwedUndo for every branch of the run.
+func (u *undo) startOwed() error {
+	for _, s := range u.run {
+		var forced int64
+		if slices.ContainsFunc(u.pins, func(p Pin) bool { return p.Branch == s.Branch }) {
+			forced = u.forceEpoch
+		}
+		if err := startOwedUndo(u.mainRoot, s, u.tips[s.Branch], forced); err != nil {
+			var unread *OwedUnread
+			then := ""
+			if errors.As(err, &unread) {
+				then = "move that file away and run this again; "
+			}
+			return fmt.Errorf("%s: what it owes could not be read or kept: %w; %snothing undone", s.Branch, err, then)
+		}
+	}
+	return nil
+}
+
+// pinPutBack is pinPutBack for every branch of the run.
+func (u *undo) pinPutBack() error {
+	var perr error
+	for _, s := range u.run {
+		if err := pinPutBack(u.mainRoot, s); err != nil {
+			perr = errors.Join(perr, fmt.Errorf("%s is back, but that could not be written down: %w", s.Branch, err))
+		}
+	}
+	return perr
 }
 
 // stopped is what an undo that failed after its pins were written returns:

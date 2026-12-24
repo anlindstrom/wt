@@ -467,6 +467,10 @@ func TestUndoAbortsAHandedOverRebase(t *testing.T) {
 	if len(got) != 1 || !got[0].Aborted || got[0].To != old || got[0].Path != wt {
 		t.Fatalf("restored %+v", got)
 	}
+	gitIn(t, wt, "rebase", "-q", "-X", "theirs", "main")
+	if cut, err := CutShort(dir, "feature"); err != nil || cut || gitIn(t, wt, "rev-parse", "HEAD") == old {
+		t.Fatalf("a rebase by hand after the undo is taken for the run's: %v %v", cut, err)
+	}
 }
 
 // A broken ref of the run refuses nothing on a branch that is still where the

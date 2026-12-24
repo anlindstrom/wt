@@ -53,7 +53,7 @@ func TestDoctorOnAHealthyRepoIsAllOK(t *testing.T) {
 	for _, c := range checks {
 		names = append(names, c.Name)
 	}
-	want := []string{"trunk", "declaration", "scripts", "rerere", "hooks", "submodules", "lfs", "safety-refs", "locks", "rebases", "old-records"} // docker only with defer steps
+	want := []string{"trunk", "declaration", "scripts", "rerere", "hooks", "submodules", "lfs", "safety-refs", "locks", "rebases", "stopped", "old-records"} // docker only with defer steps
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("checks %v", names)
 	}

@@ -803,7 +803,13 @@ or, with `each` or `fold`, at the end of every layer inside the rebase.
 Each step has 30 minutes. A step that changes tracked files and declares no
 `commit` has failed. A step that fails is owed: the rebase stands, the steps
 after it do not run, and a worktree with anything owed is not pushed. Run the
-step by hand, then push, or run `wt sync steps <work>`. A stack parent's owed
+step by hand, then push, or run `wt sync steps <work>`. A run writes its steps
+down before the first one runs, so a run killed partway owes what it had left:
+`wt sync steps <work>` runs that, and `wt sync undo <work>` puts the branch back, owing
+what it owed before the run. A run killed before it had moved every branch it
+moves is undone before anything else: `wt sync`, `rebase` and `steps` name what is
+left and the undo. Killed before it wrote down which branches those are, it stops
+none of them: they name the ones it may have left. A stack parent's owed
 step does not stop the run from rebasing its children.
 
 A `--stack` run or resume that ends with steps owed, its layers verified, keeps

@@ -1,4 +1,4 @@
-package syncrun
+package wtsync
 
 import (
 	"os"
@@ -10,7 +10,7 @@ import (
 )
 
 // A --stack run given --alone rebases and folds the line, and moves none of
-// its layers. The stack's record is wtsync's and has no field for that, and a
+// its layers. The stack's record has no field for that, and a
 // resume of a handed-over run must still skip the layers, so the run marks its
 // epoch next to the record: a file named <epoch>.alone in wt-sync-stack.
 
@@ -19,7 +19,7 @@ func aloneMarker(mainRoot string, epoch int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(common, "wt-sync-stack", strconv.FormatInt(epoch, 10)+".alone"), nil
+	return filepath.Join(common, stackRecordDir, strconv.FormatInt(epoch, 10)+".alone"), nil
 }
 
 // MarkAlone records that the stack run of epoch moves no layer.

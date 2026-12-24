@@ -99,9 +99,8 @@ func TestFinishRunsItsStepsInOrderAndHandsTheHooksTheirInputs(t *testing.T) {
 	}
 }
 
-// The finish's own failure comes back in the outcome and does not stop the
-// hooks after it: the rebase stands, and the layers and the report are still
-// the caller's to settle.
+// The finish's own failure comes back in the outcome: the rebase stands, no
+// layer moves, and the report is still the caller's to settle.
 func TestFinishReturnsACompleteRunFailureAndStillSettles(t *testing.T) {
 	t.Parallel()
 	f := newFinishFixture(t)
@@ -115,8 +114,8 @@ func TestFinishReturnsACompleteRunFailureAndStillSettles(t *testing.T) {
 	if got.Err == nil {
 		t.Fatalf("no failure for a worktree that is not there:\n%s", out.String())
 	}
-	if want := []string{"complete", "layers", "settle"}; !slices.Equal(events, want) {
-		t.Fatalf("hooks ran %v", events)
+	if want := []string{"complete", "settle"}; !slices.Equal(events, want) {
+		t.Fatalf("hooks ran %v, want %v", events, want)
 	}
 }
 

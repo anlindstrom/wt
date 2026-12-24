@@ -144,6 +144,24 @@ func WriteResult(mainRoot, branch, tip string, epoch int64) error {
 	return nil
 }
 
+// pinPutBack pins the tip the run of s found as its result, once its branch is
+// back there and when it has none, so that a rebase a person makes from that tip
+// later is not taken for the run's (CutShort). A run that fast-forwarded the
+// branch gets none: beside its fast-forward ref a result says that the branch was
+// at the remote's commit (formerTip).
+func pinPutBack(mainRoot string, s Safety) error {
+	for _, read := range []func(string, string, int64) (string, bool, error){ResultTip, ForwardTip} {
+		_, ok, err := read(mainRoot, s.Branch, s.Epoch)
+		if ok || errors.Is(err, git.ErrBrokenRef) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return WriteResult(mainRoot, s.Branch, s.Tip, s.Epoch)
+}
+
 // ResultTip reads the result ref of one branch in one run.
 func ResultTip(mainRoot, branch string, epoch int64) (string, bool, error) {
 	return resolveRev(mainRoot, resultRef(branch, epoch))

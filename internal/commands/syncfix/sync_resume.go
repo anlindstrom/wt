@@ -881,7 +881,7 @@ func (r *resume) complete(res wtsync.Result) error {
 				Unavailable: r.unavailable,
 				// A wt sync steps run handed over goes on as it was: its
 				// selection, run whatever the rebase changed.
-				Steps: st.Layers.StepSelection(), ForceSteps: st.Layers != nil && st.Layers.ForceSteps,
+				Steps: st.Layers.StepSelection(), ForceSteps: st.Layers != nil && st.Layers.ForceSteps, Wrote: r.opts.Hooks.Wrote,
 			}
 		},
 		Layers: func(head string) (bool, string) {

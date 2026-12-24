@@ -2,6 +2,7 @@ package wtsync
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -41,6 +42,14 @@ type DeferredResult struct {
 	Elapsed                      time.Duration
 }
 
+// owedWhy is why the step is still owed, on one line.
+func (d DeferredResult) owedWhy() string {
+	if d.Err != nil {
+		return oneLinePlan(d.Err.Error())
+	}
+	return d.Why
+}
+
 // ChangedPaths lists the paths that differ between two tips: what the rebase
 // changed, conflicts or not.
 func ChangedPaths(wtPath, oldTip, newTip string) ([]string, error) {
@@ -62,86 +71,135 @@ var shortstatRE = regexp.MustCompile(`(\d+) files? changed(?:, (\d+) insertions?
 // DeferTimeout bounds one deferred step.
 const DeferTimeout = 30 * time.Minute
 
-// RunDeferred runs the steps whose paths the rebase touched, in order, and
-// commits a step's output when it changes tracked files and the step
-// declares a message. A failed step is owed, never undone, and stops the
-// steps after it: its half-written files must not be swept into a later
-// step's commit. A commit git or a hook refuses is a step failure too, not
-// a returned error: the rebase stands and the output stays in the worktree.
-// The error return is only for reading what the rebase changed, which
-// happens before any step runs.
-func RunDeferred(wtPath string, steps []Deferred, oldTip, newTip string, log io.Writer) ([]DeferredResult, error) {
-	return runDeferredWithTimeout(wtPath, steps, oldTip, newTip, log, DeferTimeout)
+// AfterStep is a deferred step as a finished rebase finds it.
+type AfterStep struct {
+	Step Deferred
+	// Due is whether it runs: a path it lists changed, or it is forced.
+	Due bool
+	// Unavailable is why a step that is due cannot run, "" when it can.
+	Unavailable string
 }
 
-func runDeferredWithTimeout(wtPath string, steps []Deferred, oldTip, newTip string, log io.Writer, timeout time.Duration) ([]DeferredResult, error) {
-	return runDeferred(wtPath, steps, oldTip, newTip, log, timeout, nil, false)
-}
-
-func runDeferred(wtPath string, steps []Deferred, oldTip, newTip string, log io.Writer, timeout time.Duration, unavailable map[string]string, force bool) ([]DeferredResult, error) {
+// StepsAfter is what the rebase from oldTip to newTip leaves to do of steps.
+// unavailable is the needs that did not answer their probe; force makes every
+// step due.
+func StepsAfter(wtPath string, steps []Deferred, oldTip, newTip string, unavailable map[string]string, force bool) ([]AfterStep, error) {
 	changed, err := ChangedPaths(wtPath, oldTip, newTip)
 	if err != nil {
 		return nil, err
 	}
+	var out []AfterStep
+	for _, s := range steps {
+		a := AfterStep{Step: s, Due: s.isDue(changed, force, false)}
+		if why := unavailableWhy(s.Needs, unavailable); a.Due && why != "" {
+			a.Unavailable = "not run: " + why
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
+
+// OwedAfter is the steps of after that are due, as they are owed before the
+// first of them runs.
+func OwedAfter(after []AfterStep) []OwedStep {
+	var owed []OwedStep
+	for _, a := range after {
+		if a.Due {
+			owed = append(owed, OwedStep{Step: a.Step.Run, Why: cmp.Or(a.Unavailable, NotRunYet)})
+		}
+	}
+	return owed
+}
+
+// RunAfterSteps runs the steps of after that are due, in order, and commits a
+// step's output when it changes tracked files and the step declares a message.
+// rec, whose Begin wrote the steps down, is told of each one done; nil writes
+// nothing. A failed step is owed, never undone, and stops the
+// steps after it: its half-written files must not be swept into a later
+// step's commit. One that cannot run for a need leaves nothing half-written, so
+// the steps after it still run. A commit git or a hook refuses is a step failure
+// too, not a returned error: the rebase stands and the output stays in the
+// worktree. The error return is for a record that could not be written, or a
+// commit it made that could not be read: the run stops there.
+func RunAfterSteps(wtPath string, after []AfterStep, log io.Writer, rec *StepsRecord) ([]DeferredResult, error) {
+	return runAfterSteps(wtPath, after, log, DeferTimeout, rec)
+}
+
+func runAfterSteps(wtPath string, after []AfterStep, log io.Writer, timeout time.Duration, rec *StepsRecord) ([]DeferredResult, error) {
 	var results []DeferredResult
 	failed := ""
-	for _, step := range steps {
-		r := DeferredResult{Step: step}
+	for _, a := range after {
+		r := DeferredResult{Step: a.Step}
 		// The gate first: a step that is not due is skipped, and only one
 		// that is due is owed behind an earlier failure.
 		switch {
-		case !step.isDue(changed, force, false):
+		case !a.Due:
 			r.Why = "no listed path changed"
-			results = append(results, r)
-			continue
 		case failed != "":
 			r.Why, r.Blocked = "not run: an earlier step failed: "+failed, failed
-			results = append(results, r)
-			continue
-		}
-		if why := unavailableWhy(step.Needs, unavailable); why != "" {
-			r.Why = "not run: " + why
-			r.Err = errors.New(r.Why)
-			results = append(results, r)
-			continue
-		}
-		r.Ran = true
-		if log != nil {
-			fmt.Fprintf(log, "  ▸ %s\n", step.Run)
-		}
-		r.Output, r.Elapsed, r.Err = runStep(wtPath, step.Run, timeout)
-		if r.Err != nil {
-			failed = step.Run
-			results = append(results, r)
-			continue
-		}
-		status, serr := trackedStatus(wtPath)
-		switch {
-		case serr != nil:
-			r.Err = fmt.Errorf("status could not be read: %w", serr)
-			failed = step.Run
-		case status == "":
-		case step.Commit == "":
-			r.Err = errors.New("left tracked changes but declares no commit")
-			failed = step.Run
+		case a.Unavailable != "":
+			r.Why, r.Err = a.Unavailable, errors.New(a.Unavailable)
 		default:
-			if cerr := commitOutput(wtPath, step.Commit); cerr != nil {
-				// A hook refused, most likely. Unstage so the step's
-				// output is left in the worktree exactly as it was
-				// written: the step is owed, and the rebase stands.
-				_, _ = gitEnv(wtPath, rebaseEnv, nil, "reset", "-q")
-				r.Err = fmt.Errorf("commit failed: %w", cerr)
-				failed = step.Run
-				break
+			if err := runAfterStep(wtPath, &r, log, timeout, rec); err != nil {
+				return append(results, r), err
 			}
-			if merr := commitStat(wtPath, &r); merr != nil {
-				r.Err = merr
-				failed = step.Run
+			if r.Err != nil {
+				failed = a.Step.Run
 			}
 		}
 		results = append(results, r)
 	}
-	return results, nil
+	return results, rec.notDone(results)
+}
+
+// runAfterStep runs r's step, commits its output and tells rec. r.Err is why the
+// step is owed; the error is of a record.
+func runAfterStep(wtPath string, r *DeferredResult, log io.Writer, timeout time.Duration, rec *StepsRecord) error {
+	r.Ran = true
+	step := r.Step
+	if log != nil {
+		fmt.Fprintf(log, "  ▸ %s\n", step.Run)
+	}
+	status, passed := stepStatus(wtPath, r, timeout)
+	switch {
+	case !passed:
+		return nil
+	case status == "":
+		return rec.done(step.Run)
+	case step.Commit == "":
+		r.Err = errors.New("left tracked changes but declares no commit")
+		return nil
+	}
+	if err := commitOutput(wtPath, step, rec); err != nil {
+		// A hook refused, most likely. Unstage so the step's
+		// output is left in the worktree exactly as it was
+		// written: the step is owed, and the rebase stands.
+		_, _ = gitEnv(wtPath, rebaseEnv, nil, "reset", "-q")
+		r.Err = fmt.Errorf("commit failed: %w", err)
+		return nil
+	}
+	tip, err := gitEnv(wtPath, nil, nil, "rev-parse", "HEAD")
+	if err != nil {
+		return fmt.Errorf("%s: its commit could not be read: %w", step.Run, err)
+	}
+	if err := rec.committed(step.Run, tip); err != nil {
+		return err
+	}
+	return commitStat(wtPath, r)
+}
+
+// stepStatus runs r's step and reads what it changed of the tracked files;
+// passed is false when either failed, with why in r.Err.
+func stepStatus(wtPath string, r *DeferredResult, timeout time.Duration) (status string, passed bool) {
+	if r.Output, r.Elapsed, r.Err = runStep(wtPath, r.Step.Run, timeout); r.Err != nil {
+		return "", false
+	}
+	status, err := trackedStatus(wtPath)
+	if err != nil {
+		r.Err = fmt.Errorf("status could not be read: %w", err)
+		return "", false
+	}
+	return status, true
 }
 
 // runStep runs one step in the worktree under timeout: its output, how
@@ -175,14 +233,26 @@ func runStep(wtPath, run string, timeout time.Duration) (output string, elapsed 
 	return output, elapsed, failed
 }
 
-// commitOutput stages what the step changed and commits it. Hooks run: a
-// repository's pre-commit and commit-msg apply to a deferred commit like any
-// other, and one that refuses makes the step owed rather than failing the run.
-func commitOutput(wtPath, message string) error {
+// commitOutput stages what the step changed, writes down the commit it is about
+// to make, and makes it. Hooks run: a repository's pre-commit and commit-msg
+// apply to a deferred commit like any other, and one that refuses makes the step
+// owed rather than failing the run.
+func commitOutput(wtPath string, step Deferred, rec *StepsRecord) error {
 	if _, err := gitEnv(wtPath, rebaseEnv, nil, "add", "-u"); err != nil {
 		return err
 	}
-	_, err := gitEnv(wtPath, rebaseEnv, nil, "commit", "--no-gpg-sign", "-q", "-m", message)
+	parent, err := gitEnv(wtPath, nil, nil, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	tree, err := gitEnv(wtPath, rebaseEnv, nil, "write-tree")
+	if err != nil {
+		return err
+	}
+	if err := rec.committing(step.Run, pendingCommit{Parent: parent, Tree: tree, Message: step.Commit}); err != nil {
+		return fmt.Errorf("it could not be written down first: %w", err)
+	}
+	_, err = gitEnv(wtPath, rebaseEnv, nil, "commit", "--no-gpg-sign", "-q", "-m", step.Commit)
 	return err
 }
 
@@ -203,18 +273,4 @@ func commitStat(wtPath string, r *DeferredResult) error {
 		r.Deletions, _ = strconv.Atoi(m[3])
 	}
 	return nil
-}
-
-// RunDeferredWith is RunDeferred in a run where the needs unavailable names
-// did not answer their probe.
-// A step that needs one of them is not run and is owed; it leaves nothing
-// half-written, so the steps after it still run.
-func RunDeferredWith(wtPath string, steps []Deferred, oldTip, newTip string, log io.Writer, unavailable map[string]string) ([]DeferredResult, error) {
-	return runDeferred(wtPath, steps, oldTip, newTip, log, DeferTimeout, unavailable, false)
-}
-
-// RunAfterSteps is RunDeferredWith that, with force, runs every step
-// whatever the rebase changed: wt sync steps, which replays nothing.
-func RunAfterSteps(wtPath string, steps []Deferred, oldTip, newTip string, log io.Writer, unavailable map[string]string, force bool) ([]DeferredResult, error) {
-	return runDeferred(wtPath, steps, oldTip, newTip, log, DeferTimeout, unavailable, force)
 }

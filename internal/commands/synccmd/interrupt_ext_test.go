@@ -21,11 +21,10 @@ import (
 
 // With the SIGTERM grace, a deferred step the interrupt kills returns to the
 // run before the handler has exited, and the run would go on to print the
-// step as owed, pin refs/wt-sync-result/<branch>/<epoch> and remove the plan,
-// leaving the handler's "wt sync undo --force puts it back" stale. The
-// goroutine that ran the killed step parks instead, so the rebase stands as
-// the handler says, with no result pinned and nothing owed.
-func TestInterruptDuringADeferredStepPinsNoResult(t *testing.T) {
+// step as failed and record it so. The goroutine that ran the killed step parks
+// instead, so what is on disk is what was written before the step: the rebased
+// tip as the run's result, and the step owed for the stop.
+func TestInterruptDuringADeferredStepLeavesWhatWasWrittenBeforeIt(t *testing.T) {
 	// In its own process: signals every git process group in the test binary.
 	if gittest.OwnProcess(t) {
 		return
@@ -62,8 +61,12 @@ func TestInterruptDuringADeferredStepPinsNoResult(t *testing.T) {
 	// Once the step's caller is parked, the run can no longer go on to its
 	// failure path.
 	gittest.WaitParked(t, before, n)
-	if refs := testkit.GitOut(t, main, "for-each-ref", wtsync.ResultPrefix); refs != "" {
-		t.Errorf("the run pinned a result after the interrupt: %s", refs)
+	if pinned, tip := testkit.GitOut(t, main, "for-each-ref", "--format=%(objectname)", wtsync.ResultPrefix), testkit.GitOut(t, main, "rev-parse", bumpBranch); pinned != tip {
+		t.Errorf("the result is pinned at %q, want the rebased tip %s", pinned, tip)
+	}
+	owed, err := wtsync.ReadOwed(main, bumpBranch)
+	if err != nil || owed == nil || len(owed.Steps) != 1 || owed.Steps[0].Why != wtsync.NotRunYet {
+		t.Errorf("owed %+v %v, want the one step, stopped", owed, err)
 	}
 	if s := out.String(); strings.Contains(s, "owed") || strings.Contains(s, "✗") {
 		t.Errorf("the run reported the killed step:\n%s", s)

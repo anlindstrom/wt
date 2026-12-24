@@ -327,6 +327,40 @@ func TestAResumeSendsAPersonWhoReplacedALayerBelowToUndo(t *testing.T) {
 	}
 }
 
+// The tip a stack's run wrote down before its steps is its own, so undo needs no
+// --force.
+func TestUndoTakesBackAStackStoppedInItsSteps(t *testing.T) {
+	skipShort(t)
+	if os.Getenv(testkit.InterruptChild) != "" {
+		cutShortResume(t, noFixupLine, afterTheRebase())
+	}
+	t.Parallel()
+	out, status := testkit.InterruptedChild(t)
+	ctx, _ := interrupted(t, out, status)
+	wt := lineWorktree(t, ctx)
+	gitDir, err := wtsync.GitDir(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, ok, err := wtsync.ReadState(gitDir)
+	if err != nil || !ok {
+		t.Fatalf("no handover: %v", err)
+	}
+	var human bytes.Buffer
+	if err := syncfix.SyncUndo(ctx, "tmp/low", syncfix.UndoOptions{VerbOptions: synccmdtest.NoAgents().VerbOptions}, &human); err != nil {
+		t.Fatalf("undo: %v\n%s", err, human.String())
+	}
+	if tip := gittest.Git(t, wt, "rev-parse", st.Branch); tip != st.OldTip {
+		t.Errorf("%s is at %s, want the old tip %s", st.Branch, tip, st.OldTip)
+	}
+	if held, err := wtsync.HasPlan(gitDir); err != nil || held {
+		t.Errorf("the handover is still there: %v %v", held, err)
+	}
+	if o, err := wtsync.ReadOwed(ctx.Repo.MainRoot, st.Branch); err != nil || o == nil || o.Epoch != 1 {
+		t.Errorf("owed %+v %v, want what the run of epoch 1 left owed before it", o, err)
+	}
+}
+
 // Undo and the overview say of a finished rebase what resume would do.
 func TestARebaseFinishedWithAStepsCommitIsNotSaidToHaveMoved(t *testing.T) {
 	skipShort(t)
@@ -345,6 +379,11 @@ func TestARebaseFinishedWithAStepsCommitIsNotSaidToHaveMoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A rebase finished by hand has nothing written down of its steps.
+	if err := wtsync.WriteOwed(ctx.Repo.MainRoot, &wtsync.Owed{Branch: st.Branch}); err != nil {
+		t.Fatal(err)
+	}
+	gittest.Git(t, wt, "update-ref", "-d", fmt.Sprintf("%s%s/%d", wtsync.ResultPrefix, st.Branch, st.Epoch))
 	if way, err := wtsync.HandoverWay(wt, st); err != nil || !way.Finished || way.Moved {
 		t.Errorf("the handover reads as %+v, %v; want finished", way, err)
 	}

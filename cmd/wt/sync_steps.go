@@ -20,8 +20,9 @@ func newSyncStepsCmd() *cobra.Command {
 			"way a run would have, without rebasing it onto trunk: what an agent runs\n" +
 			"once Docker answers again, or after fixing something by hand.\n\n" +
 			"By default it runs what the last run of the worktree left owed: a step\n" +
-			"whose need did not answer, or that failed. Each run records that for the\n" +
-			"branch, and this clears what it settles. --all runs every declared step.\n" +
+			"whose need did not answer, that failed, or that a run stopped partway\n" +
+			"never got to. Each run records its steps for the branch before it runs\n" +
+			"them, and this clears what it settles. --all runs every declared step.\n" +
 			"Nothing owed and no --all is a refusal that moves nothing.\n\n" +
 			"The branch is rebased in place, onto the base the last run rebased it\n" +
 			"onto (else its merge-base with its stack parent, else with trunk; the run\n" +

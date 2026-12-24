@@ -16,4 +16,7 @@ type Hooks struct {
 	// DuringDrop runs after --drop replaced each file: an error ends the
 	// resume there, as an interrupt would.
 	DuringDrop func(path string) error
+	// Wrote runs after each write of what the resume still has to do once its
+	// rebase is done (wtsync.StepsRecord).
+	Wrote func(stage string)
 }

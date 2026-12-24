@@ -35,14 +35,11 @@ func TestResumeAfterAFailedFinishAndCutMovesKeepsTheMovedLayers(t *testing.T) {
 	tmp := p.s.Paths[gittest.StackTmp]
 	testkit.WriteFile(t, tmp, "v.txt", "1.0.6\n")
 	testkit.GitIn(t, tmp, "add", "v.txt")
-	// The finish cannot write the run's result ref: a ref beneath its name
-	// is in the way, so the handover stays after the finish.
-	blocker := wtsync.ResultPrefix + gittest.StackTmp + "/99/x"
-	testkit.GitIn(t, main, "update-ref", blocker, p.s.Tips[gittest.StackTmp])
 	ropts := syncfix.ResumeOptions{VerbOptions: syncrun.VerbOptions{
 		Agents: []agents.Agent{}, Now: func() time.Time { return time.Unix(5, 0) },
 	}, StepOptions: syncrun.StepOptions{Probes: synccmdtest.DockerUp()}}
 	ropts.Push = syncrun.PushNever
+	putBack := synccmdtest.KeepHandover(t, tmp, &ropts.Hooks.AfterKeepStop)
 	ropts.Hooks.AfterMove = func(m wtsync.LayerMove) error {
 		if m.Branch == "s2" {
 			return errors.New("interrupted")
@@ -60,7 +57,7 @@ func TestResumeAfterAFailedFinishAndCutMovesKeepsTheMovedLayers(t *testing.T) {
 			t.Fatalf("%s did not move before the cut\n%s", b, cut.String())
 		}
 	}
-	testkit.GitIn(t, main, "update-ref", "-d", blocker)
+	putBack()
 
 	ropts.Hooks.AfterMove = nil
 	var again bytes.Buffer
@@ -119,12 +116,11 @@ func TestUndoAfterAFailedFinishAndCutMovesPutsBackEveryMovedLayer(t *testing.T) 
 	tmp := p.s.Paths[gittest.StackTmp]
 	testkit.WriteFile(t, tmp, "v.txt", "1.0.6\n")
 	testkit.GitIn(t, tmp, "add", "v.txt")
-	blocker := wtsync.ResultPrefix + gittest.StackTmp + "/99/x"
-	testkit.GitIn(t, main, "update-ref", blocker, p.s.Tips[gittest.StackTmp])
 	ropts := syncfix.ResumeOptions{VerbOptions: syncrun.VerbOptions{
 		Agents: []agents.Agent{}, Now: func() time.Time { return time.Unix(5, 0) },
 	}, StepOptions: syncrun.StepOptions{Probes: synccmdtest.DockerUp()}}
 	ropts.Push = syncrun.PushNever
+	putBack := synccmdtest.KeepHandover(t, tmp, &ropts.Hooks.AfterKeepStop)
 	ropts.Hooks.AfterMove = func(m wtsync.LayerMove) error {
 		if m.Branch == "s2" {
 			return errors.New("interrupted")
@@ -133,7 +129,7 @@ func TestUndoAfterAFailedFinishAndCutMovesPutsBackEveryMovedLayer(t *testing.T) 
 	}
 	var out bytes.Buffer
 	_ = syncfix.SyncResume(p.ctx, gittest.StackTmp, ropts, &out)
-	testkit.GitIn(t, main, "update-ref", "-d", blocker)
+	putBack()
 	ropts.Hooks.AfterMove = nil
 	_ = syncfix.SyncResume(p.ctx, gittest.StackTmp, ropts, &out)
 
@@ -170,12 +166,11 @@ func TestResumeRefusesToMoveAgainWhileAMoveIsIncomplete(t *testing.T) {
 	tmp := p.s.Paths[gittest.StackTmp]
 	testkit.WriteFile(t, tmp, "v.txt", "1.0.6\n")
 	testkit.GitIn(t, tmp, "add", "v.txt")
-	blocker := wtsync.ResultPrefix + gittest.StackTmp + "/99/x"
-	testkit.GitIn(t, main, "update-ref", blocker, p.s.Tips[gittest.StackTmp])
 	ropts := syncfix.ResumeOptions{VerbOptions: syncrun.VerbOptions{
 		Agents: []agents.Agent{}, Now: func() time.Time { return time.Unix(5, 0) },
 	}, StepOptions: syncrun.StepOptions{Probes: synccmdtest.DockerUp()}}
 	ropts.Push = syncrun.PushNever
+	putBack := synccmdtest.KeepHandover(t, tmp, &ropts.Hooks.AfterKeepStop)
 	ropts.Hooks.Between = func(stage string, m wtsync.LayerMove) error {
 		if stage == wtsync.StageAfterRef && m.Branch == "s1" {
 			return errors.New("interrupted")
@@ -191,7 +186,7 @@ func TestResumeRefusesToMoveAgainWhileAMoveIsIncomplete(t *testing.T) {
 	if len(rec.Moves) == 0 || rec.Moves[0].Branch != "s1" || rec.Moves[0].Result != wtsync.MoveMoving {
 		t.Fatalf("s1's move is not recorded as under way: %+v", rec.Moves)
 	}
-	testkit.GitIn(t, main, "update-ref", "-d", blocker)
+	putBack()
 	refs := testkit.GitOut(t, main, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/")
 
 	ropts.Hooks.Between = nil

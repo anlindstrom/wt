@@ -109,6 +109,8 @@ func Doctor(mainRoot, trunk string, worktrees []repo.Worktree, opts DoctorOption
 	}
 	checks = append(checks, rebases)
 
+	checks = append(checks, stoppedCheck(mainRoot, cfg, worktrees))
+
 	older, err := OlderRecords(mainRoot, dirs)
 	if err != nil {
 		return nil, err
@@ -170,6 +172,27 @@ func rebasesCheck(worktrees []repo.Worktree, gitDirs map[string]string) (Check, 
 		return Check{Name: "rebases", OK: true}, nil
 	}
 	return Check{Name: "rebases", OK: false, Detail: strings.Join(stuck, "; ")}, nil
+}
+
+// stoppedCheck names every branch whose last run was stopped after its rebase
+// where wt sync steps cannot take it up.
+func stoppedCheck(mainRoot string, cfg *Config, worktrees []repo.Worktree) Check {
+	c := Check{Name: "stopped", OK: true}
+	var found []string
+	for _, wt := range worktrees {
+		if wt.IsMain || wt.Branch == "" {
+			continue
+		}
+		why, err := StoppedAfterRebase(mainRoot, cfg, wt, wt.Branch, false)
+		if err != nil {
+			c.Unknown, why = true, wt.Branch+": "+err.Error()
+		}
+		if why != "" {
+			found = append(found, why)
+		}
+	}
+	c.OK, c.Detail = len(found) == 0, strings.Join(found, "; ")
+	return c
 }
 
 // trunkCheck reports whether origin/<trunk> resolves in the object store. A

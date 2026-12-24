@@ -11,9 +11,10 @@ import (
 // The directories of the common git dir that keep one record per run or per
 // branch.
 const (
-	stackRecordDir = "wt-sync-stack" // <epoch>.json; <epoch>.alone beside it is no record
-	pushRecordDir  = "wt-sync-push"  // <branch>.json
-	owedDir        = "wt-sync-owed"  // <branch>.json
+	stackRecordDir = "wt-sync-stack"       // <epoch>.json; <epoch>.alone beside it is no record
+	pushRecordDir  = "wt-sync-push"        // <branch>.json
+	owedDir        = "wt-sync-owed"        // <branch>.json
+	owedBeforeDir  = "wt-sync-owed-before" // <branch>.json
 )
 
 // recordPath is the file of the record name in dir: the name path-escaped, as

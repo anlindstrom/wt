@@ -390,11 +390,15 @@ func OwnLineOf(a wtsync.Assessment) string {
 }
 
 // OnTrunk reports a worktree with nothing for a run to do and nothing wrong:
-// on trunk already. The overview leaves it out. One that is on trunk only at
-// its remote's commit, which a run fast-forwards it to, is not that.
+// on trunk already. One that is on trunk only at its remote's commit, which a
+// run fast-forwards it to, is not that.
 func OnTrunk(a wtsync.Assessment) bool {
 	return a.Class == wtsync.Current && a.Err == nil && !a.OnlyFastForward()
 }
+
+// LeftOut reports a worktree the overview has nothing to say of: on trunk, with
+// no branch a stopped run may have left behind.
+func LeftOut(a wtsync.Assessment) bool { return OnTrunk(a) && len(a.Stranded) == 0 }
 
 // OwnHeld is what keeps a run off a branch for its own remote, in the few
 // words a row or a list of what was left takes.

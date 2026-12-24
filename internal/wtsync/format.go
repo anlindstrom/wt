@@ -17,6 +17,8 @@ const (
 const (
 	pushFormat Format = 1 // wt-sync-push/<branch>.json
 	owedFormat Format = 1 // wt-sync-owed/<branch>.json
+	// wt-sync-owed-before/<branch>.json
+	owedBeforeFormat Format = 1
 	// wt-sync-layer-end, in the rebase's own directory
 	layerEndFormat Format = 1
 )

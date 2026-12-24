@@ -140,6 +140,8 @@ type Assessment struct {
 	Handover  *State
 	PlanFile  string
 	Replaying string
+	// Stranded is LeftOnOldLine of the worktree, which Notes tells of.
+	Stranded []string
 	// Own is the branch against its own remote, with what of it keeps a run
 	// off. For a branch a run fast-forwards first, the class, the counts and
 	// the replay are those of the remote's commit: what the run rebases.
@@ -276,6 +278,19 @@ func AssessTo(mainRoot string, t Target, cfg *Config, wt repo.Worktree, listed [
 		// a state nobody is in; the plan file has the detail.
 		a.Class = Contested
 		return a
+	}
+	if why, err := StoppedBeforeMoves(mainRoot, cfg, wt, wt.Branch); err != nil || why != "" {
+		if a.Err = err; err == nil {
+			a.Err = errors.New(why)
+		}
+		return a
+	}
+	if a.Stranded, err = LeftOnOldLine(mainRoot, wt); err != nil {
+		a.Err = err
+		return a
+	}
+	if len(a.Stranded) > 0 {
+		a.Notes = append(a.Notes, StrandedNote(wt.Branch, a.Stranded))
 	}
 	if a.Class, err = t.settled(mainRoot, tip, behind, ahead); err != nil {
 		a.Err = err
