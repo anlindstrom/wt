@@ -2,7 +2,6 @@ package synccmd
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/anlindstrom/wt/internal/git"
@@ -25,6 +24,9 @@ type stepsBase struct {
 	fellBack string
 }
 
+// unfinishedRun is what is said of a record marked Unfinished.
+const unfinishedRun = "the run that owed these steps did not finish reading the branch"
+
 // readStepsBase picks the base for b, checked out at path, from owed (nil
 // when nothing is recorded). In order: the base the owing run recorded, while
 // the branch has only grown since that run; the merge-base with the stack
@@ -36,12 +38,7 @@ func (r *RunPlan) readStepsBase(b, path string, owed *wtsync.Owed) (stepsBase, e
 		return sb, fmt.Errorf("%s is checked out on %q, not on %s; nothing is rebased: run wt sync steps again", path, head, b)
 	}
 	if owed != nil && owed.Unfinished {
-		const unfinished = "the run that owed these steps did not finish reading the branch"
-		if !r.opts.Steps.All {
-			return sb, errors.New(unfinished + ", so the commits it replayed are not known: " +
-				"check the branch and run wt sync steps --all, or rebase it again")
-		}
-		sb.fellBack = unfinished
+		sb.fellBack = unfinishedRun
 	}
 	if owed != nil {
 		rec, err := json.Marshal(owed)

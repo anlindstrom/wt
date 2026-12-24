@@ -3,7 +3,6 @@ package syncfix
 import (
 	"bytes"
 	"errors"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -16,13 +15,11 @@ import (
 )
 
 // amendedCheckStop is a fold onto trunk stopped at a failed check, the fix
-// amended in, and the run's result ref blocked so the finish of the resume
-// fails after its moves and leaves the handover for a retry. It returns the
-// run's epoch and a func that lifts the block.
-func amendedCheckStop(t *testing.T) (*kit.Context, *gittest.StackLine, int64, func()) {
+// amended in. It returns the run's epoch.
+func amendedCheckStop(t *testing.T) (*kit.Context, *gittest.StackLine, int64) {
 	t.Helper()
 	ctx, s, _ := synccmdtest.CheckedLine(t)
-	main, tmp := ctx.Repo.MainRoot, s.Paths[gittest.StackTmp]
+	tmp := s.Paths[gittest.StackTmp]
 	opts := foldOntoTrunk()
 	opts.EachCommit = "tips"
 	if _, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts); err == nil || !strings.Contains(err.Error(), "needs you") {
@@ -39,9 +36,7 @@ func amendedCheckStop(t *testing.T) (*kit.Context, *gittest.StackLine, int64, fu
 	testkit.WriteFile(t, tmp, "fix.txt", "fixed\n")
 	testkit.GitIn(t, tmp, "add", "fix.txt")
 	testkit.GitIn(t, tmp, "commit", "-q", "--no-verify", "--amend", "--no-edit")
-	blocker := wtsync.ResultPrefix + gittest.StackTmp + "/" + strconv.FormatInt(st.Epoch, 10) + "/x"
-	testkit.GitIn(t, main, "update-ref", blocker, s.Tips[gittest.StackTmp])
-	return ctx, s, st.Epoch, func() { testkit.GitIn(t, main, "update-ref", "-d", blocker) }
+	return ctx, s, st.Epoch
 }
 
 // undoesAll is the undo of the run putting the line and every layer back,
@@ -74,10 +69,11 @@ func TestRetryAfterAFailedFinishKeepsTheCheckStopFix(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
-	ctx, s, _, unblock := amendedCheckStop(t)
+	ctx, s, _ := amendedCheckStop(t)
 	main := ctx.Repo.MainRoot
 	ropts := noResumeAgents()
 	ropts.Push = syncrun.PushNever
+	putBack := synccmdtest.KeepHandover(t, s.Paths[gittest.StackTmp], &ropts.Hooks.AfterKeepStop)
 	ropts.Hooks.AfterMove = func(m wtsync.LayerMove) error {
 		if m.Branch == "s1" {
 			return errors.New("interrupted")
@@ -86,16 +82,30 @@ func TestRetryAfterAFailedFinishKeepsTheCheckStopFix(t *testing.T) {
 	}
 	var first bytes.Buffer
 	if err := SyncResume(ctx, gittest.StackTmp, ropts, &first); err == nil {
-		t.Fatalf("the blocked finish reported success\n%s", first.String())
+		t.Fatalf("the cut finish reported success\n%s", first.String())
 	}
 	s1 := testkit.GitOut(t, main, "rev-parse", "s1")
 	if s1 == s.Tips["s1"] {
 		t.Fatalf("s1 did not move before the stop\n%s", first.String())
 	}
-	unblock()
+	putBack()
+	// The rebase went on over a conflict in v.txt, which the resume writes down
+	// before it moves a layer.
+	gitDir, err := wtsync.GitDir(s.Paths[gittest.StackTmp])
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _, err := wtsync.ReadState(gitDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Stopped = append(st.Stopped, "v.txt")
+	if err := wtsync.WriteState(gitDir, st); err != nil {
+		t.Fatal(err)
+	}
 	ropts.Hooks.AfterMove = nil
 	var again bytes.Buffer
-	err := SyncResume(ctx, gittest.StackTmp, ropts, &again)
+	err = SyncResume(ctx, gittest.StackTmp, ropts, &again)
 	if err == nil || err.Error() != "not completed: tmp/stack (2 layers held)" {
 		t.Fatalf("retry: err %v, want only the two held layers\n%s", err, again.String())
 	}
@@ -121,10 +131,11 @@ func TestRetryAfterAFailedFinishAndACutMoveKeepsTheRecord(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
-	ctx, s, epoch, unblock := amendedCheckStop(t)
+	ctx, s, epoch := amendedCheckStop(t)
 	main := ctx.Repo.MainRoot
 	ropts := noResumeAgents()
 	ropts.Push = syncrun.PushNever
+	putBack := synccmdtest.KeepHandover(t, s.Paths[gittest.StackTmp], &ropts.Hooks.AfterKeepStop)
 	ropts.Hooks.Between = func(stage string, m wtsync.LayerMove) error {
 		if stage == wtsync.StageAfterRef && m.Branch == "s1" {
 			return errors.New("interrupted")
@@ -133,7 +144,7 @@ func TestRetryAfterAFailedFinishAndACutMoveKeepsTheRecord(t *testing.T) {
 	}
 	var first bytes.Buffer
 	_ = SyncResume(ctx, gittest.StackTmp, ropts, &first)
-	unblock()
+	putBack()
 	ropts.Hooks.Between = nil
 	var again bytes.Buffer
 	err := SyncResume(ctx, gittest.StackTmp, ropts, &again)

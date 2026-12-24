@@ -697,7 +697,7 @@ func checkAndMoveLayers(ctx *kit.Context, w io.Writer, in checkAndMoveInput) (ru
 	// the line is the one planned.
 	if why := f.guardOrder(); why != "" {
 		run.declined = "the reorder was not proved; wt sync undo " + rec.Work + " puts the line back"
-		ClearAlone(main, rec.Epoch)
+		wtsync.ClearAlone(main, rec.Epoch)
 		return f.refuse(why)
 	}
 	run.reordered = len(rec.Reorders) > 0
@@ -713,7 +713,7 @@ func checkAndMoveLayers(ctx *kit.Context, w io.Writer, in checkAndMoveInput) (ru
 	if f.forks, ferr = f.follow(rec.Forks); ferr != nil {
 		f.forksWhy = "where the rebase put its fork cannot be told: " + ferr.Error()
 	}
-	if IsAlone(main, rec.Epoch) {
+	if wtsync.IsAlone(main, rec.Epoch) {
 		// Read for the report of the fixups only: no layer is checked or moved.
 		if plans, why := f.followPlans(); why == "" {
 			tips, _ := f.verifyTips(plans)
@@ -927,7 +927,7 @@ func (f *stackFinisher) follow(plans []wtsync.LayerPlan) ([]wtsync.LayerPlan, er
 // is checked, moved or held. Each was named when the run began.
 func (f *stackFinisher) alone() (*StackRun, string, error) {
 	w, run, rec, main := f.w, f.run, f.rec, f.main
-	defer ClearAlone(main, rec.Epoch)
+	defer wtsync.ClearAlone(main, rec.Epoch)
 	leave := "--alone leaves every side branch on the old commits"
 	if _, serr := f.carrySides(leave); serr != nil {
 		fmt.Fprintf(w, "  note: the side branches could not be read against the rebase: %v\n", serr)

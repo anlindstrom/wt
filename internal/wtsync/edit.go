@@ -304,6 +304,7 @@ func (d *driver) refuseEdit(head, why string) (Result, error) {
 		return notBack(fmt.Sprintf("after the abort HEAD is %s, not %s", git.ShortID(now, 7), git.ShortID(d.old, 7)))
 	}
 	d.res.Restored = true
+	d.pinPutBack()
 	var notes []string
 	if gitDir, err := GitDir(d.req.Path); err == nil {
 		if err := RemovePlan(gitDir); err != nil {

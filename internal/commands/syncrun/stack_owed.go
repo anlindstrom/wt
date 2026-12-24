@@ -81,22 +81,6 @@ func (run *StackRun) KeepsOwed(ctx *kit.Context, owed []string) bool {
 	})
 }
 
-// noteOwedCleared is called before a finish records what it owes. Where that
-// rewrites an owed record, even to fewer steps, an undo of this run would bring
-// back tips that lack the others' output: a push record holding the owing run
-// says so first. A steps run that left the line where it found it has nothing
-// to undo.
-func noteOwedCleared(mainRoot string, in FinishInput, head string) error {
-	o, err := wtsync.ReadOwed(mainRoot, in.Branch)
-	switch {
-	case err != nil || o == nil || len(o.Steps) == 0:
-		return err
-	case in.Owing.found != "" && head == in.Owing.found:
-		return nil
-	}
-	return wtsync.MarkOwedCleared(mainRoot, in.Branch, o.Epoch, in.Epoch)
-}
-
 // owedBlock is the owed record that stops a push of rec, nil when none does:
 // steps are still owed by a run rec holds.
 func owedBlock(main string, rec *wtsync.PushRecord) (*wtsync.Owed, error) {

@@ -14,7 +14,11 @@ func TestRunDeferredOwesAStepWhoseNeedDidNotAnswer(t *testing.T) {
 	wt, old, cur := deferRepo(t)
 	marker := filepath.Join(t.TempDir(), "ran")
 	steps := []Deferred{{Run: "touch '" + marker + "'", Needs: []string{NeedDocker}}, {Run: "true"}}
-	rs, err := RunDeferredWith(wt, steps, old, cur, nil, map[string]string{NeedDocker: "exit 1"})
+	after, err := StepsAfter(wt, steps, old, cur, map[string]string{NeedDocker: "exit 1"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs, err := RunAfterSteps(wt, after, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

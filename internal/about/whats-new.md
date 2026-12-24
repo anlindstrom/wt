@@ -10,6 +10,15 @@ For a stack record from before v0.21.0, `wt doctor` and `wt sync doctor` always 
 takes back the branch's latest run: newer work, if the branch was rebased since. They now name undo only where it
 takes back the record's own run, and otherwise say that the record is left over and which file to delete.
 
+## 2026-12-24 00:27 — a wt sync run killed during its steps can be finished or undone
+
+A run killed after its rebase left nothing that said which steps it still had to run, and a plain `wt sync undo` took
+its commits for yours. A run now writes its steps down before the first one: `wt sync steps <work>` runs what is left,
+and `wt sync undo <work>` puts the branch back, owing what it owed before that run. A run killed before it had moved
+every branch it moves has to be undone before the next. If the steps cannot be written down, none runs and no layer
+moves. The branches below that are in no worktree now move before the steps run.
+`wt sync doctor` has a new row, `stopped`, for a worktree whose run was killed before it wrote anything.
+
 ## 2026-12-24 00:01 — wt sync undo no longer overwrites a file git does not track
 
 `wt sync undo` replaced an untracked or ignored file, or a folder of them, where the branch's old tip has a file

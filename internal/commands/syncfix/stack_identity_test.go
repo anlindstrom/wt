@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/anlindstrom/wt/internal/agents"
+	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/gittest"
@@ -19,8 +20,7 @@ func TestResumeWithoutTheRecordKeepsAnAmendedCheckStop(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
-	ctx, s, epoch, unblock := amendedCheckStop(t)
-	unblock()
+	ctx, s, epoch := amendedCheckStop(t)
 	if err := wtsync.ForgetStack(ctx.Repo.MainRoot, epoch); err != nil {
 		t.Fatal(err)
 	}
@@ -114,14 +114,15 @@ func TestResumeWithoutTheRecordChecksTheMovedLayersToo(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
 	}
-	ctx, s, epoch, unblock := amendedCheckStop(t)
+	ctx, s, epoch := amendedCheckStop(t)
 	ropts := noResumeAgents()
 	ropts.Push = syncrun.PushNever
+	putBack := synccmdtest.KeepHandover(t, s.Paths[gittest.StackTmp], &ropts.Hooks.AfterKeepStop)
 	var first bytes.Buffer
 	if err := SyncResume(ctx, gittest.StackTmp, ropts, &first); err == nil {
-		t.Fatalf("the blocked finish reported success\n%s", first.String())
+		t.Fatalf("the finish with held layers reported success\n%s", first.String())
 	}
-	unblock()
+	putBack()
 	if testkit.GitOut(t, ctx.Repo.MainRoot, "rev-parse", "s1") == s.Tips["s1"] {
 		t.Fatalf("s1 did not move\n%s", first.String())
 	}

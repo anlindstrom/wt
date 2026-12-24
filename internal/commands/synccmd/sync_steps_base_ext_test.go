@@ -1,7 +1,6 @@
 package synccmd_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +11,6 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/synccmd"
 	"github.com/anlindstrom/wt/internal/commands/synccmd/synccmdtest"
-	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/gittest"
 	"github.com/anlindstrom/wt/internal/wtsync"
@@ -320,7 +318,7 @@ func TestSyncStepsRefusesAWorktreeThatSwitchedBeforeTheFirstRead(t *testing.T) {
 	}
 }
 
-// A run that could not read the branch it left records no range: wt sync steps
+// A run of an older wt that could not read the branch it left recorded no range: wt sync steps
 // refuses to guess one, and --all, which asks for every step, goes on from the
 // fallback and says why.
 func TestSyncStepsRefusesAnUnfinishedRecord(t *testing.T) {
@@ -328,8 +326,8 @@ func TestSyncStepsRefusesAnUnfinishedRecord(t *testing.T) {
 	skipShort(t)
 	s := newStepsBase(t, true, "")
 	s.rebaseOwed(t)
-	failed := []wtsync.DeferredResult{{Step: wtsync.Deferred{Run: s.step}, Err: errors.New("exit 1")}}
-	if err := syncrun.RecordOwed(s.main, "layer-b", 1, s.newA, "", wtsync.Result{}, failed); err != nil {
+	owed := &wtsync.Owed{Branch: "layer-b", Epoch: 1, Steps: []wtsync.OwedStep{{Step: s.step, Why: "exit 1"}}, Unfinished: true}
+	if err := wtsync.WriteOwed(s.main, owed); err != nil {
 		t.Fatal(err)
 	}
 	const unfinished = "the run that owed these steps did not finish reading the branch"

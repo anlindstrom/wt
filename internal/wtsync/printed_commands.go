@@ -28,7 +28,20 @@ func UndoCommand(work string) string { return workCommand("undo", work) }
 // StepsCommand is wt sync steps <work>, as StackPushCommand prints a command.
 func StepsCommand(work string) string { return workCommand("steps", work) }
 
+// everyStepCommand is wt sync steps <work> --all, as StackPushCommand prints a
+// command.
+func everyStepCommand(work string) string {
+	if work == "" || strings.HasPrefix(work, "-") {
+		return workCommand("steps --all", work)
+	}
+	return workCommand("steps", work) + " --all"
+}
+
+// workCommand is wt sync <verb> <work>, bare without a work.
 func workCommand(verb, work string) string {
+	if work == "" {
+		return "wt sync " + verb
+	}
 	if strings.HasPrefix(work, "-") {
 		return "wt sync " + verb + " -- " + ShellArg(work)
 	}

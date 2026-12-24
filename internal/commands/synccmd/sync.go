@@ -169,7 +169,7 @@ func printOverview(w io.Writer, declared bool, entries []syncEntry) {
 	var groups [syncSections][]syncEntry
 	var all []syncEntry
 	for _, e := range entries {
-		if syncrun.OnTrunk(e.a) {
+		if syncrun.LeftOut(e.a) {
 			continue
 		}
 		s := SectionOf(e.a)

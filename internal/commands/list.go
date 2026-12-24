@@ -594,7 +594,7 @@ func syncVerdict(ctx *kit.Context, work string, wt repo.Worktree, listed []agent
 // of this group: run it, look at its detail, or nothing for one the overview
 // skips or leaves out.
 func syncAdvice(work string, declared bool, a wtsync.Assessment) string {
-	if syncrun.OnTrunk(a) {
+	if syncrun.LeftOut(a) {
 		return ""
 	}
 	switch synccmd.SectionOf(a) {

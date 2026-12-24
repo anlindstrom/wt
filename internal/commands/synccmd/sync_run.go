@@ -420,6 +420,9 @@ func (r *RunPlan) run(works []string) error {
 	if opts.Stack != nil && opts.Hooks.AfterExpect != nil {
 		opts.Hooks.AfterExpect()
 	}
+	if err := r.refuseStopped(); err != nil {
+		return err
+	}
 	if err := r.readStack(); err != nil {
 		r.syncTrunkAt(trunkAfterReadStack)
 		return err
@@ -966,6 +969,9 @@ func (r *RunPlan) triage() (proceed bool, err error) {
 		}
 		p.a = r.allow(p.a)
 		p.a, p.verdict, p.reason = r.verdictMode().verdict(p.a)
+		if r.opts.Steps != nil && p.a.Dirty {
+			p.reason += wtsync.LeftByStep(r.ctx.Repo.MainRoot, b, p.work)
+		}
 		own, refused := p.a.Own, p.verdict == wtsync.RefuseRun
 		r.opts.Journal.Set(b, func(jp *syncrun.UpParticipant) {
 			jp.OwnRemoteSync = syncrun.OwnRemoteSyncOf(own)
@@ -1244,6 +1250,16 @@ func (r *RunPlan) rebaseOne(b string) {
 	if r.passOver(b, p) {
 		return
 	}
+	if left := p.a.Stranded; len(left) > 0 {
+		fmt.Fprintf(r.w, "  ⚠ a stopped run left %s where it found them, and this run moves none of them: if that run was to, move them by hand\n", strings.Join(left, ", "))
+	}
+	// What a stopped run left half written is finished before this one writes
+	// over it.
+	if _, err := wtsync.SettleOwed(r.ctx.Repo.MainRoot, b); err != nil {
+		p.refused = fmt.Sprintf("%s: nothing is rebased: %v", p.work, wtsync.OwedWayOut(r.cfg, p.work, err))
+		r.passOver(b, p)
+		return
+	}
 	// wt sync steps works on the branch as it is here: it never takes in
 	// its own remote's commits.
 	if p.a.OnlyFastForward() && r.opts.Steps == nil {
@@ -1365,9 +1381,9 @@ func (r *RunPlan) readOwed() error {
 	if len(r.cfg.Defer) == 0 {
 		return fmt.Errorf("%s declares no deferred step: nothing for wt sync steps to run", wtsync.ConfigFile)
 	}
-	owed, err := wtsync.ReadOwed(r.ctx.Repo.MainRoot, b)
+	owed, err := r.owedNow(b)
 	if err != nil {
-		return fmt.Errorf("what the last run left owed could not be read: %w", err)
+		return fmt.Errorf("%s: %w", r.parts[b].work, wtsync.OwedWayOut(r.cfg, r.parts[b].work, err))
 	}
 	if r.opts.Steps.All {
 		// Every step runs, but the mode is still the owing run's.
@@ -1377,9 +1393,47 @@ func (r *RunPlan) readOwed() error {
 	if owed == nil {
 		return fmt.Errorf("nothing is owed for %s: the last run ran every step it had to; --all runs every step declared", r.parts[b].work)
 	}
+	if owed.Unfinished {
+		return fmt.Errorf("%s: %s, so neither the commits it replayed nor every step they are due is known: "+
+			"check the branch and run this again with --all, or rebase it again", r.parts[b].work, unfinishedRun)
+	}
 	r.stepSet = owed.StepSet()
 	r.settleStepsMode(owed)
 	return r.readPlainStepsBase(b, owed)
+}
+
+// owedNow is what the last run of b left owed. A commit that run was stopped
+// around is settled first, under the worktree's lock: git may have made it.
+func (r *RunPlan) owedNow(b string) (*wtsync.Owed, error) {
+	main := r.ctx.Repo.MainRoot
+	owed, err := wtsync.ReadOwed(main, b)
+	if err != nil || owed == nil || owed.Committing == nil {
+		return owed, err
+	}
+	gitDir, err := wtsync.GitDir(r.parts[b].wt.Path)
+	if err != nil {
+		return nil, err
+	}
+	lock, err := wtsync.Acquire(gitDir, r.opts.Clock())
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Release() //nolint:errcheck // the run takes the lock again before it moves anything
+	return wtsync.SettleOwed(main, b)
+}
+
+// refuseStopped refuses wt sync steps of the one branch named when its last run
+// was stopped where steps cannot take it up.
+func (r *RunPlan) refuseStopped() error {
+	if r.opts.Steps == nil || len(r.branches) != 1 {
+		return nil
+	}
+	p := r.parts[r.branches[0]]
+	why, err := wtsync.StoppedAfterRebase(r.ctx.Repo.MainRoot, r.cfg, p.wt, p.work, r.opts.Steps.All)
+	if err != nil || why == "" {
+		return err
+	}
+	return errors.New(why)
 }
 
 // readPlainStepsBase reads the base wt sync steps replays b from, unless
@@ -1446,6 +1500,9 @@ func (r *RunPlan) passOver(b string, p *participant) bool {
 	}
 	if p.verdict == wtsync.SkipRun {
 		fmt.Fprintf(w, "  ⏭ skipped: %s\n", p.reason)
+		if left := p.a.Stranded; len(left) > 0 {
+			fmt.Fprintf(w, "  ⚠ %s\n", wtsync.StrandedNote(p.work, left))
+		}
 		r.settle("skipped", "", "")
 		j.Set(b, func(jp *syncrun.UpParticipant) { jp.Result, jp.Reason = syncrun.ResultSkipped, jsonout.Strp(p.reason) })
 		return true
@@ -1722,15 +1779,18 @@ func (r *RunPlan) finishRebase(b string, p *participant, res wtsync.Result, onto
 			return syncrun.CompleteInput{
 				Branch: b, Epoch: r.epoch, Res: done,
 				Tell: append(slices.Clone(p.a.Sessions), p.forced...), TrunkName: cmp.Or(r.ontoRef(), r.trunk), Landed: p.a.Behind, Check: syncrun.PathsOnce(wtsync.StopPaths(res.Stops)),
-				Unavailable: p.unavailable, Steps: r.stepSet, ForceSteps: r.opts.Steps != nil,
+				Unavailable: p.unavailable, Steps: r.stepSet, ForceSteps: r.opts.Steps != nil, Wrote: r.opts.Hooks.Wrote,
+				Below: p.looseToMove(), MoveBelow: func() { r.moveLoose(b, p, res) },
 			}
 		},
 		Layers: func(head string) (bool, string) {
 			return r.finishStack(b, p, res, head), ""
 		},
-		Settle: func(head string, _ error, _ bool) []string {
+		Settle: func(head string, cerr error, _ bool) []string {
 			p.head = head
-			r.moveLoose(b, p, res)
+			if cerr != nil {
+				r.leaveLoose(b, p, "the run did not finish")
+			}
 			// The journal's record: a tip git cannot read is recorded as none.
 			after, _, _ = ctx.Repo.ResolveRef("refs/heads/" + b)
 			return nil

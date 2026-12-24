@@ -1,7 +1,6 @@
 package syncrun
 
 import (
-	"cmp"
 	"fmt"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -69,30 +68,4 @@ func FoldPaths(cfg *wtsync.Config) []string {
 		paths = append(paths, s.Paths...)
 	}
 	return paths
-}
-
-// RecordOwed records, for wt sync steps, what a finished rebase of branch
-// left owed of its deferred steps; nothing owed removes the record. onto is
-// the commit the run rebased it onto and tip the one it left the branch at
-// (both full SHAs the run already holds), so that wt sync steps replays only
-// the commits after onto.
-func RecordOwed(mainRoot, branch string, epoch int64, onto, tip string, res wtsync.Result, ran []wtsync.DeferredResult) error {
-	o := &wtsync.Owed{Branch: branch, Epoch: epoch, EachCommit: cmp.Or(res.EachCommit, wtsync.EachAll), Base: onto, Tip: tip}
-	if tip == "" {
-		o.Base, o.Unfinished = "", true
-	}
-	for _, s := range res.LayerSteps {
-		if s.Owed() {
-			o.Steps = append(o.Steps, wtsync.OwedStep{Step: s.Step.Run, Layer: s.Branch, Why: kit.OneLine(s.Why)})
-		}
-	}
-	for _, d := range ran {
-		switch {
-		case d.Err != nil:
-			o.Steps = append(o.Steps, wtsync.OwedStep{Step: d.Step.Run, Why: kit.OneLine(d.Err.Error())})
-		case d.Blocked != "":
-			o.Steps = append(o.Steps, wtsync.OwedStep{Step: d.Step.Run, Why: d.Why})
-		}
-	}
-	return wtsync.WriteOwed(mainRoot, o)
 }

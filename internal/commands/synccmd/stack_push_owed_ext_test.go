@@ -256,8 +256,9 @@ func TestUndoOfTheStepsRunDropsTheRecordItMadePushable(t *testing.T) {
 
 // A steps run that passes one step, whose output it folds, and fails another
 // leaves a smaller owed set. Undone, the owing run's tips are back without that
-// output, so no later steps run may make them pushable.
-func TestUndoOfAStepsRunThatShrankTheOwedSetDropsTheOwingRecord(t *testing.T) {
+// output: nothing of them is left to push, and the next steps run makes the output
+// again before its own tips are.
+func TestUndoOfAStepsRunThatShrankTheOwedSetOwesEveryStepAgain(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
 	second := filepath.Join(t.TempDir(), "block-second")
@@ -281,15 +282,13 @@ func TestUndoOfAStepsRunThatShrankTheOwedSetDropsTheOwingRecord(t *testing.T) {
 	if err != nil || now == nil || len(now.Steps) >= len(was.Steps) || testkit.GitOut(t, main, "rev-parse", "refs/heads/f1") == tip {
 		t.Fatalf("want the first step folded and the second still owed: %+v, was %+v (%v)\n%s", now, was, err, human)
 	}
+	withOutput := testkit.GitOut(t, main, "rev-parse", "refs/heads/f1^{tree}")
 	var undone bytes.Buffer
 	if err := syncfix.SyncUndo(l.ctx, gittest.FoldTmp, syncfix.UndoOptions{VerbOptions: synccmdtest.NoAgents().VerbOptions}, &undone); err != nil {
 		t.Fatalf("undo: %v\n%s", err, undone.String())
 	}
-	if err := os.Remove(second); err != nil {
-		t.Fatal(err)
-	}
-	if human, err := l.steps(t, syncrun.PushNever, 700); err != nil {
-		t.Fatalf("steps after the undo: %v\n%s", err, human)
+	if o, err := wtsync.ReadOwed(main, gittest.FoldTmp); err != nil || !reflect.DeepEqual(o, was) {
+		t.Fatalf("owed %+v %v, want it as the owing run left it: %+v", o, err, was)
 	}
 	before := bareRefs(t, l.bare)
 	if human, err := l.push(t, false); err == nil || !strings.Contains(err.Error(), "nothing recorded to push") {
@@ -297,6 +296,20 @@ func TestUndoOfAStepsRunThatShrankTheOwedSetDropsTheOwingRecord(t *testing.T) {
 	}
 	if bareRefs(t, l.bare) != before {
 		t.Error("the remote moved")
+	}
+	if err := os.Remove(second); err != nil {
+		t.Fatal(err)
+	}
+	if human, err := l.steps(t, syncrun.PushNever, 700); err != nil {
+		t.Fatalf("steps after the undo: %v\n%s", err, human)
+	}
+	if got := testkit.GitOut(t, main, "rev-parse", "refs/heads/f1^{tree}"); got != withOutput {
+		t.Errorf("f1 holds tree %s, want the one with the first step's output, %s", got, withOutput)
+	}
+	if human, err := l.push(t, false); err != nil {
+		t.Errorf("push: %v\n%s", err, human)
+	} else {
+		l.pushed(t, human)
 	}
 }
 

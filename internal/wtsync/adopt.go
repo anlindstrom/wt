@@ -35,6 +35,11 @@ type Adoption struct {
 // reflogEntry is one move of a branch, as its reflog records it.
 type reflogEntry struct{ old, new, msg string }
 
+// rebaseFinish begins git's message for the move that ends a rebase.
+const rebaseFinish = "rebase (finish): "
+
+func (e reflogEntry) rebaseFinished() bool { return strings.HasPrefix(e.msg, rebaseFinish) }
+
 // readReflog is the branch's reflog, oldest first, from the file git keeps
 // it in. A reflog that is not there cannot prove anything, so it is an
 // error.
@@ -98,7 +103,7 @@ func ProveAdoption(wtPath, branch, onto, old string, total int) (Adoption, error
 		if e.new != cur {
 			return Adoption{}, fmt.Errorf("%s's reflog does not show how it came to be at %s, so it shows no \"rebase (finish)\" that moved it from the tip the run started from (%s)", branch, git.ShortID(cur, 7), git.ShortID(old, 7))
 		}
-		if rest, ok := strings.CutPrefix(e.msg, "rebase (finish): "); ok {
+		if rest, ok := strings.CutPrefix(e.msg, rebaseFinish); ok {
 			if e.old != old {
 				return Adoption{}, fmt.Errorf("the last rebase that finished on %s started from %s, not from the tip the run started from (%s)", branch, git.ShortID(e.old, 7), git.ShortID(old, 7))
 			}

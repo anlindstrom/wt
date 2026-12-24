@@ -22,6 +22,16 @@ func deferRepo(t *testing.T) (wt, oldTip, newTip string) {
 	return w.Path, oldTip, newTip
 }
 
+// runDeferred runs steps after a rebase from oldTip to newTip and writes nothing
+// down.
+func runDeferred(wtPath string, steps []Deferred, oldTip, newTip string, timeout time.Duration) ([]DeferredResult, error) {
+	after, err := StepsAfter(wtPath, steps, oldTip, newTip, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	return runAfterSteps(wtPath, after, nil, timeout, nil)
+}
+
 func TestChangedPathsIsTheDiffBetweenTheTips(t *testing.T) {
 	t.Parallel()
 	wt, old, cur := deferRepo(t)
@@ -45,7 +55,7 @@ func TestRunDeferredRunsAMatchingStepAndCommitsTrackedOutput(t *testing.T) {
 	gitIn(t, wt, "add", "-A")
 	gitIn(t, wt, "commit", "-q", "-m", "track out")
 	cur := gitIn(t, wt, "rev-parse", "HEAD")
-	rs, err := RunDeferred(wt, steps, old, cur, nil)
+	rs, err := runDeferred(wt, steps, old, cur, DeferTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +74,7 @@ func TestRunDeferredRunsAMatchingStepAndCommitsTrackedOutput(t *testing.T) {
 func TestRunDeferredSkipsAStepWhoseListedPathsDidNotChange(t *testing.T) {
 	t.Parallel()
 	wt, old, cur := deferRepo(t)
-	rs, err := RunDeferred(wt, []Deferred{{Run: "exit 1", Paths: []string{"other/**"}}}, old, cur, nil)
+	rs, err := runDeferred(wt, []Deferred{{Run: "exit 1", Paths: []string{"other/**"}}}, old, cur, DeferTimeout)
 	if err != nil || rs[0].Ran || rs[0].Why == "" {
 		t.Fatalf("rs %+v err %v", rs, err)
 	}
@@ -73,7 +83,7 @@ func TestRunDeferredSkipsAStepWhoseListedPathsDidNotChange(t *testing.T) {
 func TestRunDeferredAStepWithoutPathsAlwaysRunsAndNeedsNoCommit(t *testing.T) {
 	t.Parallel()
 	wt, old, cur := deferRepo(t)
-	rs, err := RunDeferred(wt, []Deferred{{Run: "echo hi > /dev/null"}}, old, cur, nil)
+	rs, err := runDeferred(wt, []Deferred{{Run: "echo hi > /dev/null"}}, old, cur, DeferTimeout)
 	if err != nil || !rs[0].Ran || rs[0].Err != nil || rs[0].Commit != "" {
 		t.Fatalf("rs %+v err %v", rs, err)
 	}
@@ -82,7 +92,7 @@ func TestRunDeferredAStepWithoutPathsAlwaysRunsAndNeedsNoCommit(t *testing.T) {
 func TestRunDeferredAFailingStepIsOwedStopsLaterStepsAndTheRebaseStays(t *testing.T) {
 	t.Parallel()
 	wt, old, cur := deferRepo(t)
-	rs, err := RunDeferred(wt, []Deferred{{Run: "echo boom >&2; exit 3"}, {Run: "true"}}, old, cur, nil)
+	rs, err := runDeferred(wt, []Deferred{{Run: "echo boom >&2; exit 3"}, {Run: "true"}}, old, cur, DeferTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +110,7 @@ func TestRunDeferredAFailingStepIsOwedStopsLaterStepsAndTheRebaseStays(t *testin
 func TestRunDeferredTimesOut(t *testing.T) {
 	t.Parallel()
 	wt, old, cur := deferRepo(t)
-	rs, err := runDeferredWithTimeout(wt, []Deferred{{Run: "sleep 5"}}, old, cur, nil, 300*time.Millisecond)
+	rs, err := runDeferred(wt, []Deferred{{Run: "sleep 5"}}, old, cur, 300*time.Millisecond)
 	if err != nil || rs[0].Err == nil || !strings.Contains(rs[0].Err.Error(), "timed out") {
 		t.Fatalf("rs %+v err %v", rs, err)
 	}
@@ -128,7 +138,7 @@ func TestRunDeferredTimesOutEvenWhenAnOrphanedChildMakesTheStepLookClean(t *test
 	wt, old, cur := deferRepo(t)
 	timeout := 300 * time.Millisecond
 	start := time.Now()
-	rs, err := runDeferredWithTimeout(wt, []Deferred{{Run: `perl -e 'setpgrp(0,0); exec "sleep", "5"' & true`}}, old, cur, nil, timeout)
+	rs, err := runDeferred(wt, []Deferred{{Run: `perl -e 'setpgrp(0,0); exec "sleep", "5"' & true`}}, old, cur, timeout)
 	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +154,7 @@ func TestRunDeferredTimesOutEvenWhenAnOrphanedChildMakesTheStepLookClean(t *test
 func TestRunDeferredAStepThatDirtiesTrackedFilesWithoutACommitIsReported(t *testing.T) {
 	t.Parallel()
 	wt, old, cur := deferRepo(t)
-	rs, err := RunDeferred(wt, []Deferred{{Run: "echo x >> b.txt"}}, old, cur, nil)
+	rs, err := runDeferred(wt, []Deferred{{Run: "echo x >> b.txt"}}, old, cur, DeferTimeout)
 	if err != nil || rs[0].Err == nil || !strings.Contains(rs[0].Err.Error(), "no commit") {
 		t.Fatalf("rs %+v err %v", rs, err)
 	}
@@ -170,7 +180,7 @@ func TestRunDeferredACommitAHookRefusesIsOwedAndLeavesTheOutputBehind(t *testing
 		{Run: "cp gen/in.txt gen/out.txt", Paths: []string{"gen/**"}, Commit: "chore: regenerate"},
 		{Run: "echo later", Commit: "chore: later"},
 	}
-	rs, err := RunDeferred(wt, steps, old, cur, nil)
+	rs, err := runDeferred(wt, steps, old, cur, DeferTimeout)
 	if err != nil {
 		t.Fatalf("a refused commit must not be a returned error: %v", err)
 	}

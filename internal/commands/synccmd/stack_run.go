@@ -493,7 +493,7 @@ func (r *RunPlan) stackRecord(b string, p *participant, req wtsync.Request) (*wt
 	}
 	if r.opts.Alone {
 		// A resume of this run's handover must move no layer either.
-		if err := syncrun.MarkAlone(r.ctx.Repo.MainRoot, r.epoch); err != nil {
+		if err := wtsync.MarkAlone(r.ctx.Repo.MainRoot, r.epoch); err != nil {
 			return rec, err
 		}
 	}

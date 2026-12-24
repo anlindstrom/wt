@@ -19,6 +19,9 @@ type RebaseInFlight struct {
 	// steps are running: the worktree is not stopped mid-rebase any more,
 	// it is rebased, and putting it back is undo's job rather than git's.
 	Rebased bool
+	// Recorded is set, of a Rebased one, once what the run still has to do is
+	// written down, and Steps when wt sync steps can do it.
+	Recorded, Steps bool
 	// Resuming is set while wt sync resume drives a handed-over rebase. The
 	// worktree holds a person's own resolution, which an abort would
 	// discard, and the handover survives the interrupt, so resuming again is
@@ -46,7 +49,7 @@ type RebaseInFlight struct {
 //     still names the worktree and what puts it back.
 //   - rebased from just before CompleteRun starts, its input included, until
 //     it returns: an interrupt can no longer abort the rebase, only leave the
-//     deferred steps and the result ref undone.
+//     deferred steps undone. Recorded says they are written down.
 type RebaseTracker struct {
 	mu sync.Mutex
 	at *RebaseInFlight
@@ -112,9 +115,10 @@ func OnInterrupt(w io.Writer, locks []*wtsync.Lock, at *RebaseInFlight) {
 		fmt.Fprintf(w, "\ninterrupted while checking the tips of %s: it is adopted and its layers are moved, and the checks that did not finish are owed; the adopted tip is kept under %s, and %s\n",
 			at.Work, at.Adopted, wtsync.WayOut(wtsync.Way{Work: at.Work, Result: true}))
 	case at.Rebased:
-		// The run never got to pin where it left the branch, so a plain
-		// undo would refuse it as moved since the run.
-		fmt.Fprintf(w, "\ninterrupted after rebasing %s: %s\n", at.Work, wtsync.WayOut(wtsync.Way{Work: at.Work, Moved: true}))
+		// Before it is written down where the run left the branch, a plain
+		// undo refuses it as moved since the run.
+		fmt.Fprintf(w, "\ninterrupted after rebasing %s: %s\n", at.Work,
+			wtsync.WayOut(wtsync.Way{Work: at.Work, Moved: !at.Recorded, Result: at.Recorded, Steps: at.Steps}))
 	case at.Forwarding:
 		// No rebase to abort, and a reset to the safety ref by hand would
 		// leave the reflog saying the branch once had its remote's commit:

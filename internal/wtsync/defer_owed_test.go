@@ -18,7 +18,7 @@ func TestAStepThatWasNotDueIsNotOwedAfterAFailure(t *testing.T) {
 	dir := gittest.NewRepo(t, parent, "repo")
 	head := gitIn(t, dir, "rev-parse", "HEAD")
 	steps := []Deferred{{Run: "exit 3"}, {Run: "true", Paths: []string{"package.json"}}, {Run: "echo due"}}
-	ran, err := RunDeferred(dir, steps, head, head, nil)
+	ran, err := runDeferred(dir, steps, head, head, DeferTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}

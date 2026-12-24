@@ -57,7 +57,7 @@ func DoctorRows(t *testing.T, out string) []string {
 	return lines[1:]
 }
 
-func TestSyncDoctorPrintsThirteenOKRowsForAHealthyFixture(t *testing.T) {
+func TestSyncDoctorPrintsFourteenOKRowsForAHealthyFixture(t *testing.T) {
 	// In its own process: sets HOME for the process.
 	if gittest.OwnProcess(t) {
 		return
@@ -70,8 +70,8 @@ func TestSyncDoctorPrintsThirteenOKRowsForAHealthyFixture(t *testing.T) {
 		t.Fatalf("err %v\n%s", err, out.String())
 	}
 	rows := DoctorRows(t, out.String())
-	if len(rows) != 13 {
-		t.Fatalf("got %d rows, want 13:\n%s", len(rows), out.String())
+	if len(rows) != 14 {
+		t.Fatalf("got %d rows, want 14:\n%s", len(rows), out.String())
 	}
 	for _, row := range rows {
 		fields := strings.Fields(row)

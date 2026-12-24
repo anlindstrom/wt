@@ -91,8 +91,13 @@
 //     progress: its lists, what it rewrote, where it is (RebaseProgress) and
 //     what it was started with (ReadRebaseTarget).
 //   - stage.go: StagedConflicts, read from the index, and Apply.
-//   - defer.go, needs.go: the deferred steps (RunDeferred, RunAfterSteps) and
+//   - defer.go, needs.go: the deferred steps (StepsAfter, RunAfterSteps) and
 //     the needs that can make one unavailable.
+//   - owed.go, steps_record.go: what a run still has to do, written down before
+//     it is done (Owed, StepsRecord), and what a stopped run left (SettleOwed,
+//     StoppedBeforeMoves, StoppedAfterRebase).
+//   - owed_before.go: what an earlier run left owed, kept for undo of the run
+//     that wrote over it (startOwedUndo, ForgetOwedOfRun).
 //   - rewrite_due.go: RewriteDue, the checks and steps a fold, edit or steps
 //     run may reach.
 //   - adopt.go: wt sync resume --adopt, taking over a tip.

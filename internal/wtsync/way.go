@@ -1,6 +1,9 @@
 package wtsync
 
-import "fmt"
+import (
+	"cmp"
+	"fmt"
+)
 
 // Way is where a sync verb left a worktree, as far as what gets a person out
 // of it is concerned. WayOut turns it into the one sentence every verb
@@ -40,6 +43,9 @@ type Way struct {
 	// Broken is the branch of a rebase whose own files do not say it is the
 	// run's, so git's abort is not relied on. It takes Safety.
 	Broken string
+	// Steps: of a run stopped after its rebase, wt sync steps runs what it had
+	// left. Without Result nothing says which steps those are.
+	Steps bool
 }
 
 // HandoverWay reads where a worktree's handover stands, touching nothing:
@@ -96,16 +102,9 @@ func HandoverWayOut(wtPath, work string, st State) (string, error) {
 // put it after its own finding. The situations are listed once, adjacent,
 // so a change of wording is a one-place edit.
 func WayOut(w Way) string {
-	resume, undo, force, rebase := "wt sync resume", "wt sync undo", "wt sync undo --force", "wt sync rebase"
-	if w.Work != "" {
-		resume += " " + w.Work
-		undo += " " + w.Work
-		force += " " + w.Work
-		rebase += " " + w.Work
-	}
-	if w.Again != "" {
-		rebase = w.Again
-	}
+	resume, undo, force := workCommand("resume", w.Work), workCommand("undo", w.Work), workCommand("undo --force", w.Work)
+	steps, every := workCommand("steps", w.Work), everyStepCommand(w.Work)
+	rebase := cmp.Or(w.Again, workCommand("rebase", w.Work))
 	git := "git"
 	if w.Path != "" {
 		git += " -C " + ShellArg(w.Path)
@@ -179,10 +178,16 @@ func WayOut(w Way) string {
 		return fmt.Sprintf("%s puts the old tip back and keeps what is there now under a safety ref", force)
 	case w.Moved && !w.Plan && !w.Result:
 		// G: interrupted after the rebase and before the result was pinned.
+		if w.Steps {
+			return fmt.Sprintf("the rebase stands; %s runs every step, or %s puts the branch back", every, force)
+		}
 		return fmt.Sprintf("the rebase stands; %s puts it back", force)
 	case w.Moved:
 		// F: the branch carries commits the run did not make.
 		return fmt.Sprintf("%s puts the run's tip back and keeps what is there now under a safety ref", force)
+	case w.Result && w.Steps:
+		// M: interrupted once what was left to do was written down.
+		return fmt.Sprintf("the rebase stands; %s runs the steps it still owes, or %s puts the branch back", steps, undo)
 	case w.Result:
 		// H: a completed run.
 		if w.Safety != "" {

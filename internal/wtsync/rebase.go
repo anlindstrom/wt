@@ -586,6 +586,16 @@ func (d *driver) restore() error {
 	return nil
 }
 
+// pinPutBack is pinPutBack for this rebase.
+func (d *driver) pinPutBack() {
+	if d.res.Safety.Ref == "" {
+		return
+	}
+	if err := pinPutBack(d.mainRoot, d.res.Safety); err != nil && d.log != nil {
+		fmt.Fprintf(d.log, "  note: %v\n", err)
+	}
+}
+
 // putBack restores a rebase the run cannot go on with. One that is still in
 // the worktree after that is left there: at is then where it stopped, for
 // Result.Left.
@@ -593,6 +603,7 @@ func (d *driver) putBack(at func() (*Handover, error)) error {
 	rerr := d.restore()
 	d.res.Restored = rerr == nil
 	if rerr == nil {
+		d.pinPutBack()
 		return nil
 	}
 	if busy, err := RebaseInProgress(d.req.Path); err != nil || !busy {

@@ -67,7 +67,7 @@ func TestOnlyAStackItsFinishVerifiedIsPushedOrKept(t *testing.T) {
 			gittest.Git(t, in.Record.Path, "update-ref", "refs/heads/s1", in.Record.Line.Base)
 		}, ending{pushable: true, held: true}},
 		{"layers left alone", func(t *testing.T, in *checkAndMoveInput) {
-			if err := MarkAlone(in.Record.Path, in.Record.Epoch); err != nil {
+			if err := wtsync.MarkAlone(in.Record.Path, in.Record.Epoch); err != nil {
 				t.Fatal(err)
 			}
 		}, ending{pushable: true}},

@@ -21,4 +21,7 @@ type Hooks struct {
 	// AfterSelect runs in wt sync steps between the choice of the branch
 	// and the read of what is owed.
 	AfterSelect func()
+	// Wrote runs after each write of what the run still has to do once its
+	// rebase is done (wtsync.StepsRecord).
+	Wrote func(stage string)
 }

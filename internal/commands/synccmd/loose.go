@@ -50,6 +50,20 @@ func (r *RunPlan) moveLoose(b string, p *participant, res wtsync.Result) {
 	r.reportLoose(b, p)
 }
 
+// looseToMove is the branches moveLoose is to move.
+func (p *participant) looseToMove() []string {
+	if p.loose == nil {
+		return nil
+	}
+	var names []string
+	for _, l := range p.loose.Layers {
+		if l.New == "" && l.Left == "" {
+			names = append(names, l.Branch)
+		}
+	}
+	return names
+}
+
 // leaveLoose names the branches readLoose found as left, for why.
 func (r *RunPlan) leaveLoose(b string, p *participant, why string) {
 	if p.loose == nil {
@@ -59,6 +73,7 @@ func (r *RunPlan) leaveLoose(b string, p *participant, why string) {
 	r.reportLoose(b, p)
 }
 
+// reportLoose says what became of each branch readLoose found, once.
 func (r *RunPlan) reportLoose(b string, p *participant) {
 	for _, x := range p.loose.Layers {
 		switch {
@@ -70,6 +85,7 @@ func (r *RunPlan) reportLoose(b string, p *participant) {
 	}
 	layers := syncrun.LayerBranchesOf(p.loose)
 	r.opts.Journal.Set(b, func(jp *syncrun.UpParticipant) { jp.Layers = layers })
+	p.loose = nil
 }
 
 // layerNames is, for each branch of the run, the names of the branches in no
