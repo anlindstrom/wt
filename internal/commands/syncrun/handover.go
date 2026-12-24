@@ -1,8 +1,10 @@
 package syncrun
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/git"
@@ -56,6 +58,9 @@ type HandoverInput struct {
 	Again string
 	// Resumed says a resume stopped again: its lines and reasons say so.
 	Resumed bool
+	// Failed is why the run could not go on, for a rebase it could not put
+	// back either; nil for a stop it leaves to a person.
+	Failed error
 }
 
 // HandedOver is what HandOver came to.
@@ -71,26 +76,45 @@ type HandedOver struct {
 // HandOver leaves the worktree mid-rebase for a person, as a run and a
 // resume both do at a stop a person owns, and puts it in the journal. A
 // handover that cannot be written leaves the rebase in the worktree with no
-// plan, and says how to abort it: not wt sync undo, which refuses a
-// mid-rebase worktree, and the branch ref never moved, so the abort is the
-// whole of putting it back.
+// plan, and says how git puts it back: not wt sync undo, which refuses a
+// mid-rebase worktree.
 func HandOver(ctx *kit.Context, w io.Writer, j *RunJournal, in HandoverInput) HandedOver {
 	left := in.Res.Left
 	if in.Resumed {
 		fmt.Fprintf(w, "  ⚠ stopped again at %d/%d\n", left.Index, left.Total)
+	}
+	if in.Failed != nil {
+		fmt.Fprintf(w, "  ✗ failed: %v\n", in.Failed)
 	}
 	if err := writeHandover(ctx, w, in); err != nil {
 		fmt.Fprintf(w, "  ✗ failed: %v\n", err)
 		// The sidecar is the marker and it was never written, so a
 		// half-written brief describes nothing anything acts on; it goes.
 		ClearHandover(w, in.Path)
-		way := wtsync.WayOut(wtsync.Way{Work: in.Work, Path: in.Path, Rebasing: true})
+		at, lost := gitsWayBack(in)
+		way := wtsync.WayOut(at)
+		why := err.Error()
+		if in.Failed != nil {
+			why = fmt.Sprintf("%v; and it could not be handed over: %v", in.Failed, err)
+		}
+		if !strings.Contains(why, lost) {
+			fmt.Fprintf(w, "  ✗ %s\n", lost)
+			why += "; " + lost
+		}
 		fmt.Fprintf(w, "  ⚠ %s is left mid-rebase with no plan: %s\n", in.Work, way)
 		j.SetSync(in.Branch, func(p *SyncParticipant) {
-			p.Result, p.Reason, p.Recovery = ResultNeedsRecovery, jsonout.Strp(err.Error()), jsonout.Strp(way)
+			p.Result, p.Reason, p.Recovery = ResultNeedsRecovery, jsonout.Strp(why), jsonout.Strp(way)
 			p.SafetyRef, p.PlanFile = jsonout.Strp(in.Res.Safety.Ref), nil
 		})
 		return HandedOver{Why: "the rebase stopped and could not be handed over", Recovery: way, Err: err}
+	}
+	if in.Failed != nil {
+		way := wtsync.WayOut(wtsync.Way{Work: in.Work})
+		j.SetSync(in.Branch, func(p *SyncParticipant) {
+			p.Result, p.Reason, p.Recovery = ResultNeedsRecovery, jsonout.Strp(in.Failed.Error()), jsonout.Strp(way)
+			p.SafetyRef, p.UndoCommand = jsonout.Strp(in.Res.Safety.Ref), UndoCommand(in.Work)
+		})
+		return HandedOver{Why: "the rebase failed", Recovery: way}
 	}
 	way := wtsync.WayOut(wtsync.Way{Work: in.Work, Plan: true, Rebasing: true, OwesAdd: true})
 	stopped := "stopped"
@@ -111,6 +135,33 @@ func HandOver(ctx *kit.Context, w io.Writer, j *RunJournal, in HandoverInput) Ha
 	return HandedOver{Why: StoppedWhy(in.Work, left), Recovery: way}
 }
 
+// gitsWayBack is how git alone puts back a rebase left with no handover, and
+// what is said of the files that would lose: all of them, as nothing looks
+// again before git does, or why they could not be told. "" when it loses none.
+func gitsWayBack(in HandoverInput) (way wtsync.Way, lost string) {
+	way = wtsync.Way{Work: in.Work, Path: in.Path, Rebasing: true, Safety: in.Res.Safety.Ref}
+	to := in.Res.OldTip
+	if wtsync.VerifyLeft(in.Path, in.rebase()) != nil {
+		way.Broken, to = in.Branch, in.Res.Safety.Ref
+	}
+	err := wtsync.AskInTheWay(in.Path, to)
+	var files *wtsync.InTheWayError
+	switch {
+	case err == nil:
+		return way, ""
+	case errors.As(err, &files):
+		way.InTheWay = true
+		return way, files.All()
+	}
+	way.Unlooked = true
+	return way, err.Error()
+}
+
+// rebase is what of the handover says which rebase it is of.
+func (in HandoverInput) rebase() wtsync.State {
+	return wtsync.State{Branch: in.Branch, Onto: in.Onto, OldTip: in.Res.OldTip}
+}
+
 // writeHandover writes the brief and the sidecar resume and undo verify
 // against, keeps the lock, and prints the needs-you line. The sidecar is the
 // marker, so it goes last: a crash before it leaves a brief nothing acts on.
@@ -120,6 +171,10 @@ func writeHandover(ctx *kit.Context, w io.Writer, in HandoverInput) error {
 	defer in.Tracker.Set(nil)
 	if in.Res.Left == nil {
 		return fmt.Errorf("%s: nothing to hand over", in.Work)
+	}
+	// Undo and resume take no other rebase.
+	if err := wtsync.VerifyLeft(in.Path, in.rebase()); err != nil {
+		return err
 	}
 	gitDir, err := wtsync.GitDir(in.Path)
 	if err != nil {
@@ -143,10 +198,14 @@ func writeHandover(ctx *kit.Context, w io.Writer, in HandoverInput) error {
 	if err != nil {
 		return err
 	}
+	failed := ""
+	if in.Failed != nil {
+		failed = in.Failed.Error()
+	}
 	plan, err := wtsync.RenderPlan(wtsync.PlanInput{
 		MainRoot: ctx.Repo.MainRoot, Work: in.Work, Branch: in.Branch, TrunkRef: title, OntoRef: in.OntoRef,
 		Trunk: landOn, Base: base, Landing: landing, Handover: *in.Res.Left, Config: in.Cfg,
-		EachCommit: in.Res.EachCommit, Stacked: in.Res.Layered,
+		EachCommit: in.Res.EachCommit, Stacked: in.Res.Layered, Failed: failed,
 	})
 	if err != nil {
 		return err
@@ -206,7 +265,9 @@ func writeHandover(ctx *kit.Context, w io.Writer, in HandoverInput) error {
 	if in.Lock != nil {
 		in.Lock.Keep()
 	}
-	if c := in.Res.Left.Check; c != nil {
+	if in.Failed != nil {
+		fmt.Fprintf(w, "  ⚠ %s is left mid-rebase: %s\n", in.Work, wtsync.WayOut(wtsync.Way{Work: in.Work}))
+	} else if c := in.Res.Left.Check; c != nil {
 		fmt.Fprintf(w, "  ⚠ %s\n", wtsync.CheckFailedLine(in.Work, *c))
 	} else if in.Res.Left.Edit {
 		fmt.Fprintf(w, "  ⚠ %s\n", wtsync.EditStopLine(in.Work, in.Res.Left.Commit, in.Res.Left.Subject))

@@ -476,6 +476,15 @@ run is refused; `--force` pins its current tip first, so the forced undo can
 itself be undone. A handed-over rebase is aborted only after every branch
 passed.
 
+A reset or an abort would also replace a file git does not track where the
+commit it goes to has one, ignored files included. `AskInTheWay`
+(`internal/wtsync/in_the_way.go`) finds those, against the live index and the
+disk. Undo asks it for every checkout before it writes a pin or aborts
+anything, and one such file refuses the whole undo. A run asks before it puts its
+own failed rebase back (`driver.putBack`): with a file in the way the rebase
+stays where it stopped, and `HandOver` leaves its state file, so undo knows the
+rebase as the run's once the file is moved.
+
 ### `wt sync wait`
 
 A verb that logs (`verb.logged` in `cmd/wt/sync.go`: up, rebase, steps, resume)
@@ -570,12 +579,13 @@ wt's job is to move branches without losing anything. Every change keeps these:
   worktree wt just made, the fetches into remote-tracking refs and pins, the
   leased pushes of `wt refs`). A subcommand the test was never told of fails.
 - **Undo restores refs and the files checked out on them.** It resets each
-  branch to its safety ref (`git reset --hard` where the branch is checked
+  branch to its safety ref (`git reset --keep` where the branch is checked
   out, `update-ref` where it is not), takes back a fast-forward, and aborts a
   handed-over rebase. Its checks come first and protect what a reset would
   throw away: every checkout involved must be clean, not mid-rebase (but for
-  the run's own handover) and free of busy sessions, and a branch that moved
-  since the run is refused.
+  the run's own handover) and free of busy sessions, with no untracked or
+  ignored file where the old tip has one, and a branch that moved since the run
+  is refused.
 - **A signal stops the whole run.** `git.Interrupt` kills the commands under way,
   and no command that writes (`git.Writes`) starts after it. A change wt makes
   itself, a move, a record, a lock or a file copied into a new worktree, is

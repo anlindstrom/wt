@@ -436,6 +436,15 @@ type PlanInput struct {
 	// is not all. Stacked says the run has layers.
 	EachCommit string
 	Stacked    bool
+	// Failed is why the run could not go on, for a rebase it could not put
+	// back either; "" for a stop it leaves to a person.
+	Failed string
+}
+
+// renderFailedPlan is the brief of a rebase that failed and is still there.
+func renderFailedPlan(in PlanInput) string {
+	return fmt.Sprintf("# rebase %s onto %s\nthe run failed and left its rebase here: %s\n\n%s\n",
+		in.Work, in.TrunkRef, in.Failed, WayOut(Way{Work: in.Work}))
 }
 
 // RenderPlan writes the brief left at a stop (PlanName): what landed, what
@@ -445,6 +454,9 @@ type PlanInput struct {
 // section removes a specific expense; none of it costs a model anything to
 // produce.
 func RenderPlan(in PlanInput) (string, error) {
+	if in.Failed != "" {
+		return renderFailedPlan(in), nil
+	}
 	if in.Handover.Check != nil {
 		return renderCheckPlan(in), nil
 	}

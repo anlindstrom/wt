@@ -395,7 +395,8 @@ type Result struct {
 	LayerState *LayerState
 	// Left is the stop the run handed over to a person: the rebase is still
 	// in progress in the worktree, with every strategy's answer staged.
-	// Nil when the rebase finished or was restored.
+	// Nil when the rebase finished or was restored. Beside an error it is
+	// where a rebase that failed, and could not be put back, still is.
 	Left *Handover
 	// Edit is the request's edit as the rebase left it: Amended filled once
 	// it went on from the edit stop. Nil for any other run.
@@ -521,18 +522,9 @@ func (d *driver) trace(args ...string) {
 	}
 }
 
-// resetToSafety puts the worktree back at the tip the run pinned before it
-// touched anything. A reset that will not go is the end of the restore: the
-// message names the tip, since nothing else will put it back.
-func (d *driver) resetToSafety() error {
-	if _, err := d.git("reset", "--hard", d.res.Safety.Ref); err != nil {
-		return fmt.Errorf("not restored: reset failed: %w; the old tip is %s", err, d.res.Safety.Ref)
-	}
-	return nil
-}
-
 // restore puts the worktree back where the run found it: no rebase in
-// progress, HEAD on the branch at the old tip, nothing left in the index.
+// progress, HEAD on the branch at the old tip, nothing left in the index. It
+// changes nothing when that would lose a file git does not track.
 func (d *driver) restore() error {
 	// The tip the run found: the safety ref's, which is the one the rebase
 	// started from unless the run fast-forwarded the branch first.
@@ -540,8 +532,19 @@ func (d *driver) restore() error {
 	if d.res.Safety.Tip != "" {
 		found = d.res.Safety.Tip
 	}
+	refused := func(err error) error {
+		return fmt.Errorf("not restored: %w; the old tip is %s", err, d.res.Safety.Ref)
+	}
+	if err := AskInTheWay(d.req.Path, d.old, found); err != nil {
+		return refused(err)
+	}
 	_, _ = d.git("rebase", "--abort")
 	if busy, _ := RebaseInProgress(d.req.Path); busy {
+		// Asked again, right before the one reset that keeps nothing: --keep
+		// refuses an index with a conflict in it.
+		if err := AskInTheWay(d.req.Path, found); err != nil {
+			return refused(err)
+		}
 		_, _ = d.git("rebase", "--quit")
 		// --quit drops the sequencer's state and nothing else: HEAD is
 		// left detached where the rebase stopped, the conflict is still
@@ -550,14 +553,14 @@ func (d *driver) restore() error {
 		// reset below compares HEAD with the branch's own tip, which
 		// re-attaching first would make equal and skip), and only then
 		// put HEAD back on the branch.
-		if err := d.resetToSafety(); err != nil {
-			return err
+		if _, err := d.git("reset", "--hard", found); err != nil {
+			return refused(err)
 		}
 		_, _ = d.git("symbolic-ref", "HEAD", "refs/heads/"+d.req.Branch)
 	}
 	if head, _ := d.git("rev-parse", "HEAD"); head != found {
-		if err := d.resetToSafety(); err != nil {
-			return err
+		if err := resetKeeping(d.req.Path, found); err != nil {
+			return refused(err)
 		}
 	}
 	if busy, _ := RebaseInProgress(d.req.Path); busy {
@@ -583,6 +586,56 @@ func (d *driver) restore() error {
 	return nil
 }
 
+// putBack restores a rebase the run cannot go on with. One that is still in
+// the worktree after that is left there: at is then where it stopped, for
+// Result.Left.
+func (d *driver) putBack(at func() (*Handover, error)) error {
+	rerr := d.restore()
+	d.res.Restored = rerr == nil
+	if rerr == nil {
+		return nil
+	}
+	if busy, err := RebaseInProgress(d.req.Path); err != nil || !busy {
+		return errors.Join(rerr, err)
+	}
+	left, err := at()
+	if err != nil {
+		return errors.Join(rerr, fmt.Errorf("where the rebase stopped could not be read: %w", err))
+	}
+	d.res.Left = left
+	if err := StripStops(d.req.Path); err != nil {
+		return fmt.Errorf("%w; %s", rerr, StopsLeft(err))
+	}
+	return rerr
+}
+
+// stoppedAt is the stop a failed rebase is at, read from the worktree and
+// from what the run's strategies settled there.
+func (d *driver) stoppedAt() (*Handover, error) {
+	p, err := RebaseProgress(d.req.Path)
+	if err != nil {
+		return nil, err
+	}
+	conflicts, err := StagedConflicts(d.req.Path)
+	if err != nil {
+		return nil, err
+	}
+	stop := StopResult{Index: p.Index, Total: p.Total, Commit: p.Commit, Subject: p.Subject}
+	unmerged := map[string]bool{}
+	for _, c := range conflicts {
+		unmerged[c.Path] = true
+		stop.Files = append(stop.Files, FileOutcome{Path: c.Path, Note: "the run failed here"})
+	}
+	if n := len(d.res.Stops); n > 0 && d.res.Stops[n-1].Index == p.Index {
+		for _, f := range d.res.Stops[n-1].Files {
+			if f.Resolved && !unmerged[f.Path] {
+				stop.Files = append(stop.Files, f)
+			}
+		}
+	}
+	return d.handover(stop, conflicts)
+}
+
 // work is the name to put in front of a person: the caller's, or the branch
 // when the caller named none.
 func (d *driver) work() string {
@@ -605,10 +658,7 @@ func (d *driver) fail(err error) (Result, error) {
 		}
 		return d.res, err
 	}
-	rerr := d.restore()
-	if rerr == nil {
-		d.res.Restored = true
-	}
+	rerr := d.putBack(d.stoppedAt)
 	return d.res, errors.Join(err, rerr)
 }
 
@@ -1561,8 +1611,7 @@ func (d *driver) drive(err error) (Result, error) {
 				if d.keep {
 					return d.fail(errors.New("this branch has descendants in the run, and resuming into a stop nobody claims cannot put it back without discarding your work"))
 				}
-				rerr := d.restore()
-				d.res.Restored = rerr == nil
+				rerr := d.putBack(func() (*Handover, error) { return d.handover(stop, conflicts) })
 				return d.res, rerr
 			}
 			h, herr := d.handover(stop, conflicts)

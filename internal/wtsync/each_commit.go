@@ -830,15 +830,14 @@ func tailLines(s string, n int) string {
 // person to amend or add to, and wt sync resume runs the check again.
 func (d *driver) failCheck(f *CheckFailure) (Result, error) {
 	d.res.CheckFailed = f
+	h := &Handover{Index: f.Index, Total: f.Total, Commit: f.Commit, Subject: f.Subject, Staged: map[string]string{}, Check: f}
 	if d.req.Stacked {
 		if d.keep {
 			return d.fail(errors.New(f.Line() + "; this branch has descendants in the run, and a resume cannot put it back without discarding your work"))
 		}
-		rerr := d.restore()
-		d.res.Restored = rerr == nil
+		rerr := d.putBack(func() (*Handover, error) { return h, nil })
 		return d.res, rerr
 	}
-	h := &Handover{Index: f.Index, Total: f.Total, Commit: f.Commit, Subject: f.Subject, Staged: map[string]string{}, Check: f}
 	d.res.LayerState = d.layerState()
 	if err := StripStops(d.req.Path); err != nil {
 		return d.fail(err)

@@ -916,7 +916,7 @@ one of:
 | `rebasedStepFailed` | kept, in the rebased branch | the tip as the failed step left it | back to `local`, as for any `rebasedStepFailed` |
 | `handedOver` | kept: the branch ref is at `remote`, under the rebase in progress | `remote` | aborts the rebase and goes back to `local`. `wt sync resume` finishes it instead, and an undo after that still goes back to `local` |
 | `restored` | taken back with the rebase | `local`, equal to `before` | nothing to undo: "already at" |
-| `needsRecovery` | as the failure left it; `recovery` says how to put it back, and names the safety ref | where the branch ref is, `remote` unless the failure moved it | once the worktree is out of the rebase, back to `local` |
+| `needsRecovery` | as the failure left it; `recovery` says how to put it back | where the branch ref is, `remote` unless the failure moved it | with `undoCommand` set, aborts the rebase and goes back to `local`; otherwise once the worktree is out of the rebase, with the safety ref `recovery` names |
 | `interrupted` | kept if the signal came after it | `remote`, or `before` when the signal came first | once `recovery` is followed, back to `local` |
 
 An undo that takes back a fast-forward also takes back the word that the

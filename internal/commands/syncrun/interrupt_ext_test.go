@@ -2,6 +2,7 @@ package syncrun_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/gittest"
+	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
 // A rebase an interrupt leaves mid-way is a person's to continue by hand,
@@ -131,4 +133,20 @@ func TestWatchSignalsNestedOnlyTheInnermostActs(t *testing.T) {
 		t.Fatal(err)
 	}
 	select {}
+}
+
+// A rebase that failed and could not be put back is still in the worktree, so
+// a signal still names the way out of it; one that was put back is not.
+func TestTrackedRebaseTracksAFailedRebaseLeftInPlace(t *testing.T) {
+	t.Parallel()
+	at := &syncrun.RebaseInFlight{Work: "bump"}
+	for _, left := range []*wtsync.Handover{nil, {}} {
+		var tr syncrun.RebaseTracker
+		_, err := syncrun.TrackedRebase(&tr, at, func() (wtsync.Result, error) {
+			return wtsync.Result{Left: left}, errors.New("failed")
+		})
+		if err == nil || (tr.Get() != nil) != (left != nil) {
+			t.Errorf("left %v: err %v, tracked %v", left, err, tr.Get())
+		}
+	}
 }

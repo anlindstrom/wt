@@ -31,6 +31,15 @@ type Way struct {
 	// Unreadable: the ref saying where the run left the branch is broken, so
 	// nothing tells what is there from what the run made: undo needs --force.
 	Unreadable bool
+	// InTheWay: a file git does not track, which the caller names, is where the
+	// way back puts one of git's.
+	InTheWay bool
+	// Unlooked: whether there is such a file could not be told, which the caller
+	// says why.
+	Unlooked bool
+	// Broken is the branch of a rebase whose own files do not say it is the
+	// run's, so git's abort is not relied on. It takes Safety.
+	Broken string
 }
 
 // HandoverWay reads where a worktree's handover stands, touching nothing:
@@ -97,9 +106,17 @@ func WayOut(w Way) string {
 	if w.Again != "" {
 		rebase = w.Again
 	}
-	abort := "git rebase --abort"
+	git := "git"
 	if w.Path != "" {
-		abort = "git -C " + w.Path + " rebase --abort"
+		git += " -C " + ShellArg(w.Path)
+	}
+	abort := git + " rebase --abort"
+	first := ""
+	if w.InTheWay {
+		first = "move the files away, then "
+	}
+	if w.Unlooked {
+		first = fmt.Sprintf("git may overwrite files here that it does not track, and they could not be looked for: solve that error first, move away the files you want (%s ls-files --others lists them), then ", git)
 	}
 	switch {
 	case w.Plan && w.Rebasing && w.Foreign:
@@ -136,11 +153,13 @@ func WayOut(w Way) string {
 	case w.Plan && w.Rebasing:
 		// A: the stop is waiting, and either verb takes it from here.
 		return fmt.Sprintf("%s, or %s", resume, undo)
+	case w.Rebasing && w.Broken != "":
+		return fmt.Sprintf("%sput it back with %s rebase --quit, then %s checkout --force -B %s %s", first, git, git, ShellArg(w.Broken), ShellArg(w.Safety))
 	case w.Rebasing:
 		// C: a rebase with no handover. Undo refuses it (nothing to abort
 		// on its behalf, nothing pinned), so git is the whole of the way
 		// back, and the tip is named when the caller knows it.
-		s := fmt.Sprintf("finish it by hand, or put it back with %s", abort)
+		s := fmt.Sprintf("%sfinish it by hand, or put it back with %s", first, abort)
 		if w.Safety != "" {
 			s += "; the old tip is " + w.Safety
 		}

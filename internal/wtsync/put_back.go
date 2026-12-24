@@ -59,7 +59,7 @@ func PutBackLine(main string, rec *StackRecord, finished, why string) (_ string,
 		}
 		return fmt.Sprintf("%s; the line is not put back: %s; %s; %s%s", why, what, keptLine, undo, layers.instructions(main)), false, false
 	}
-	if _, err := git.Run(path, "reset", "--quiet", "--keep", old); err != nil {
+	if err := resetKeeping(path, old); err != nil {
 		return fmt.Sprintf("%s; the line is not put back (%v); %s; %s%s", why, err, keptLine, undo, layers.instructions(main)), false, false
 	}
 	if now, err := git.Tip(main, "refs/heads/"+branch); err != nil || now != old {
@@ -69,12 +69,16 @@ func PutBackLine(main string, rec *StackRecord, finished, why string) (_ string,
 	return fmt.Sprintf("%s; the line is put back, %s at %s as before; %s%s", why, branch, git.ShortID(old, 7), keptLine, layers.instructions(main)), true, false
 }
 
-// AbortRebase aborts the rebase stopped in the worktree at path and says
-// where that left it: the abort's own error, whether a rebase is still in
-// progress, and HEAD ("" when it cannot be read). The caller compares HEAD
-// with the tip the run found before it calls the worktree put back.
-func AbortRebase(path string) (head string, busy bool, abortErr error) {
-	_, abortErr = git.Run(path, "rebase", "--abort")
+// AbortRebase aborts the rebase stopped in the worktree at path, which
+// started from old, and says where that left it: the abort's own error,
+// whether a rebase is still in progress, and HEAD ("" when it cannot be read).
+// The caller compares HEAD with the tip the run found before it calls the
+// worktree put back. It aborts nothing that would lose a file git does not
+// track.
+func AbortRebase(path, old string) (head string, busy bool, abortErr error) {
+	if abortErr = AskInTheWay(path, old); abortErr == nil {
+		_, abortErr = git.Run(path, "rebase", "--abort")
+	}
 	releaseFoldEnd(path)
 	busy, _ = RebaseInProgress(path)
 	head, _ = git.Run(path, "rev-parse", "HEAD")
