@@ -101,11 +101,7 @@ func (e sessionEnv) transcriptOf(sessionID string) (string, time.Time, bool) {
 }
 
 func defaultSessionEnv() sessionEnv {
-	e := sessionEnv{uid: os.Getuid(), configDir: os.Getenv("CLAUDE_CONFIG_DIR"), projects: &projectDirs{}}
-	if e.configDir == "" {
-		home, _ := os.UserHomeDir()
-		e.configDir = filepath.Join(home, ".claude")
-	}
+	e := sessionEnv{uid: os.Getuid(), configDir: agents.ClaudeConfigDir(), projects: &projectDirs{}}
 	runtime := os.Getenv("XDG_RUNTIME_DIR")
 	if runtime == "" {
 		runtime = os.TempDir()
@@ -143,6 +139,7 @@ type Info struct {
 	Name             *string `json:"name"`
 	PID              *int    `json:"pid"`
 	Terminal         bool    `json:"terminal"`
+	Entrypoint       *string `json:"entrypoint"`
 	State            string  `json:"state"`
 	ClaudeState      *string `json:"claudeState"`
 	ClaudeStatus     *string `json:"claudeStatus"`
@@ -159,6 +156,8 @@ type Info struct {
 
 	// sessionID is the listing's id, whole, for the checks that need it.
 	sessionID string
+	// place is where a person finds an interactive session.
+	place string
 }
 
 // List is `wt session list --json`.
@@ -460,7 +459,7 @@ func sessionRows(infos []Info) [][]string {
 		case s.WaitingFor != nil:
 			state = "waiting: " + *s.WaitingFor
 		case s.Terminal:
-			state += " in a terminal"
+			state += " in " + s.place
 		}
 		inbox := "inbox"
 		if s.InboxUnavailable != nil {
@@ -482,7 +481,7 @@ var sessionIDShape = regexp.MustCompile(`^[0-9A-Za-z-]{8,64}$`)
 // describeSession is s as the JSON shows it, with its inbox looked up.
 func describeSession(s ClaudeSession, repo, work, path string, env sessionEnv) Info {
 	info := Info{Repo: repo, Work: work, Path: path, Kind: "claude", Terminal: s.Kind == "interactive",
-		State: "busy", sessionID: s.SessionID}
+		State: "busy", sessionID: s.SessionID, place: s.Place()}
 	codex := s.Tool == agents.ToolCodex
 	if codex {
 		info.Kind = "codex"
@@ -498,6 +497,7 @@ func describeSession(s ClaudeSession, repo, work, path string, env sessionEnv) I
 	}
 	info.ID, info.SessionID, info.Name = opt(s.ID), opt(s.SessionID), opt(kit.OneLine(s.Name))
 	info.ClaudeState, info.ClaudeStatus, info.WaitingFor = opt(s.State), opt(s.Status), opt(kit.OneLine(s.WaitingFor))
+	info.Entrypoint = opt(kit.OneLine(s.Entrypoint))
 	if s.PID > 1 {
 		pid := s.PID
 		info.PID = &pid
@@ -517,12 +517,12 @@ func describeSession(s ClaudeSession, repo, work, path string, env sessionEnv) I
 			info.LastActivityAt = jsonout.Strp(mtime.UTC().Format(time.RFC3339))
 		}
 	}
-	var reg registryEntry
-	regState := registryMissing
+	var reg agents.RegistryEntry
+	regState := agents.RegistryMissing
 	if s.PID > 1 && s.SessionID != "" {
-		reg, regState = readRegistry(s, env)
-		if regState == registryOK && reg.statusUpdated > 0 {
-			info.StateSince = jsonout.Strp(time.UnixMilli(reg.statusUpdated).UTC().Format(time.RFC3339))
+		reg, regState = agents.ReadRegistry(env.configDir, s.PID, s.SessionID)
+		if regState == agents.RegistryOK && reg.StatusUpdated > 0 {
+			info.StateSince = jsonout.Strp(time.UnixMilli(reg.StatusUpdated).UTC().Format(time.RFC3339))
 		}
 	}
 	if s.Own {
@@ -533,53 +533,11 @@ func describeSession(s ClaudeSession, repo, work, path string, env sessionEnv) I
 	return info
 }
 
-// registryEntry is what claude's registry file for a session says.
-type registryEntry struct {
-	socket string
-	// statusUpdated is when the session's status last changed, in Unix
-	// milliseconds, or 0.
-	statusUpdated int64
-}
-
-const (
-	registryOK = iota
-	registryMissing
-	registryBad
-)
-
-// readRegistry reads ~/.claude/sessions/<pid>.json. A pid is reused and the
-// file outlives its session: it is the session's only when it names the same
-// pid and conversation.
-func readRegistry(s ClaudeSession, env sessionEnv) (registryEntry, int) {
-	data, err := os.ReadFile(filepath.Join(env.configDir, "sessions", strconv.Itoa(s.PID)+".json"))
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return registryEntry{}, registryMissing
-	case err != nil:
-		return registryEntry{}, registryBad
-	}
-	var raw struct {
-		PID             int             `json:"pid"`
-		SessionID       string          `json:"sessionId"`
-		Socket          string          `json:"messagingSocketPath"`
-		StatusUpdatedAt json.RawMessage `json:"statusUpdatedAt"`
-	}
-	if json.Unmarshal(data, &raw) != nil || raw.PID != s.PID || !strings.EqualFold(raw.SessionID, s.SessionID) {
-		return registryEntry{}, registryBad
-	}
-	reg := registryEntry{socket: raw.Socket}
-	var at float64
-	if json.Unmarshal(raw.StatusUpdatedAt, &at) == nil && at > 0 {
-		reg.statusUpdated = int64(at)
-	}
-	return reg, registryOK
-}
-
 // findInbox is the socket of s's inbox, or why it has none. Nothing is
 // written to it: it must be a socket owned by the user, in a directory only
 // the user can write to, that a session whose id matches names, and that
 // accepts a connection (unless env.noProbe).
-func findInbox(s ClaudeSession, env sessionEnv, reg registryEntry, regState int) (inbox, why *string) {
+func findInbox(s ClaudeSession, env sessionEnv, reg agents.RegistryEntry, regState agents.RegistryState) (inbox, why *string) {
 	no := func(reason string) (*string, *string) { return nil, &reason }
 	if s.PID <= 1 {
 		return no("notRunning")
@@ -589,12 +547,12 @@ func findInbox(s ClaudeSession, env sessionEnv, reg registryEntry, regState int)
 	}
 	var path string
 	switch regState {
-	case registryOK:
-		if reg.socket == "" {
+	case agents.RegistryOK:
+		if reg.Socket == "" {
 			return no("noRegistry")
 		}
-		path = reg.socket
-	case registryMissing:
+		path = reg.Socket
+	case agents.RegistryMissing:
 		for _, d := range env.socketDirs {
 			p := filepath.Join(d, strconv.Itoa(s.PID)+".sock")
 			if env.trustedSocket(p) {
@@ -1261,7 +1219,7 @@ func chooseStopTarget(ctx *kit.Context, o StopOptions, env sessionEnv) (*stopPic
 	case target.s.Own:
 		return target, &refusal{code: codeOwn, msg: name + " is the session wt is running in; wt does not stop it"}
 	case target.s.Kind != "background":
-		return target, &refusal{code: codeInteractive, msg: name + " is open in a terminal; wt stops only background sessions. Nothing was stopped"}
+		return target, &refusal{code: codeInteractive, msg: name + " is open in " + target.s.Place() + "; wt stops only background sessions. Nothing was stopped"}
 	case !attachID(target.s.ID):
 		return target, &refusal{code: codeNoID, msg: name + " has no id `claude stop` could take. Nothing was stopped"}
 	}

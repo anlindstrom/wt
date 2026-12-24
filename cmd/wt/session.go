@@ -175,12 +175,12 @@ func newSessionStopCmd() *cobra.Command {
 			"--expect-session names the session by its full id, so that a stop\n" +
 			"meant for one cannot reach another: it is refused when the session\n" +
 			"there is not that one.\n\n" +
-			"Only a background Claude session is stopped. A conversation resumed in a\n" +
-			"terminal, a Codex session and the session wt runs under are refused,\n" +
-			"with the reason, and nothing is stopped. A background session someone\n" +
-			"has open with claude attach is still a background session, and is\n" +
-			"stopped. A parked session has no process: it is reported as already\n" +
-			"stopped, which is not an error.\n\n" +
+			"Only a background Claude session is stopped. A conversation open in a\n" +
+			"terminal or in T3 Code, a Codex session and the session wt runs under\n" +
+			"are refused, with the reason, and nothing is stopped. A background\n" +
+			"session someone has open with claude attach is still a background\n" +
+			"session, and is stopped. A parked session has no process: it is reported\n" +
+			"as already stopped, which is not an error.\n\n" +
 			"--dry-run resolves the session and runs nothing. --json prints one\n" +
 			"object on stdout, also on failure; outcome is stopped, already-stopped,\n" +
 			"would-stop (--dry-run), refused or failed. wt schema session-stop\n" +

@@ -5,6 +5,11 @@ Newest first, each heading stamped with the local date and time of the change
 would want read out to them; the full story is in git history,
 and so are the entries older than the newest 30 or so.
 
+## 2026-12-25 00:24 — Sessions that T3 Code started are called that
+
+`wt list` says "idle in T3 Code" where it said "in a terminal", and `wt attach` and the refusals of `wt remove` and `wt sweep` name T3 Code too.
+`wt session list`, `send` and `stop --json` have `entrypoint`, what started the session as Claude Code spells it.
+
 ## 2026-12-24 23:31 — wt remove no longer renames a branch
 
 A branch that is kept keeps its name, always. `wt remove` took an unmerged branch wt had made, and nothing else used, out of

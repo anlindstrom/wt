@@ -45,8 +45,8 @@ func newAttachCmd() *cobra.Command {
 			"not stop it. Several are listed with a number each, and you are asked\n" +
 			"which. <session> picks one without the question: its id, the start of\n" +
 			"its full session id, or part of its name. A session open in a terminal\n" +
-			"is listed with claude's process id there, and is used there: it cannot\n" +
-			"be opened from another.\n\n" +
+			"or in T3 Code is listed with claude's process id there, and is used\n" +
+			"there: it cannot be opened from another.\n\n" +
 			"A session's id works in place of the pattern too, the short one or the\n" +
 			"full one. When the same text also matches a worktree, wt opens neither\n" +
 			"and says how to name each; a pull request number with a worktree wins\n" +

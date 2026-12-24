@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/session-list.v1.json",
-  "x-version": "1.0.0",
+  "x-version": "1.1.0",
   "title": "wt session list --json",
   "description": "The agent sessions in a worktree, in every worktree of the repository, or with --all, --roots or --profile in every selected repository. Printed by `wt session list [<work>] --json` as the only thing on stdout; it writes nothing to any session. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
@@ -68,6 +68,7 @@
         "name",
         "pid",
         "terminal",
+        "entrypoint",
         "state",
         "claudeState",
         "claudeStatus",
@@ -129,7 +130,14 @@
         },
         "terminal": {
           "type": "boolean",
-          "description": "An interactive session, open in a terminal; false for a background one, even while attached."
+          "description": "An interactive session, open in a terminal or in an app such as T3 Code (entrypoint says which); false for a background one, even while attached."
+        },
+        "entrypoint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Since 1.1.0. What started a Claude session, as claude's registry file ~/.claude/sessions/<pid>.json spells it: cli, t3-code (T3 Code) and others. Null for a session with no process, no registry file or none that names it, and for a Codex session."
         },
         "state": {
           "enum": [

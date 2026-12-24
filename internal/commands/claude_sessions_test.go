@@ -159,6 +159,23 @@ func TestListMarksSessionsInATerminalAndItsOwn(t *testing.T) {
 	}
 }
 
+// A session T3 Code started says so; one started by something wt does not
+// know keeps the old words.
+func TestListSaysWhichSessionIsInT3Code(t *testing.T) {
+	t.Parallel()
+	ctx, main, wt := testkit.CanonicalWorktree(t)
+	thread, other := testkit.InTerminal("thread", "idle", wt, 4242), testkit.InTerminal("other", "busy", main, 4243)
+	thread.Entrypoint, other.Entrypoint = "t3-code", "something-new"
+	testkit.ClaudeLists(ctx, thread, other)
+	out := listed(t, ctx, ListOptions{}, 0)
+	if line := lineContaining(t, out, "feat_wt/thing"); !strings.Contains(line, "thread · idle in T3 Code") {
+		t.Errorf("want T3 Code named: %q", line)
+	}
+	if line := lineContaining(t, out, "(main)"); !strings.Contains(line, "other · busy in a terminal") {
+		t.Errorf("want an unknown start worded as before: %q", line)
+	}
+}
+
 // A name is free text somebody typed: nothing in it may move the cursor,
 // break the row or run on for ever.
 func TestListCleansAndCutsASessionName(t *testing.T) {

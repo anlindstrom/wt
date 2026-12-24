@@ -61,19 +61,19 @@ func newListCmd() *cobra.Command {
 			"one reads `#31 merged into feat_wt/its-parent`, because nothing of it\n" +
 			"has reached trunk yet.\n\n" +
 			"A SESSION column appears when a worktree here has a Claude Code session\n" +
-			"in it: the session's name and its state, as `claude agents` lists it.\n" +
-			"A background session is working, needs input (it waits for you) or\n" +
-			"done, and any other state is printed as claude spells it; one open in\n" +
-			"a terminal is busy or idle there. With several in one worktree, the one\n" +
-			"that needs input is shown, else the newest, and +N counts the rest.\n" +
-			"`wt attach` opens one. On a terminal the column is shown only when\n" +
-			"every row still fits the width; when one would not, the listing is\n" +
-			"what it is without the column, and a line under it says so. --wide\n" +
-			"prints the table as it is printed when piped: the column in it, paths\n" +
-			"whole, rows as long as they are. The column costs a call to claude of\n" +
-			"around a quarter of a second on every listing, and a claude that has\n" +
-			"not answered in two seconds is one line under the table.\n" +
-			"--no-sessions leaves the column out and does not ask.\n\n" +
+			"in it: the session's name and its state, as `claude agents` lists it. A\n" +
+			"background session is working, needs input (it waits for you) or done,\n" +
+			"and any other state is printed as claude spells it; one open in a\n" +
+			"terminal or in T3 Code is busy or idle there. With several in one\n" +
+			"worktree, the one that needs input is shown, else the newest, and +N\n" +
+			"counts the rest. `wt attach` opens one. On a terminal the column is\n" +
+			"shown only when every row still fits the width; when one would not, the\n" +
+			"listing is what it is without the column, and a line under it says so.\n" +
+			"--wide prints the table as it is printed when piped: the column in it,\n" +
+			"paths whole, rows as long as they are. The column costs a call to claude\n" +
+			"of around a quarter of a second on every listing, and a claude that has\n" +
+			"not answered in two seconds is one line under the table. --no-sessions\n" +
+			"leaves the column out and does not ask.\n\n" +
 			"An ADDRESS column appears when a worktree here has a dev server that\n" +
 			"devports routes to a name now: its https://<name>.<domain> address. A\n" +
 			"route belongs to the checkout devports says it came from, so two\n" +

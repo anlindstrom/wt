@@ -173,9 +173,9 @@ generating types from it:
 | `wt remove <work> --dry-run --json` | [`schema/remove-plan.v1.json`](../schema/remove-plan.v1.json) | 1.11.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove-plan.v1.json` |
 | `wt restore <dir> --json` | [`schema/restore.v1.json`](../schema/restore.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/restore.v1.json` |
 | `wt restore <dir> --dry-run --json` | [`schema/restore-plan.v1.json`](../schema/restore-plan.v1.json) | 1.2.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/restore-plan.v1.json` |
-| `wt session list --json` | [`schema/session-list.v1.json`](../schema/session-list.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/session-list.v1.json` |
-| `wt session send --json` | [`schema/session-send.v1.json`](../schema/session-send.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/session-send.v1.json` |
-| `wt session stop --json` | [`schema/session-stop.v1.json`](../schema/session-stop.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/session-stop.v1.json` |
+| `wt session list --json` | [`schema/session-list.v1.json`](../schema/session-list.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/session-list.v1.json` |
+| `wt session send --json` | [`schema/session-send.v1.json`](../schema/session-send.v1.json) | 1.2.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/session-send.v1.json` |
+| `wt session stop --json` | [`schema/session-stop.v1.json`](../schema/session-stop.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/session-stop.v1.json` |
 | `wt status --json` | [`schema/status.v1.json`](../schema/status.v1.json) | 1.12.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/status.v1.json` |
 | `wt sweep --yes --json` | [`schema/sweep.v1.json`](../schema/sweep.v1.json) | 1.5.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep.v1.json` |
 | `wt sweep --dry-run --json` | [`schema/sweep-plan.v1.json`](../schema/sweep-plan.v1.json) | 1.10.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep-plan.v1.json` |
@@ -3592,7 +3592,8 @@ and take no messages.
 | `sessions[].sessionId` | string \| null | yes | The conversation's full id: what --expect-session takes. |
 | `sessions[].name` | string \| null | yes | The name the session goes by, cleaned of control characters; null when it has none. |
 | `sessions[].pid` | integer \| null, at least 2 | yes | Claude's process; null for a session with none, a parked background one. |
-| `sessions[].terminal` | boolean | yes | An interactive session, open in a terminal; false for a background one, even while attached. |
+| `sessions[].terminal` | boolean | yes | An interactive session, open in a terminal or in an app such as T3 Code (entrypoint says which); false for a background one, even while attached. |
+| `sessions[].entrypoint` | string \| null | yes | Since 1.1.0. What started a Claude session, as claude's registry file ~/.claude/sessions/<pid>.json spells it: cli, t3-code (T3 Code) and others. Null for a session with no process, no registry file or none that names it, and for a Codex session. |
 | `sessions[].state` | `"busy"` \| `"idle"` | yes | As everywhere in wt: idle is a session waiting for its person; anything else, and anything not known to be idle, is busy. |
 | `sessions[].claudeState` | string \| null | yes | claude agents --json's state (working, blocked, done, failed, stopped), raw; null for a session with none. |
 | `sessions[].claudeStatus` | string \| null | yes | claude agents --json's status (busy, waiting, idle), raw; null while it has no process. |
@@ -3637,7 +3638,8 @@ Nothing is retried. `--dry-run` goes as far as the frame and sends nothing.
 | `target.sessionId` | string \| null | yes | The conversation's full id: what --expect-session takes. |
 | `target.name` | string \| null | yes | The name the session goes by, cleaned of control characters; null when it has none. |
 | `target.pid` | integer \| null, at least 2 | yes | Claude's process; null for a session with none, a parked background one. |
-| `target.terminal` | boolean | yes | An interactive session, open in a terminal; false for a background one, even while attached. |
+| `target.terminal` | boolean | yes | An interactive session, open in a terminal or in an app such as T3 Code (entrypoint says which); false for a background one, even while attached. |
+| `target.entrypoint` | string \| null | yes | Since 1.2.0. What started a Claude session, as claude's registry file ~/.claude/sessions/<pid>.json spells it: cli, t3-code (T3 Code) and others. Null for a session with no process, no registry file or none that names it, and for a Codex session. |
 | `target.state` | `"busy"` \| `"idle"` | yes | As everywhere in wt: idle is a session waiting for its person; anything else, and anything not known to be idle, is busy. |
 | `target.claudeState` | string \| null | yes | claude agents --json's state (working, blocked, done, failed, stopped), raw; null for a session with none. |
 | `target.claudeStatus` | string \| null | yes | claude agents --json's status (busy, waiting, idle), raw; null while it has no process. |
@@ -3683,7 +3685,7 @@ written as `&lt;`, so it cannot close the header and write outside it.
 
 One background Claude session stopped with `claude stop <id>`, the attach id
 `wt attach` uses. Its conversation is kept; `claude attach <id>` resumes it.
-Only a background Claude session is stopped: one open in a terminal, a Codex
+Only a background Claude session is stopped: one open in a terminal or T3 Code, a Codex
 session and the session wt runs under are refused, and nothing is stopped.
 `--dry-run` resolves and checks, and runs nothing.
 
@@ -3701,7 +3703,8 @@ session and the session wt runs under are refused, and nothing is stopped.
 | `session.sessionId` | string \| null | yes | The conversation's full id: what --expect-session takes. |
 | `session.name` | string \| null | yes | The name the session goes by, cleaned of control characters; null when it has none. |
 | `session.pid` | integer \| null, at least 2 | yes | Claude's process; null for a session with none, a parked background one. |
-| `session.terminal` | boolean | yes | An interactive session, open in a terminal; false for a background one, even while attached. |
+| `session.terminal` | boolean | yes | An interactive session, open in a terminal or in an app such as T3 Code (entrypoint says which); false for a background one, even while attached. |
+| `session.entrypoint` | string \| null | yes | Since 1.1.0. What started a Claude session, as claude's registry file ~/.claude/sessions/<pid>.json spells it: cli, t3-code (T3 Code) and others. Null for a session with no process, no registry file or none that names it, and for a Codex session. |
 | `session.state` | `"busy"` \| `"idle"` | yes | As everywhere in wt: idle is a session waiting for its person; anything else, and anything not known to be idle, is busy. |
 | `session.claudeState` | string \| null | yes | claude agents --json's state (working, blocked, done, failed, stopped), raw; null for a session with none. |
 | `session.claudeStatus` | string \| null | yes | claude agents --json's status (busy, waiting, idle), raw; null while it has no process. |
@@ -3719,7 +3722,7 @@ session and the session wt runs under are refused, and nothing is stopped.
 | `dryRun` | boolean | yes | Whether this was a dry run: nothing was stopped. |
 | `outcome` | `"stopped"` \| `"already-stopped"` \| `"would-stop"` \| `"refused"` \| `"failed"` | yes | stopped: claude stop ran and succeeded. already-stopped: the session has no process, so there was nothing to stop (exit 0). would-stop: --dry-run, the session would be stopped and nothing was. refused: the session is not one wt stops, or could not be told from another (exit 1; ambiguous is 2). failed: no worktree or session was found, or claude stop failed (exit 1). |
 | `reason` | string \| null | yes | Why for refused and failed, and a note for already-stopped; null otherwise. |
-| `reasonCode` | `"noSession"` \| `"ambiguous"` \| `"changed"` \| `"interactive"` \| `"codex"` \| `"own"` \| `"noId"` \| `"notBackground"` \| `"noProcess"` \| `"stopFailed"` \| `"ownUnknown"` \| `"notExact"` \| `null` | yes | noSession: no worktree or no session matches (failed). ambiguous: several match, nothing chosen (refused, exit 2). changed: the session is not the one --expect-session named (refused). notExact: <work> is not exactly a worktree's name and no --expect-session was given (refused). ownUnknown: the process table could not be read, so wt cannot tell whether the session is its own (refused). interactive: the session is open in a terminal (refused). codex: a Codex session (refused). own: the session wt runs under (refused). noId: the session has no attach id claude stop could take (refused). notBackground: the worktree has no background Claude session (refused). noProcess: with already-stopped, a parked session. stopFailed: claude stop failed or timed out (failed). |
+| `reasonCode` | `"noSession"` \| `"ambiguous"` \| `"changed"` \| `"interactive"` \| `"codex"` \| `"own"` \| `"noId"` \| `"notBackground"` \| `"noProcess"` \| `"stopFailed"` \| `"ownUnknown"` \| `"notExact"` \| `null` | yes | noSession: no worktree or no session matches (failed). ambiguous: several match, nothing chosen (refused, exit 2). changed: the session is not the one --expect-session named (refused). notExact: <work> is not exactly a worktree's name and no --expect-session was given (refused). ownUnknown: the process table could not be read, so wt cannot tell whether the session is its own (refused). interactive: the session is open in a terminal or an app (refused). codex: a Codex session (refused). own: the session wt runs under (refused). noId: the session has no attach id claude stop could take (refused). notBackground: the worktree has no background Claude session (refused). noProcess: with already-stopped, a parked session. stopFailed: claude stop failed or timed out (failed). |
 | `message` | string \| null | yes | What claude stop printed, stdout then stderr, trimmed; null when it printed nothing or did not run. |
 <!-- json-docs:end -->
 
@@ -3730,7 +3733,7 @@ session and the session wt runs under are refused, and nothing is stopped.
 | `noSession` | `failed` | 1 | no worktree matches, or no session in it, or none by that name |
 | `ambiguous` | `refused` | 2 | several match, or several background sessions are running and none was named; nothing is chosen. `reason` lists them |
 | `changed` | `refused` | 1 | `--expect-session` named a session that is not the one there |
-| `interactive` | `refused` | 1 | the session is open in a terminal: a background conversation resumed there is listed as the terminal's. A background session someone has opened with `claude attach` is still a background session, and is stopped |
+| `interactive` | `refused` | 1 | the session is open in a terminal or an app: a background conversation resumed there is listed as the terminal's. A background session someone has opened with `claude attach` is still a background session, and is stopped |
 | `notExact` | `refused` | 1 | `<work>` only matched a worktree and is not its name, and no `--expect-session` was given |
 | `ownUnknown` | `refused` | 1 | the process table could not be read, so wt cannot tell whether the session is the one it runs under |
 | `codex` | `refused` | 1 | a Codex session |
@@ -3857,3 +3860,4 @@ change made it.
 | `remove-plan` 1.11.0, `remove` 1.9.0 | no removal renames a branch: an unmerged one has the outcome `none` and the result `untouched`. Not produced any more: the outcome `keep`, the result `renamed`, a `keepAs`, a `staleRoutes` entry, the problem codes `staleForcedPush` and `staleRoutesUnknown` |
 | `list` 1.0.0 | `wt list --json`, every worktree of the repository with its name, layout, commit and pull request |
 | `list` 1.1.0 | `authoredAt` and `checkout` on each worktree: when its commit was written and what it holds uncommitted, as `wt list`'s CHANGED column shows them; `--sort changed` orders the worktrees |
+| `session-list` 1.1.0, `session-send` 1.2.0, `session-stop` 1.1.0 | `entrypoint` of a session: what started it, `t3-code` for one in T3 Code |

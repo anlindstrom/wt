@@ -17,6 +17,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/gittest"
+	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/reposel"
 )
 
@@ -646,6 +647,20 @@ func TestSessionListNoInboxCheckTakesTheInboxFromTheRegistry(t *testing.T) {
 	}
 }
 
+func TestSessionListSaysWhereASessionIsOpen(t *testing.T) {
+	t.Parallel()
+	typing, thread := liveSession("typing", sidA, "/w", 4001), liveSession("thread", sidB, "/w", 4002)
+	thread.Entrypoint = "t3-code"
+	var infos []Info
+	for _, a := range []agents.Agent{typing, thread} {
+		infos = append(infos, describeSession(ClaudeSession{a}, "demo", "thing", "/w", newSessionRig(t).env))
+	}
+	rows := sessionRows(infos)
+	if rows[0][2] != "idle in a terminal" || rows[1][2] != "idle in T3 Code" {
+		t.Errorf("rows = %q", rows)
+	}
+}
+
 func TestSessionListAllPlacesSessionsByRepositoryFromOneRead(t *testing.T) {
 	// Not parallel: --all finds the repository through WT_ROOTS, set for the whole test binary, and swaps kit.MachineAgents.
 	_, main, wt := attachFixture(t)
@@ -767,6 +782,15 @@ func TestSessionStopRefusesATerminalAndACodexSession(t *testing.T) {
 	if err == nil || res.Outcome != "refused" || codeOf(res) != "interactive" || res.Session == nil {
 		t.Errorf("interactive: want refused, got %v / %+v", err, res)
 	}
+	thread := liveSession("thread", sidB, wt, 4002)
+	thread.Entrypoint = "t3-code"
+	testkit.ClaudeLists(ctx, thread)
+	res, _, err = stopSession(t, ctx, r, StopOptions{Session: "thread"})
+	if err == nil || codeOf(res) != "interactive" || !strings.Contains(err.Error(), "thread is open in T3 Code; wt stops only") ||
+		res.Session == nil || jsonout.Deref(res.Session.Entrypoint) != "t3-code" {
+		t.Errorf("T3 Code's: want refused and named, got %v / %+v", err, res)
+	}
+	testkit.ClaudeLists(ctx, liveSession("mine", sidA, wt, 4001))
 	// Alone and unnamed it is still the reason, not a guess elsewhere.
 	res, _, err = stopSession(t, ctx, r, StopOptions{})
 	if err == nil || res.Outcome != "refused" || codeOf(res) != "interactive" {
