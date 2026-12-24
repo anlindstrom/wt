@@ -19,18 +19,20 @@ func newSyncUndoCmd() *cobra.Command {
 			"is aborted and its plan file removed, which puts that branch back. After\n" +
 			"wt sync rebase --stack it puts back the line and every layer the run\n" +
 			"moved, with the worktrees that moved with them; a layer the run held is\n" +
-			"not part of it, whatever its worktree holds now.\n\n" +
+			"not part of it, whatever its worktree holds now. A branch of the run that\n" +
+			"was deleted since stays deleted: undo puts back the others and prints the\n" +
+			"git branch command that brings it back.\n\n" +
 			"Refused, and nothing undone: a checkout involved is dirty, has a busy\n" +
 			"agent session in it, or is mid-rebase with no handover from wt sync rebase; a\n" +
 			"branch that has moved since the run, whose commits the reset would\n" +
 			"discard (--force pins those at a fresh safety ref and rewinds anyway); a\n" +
-			"branch with a later run, which has to be undone first and which --force\n" +
-			"does not override. Nothing is aborted until every branch has passed, and\n" +
-			"every abort runs before any branch is reset. If it stops partway it reports\n" +
-			"what it did put back; a handover aborted but not rewound says where the\n" +
-			"branch still is.\n" +
-			"Running it again after it already restored a branch reports that branch\n" +
-			"already at its old tip.\n\n" +
+			"branch with a later run, which --force does not override: the refusal says\n" +
+			"how to finish the earlier run or give it up by hand. Nothing is aborted\n" +
+			"until every branch has passed, and every abort runs before any branch is\n" +
+			"reset. If it stops partway it reports what it did put back; a handover\n" +
+			"aborted but not rewound says where the branch still is. The error then\n" +
+			"names the command that goes on, and the plan file stays until every branch\n" +
+			"is back. A branch already restored is reported at its old tip.\n\n" +
 			"From a --stack --edit run's edit stop, or any stop after it, the commits\n" +
 			"the abort discards are what you made of the edited commit and the line\n" +
 			"replayed onto it: they are kept under a fresh safety ref, which the line\n" +

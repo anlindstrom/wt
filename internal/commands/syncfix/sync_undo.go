@@ -49,7 +49,7 @@ func syncUndo(ctx *kit.Context, work string, opts UndoOptions, w io.Writer) erro
 		return err
 	}
 	name := kit.WorktreeName(ctx, target.Branch, target.Path)
-	branches, err := wtsync.UndoBranches(ctx.Repo.MainRoot, target.Branch)
+	branches, err := wtsync.UndoBranches(ctx.Repo.MainRoot, worktrees, target.Branch)
 	if err != nil {
 		return err
 	}
@@ -98,16 +98,20 @@ func syncUndo(ctx *kit.Context, work string, opts UndoOptions, w io.Writer) erro
 	// rebase it was waiting in, is not what it was.
 	if j := opts.Journal; j != nil {
 		j.Repo(ctx.Repo.MainRoot)
-		rebasing := map[string]bool{}
+		rebasing, gone := map[string]bool{}, map[string]bool{}
 		for _, b := range branches {
 			// Unreadable is recorded as none, which OnSignal reads as moved.
-			tip, _, _ := ctx.Repo.ResolveRef("refs/heads/" + b)
+			tip, there, err := ctx.Repo.ResolveRef("refs/heads/" + b)
+			gone[b] = err == nil && !there
 			j.Join(kit.WorktreeName(ctx, b, paths[b]), b, paths[b], tip, nil)
 			if path, ok := paths[b]; ok {
 				rebasing[b], _ = wtsync.RebaseInProgress(path)
 			}
 		}
 		j.OnSignal(func(p *syncrun.SyncParticipant) bool {
+			if gone[p.Branch] {
+				return false // undo does not make it again
+			}
 			tip, _, err := ctx.Repo.ResolveRef("refs/heads/" + p.Branch)
 			busy := false
 			if p.Path != "" {
@@ -129,6 +133,9 @@ func syncUndo(ctx *kit.Context, work string, opts UndoOptions, w io.Writer) erro
 		rowWork := kit.WorktreeName(ctx, r.Branch, paths[r.Branch])
 		fmt.Fprintln(w, restoredLine(rowWork, r))
 		recordUndone(opts.Journal, rowWork, r)
+		if r.Gone {
+			continue
+		}
 		tellAdoptedKept(ctx.Repo.MainRoot, w, opts.Journal, r)
 		switch {
 		case r.From == r.To && !r.Aborted:
@@ -188,7 +195,7 @@ func tellAdoptedKept(main string, w io.Writer, j *syncrun.RunJournal, r wtsync.R
 }
 
 // recordUndone records what undo did to one branch: put back, found there
-// already, or aborted and left where it was when the undo stopped.
+// already, left deleted, or aborted and left where it was when the undo stopped.
 func recordUndone(j *syncrun.RunJournal, work string, r wtsync.Restored) {
 	if j == nil {
 		return
@@ -199,6 +206,9 @@ func recordUndone(j *syncrun.RunJournal, work string, r wtsync.Restored) {
 	j.SetSync(r.Branch, func(p *syncrun.SyncParticipant) {
 		p.Before, p.SafetyRef, p.After = jsonout.Strp(r.From), jsonout.Strp(r.Ref), jsonout.Strp(r.To)
 		switch {
+		case r.Gone:
+			p.After = nil
+			p.Result, p.Reason = syncrun.ResultSkipped, jsonout.Strp("deleted since the run; "+r.BringBack()+" brings it back")
 		case r.NotRewound:
 			p.Result, p.After = syncrun.ResultNeedsRecovery, jsonout.Strp(r.From)
 			p.Reason = jsonout.Strp("aborted the rebase, but not rewound to " + r.To)
@@ -223,6 +233,8 @@ func restoredLine(name string, r wtsync.Restored) string {
 	// the rewind is the part a person must see.
 	var line string
 	switch {
+	case r.Gone:
+		line = fmt.Sprintf("%s  was deleted since the run and stays so; %s brings it back at %s", name, r.BringBack(), git.ShortID(r.To, 7))
 	case r.NotRewound:
 		line = fmt.Sprintf("%s  aborted the rebase; not rewound: still at %s, not %s  (%s)", name, git.ShortID(r.From, 7), git.ShortID(r.To, 7), r.Ref)
 	case r.From != r.To:

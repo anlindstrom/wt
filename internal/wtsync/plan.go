@@ -289,12 +289,7 @@ func ReadState(gitDir string) (State, bool, error) {
 		return State{}, false, fmt.Errorf("%s: %w", StatePath(gitDir), err)
 	}
 	if s.Format == 0 {
-		work := cmp.Or(s.Work, s.Branch)
-		way := workCommand("resume", work) + " goes on with a rebase that is still stopped, or " + undoWay(work)
-		if s.Head == "" {
-			way += " (" + workCommand("undo --force", work) + " if it cannot tell the run's commits from yours)"
-		}
-		return State{}, false, &OlderError{File: StatePath(gitDir), Branch: s.Branch, Way: way}
+		return State{}, false, &OlderError{File: StatePath(gitDir), Branch: s.Branch, Way: olderStateWay(gitDir, s)}
 	}
 	if err := refuseNewer(StatePath(gitDir), s.Format, settleFormat); err != nil {
 		return State{}, false, err

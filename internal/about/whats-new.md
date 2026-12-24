@@ -4,6 +4,14 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-24 14:33 — wt sync undo works when a branch of the run is gone
+
+A run could not be undone, resumed or started again once one of its branches had been deleted. `wt sync undo` now puts
+back the others, leaves that branch deleted and names the `git branch` command that brings it back. An undo that stops
+part way names the command that finishes it, also with `--force`. Where a branch has a later run undo still refuses, and
+now says how to finish the earlier run or give it up by hand. A run left by a wt from before v0.21.0 has to be undone
+with wt v0.26.0, which stops at a deleted branch: the message now names the `git branch` command to run first.
+
 ## 2026-12-24 09:47 — wt doctor no longer names an undo that would take back a later run
 
 For a stack record from before v0.21.0, `wt doctor` and `wt sync doctor` always said `wt sync undo <branch>`, which

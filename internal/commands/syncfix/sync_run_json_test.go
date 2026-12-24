@@ -2,6 +2,7 @@ package syncfix
 
 import (
 	"bytes"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/syncrun"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/jsonout"
+	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
 func syncResumeJSON(t *testing.T, ctx *kit.Context, work string, opts ResumeOptions) (syncrun.RunResult, error) {
@@ -118,6 +120,49 @@ func TestSyncUndoJSONReportsWhatItPutBack(t *testing.T) {
 	r, err = syncUndoJSON(t, ctx, "bump", noAgentsUndo())
 	if err != nil || r.Outcome != jsonout.OutcomeDone || len(r.Worktrees) != 1 || r.Worktrees[0].Result != syncrun.ResultSkipped {
 		t.Fatalf("second undo: %v %+v", err, r)
+	}
+}
+
+// A branch of the run that was deleted since does not stop undo: it stays gone,
+// and the person is told what brings it back.
+func TestSyncUndoTellsOfABranchOfTheRunThatIsGone(t *testing.T) {
+	t.Parallel()
+	ctx, bump := provisiontest.RunFixture(t, true)
+	main, old := ctx.Repo.MainRoot, testkit.GitOut(t, bump, "rev-parse", "HEAD")
+	if err := synccmd.SyncRebase(ctx, []string{"bump"}, synccmdtest.NoAgents(), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	branch := testkit.GitOut(t, bump, "branch", "--show-current")
+	run, ok, err := wtsync.LatestSafety(main, branch)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, err := wtsync.WriteSafety(main, "tmp/gone", old, run.Epoch); err != nil {
+		t.Fatal(err)
+	}
+	bring := "git branch tmp/gone " + wtsync.SafetyRef("tmp/gone", run.Epoch)
+	r, err := syncUndoJSON(t, ctx, "bump", noAgentsUndo())
+	if err != nil || r.Outcome != jsonout.OutcomeDone || len(r.Worktrees) != 2 {
+		t.Fatalf("%v %+v", err, r)
+	}
+	for _, p := range r.Worktrees {
+		switch p.Branch {
+		case branch:
+			if p.Result != syncrun.ResultUndone || *p.After != old {
+				t.Errorf("%+v, want it back at %s", p, old)
+			}
+		case "tmp/gone":
+			if p.Result != syncrun.ResultSkipped || p.Before != nil || p.After != nil || !strings.Contains(testkit.Str(p.Reason), bring) {
+				t.Errorf("%+v, want it skipped, with %q", p, bring)
+			}
+		}
+	}
+	var out bytes.Buffer
+	if err := SyncUndo(ctx, "bump", noAgentsUndo(), &out); err != nil || !strings.Contains(out.String(), "tmp/gone  was deleted since the run and stays so; "+bring) {
+		t.Errorf("%v\n%s", err, out.String())
+	}
+	if testkit.GitOut(t, main, "for-each-ref", "refs/heads/tmp/gone") != "" {
+		t.Error("undo made the gone branch again")
 	}
 }
 

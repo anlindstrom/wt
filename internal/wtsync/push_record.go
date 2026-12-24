@@ -608,7 +608,11 @@ func refuseOlderPushOf(mainRoot string, epoch int64, work string) error {
 		var older *OlderError
 		rec, err := decodePushRecord(path, b)
 		if errors.As(err, &older) && slices.ContainsFunc(rec.Runs(), func(r PushRun) bool { return r.endsWith(epoch) }) {
-			return &OlderError{File: path, Branch: rec.Branch, Way: undoWay(work)}
+			bringBack, possible, uerr := beforeOlderUndo(mainRoot, epoch)
+			if uerr != nil || !possible {
+				return errors.Join(err, uerr)
+			}
+			return &OlderError{File: path, Branch: rec.Branch, Way: undoWay(work, bringBack)}
 		}
 	}
 	return nil

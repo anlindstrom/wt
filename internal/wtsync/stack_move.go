@@ -307,6 +307,14 @@ func WriteStackRecord(mainRoot string, rec *StackRecord) error {
 // olderStack refuses the record rec at path of an older wt's run of epoch. It names
 // undo only where that takes back this run: a line may have a later one.
 func olderStack(mainRoot, path string, epoch int64, rec *StackRecord) error {
+	leftOver := &OlderError{File: path, Unreached: "is left over, for no wt sync undo takes back its run"}
+	bringBack, possible, err := beforeOlderUndo(mainRoot, epoch)
+	if err != nil {
+		return err
+	}
+	if !possible {
+		return leftOver
+	}
 	all, err := ListSafety(mainRoot)
 	if err != nil {
 		return err
@@ -315,37 +323,18 @@ func olderStack(mainRoot, path string, epoch int64, rec *StackRecord) error {
 	if err != nil {
 		return err
 	}
-	by, err := undoReaches(mainRoot, all, epoch, rec.Branch, worktrees)
-	if err != nil {
-		return err
+	// Undo is asked for by a worktree: the line's own, or else one of another branch
+	// of the run.
+	by := ""
+	for _, s := range runOf(all, epoch) {
+		if wt, ok := worktrees.ByBranch(s.Branch); ok && !wt.IsMain && (by == "" || s.Branch == rec.Branch) {
+			by = s.Branch
+		}
 	}
 	if by == "" {
-		return &OlderError{File: path, Unreached: "is left over, for no wt sync undo takes back its run"}
+		return leftOver
 	}
-	return &OlderError{File: path, Way: undoWay(by)}
-}
-
-// undoReaches is a checked-out branch by which undo takes back the run of epoch,
-// line before any other; "" where there is none, or where undo refuses the run: a
-// branch of it is gone or has a later one. all is newest first.
-func undoReaches(mainRoot string, all []Safety, epoch int64, line string, worktrees repo.Worktrees) (string, error) {
-	r := &repo.Repo{MainRoot: mainRoot}
-	reached, later := "", map[string]bool{}
-	for _, s := range all {
-		if s.Epoch > epoch {
-			later[s.Branch] = true
-		}
-		if s.Epoch != epoch {
-			continue
-		}
-		if there, err := r.LookupBranch(s.Branch); err != nil || !there || later[s.Branch] {
-			return "", err
-		}
-		if wt, ok := worktrees.ByBranch(s.Branch); ok && !wt.IsMain && (reached == "" || s.Branch == line) {
-			reached = s.Branch
-		}
-	}
-	return reached, nil
+	return &OlderError{File: path, Way: undoWay(by, bringBack)}
 }
 
 // ReadStackRecord reads the record of the run of epoch; ok is false when

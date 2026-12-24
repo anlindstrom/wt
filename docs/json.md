@@ -2649,12 +2649,14 @@ on purpose are in neither list, and a run whose line was put back reports neithe
 a run that pushed; a dry run is `skipped`, and a push that sent nothing `refused`
 with its `reason`. The other is `undone`: `wt sync undo` put the
 branch back at its safety ref, or aborted its handed-over rebase. A branch undo
-finds at its old tip already is `skipped`; one it aborted but could not rewind
-is `needsRecovery`. `outcome` follows the same rules, with `undone` counting as
-`rebased` does. Undo lists every branch of the run it undoes before putting any
-back, each `notRun` until it is reported; a signal partway marks `interrupted`
-each of those whose tip, or the rebase it was waiting in, changed. The exit code
-keeps its meaning; read `outcome`.
+finds at its old tip already is `skipped`, and so is one that was deleted since the
+run, with null `before` and `after` and a `reason` that names the command to bring
+it back; one it aborted but could not rewind is `needsRecovery`. `outcome`
+follows the same rules, with `undone` counting as `rebased` does. Undo lists
+every branch of the run it undoes before putting any back, each `notRun` until it
+is reported; a signal partway marks `interrupted` each of those whose tip, or the
+rebase it was waiting in, changed. The exit code keeps its meaning; read
+`outcome`.
 
 ### `stack` — a stack held on one line
 
