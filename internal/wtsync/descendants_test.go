@@ -376,3 +376,23 @@ func TestCarrySidesHoldsAForkedBranchForWhyItsForkPlansCouldNotBeFollowed(t *tes
 		t.Fatalf("carries %+v", carries)
 	}
 }
+
+// A tag that has the whole name of a branch that is not here is not that
+// branch: what forks below the tag still hangs off the line.
+func TestReadSidesTakesNoTagForAMissingTrunk(t *testing.T) {
+	t.Parallel()
+	s := stackLine(t, "")
+	sideCommit(t, s.Dir, "side", s.Tips["s2"]+"~1", "x1.txt")
+	gitIn(t, s.Dir, "tag", "refs/heads/gone", s.Tips["s2"])
+	line, err := ReadLine(s.Dir, gittest.StackTmp, "origin/main", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sides, err := ReadSides(s.Dir, line, nil, SideGuard{History: []string{"refs/heads/gone"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := sidesByName(sides)["side"]; !ok {
+		t.Errorf("side is missing from %v", sides)
+	}
+}

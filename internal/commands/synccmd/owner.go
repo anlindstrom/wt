@@ -282,7 +282,7 @@ func newFoldRun(ctx *kit.Context, probes map[string]func() error, wt repo.Worktr
 		run.standing = why
 		return run, nil
 	}
-	onto, _, cfg, err := SyncDeclaration(ctx)
+	onto, trunkSHA, cfg, err := SyncDeclaration(ctx)
 	run.cfg = cfg
 	switch {
 	case wt.IsMain:
@@ -290,7 +290,7 @@ func newFoldRun(ctx *kit.Context, probes map[string]func() error, wt repo.Worktr
 	case err != nil:
 		return refused(err.Error())
 	case cfg == nil:
-		return refused(fmt.Sprintf("%s declares no %s: wt sync rebase rebases nothing here", onto, wtsync.ConfigFile))
+		return refused(fmt.Sprintf("%s declares no %s: wt sync rebase rebases nothing here", onto.Short(), wtsync.ConfigFile))
 	}
 	listed, err := syncrun.VerbOptions{}.SessionsNow(ctx, syncrun.RebasedNothing)
 	if err != nil {
@@ -322,7 +322,7 @@ func newFoldRun(ctx *kit.Context, probes map[string]func() error, wt repo.Worktr
 		return refused(wtsync.MoveRunRefusal(false, wtsync.EachAll))
 	}
 	own := wtsync.ReadOwnOrUnknown(run.main, ctx.Config.MainBranch)
-	a := wtsync.AssessTo(run.main, wtsync.Target{Onto: onto, InPlace: true}, cfg, wt, listed, syncrun.OwnStateOf(own, wt.Branch))
+	a := wtsync.AssessTo(run.main, wtsync.Target{Onto: trunkSHA, InPlace: true}, cfg, wt, listed, syncrun.OwnStateOf(own, wt.Branch))
 	// The change asked about is yet to be committed: that the worktree holds
 	// uncommitted changes now is no refusal of it.
 	a.Dirty = false
@@ -370,11 +370,22 @@ func heldLine(ctx *kit.Context, wt repo.Worktree) (wtsync.Line, error) {
 	if _, on := repo.OnBranch(wt.Path, wt.Branch); wt.Branch == "" || !on {
 		return wtsync.Line{}, fmt.Errorf("%s has no branch checked out, so there is no line to read", wt.Path)
 	}
-	trunk := "origin/" + ctx.Config.MainBranch
-	if _, err := git.Run(ctx.Repo.MainRoot, "rev-parse", "--verify", "--quiet", trunk+"^{commit}"); err != nil {
-		trunk = ctx.Config.MainBranch
+	trunk, err := trunkHere(ctx)
+	if err != nil {
+		return wtsync.Line{}, err
 	}
 	return syncrun.ReadLine(ctx, wt.Branch, trunk, nil)
+}
+
+// trunkHere is the commit of trunk as last fetched, or of local trunk where
+// there is no origin.
+func trunkHere(ctx *kit.Context) (string, error) {
+	for _, ref := range []repo.Ref{repo.OriginRef(ctx.Config.MainBranch), repo.BranchRef(ctx.Config.MainBranch)} {
+		if id, ok, err := ctx.Repo.ResolveRef(string(ref)); ok || err != nil {
+			return id, err
+		}
+	}
+	return "", fmt.Errorf("trunk is not here: there is no origin/%s and no branch %s", ctx.Config.MainBranch, ctx.Config.MainBranch)
 }
 
 // onLine is the place in line of the commit rev names, as git reads it in the

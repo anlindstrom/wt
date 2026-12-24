@@ -119,7 +119,7 @@ func FetchOwn(ctx *kit.Context, own *wtsync.Own, timeout time.Duration, branches
 	fetch := func(remote string, trunkToo bool, want []wtsync.OwnAsk) error {
 		args := []string{"fetch", "--quiet", remote}
 		if trunkToo {
-			args = append(args, trunk)
+			args = append(args, string(repo.BranchRef(trunk)))
 		}
 		for _, a := range want {
 			args = append(args, a.Refspec())

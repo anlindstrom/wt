@@ -57,7 +57,7 @@ const dockerDeadline = 10 * time.Second
 // its own. Doctor is the thing to run once before the first run in a
 // repository and after anything changes.
 func Doctor(mainRoot, trunk string, worktrees []repo.Worktree, opts DoctorOptions) ([]Check, error) {
-	onto := "origin/" + trunk
+	onto := repo.OriginRef(trunk)
 	// Whether onto resolves is asked once: the trunk, submodules and lfs
 	// checks all need the answer, and it cannot change between them.
 	state := ontoAt(mainRoot, onto)
@@ -176,14 +176,14 @@ func rebasesCheck(worktrees []repo.Worktree, gitDirs map[string]string) (Check, 
 // git that could not answer reads the same way as a ref that is not there:
 // either way the next move is a fetch. A broken ref is named, since a fetch
 // does not mend it.
-func trunkCheck(onto string, st ontoState) Check {
+func trunkCheck(onto repo.Ref, st ontoState) Check {
 	if errors.Is(st.err, git.ErrBrokenRef) {
 		return Check{Name: "trunk", OK: false, Blocking: true, Unknown: true, Detail: st.err.Error()}
 	}
 	if st.err != nil || !st.resolves {
 		return Check{Name: "trunk", OK: false, Blocking: true, Unknown: st.err != nil, Detail: "run git fetch origin"}
 	}
-	return Check{Name: "trunk", OK: true, Blocking: true, Detail: onto + " resolves"}
+	return Check{Name: "trunk", OK: true, Blocking: true, Detail: onto.Short() + " resolves"}
 }
 
 // ReadDeclaration is LoadFromTrunk for a doctor: unreadable keeps apart a
@@ -198,19 +198,19 @@ func ReadDeclaration(mainRoot, trunk string) (cfg *Config, unreadable bool, err 
 	if errors.As(err, &gitErr) || errors.Is(err, git.ErrNotRepo) {
 		return nil, true, err
 	}
-	st := ontoAt(mainRoot, "origin/"+trunk)
+	st := ontoAt(mainRoot, repo.OriginRef(trunk))
 	return nil, st.err != nil || !st.resolves, err
 }
 
 // declarationCheck loads the declaration from trunk, returning it (nil on
 // any error) so the scripts and docker checks can use it too.
-func declarationCheck(mainRoot, trunk, onto string) (Check, *Config) {
+func declarationCheck(mainRoot, trunk string, onto repo.Ref) (Check, *Config) {
 	cfg, unreadable, err := ReadDeclaration(mainRoot, trunk)
 	if err == nil {
-		return Check{Name: "declaration", OK: true, Blocking: true, Detail: ConfigFile + " on " + onto + " parses"}, cfg
+		return Check{Name: "declaration", OK: true, Blocking: true, Detail: ConfigFile + " on " + onto.Short() + " parses"}, cfg
 	}
 	if errors.Is(err, ErrUndeclared) {
-		return Check{Name: "declaration", OK: false, Blocking: true, Detail: "no " + ConfigFile + " on " + onto + ": reported only, never rebased"}, nil
+		return Check{Name: "declaration", OK: false, Blocking: true, Detail: "no " + ConfigFile + " on " + onto.Short() + ": reported only, never rebased"}, nil
 	}
 	return Check{Name: "declaration", OK: false, Blocking: true, Unknown: unreadable, Detail: err.Error()}, nil
 }
@@ -218,7 +218,7 @@ func declarationCheck(mainRoot, trunk, onto string) (Check, *Config) {
 // scriptsCheck confirms every script strategy's run exists on trunk with
 // mode 100755. A declaration that failed to load has nothing to check here;
 // the declaration check above already reports why.
-func scriptsCheck(mainRoot, onto string, cfg *Config) Check {
+func scriptsCheck(mainRoot string, onto repo.Ref, cfg *Config) Check {
 	if cfg == nil {
 		return Check{Name: "scripts", OK: true, Blocking: true, Unused: true}
 	}
@@ -251,8 +251,8 @@ func scriptsCheck(mainRoot, onto string, cfg *Config) Check {
 // could not be read: ls-tree exits 0 with empty output when ref resolves
 // fine but path is simply not in it, so that case reports found=false with
 // a nil error rather than being folded into "missing".
-func lsTreeMode(mainRoot, onto, path string) (mode string, found bool, err error) {
-	out, err := git.Run(mainRoot, "ls-tree", onto, "--", path)
+func lsTreeMode(mainRoot string, onto repo.Ref, path string) (mode string, found bool, err error) {
+	out, err := git.Run(mainRoot, "ls-tree", string(onto), "--", path)
 	if err != nil {
 		return "", false, err
 	}
@@ -369,19 +369,19 @@ type ontoState struct {
 // ontoAt asks once whether onto resolves. A check of a path in it needs to
 // know: git cat-file -e <onto>:<path> exits 128 both for a path that is not
 // there and for an onto that is not.
-func ontoAt(mainRoot, onto string) ontoState {
-	_, resolves, err := resolveRev(mainRoot, onto)
+func ontoAt(mainRoot string, onto repo.Ref) ontoState {
+	_, resolves, err := resolveRev(mainRoot, string(onto))
 	return ontoState{resolves: resolves, err: err}
 }
 
 // ontoFailure is the failed check for an onto that does not resolve, or that
 // git could not be asked about; ok is false when onto resolves.
-func ontoFailure(onto, name string, st ontoState) (c Check, ok bool) {
+func ontoFailure(onto repo.Ref, name string, st ontoState) (c Check, ok bool) {
 	if st.err != nil {
 		return Check{Name: name, OK: false, Unknown: true, Detail: st.err.Error()}, true
 	}
 	if !st.resolves {
-		return Check{Name: name, OK: false, Unknown: true, Detail: onto + " does not resolve; run git fetch origin"}, true
+		return Check{Name: name, OK: false, Unknown: true, Detail: onto.Short() + " does not resolve; run git fetch origin"}, true
 	}
 	return Check{}, false
 }
@@ -389,11 +389,11 @@ func ontoFailure(onto, name string, st ontoState) (c Check, ok bool) {
 // treeFileCheck fails when path exists on trunk, for checks (like
 // submodules) that are pass/fail on presence alone. onto not resolving is
 // reported as its own failure rather than as "path absent".
-func treeFileCheck(mainRoot, onto string, st ontoState, path, name, detail string) Check {
+func treeFileCheck(mainRoot string, onto repo.Ref, st ontoState, path, name, detail string) Check {
 	if c, failed := ontoFailure(onto, name, st); failed {
 		return c
 	}
-	_, err := gitEnv(mainRoot, nil, nil, "cat-file", "-e", onto+":"+path)
+	_, err := gitEnv(mainRoot, nil, nil, "cat-file", "-e", string(onto)+":"+path)
 	var gerr *git.Error
 	switch {
 	case err == nil:
@@ -410,11 +410,11 @@ func treeFileCheck(mainRoot, onto string, st ontoState, path, name, detail strin
 // lfsCheck flags any .gitattributes on trunk (root or nested) that declares
 // an LFS filter: run does not handle LFS-tracked content. onto not
 // resolving is reported as its own failure rather than as "no match".
-func lfsCheck(mainRoot, onto string, st ontoState) Check {
+func lfsCheck(mainRoot string, onto repo.Ref, st ontoState) Check {
 	if c, failed := ontoFailure(onto, "lfs", st); failed {
 		return c
 	}
-	out, code, err := gitEnvAllow(mainRoot, nil, nil, 1, "grep", "-l", "-e", "filter=lfs", onto, "--", ".gitattributes", "**/.gitattributes")
+	out, code, err := gitEnvAllow(mainRoot, nil, nil, 1, "grep", "-l", "-e", "filter=lfs", string(onto), "--", ".gitattributes", "**/.gitattributes")
 	if err != nil {
 		// onto is known good and exit 1 is grep's "no match", so this is a real
 		// failure (a bad pathspec, a git the deadline cut off), not silence.

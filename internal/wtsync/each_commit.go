@@ -184,7 +184,7 @@ func (d *driver) planChecks() error {
 	if d.cfg == nil || len(d.cfg.EachCommit) == 0 || d.req.EachCommit == EachOff {
 		return nil
 	}
-	replayed, err := d.req.target().replayed(d.req.Path, d.req.Branch, d.cfg, "--right-only", "--no-merges")
+	replayed, err := d.req.target().replayed(d.req.Path, d.req.tip(), d.cfg, "--right-only", "--no-merges")
 	if err != nil {
 		return err
 	}

@@ -177,6 +177,9 @@ func (r *Repo) Worktrees() (Worktrees, error) {
 // objectID matches a full SHA-1 or SHA-256 commit id.
 var objectID = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
+// IsObjectID is whether s is a full commit id.
+func IsObjectID(s string) bool { return objectID.MatchString(s) }
+
 // Hold is a branch a git operation in progress holds, and which operation.
 type Hold struct {
 	Branch string
@@ -627,12 +630,14 @@ func (r *Repo) RetireBranch(name string, del func(section []ConfigEntry) error, 
 	return nil
 }
 
-// AddWorktree creates a worktree at path on a new branch cut from base.
-func (r *Repo) AddWorktree(path, branch, base string) error {
+// AddWorktree creates a worktree at path on a new branch cut from commit, a
+// full id: a name would be resolved again, and could be another ref's by now.
+func (r *Repo) AddWorktree(path, branch, commit string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	_, err := git.Run(r.MainRoot, "worktree", "add", "--no-track", "-b", branch, path, base)
+	// With ^0, or git takes a branch that has the id for its name.
+	_, err := git.Run(r.MainRoot, "worktree", "add", "--no-track", "-b", branch, path, commit+"^0")
 	return err
 }
 

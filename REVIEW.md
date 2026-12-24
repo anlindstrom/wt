@@ -55,7 +55,9 @@ At most five Nits per review, three when there is an Important finding.
 
 - **Full ref names.** A name passed to git to be resolved is `refs/heads/<branch>` or
   `refs/remotes/origin/<trunk>`; short names are for printing. Read branch names with
-  `%(refname:lstrip=2)`, not `refname:short`.
+  `%(refname:lstrip=2)`, not `refname:short`. Otherwise a tag or a local branch named
+  `origin/main`, or a tag with a branch's name, is read in its place:
+  `test/ref_names.bats` runs the commands in a repository that has them.
 - **The right repository.** A git command wt runs for worktree B must not answer for
   worktree A.
 - **Names that look like options.** A branch, tag, path or `--base` value may start with
@@ -63,6 +65,24 @@ At most five Nits per review, three when there is an Important finding.
 - **Failure is not absence.** "Git could not say" and "there is none" are two answers. An
   error turned into an empty list, a false or a nil is Important where a deletion, a move or
   a push follows from it.
+
+### Worktrees that another tool owns
+
+T3 Code, Orca and Superset store a worktree's path, and rebuild or find it by branch name.
+
+- **Rebuilt from trunk.** A removal, rename or move after which the owning tool would make
+  the folder again without its commits is Important. Show it: create through
+  `wt hook t3-create`, commit, run the command under review, call the hook again with no
+  base, and look for the commit.
+- **An owner that is only idle.** No live process does not mean nobody works there. A change
+  that removes or moves such a worktree says what it knows about the owner, and what it
+  could not ask.
+- **Works without the tool.** A variable, setting or command of another tool may be missing
+  or renamed in its next version. wt then does what it does for a plain worktree, and says
+  it could not ask. It never refuses for that alone.
+- `wt setup` may run twice in one worktree, and in one that `wt new` made.
+- A new use of another tool's files names what it reads, whether that is documented there,
+  and since which version.
 
 ### What can be lost
 

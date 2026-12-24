@@ -130,7 +130,7 @@ func writeOrder(ctx *kit.Context, work string, opts OrderOptions, res *orderResu
 		return none, err
 	}
 	if cfg == nil {
-		return none, fmt.Errorf("%s declares no %s: wt sync rebase rebases nothing here; nothing is written", onto, wtsync.ConfigFile)
+		return none, fmt.Errorf("%s declares no %s: wt sync rebase rebases nothing here; nothing is written", onto.Short(), wtsync.ConfigFile)
 	}
 	line, err := wtsync.ReadLine(main, wt.Branch, trunkSHA, nil, backupPatterns(ctx))
 	if err != nil {

@@ -13,9 +13,53 @@ var ErrBrokenRef = errors.New("is broken: git cannot read what it points at")
 // is not peeled: an annotated tag gives the tag object, where repo.ResolveRef
 // gives the commit.
 //
-// A ref git cannot read is an ErrBrokenRef: rev-parse exits 1 for it as for a
-// missing one, and tells them apart only in a warning, so it runs untranslated.
+// A full name, refs/..., is that ref alone, where rev-parse goes on to a tag or
+// a branch that has the whole of it for its name.
+//
+// A ref git cannot read is an ErrBrokenRef: git exits as for a missing one, and
+// tells them apart only in a warning, so it runs untranslated.
 func Resolve(dir, rev string) (id string, ok bool, err error) {
+	ref, commit := strings.CutSuffix(rev, "^{commit}")
+	if !strings.HasPrefix(ref, "refs/") || strings.ContainsAny(ref, "^~:") || strings.Contains(ref, "@{") {
+		return revParse(dir, rev)
+	}
+	format := "--format=%(refname) %(objectname)"
+	if commit {
+		format += " %(objecttype)"
+	}
+	out, err := Exec(Opts{Dir: dir}, "for-each-ref", format, ref)
+	if err != nil {
+		return "", false, err
+	}
+	// Where ref is a folder, the refs in it are listed.
+	for line := range strings.Lines(string(out)) {
+		f := strings.Split(strings.TrimSuffix(line, "\n"), " ") // a ref's name can hold a no-break space
+		if f[0] != ref {
+			continue
+		}
+		if commit && f[2] != "commit" {
+			return revParse(dir, f[1]+"^{commit}")
+		}
+		return f[1], true, nil
+	}
+	// Not there, or broken: what else rev-parse finds by that name is not it.
+	if _, _, err = revParse(dir, rev); errors.Is(err, ErrBrokenRef) && !strings.HasPrefix(err.Error(), ref+" ") {
+		err = nil
+	}
+	return "", false, err
+}
+
+// Tip is Resolve of a full ref name that is to be there: a missing one is an
+// error.
+func Tip(dir, ref string) (string, error) {
+	id, ok, err := Resolve(dir, ref)
+	if err == nil && !ok {
+		err = fmt.Errorf("there is no %s", ref)
+	}
+	return id, err
+}
+
+func revParse(dir, rev string) (id string, ok bool, err error) {
 	out, err := Exec(Opts{Dir: dir, Env: untranslated}, "rev-parse", "--verify", "--quiet", rev)
 	var gerr *Error
 	if errors.As(err, &gerr) {

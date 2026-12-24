@@ -254,7 +254,7 @@ func followUps(ctx *kit.Context, parents map[string]string, named string, oldTip
 	for _, b := range wtsync.Order(parents, wtsync.Descendants(parents, named)) {
 		parent := parents[b]
 		lines = append(lines, fmt.Sprintf("wt sync rebase %s --onto %s --upstream %s",
-			kit.BranchWorkName(ctx, b), parent, git.ShortID(oldTip(parent), 7)))
+			kit.BranchWorkName(ctx, b), ctx.Repo.TypedBranch(parent), git.ShortID(oldTip(parent), 7)))
 	}
 	return lines
 }
@@ -413,7 +413,7 @@ func (r *RunPlan) followUpLines(b string, p *participant, res wtsync.Result) []s
 		if x == b {
 			return p.foundTip(res)
 		}
-		tip, _ := git.Run(main, "rev-parse", "--verify", "refs/heads/"+x)
+		tip, _ := git.Tip(main, "refs/heads/"+x)
 		return tip
 	})
 }

@@ -116,7 +116,7 @@ func TestSyncAssessedInParallelPrintsTheSequentialResult(t *testing.T) {
 	testkit.GitIn(t, main, "fetch", "-q", "origin")
 
 	buf.Reset()
-	onto, cfg, listed, _, err := syncInputs(ctx, SyncOptions{NoFetch: true}, &buf, nil)
+	_, sha, cfg, listed, _, _, err := syncInputs(ctx, SyncOptions{NoFetch: true}, &buf, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestSyncAssessedInParallelPrintsTheSequentialResult(t *testing.T) {
 	var entries []syncEntry
 	for _, wt := range worktrees {
 		if !wt.IsMain {
-			entries = append(entries, syncEntry{work: kit.BranchWorkName(ctx, wt.Branch), a: wtsync.Assess(main, onto, cfg, wt, listed)})
+			entries = append(entries, syncEntry{work: kit.BranchWorkName(ctx, wt.Branch), a: wtsync.Assess(main, sha, cfg, wt, listed)})
 		}
 	}
 	if len(entries) < 5 {

@@ -4,6 +4,13 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-23 23:32 — a tag or branch named like another is no longer taken for it
+
+A tag or a local branch named `origin/main`, or a tag with a branch's name, could be read in place of trunk or of
+that branch: by `wt sync`, `wt up`, `wt status`, the keeper, `wt new --base` and a new T3 Code thread. wt now asks
+git for the ref itself. `wt new --base` takes a branch before a tag of the same name, `~1` and the like included, and
+refuses a name that starts with `-`.
+
 ## 2026-12-23 23:03 — .wt-sync.yaml: a second document is refused, and a mistyped key is named
 
 A `.wt-sync.yaml` with a `---` and a second document after the first was read without a word about the second.

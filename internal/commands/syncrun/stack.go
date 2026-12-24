@@ -703,7 +703,7 @@ func checkAndMoveLayers(ctx *kit.Context, w io.Writer, in checkAndMoveInput) (ru
 	run.reordered = len(rec.Reorders) > 0
 	if run.provedTip = in.Head; run.provedTip == "" {
 		var err error
-		if run.provedTip, err = git.Run(main, "rev-parse", "--verify", "refs/heads/"+rec.Line.Branch); err != nil {
+		if run.provedTip, err = git.Tip(main, "refs/heads/"+rec.Line.Branch); err != nil {
 			return run, "", err
 		}
 	}

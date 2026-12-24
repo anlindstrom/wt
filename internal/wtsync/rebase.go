@@ -260,6 +260,9 @@ type Handed struct {
 	Plan *ReplayPlan
 }
 
+// tip is the branch rebased, by its full name.
+func (r Request) tip() string { return string(repo.BranchRef(r.Branch)) }
+
 // target is the request as wtsync assesses it: onto, above the upstream.
 func (r Request) target() Target { return Target{Onto: r.Onto, Upstream: r.Upstream, Trunk: r.Trunk} }
 
@@ -625,7 +628,7 @@ func Rebase(mainRoot string, cfg *Config, req Request, log io.Writer) (Result, e
 	if err := req.validateStart(); err != nil {
 		return d.res, err
 	}
-	old, err := d.git("rev-parse", "--verify", req.Branch)
+	old, err := git.Tip(req.Path, req.tip())
 	if err != nil {
 		return d.res, err
 	}
@@ -777,7 +780,7 @@ func (d *driver) planStackResult(todo string) error {
 // reads the parts its move! commits move.
 func (d *driver) planFold() error {
 	req, line := d.req, d.req.Stack.Line
-	why, err := FixupOfCarried(req.Path, req.Onto, req.Upstream, req.Branch, line.Commits)
+	why, err := FixupOfCarried(req.Path, req.Onto, req.Upstream, req.tip(), line.Commits)
 	if err != nil || why != "" {
 		return cmp.Or(err, errors.New(why))
 	}

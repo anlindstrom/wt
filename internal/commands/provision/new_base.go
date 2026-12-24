@@ -3,6 +3,7 @@ package provision
 import (
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -27,13 +28,13 @@ const baseFetchTimeout = 45 * time.Second
 
 // baseChoice is what a new branch is cut from.
 type baseChoice struct {
-	// Ref is what the worktree is cut from, Source where that is.
+	// Ref is what a person calls the base, Source where it comes from.
 	Ref, Source string
 	// Branch is the branch Ref is, here or on origin; empty when Ref is
 	// another kind of commit.
 	Branch string
 	// Note is the line that names the base, with the reason when it is not
-	// the local branch, and Commit the commit it names.
+	// the local branch, and Commit the commit the worktree is cut from.
 	Note, Commit string
 	// local is the local branch's commit as it was compared, the old value
 	// trunk's fast-forward is guarded by; empty when there is no local one.
@@ -69,9 +70,80 @@ func fetchBranch(ctx *kit.Context, branch string) string {
 	return ""
 }
 
-// chooseTrunkBase is what wt new cuts from when --base is not given.
-func chooseTrunkBase(ctx *kit.Context) baseChoice {
-	return chooseNewer(ctx, ctx.Config.MainBranch)
+// chooseBase is what wt new cuts from: the commit --base names now, or trunk.
+// A base that names no commit is an error, and so is trunk when it is not
+// here; no trunk at all is neither, and leaves Ref empty.
+func chooseBase(ctx *kit.Context, opts NewOptions) (baseChoice, error) {
+	c := baseChoice{Ref: opts.Base, Source: BaseGiven}
+	var err error
+	if opts.Base == "" {
+		if c = chooseNewer(ctx, ctx.Config.MainBranch); c.Commit != "" || c.Ref == "" {
+			return c, nil
+		}
+		_, _, err = ctx.Repo.ResolveRef(string(repo.BranchRef(c.Ref)))
+	} else {
+		c.Commit, err = commitNamed(ctx, opts.Base)
+	}
+	if err != nil {
+		return c, fmt.Errorf("git could not read %q: %s", c.Ref, git.Reason(err))
+	}
+	if c.Commit == "" {
+		return c, fmt.Errorf("%q is not a commit here", c.Ref)
+	}
+	return c, nil
+}
+
+// commitNamed is the commit base stands for, "" when it is none here. A full ref
+// name and a whole commit id are what they say; else it is origin's branch for
+// origin/<branch>, then the local branch, then what git takes it for, such as a
+// tag or a short id. A suffix, ~1 or ^2 or @{1}, is read on that same ref;
+// @{upstream} and @{push} git reads on the branch of that name alone.
+func commitNamed(ctx *kit.Context, base string) (string, error) {
+	if strings.HasPrefix(base, "-") || strings.HasPrefix(base, "^") {
+		return "", nil // git would read it as an option, or as all but that commit
+	}
+	name, suffix := base, ""
+	if at := revSuffix.FindStringIndex(base); at != nil && at[0] > 0 {
+		name, suffix = base[:at[0]], base[at[0]:]
+	}
+	if ofBranch.MatchString(suffix) {
+		id, _, err := ctx.Repo.ResolveRef(base)
+		return id, err
+	}
+	refs := []repo.Ref{repo.Ref(name)}
+	if !namedInFull(name) && canNameABranch(ctx, name) {
+		refs = []repo.Ref{repo.BranchRef(name), repo.Ref(name)}
+		if branch, ok := strings.CutPrefix(name, "origin/"); ok {
+			refs = append([]repo.Ref{repo.OriginRef(branch)}, refs...)
+		}
+	}
+	for _, ref := range refs {
+		id, ok, err := ctx.Repo.ResolveRef(string(ref))
+		if ok && suffix != "" {
+			id, _, err = ctx.Repo.ResolveRef(string(ref) + suffix)
+		}
+		if ok || err != nil {
+			return id, err
+		}
+	}
+	return "", nil
+}
+
+// revSuffix starts what git reads on a ref: main~1, main^2, main@{1}.
+var revSuffix = regexp.MustCompile(`[~^]|@\{`)
+
+// ofBranch starts the suffixes git takes a branch's own name before, and no ref.
+var ofBranch = regexp.MustCompile(`(?i)^@\{(u|upstream|push)\}`)
+
+func canNameABranch(ctx *kit.Context, name string) bool {
+	_, err := git.Run(ctx.Repo.MainRoot, "check-ref-format", string(repo.BranchRef(name)))
+	return err == nil
+}
+
+// namedInFull is whether name is a full ref name or a whole commit id, in
+// either case, which a local branch can have for its name too.
+func namedInFull(name string) bool {
+	return strings.HasPrefix(name, "refs/") || repo.IsObjectID(strings.ToLower(name))
 }
 
 // chooseNewer picks the newer of the local branch and origin/<branch>, as
@@ -130,14 +202,6 @@ func countsBetween(ctx *kit.Context, local, remote string) (ahead, behind int, o
 	a, aerr := strconv.Atoi(f[0])
 	b, berr := strconv.Atoi(f[1])
 	return a, b, aerr == nil && berr == nil
-}
-
-// cutFrom is what git is given: the chosen commit when there is one.
-func (c baseChoice) cutFrom() string {
-	if c.Commit != "" {
-		return c.Commit
-	}
-	return c.Ref
 }
 
 // bringTrunkUp moves local trunk to origin's when it is behind and no worktree

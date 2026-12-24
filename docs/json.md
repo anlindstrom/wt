@@ -3122,10 +3122,10 @@ reads `origin/<trunk>` and `baseSource` is `remote`. A fetch that fails leaves
 
 The **token** covers the command, the branch and path, `baseCommit`, and the bytes
 of the wt configuration file, so a fetch that moves trunk between the plan and the
-run makes `--expect` refuse. `--base <oid>` with a full commit id, as a git
-client names a commit, cuts the branch from exactly that commit and gives it no
-upstream; `--base origin/main` would track `origin/main` under git's
-`branch.autoSetupMerge`.
+run makes `--expect` refuse. `--base` is read once, into `baseCommit`, and the
+branch is cut from that commit and gets no upstream. `origin/<branch>` is
+origin's branch, any other name a local branch before a tag, with or without a
+suffix such as `~1`, and a full ref name or commit id is that ref or commit.
 
 ## `wt checkout <branch> [<work>] --dry-run --json` — the plan
 

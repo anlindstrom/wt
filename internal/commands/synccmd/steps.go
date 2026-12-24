@@ -103,7 +103,7 @@ func rebasedTip(branch string, a wtsync.Assessment) string {
 	if a.Own.FastForwards() && a.Own.Commit != "" {
 		return a.Own.Commit
 	}
-	return branch
+	return string(repo.BranchRef(branch))
 }
 
 // parentsOf is the stack parents of every worktree, nil when they cannot be

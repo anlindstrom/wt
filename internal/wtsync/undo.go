@@ -365,7 +365,7 @@ func (u *undo) checkBranches(all []Safety, force bool) error {
 				return fmt.Errorf("%s has a later run (%d); undo that first", s.Branch, other.Epoch)
 			}
 		}
-		tip, err := gitEnv(u.mainRoot, nil, nil, "rev-parse", "--verify", "refs/heads/"+s.Branch)
+		tip, err := git.Tip(u.mainRoot, "refs/heads/"+s.Branch)
 		if err != nil {
 			return err
 		}
@@ -708,7 +708,7 @@ func abortedRows(mainRoot string, run []Safety, byBranch map[string]repo.Worktre
 		if r.From != s.Tip {
 			// The abort itself moves the branch to where the rebase began,
 			// which is the old tip only if nobody restarted it from elsewhere.
-			cur, err := gitEnv(mainRoot, nil, nil, "rev-parse", "--verify", "refs/heads/"+s.Branch)
+			cur, err := git.Tip(mainRoot, "refs/heads/"+s.Branch)
 			if err != nil || cur != s.Tip {
 				r.NotRewound = true
 				if err == nil {
@@ -813,7 +813,7 @@ func (u *undo) checkMoving(m LayerMove, wt repo.Worktree) (settle bool, err erro
 	if _, on := repo.OnBranch(m.Path, m.Branch); !on {
 		return refuse(m.Path + " is not on it")
 	}
-	tip, err := gitEnv(u.mainRoot, nil, nil, "rev-parse", "--verify", "refs/heads/"+m.Branch)
+	tip, err := git.Tip(u.mainRoot, "refs/heads/"+m.Branch)
 	if err != nil {
 		return false, err
 	}

@@ -41,7 +41,7 @@ type LooseLine struct {
 func ReadLoose(dir, branch, base, trunk string, backups []string, held func(string) bool) (LooseLine, error) {
 	var line LooseLine
 	sweep := config.CompileRefPatterns(backups)
-	head, err := gitEnv(dir, nil, nil, "rev-parse", "--verify", "refs/heads/"+branch)
+	head, err := git.Tip(dir, "refs/heads/"+branch)
 	if err != nil {
 		return line, err
 	}
@@ -59,7 +59,7 @@ func ReadLoose(dir, branch, base, trunk string, backups []string, held func(stri
 	if err != nil {
 		return line, err
 	}
-	refs, err := gitEnv(dir, nil, nil, "for-each-ref", "--format=%(refname:short) %(objectname) %(contents:subject)", "refs/heads/")
+	refs, err := gitEnv(dir, nil, nil, "for-each-ref", "--format=%(refname:lstrip=2) %(objectname) %(contents:subject)", "refs/heads/")
 	if err != nil {
 		return line, err
 	}

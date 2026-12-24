@@ -603,7 +603,7 @@ func (j *RunJournal) fastForwardSeen(p *SyncParticipant) {
 	if o == nil || o.FastForwarded || o.Remote == nil || o.State != string(wtsync.OwnBehind) || j.Res.Repo == nil {
 		return
 	}
-	if tip, err := git.Run(*j.Res.Repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+p.Branch); err == nil && tip == *o.Remote {
+	if tip, err := git.Tip(*j.Res.Repo, "refs/heads/"+p.Branch); err == nil && tip == *o.Remote {
 		o.FastForwarded, p.After = true, jsonout.Strp(tip)
 	}
 }

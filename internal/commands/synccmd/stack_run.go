@@ -371,11 +371,11 @@ func (r *RunPlan) lineMoved(b, path string) string {
 	if head, err := git.Run(path, "rev-parse", "--verify", "HEAD"); err != nil || head != r.line.Head {
 		return fmt.Sprintf("the line moved since it was read (%s then, %s now); nothing is rebased: run it again", git.ShortID(r.line.Head, 7), git.ShortID(head, 7))
 	}
-	if tip, err := git.Run(main, "rev-parse", "--verify", "refs/heads/"+b); err != nil || tip != r.line.Head {
+	if tip, err := git.Tip(main, "refs/heads/"+b); err != nil || tip != r.line.Head {
 		return fmt.Sprintf("the line moved since it was read (%s then, %s now); nothing is rebased: run it again", git.ShortID(r.line.Head, 7), git.ShortID(tip, 7))
 	}
 	for _, l := range r.line.Layers {
-		if tip, err := git.Run(main, "rev-parse", "--verify", "refs/heads/"+l.Branch); err != nil || tip != l.Tip {
+		if tip, err := git.Tip(main, "refs/heads/"+l.Branch); err != nil || tip != l.Tip {
 			return fmt.Sprintf("layer %s moved since it was read (%s then, %s now); nothing is rebased: run it again", l.Branch, git.ShortID(l.Tip, 7), git.ShortID(tip, 7))
 		}
 	}

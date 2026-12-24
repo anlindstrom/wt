@@ -372,7 +372,7 @@ func pushTarget(dir, endpoint string) (string, error) {
 // SetUpstream makes branch track remote/remoteBranch, after a push gave it
 // that remote branch.
 func SetUpstream(dir, remote, remoteBranch, branch string) error {
-	_, err := git.Run(dir, "branch", "--set-upstream-to="+remote+"/"+remoteBranch, branch)
+	_, err := git.Run(dir, "branch", "--set-upstream-to=refs/remotes/"+remote+"/"+remoteBranch, branch)
 	return err
 }
 
@@ -400,6 +400,6 @@ func trackingAt(dir, tracking, commit string) bool {
 	if _, code, err := gitEnvAllow(dir, nil, nil, 1, "symbolic-ref", "-q", tracking); err != nil || code == 0 {
 		return false
 	}
-	at, err := git.Run(dir, "rev-parse", "--verify", "-q", tracking)
+	at, err := git.Tip(dir, tracking)
 	return err == nil && strings.TrimSpace(at) == commit
 }

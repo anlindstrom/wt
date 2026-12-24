@@ -162,7 +162,10 @@ func buildScratch(source, repo string, r Request) (refusal string, err error) {
 	if err := copyOwed(source, repo, r.Branch); err != nil {
 		return "", err
 	}
-	return "", in("checkout", "-q", "-f", r.Branch, "--")
+	if err := in("symbolic-ref", "HEAD", r.tip()); err != nil {
+		return "", err
+	}
+	return "", in("reset", "-q", "--hard")
 }
 
 // scratchConfig says the setting key of the source decides what a rebase or a

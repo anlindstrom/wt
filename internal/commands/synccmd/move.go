@@ -128,9 +128,9 @@ func writeMove(ctx *kit.Context, work string, opts MoveOptions, res *moveResult)
 		return none, fmt.Errorf("%s: locked: %w; nothing is written", work, err)
 	}
 	defer func() { _ = lock.Release() }()
-	trunk := "origin/" + ctx.Config.MainBranch
-	if _, err := git.Run(main, "rev-parse", "--verify", "--quiet", trunk+"^{commit}"); err != nil {
-		trunk = ctx.Config.MainBranch
+	trunk, err := trunkHere(ctx)
+	if err != nil {
+		return none, err
 	}
 	line, err := wtsync.ReadLine(main, wt.Branch, trunk, nil, nil)
 	if err != nil {

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/anlindstrom/wt/internal/git"
 )
 
 // Target is what a rebase is assessed against and replayed onto: trunk, a
@@ -116,11 +118,11 @@ func (t Target) settled(mainRoot, tip string, behind, ahead int) (Class, error) 
 		}
 		return Unknown, nil
 	}
-	onto, err := gitEnv(mainRoot, nil, nil, "rev-parse", "--verify", t.Onto+"^{commit}", "--")
+	onto, err := git.Tip(mainRoot, t.Onto+"^{commit}")
 	if err != nil {
 		return Unknown, err
 	}
-	at, err := gitEnv(mainRoot, nil, nil, "rev-parse", "--verify", tip+"^{commit}", "--")
+	at, err := git.Tip(mainRoot, tip+"^{commit}")
 	if err != nil {
 		return Unknown, err
 	}
@@ -135,7 +137,7 @@ func (t Target) settled(mainRoot, tip string, behind, ahead int) (Class, error) 
 	if ahead == 0 {
 		return Stale, nil
 	}
-	cutoff, err := gitEnv(mainRoot, nil, nil, "rev-parse", "--verify", t.Upstream+"^{commit}", "--")
+	cutoff, err := git.Tip(mainRoot, t.Upstream+"^{commit}")
 	if err != nil {
 		return Unknown, err
 	}

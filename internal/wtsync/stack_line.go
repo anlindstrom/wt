@@ -9,6 +9,7 @@ import (
 
 	"github.com/anlindstrom/wt/internal/config"
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/repo"
 )
 
 // LineLayer is one layer of a stack held on one line: a branch whose tip is
@@ -71,7 +72,7 @@ func isFold(subject string) bool {
 // tip is a fixup!, squash! or amend! commit is taken like any other: it ends
 // at the rewrite of its last commit that stands on its own (planLayers).
 func ReadLine(dir, branch, trunk string, named, backups []string) (Line, error) {
-	head, err := gitEnv(dir, nil, nil, "rev-parse", "--verify", "refs/heads/"+branch)
+	head, err := git.Tip(dir, "refs/heads/"+branch)
 	if err != nil {
 		return Line{Branch: branch}, err
 	}
@@ -85,7 +86,7 @@ func ReadLineAt(dir, branch, head, trunk string, named, backups []string) (Line,
 	sweep := config.CompileRefPatterns(backups)
 	var err error
 	if line.Base, err = gitEnv(dir, nil, nil, "merge-base", trunk, line.Head); err != nil {
-		return line, fmt.Errorf("%s has no commit in common with %s: %w", branch, trunk, err)
+		return line, fmt.Errorf("%s has no commit in common with %s: %w", branch, repo.Ref(trunk).Short(), err)
 	}
 	rng := line.Base + ".." + line.Head
 	if out, err := gitEnv(dir, nil, nil, "log", "--merges", "--format=%h %s", rng); err != nil {
@@ -103,7 +104,7 @@ func ReadLineAt(dir, branch, head, trunk string, named, backups []string) (Line,
 		line.Commits = append(line.Commits, sha)
 		pos[sha] = len(line.Commits)
 	}
-	refs, err := gitEnv(dir, nil, nil, "for-each-ref", "--format=%(refname:short) %(objectname) %(contents:subject)", "refs/heads/")
+	refs, err := gitEnv(dir, nil, nil, "for-each-ref", "--format=%(refname:lstrip=2) %(objectname) %(contents:subject)", "refs/heads/")
 	if err != nil {
 		return line, err
 	}
@@ -240,7 +241,7 @@ func CheckLayerPatterns(dir string, layers []string) error {
 	if len(patterns) == 0 {
 		return nil
 	}
-	out, err := gitEnv(dir, nil, nil, "for-each-ref", "--format=%(refname:short)", "refs/heads/")
+	out, err := gitEnv(dir, nil, nil, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/")
 	if err != nil {
 		return err
 	}
@@ -930,7 +931,7 @@ func FixupOfCarried(dir, onto, upstream, branch string, commits []string) (strin
 // range carries patch for patch. Above an Upstream that side holds none, so a
 // commit Onto carries is listed.
 func LeftOut(cfg *Config, req Request) (map[string]bool, error) {
-	commits, err := req.target().commits(req.Path, req.Branch, "--right-only", "--no-merges")
+	commits, err := req.target().commits(req.Path, req.tip(), "--right-only", "--no-merges")
 	if err != nil {
 		return nil, err
 	}

@@ -79,7 +79,7 @@ func (p todoPlan) edits() bool {
 // planTodo is what any list of the run gets: the lifts and the checks, which
 // the driver keeps too, the stops at the layers' ends and the edit.
 func (d *driver) planTodo() (todoPlan, error) {
-	lift, err := planLift(d.req.Path, d.cfg, d.req.target(), d.req.Branch)
+	lift, err := planLift(d.req.Path, d.cfg, d.req.target(), d.req.tip())
 	if err != nil {
 		return todoPlan{}, err
 	}
