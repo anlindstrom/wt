@@ -1745,7 +1745,7 @@ func (r *RunPlan) settleRestored(b string, p *participant, res wtsync.Result) {
 				files = append(files, f.Path)
 			}
 		}
-		restored = fmt.Sprintf("restored: %s at %d/%d not resolved; rebase by hand", strings.Join(files, ", "), last.Index, last.Total)
+		restored = fmt.Sprintf("restored: %s at %d/%d not resolved; rebase by hand", kit.OneLine(strings.Join(files, ", ")), last.Index, last.Total)
 	}
 	r.unverified = "the rebase was put back"
 	fmt.Fprintf(r.w, "  ✗ %s\n", restored)

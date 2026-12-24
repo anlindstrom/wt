@@ -496,8 +496,8 @@ func describeSession(s ClaudeSession, repo, work, path string, env sessionEnv) I
 		}
 		return &v
 	}
-	info.ID, info.SessionID, info.Name = opt(s.ID), opt(s.SessionID), opt(printable(s.Name))
-	info.ClaudeState, info.ClaudeStatus, info.WaitingFor = opt(s.State), opt(s.Status), opt(printable(s.WaitingFor))
+	info.ID, info.SessionID, info.Name = opt(s.ID), opt(s.SessionID), opt(kit.OneLine(s.Name))
+	info.ClaudeState, info.ClaudeStatus, info.WaitingFor = opt(s.State), opt(s.Status), opt(kit.OneLine(s.WaitingFor))
 	if s.PID > 1 {
 		pid := s.PID
 		info.PID = &pid

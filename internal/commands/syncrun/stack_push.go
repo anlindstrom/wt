@@ -12,6 +12,7 @@ import (
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/giturl"
 	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
@@ -520,7 +521,11 @@ func checkEndpoints(main string, remotes map[string][]stackItem) error {
 		}
 		for _, it := range remotes[remote] {
 			if it.Endpoint != now {
-				return fmt.Errorf("%s pushed to %s when the run took its leases and pushes to %s now", remote, it.Endpoint, now)
+				was, is := giturl.Shown(it.Endpoint), giturl.Shown(now)
+				if was == is {
+					return fmt.Errorf("%s pushes to %s with other credentials now than when the run took its leases", remote, is)
+				}
+				return fmt.Errorf("%s pushed to %s when the run took its leases and pushes to %s now", remote, was, is)
 			}
 		}
 	}
@@ -763,7 +768,7 @@ func refusals(err error) map[string]string {
 		if !ok {
 			continue
 		}
-		out[strings.TrimPrefix(strings.TrimSpace(name), "refs/heads/")] = strings.TrimSuffix(reason, ")")
+		out[strings.TrimPrefix(strings.TrimSpace(name), "refs/heads/")] = giturl.RedactText(kit.OneLine(strings.TrimSuffix(reason, ")")))
 	}
 	return out
 }

@@ -30,7 +30,7 @@ func printLikely(w io.Writer, indent string, likely []wtsync.LikelyStop) {
 	}
 	fmt.Fprintf(w, "%s⚠ likely to stop again, by overlap alone (git may still merge them): later commits that change a file trunk changed\n", indent)
 	for _, p := range files {
-		fmt.Fprintf(w, "%s  %s\n", indent, p)
+		fmt.Fprintf(w, "%s  %s\n", indent, kit.OneLine(p))
 		for _, l := range byFile[p] {
 			fmt.Fprintf(w, "%s    %d/%d  %s\n", indent, l.Index, l.Total, kit.Truncate(kit.OneLine(l.Subject), 60))
 		}

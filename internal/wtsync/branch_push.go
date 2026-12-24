@@ -339,7 +339,7 @@ func pushTarget(dir, endpoint string) (string, error) {
 	if remotes, err := git.Run(dir, "remote"); err == nil {
 		for _, r := range strings.Split(remotes, "\n") {
 			if r != "" && r == u {
-				return "", fmt.Errorf("%s is also the name of a remote; not pushing to it", u)
+				return "", fmt.Errorf("%s is also the name of a remote; not pushing to it", giturl.Shown(u))
 			}
 		}
 	}
@@ -358,7 +358,7 @@ func pushTarget(dir, endpoint string) (string, error) {
 		}
 		key, prefix, _ := strings.Cut(entry, "\n")
 		if strings.HasPrefix(u, prefix) {
-			return "", fmt.Errorf("%s would rewrite %s; not pushing to it", key, u)
+			return "", fmt.Errorf("%s would rewrite %s; not pushing to it", giturl.RedactText(key), giturl.Shown(u))
 		}
 	}
 	return u, nil

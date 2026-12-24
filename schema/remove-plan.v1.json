@@ -592,7 +592,7 @@
         },
         "command": {
           "type": "string",
-          "description": "Its command line as ps shows it, arguments joined with spaces."
+          "description": "Its command line as ps shows it, arguments joined with spaces, without the credentials of an address in it and without control characters."
         },
         "reap": {
           "type": "boolean",

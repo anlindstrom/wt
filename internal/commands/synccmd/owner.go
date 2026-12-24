@@ -459,7 +459,7 @@ func spanList(spans []wtsync.LineSpan) string {
 }
 
 func printOwner(w io.Writer, res ownerResult) {
-	fmt.Fprintf(w, "%s:%s on %s at %s\n", *res.Path, res.Lines, *res.Branch, git.ShortID(*res.Tip, 7))
+	fmt.Fprintf(w, "%s:%s on %s at %s\n", kit.OneLine(*res.Path), res.Lines, *res.Branch, git.ShortID(*res.Tip, 7))
 	for _, o := range res.Owners {
 		fmt.Fprintf(w, "  %s  owns lines %s\n", refLine(o.lineCommitRef), spanList(o.Lines))
 		if o.FoldsInto != nil {

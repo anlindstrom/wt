@@ -15,6 +15,7 @@ import (
 
 	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/printable"
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
@@ -395,7 +396,7 @@ func EditStopLine(work, commit, subject string) string {
 func NeedsYouLine(work string, left []string) string {
 	files := "-"
 	if len(left) > 0 {
-		files = path.Base(left[0])
+		files = printable.Line(path.Base(left[0]))
 		if n := len(left) - 1; n > 0 {
 			files += " +" + strconv.Itoa(n)
 		}
@@ -544,7 +545,7 @@ func RenderPlan(in PlanInput) (string, error) {
 	if len(resolved) > 0 {
 		b.WriteString("\n## already resolved — do not re-open\n")
 		for _, f := range resolved {
-			fmt.Fprintf(&b, "%-40s %s\n", f.Path, f.By())
+			fmt.Fprintf(&b, "%-40s %s\n", printable.Line(f.Path), f.By())
 		}
 	}
 
@@ -773,7 +774,7 @@ func trunkSubject(mainRoot, base, trunk, path string) (string, error) {
 	return out, nil
 }
 
-func oneLinePlan(s string) string { return strings.Join(strings.Fields(s), " ") }
+func oneLinePlan(s string) string { return printable.Line(s) }
 
 func pluralPlan(n int) string {
 	if n == 1 {

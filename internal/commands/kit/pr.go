@@ -215,5 +215,5 @@ func PRFact(ctx *Context, branch string, refresh bool) string {
 	if !ok {
 		return ""
 	}
-	return fmt.Sprintf("%s · %s", PRCell(pr, Trunks(ctx)), pr.Title)
+	return fmt.Sprintf("%s · %s", PRCell(pr, Trunks(ctx)), OneLine(pr.Title))
 }

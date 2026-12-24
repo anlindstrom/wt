@@ -474,3 +474,15 @@ func waitForFile(t *testing.T, path string) {
 		}
 	}
 }
+
+// git's helper for https has the remote's address, token included, among its
+// arguments.
+func TestAProcessShowsNoCredentials(t *testing.T) {
+	p := Process{Argv: []string{"/usr/libexec/git-remote-https", "origin", "https://me:sEcReT@host.example/r", "\x1b[2J"}}
+	if got, want := p.Command(), "/usr/libexec/git-remote-https origin https://host.example/r [2J"; got != want {
+		t.Errorf("Command() = %q, want %q", got, want)
+	}
+	if got, want := p.Short(40), "git-remote-https origin https://host.ex…"; got != want {
+		t.Errorf("Short(40) = %q, want %q", got, want)
+	}
+}

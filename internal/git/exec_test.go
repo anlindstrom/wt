@@ -85,6 +85,36 @@ func TestExecReportsADeadlineAndKillsWhatGitForked(t *testing.T) {
 	}
 }
 
+// What a failed git says is printed: the credentials of an address in it and
+// what steers a terminal are gone, whichever way git failed. The raw words
+// stay on the Error, for wt to judge.
+func TestAnErrorShowsNoCredentialsAndNoEscapes(t *testing.T) {
+	const token = "sEcReT"
+	dir, url := newRepo(t), "https://me:"+token+"@host.example/x.git"
+	for name, c := range map[string]struct {
+		opts Opts
+		args []string
+		want string
+	}{
+		"it said nothing": {Opts{}, []string{"-c", "alias.fail=!exit 3 #", "fail", url}, "https://host.example/x.git: exit 3"},
+		"it timed out":    {Opts{Timeout: 100 * time.Millisecond}, []string{"-c", "alias.slow=!sleep 5 #", "slow", url}, "https://host.example/x.git: timed out"},
+		"it named the address": {Opts{}, []string{"-c", `alias.say=!printf '\033[2Jno %s' "$1" >&2; exit 1 #`, "say", url},
+			"[2Jno https://host.example/x.git"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c.opts.Dir = dir
+			_, err := Exec(c.opts, c.args...)
+			var gerr *Error
+			if !errors.As(err, &gerr) || !slices.Contains(gerr.Args, url) {
+				t.Fatalf("err %v, want an *Error with git's arguments as they were", err)
+			}
+			if got := err.Error(); !strings.Contains(got, c.want) || strings.Contains(got, token) || strings.Contains(got, "\x1b") {
+				t.Errorf("text %q, want %q in it and neither the token nor an escape", got, c.want)
+			}
+		})
+	}
+}
+
 func TestAnswerTellsAnAnswerFromAFailure(t *testing.T) {
 	dir := newRepo(t)
 	if _, err := Exec(Opts{Dir: dir}, "commit", "-q", "--allow-empty", "-m", "second"); err != nil {

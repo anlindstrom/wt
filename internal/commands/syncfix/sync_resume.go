@@ -922,7 +922,7 @@ func (r *resume) complete(res wtsync.Result) error {
 	var adopt func() []wtsync.LayerStep
 	if a := res.Adopted; a != nil {
 		for _, c := range a.Commits {
-			extra = append(extra, fmt.Sprintf("  + %s %s  adopted: made after the rebase", git.ShortID(c.SHA, 7), c.Subject))
+			extra = append(extra, fmt.Sprintf("  + %s %s  adopted: made after the rebase", git.ShortID(c.SHA, 7), kit.OneLine(c.Subject)))
 		}
 		adopt = func() []wtsync.LayerStep {
 			owed, err := wtsync.AdoptedLayerSteps(r.target.Path, r.cfg, res.LayerSteps, r.tipsOf(a.Head))

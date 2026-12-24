@@ -299,3 +299,42 @@ repositories with a `bin/worktree` configuration count.
 - `wt list`, `wt status` and `wt doctor` take the same flags.
 - `wt doctor` checks that every root is there and every profile entry is still a
   repository wt manages, inside a root.
+
+## A token in a remote's address
+
+An address such as `https://<token>@host/x.git` is stored as it is in
+`.git/config`, and wt never prints the token. Better is an address without one
+and a [credential helper](https://git-scm.com/docs/gitcredentials).
+
+Taking the token out of the address does not take it off the disk. wt needs the
+exact address to tell whether a later push goes where the run meant, so it is
+also in the places below. Finish what is left there before you change the
+address: wt refuses to push to one that has changed since.
+
+- `wt-sync-push/<branch>.json`, a push a run left for later. `wt sync push <work>
+  --stack` sends it and `--forget` drops it; both remove the file.
+- `wt-sync-stack/<epoch>.json`, while a stack run is stopped. `wt sync resume
+  <work>` or `wt sync undo <work>` ends it.
+- `branch.<name>.wtPushed` in `.git/config`, where wt published the branch. Take
+  the token out of the value with `git config --edit`; do not delete the line, or
+  wt forgets that the branch was published.
+- the config pinned with a branch that a sweep or a removal deleted, under
+  `refs/wt-swept/`. `wt refs purge <run>` deletes a run's pins, and with them the
+  way back to its branches. The object stays in `.git/objects` until `git gc`
+  drops it, two weeks later by default.
+- a run's log in `wt-sync-logs/`, and `wt-sync-keep.log`, when wt v0.28.0 or older
+  wrote it. Delete the log.
+
+This names the files and the pins with a token in them and prints no line of them:
+
+```bash
+token='(https?|ftps?)://[^/@[:space:]"]+@|://[^/@[:space:]":]*:[^/@[:space:]"]+@'
+grep -rlE "$token" --exclude-dir=objects "$(git rev-parse --path-format=absolute --git-common-dir)"
+git for-each-ref --format='%(refname)' 'refs/wt-swept/*/config/**' | while read -r pin; do
+    git cat-file -p "$pin" | grep -qE "$token" && echo "$pin"
+done
+```
+
+A `recovery.json` in a folder that `--move-to` filled is not among them: it is
+where you put it. What else has read the output, such as a CI log or a terminal's
+history, keeps it too. Replacing the token is the only sure cure.

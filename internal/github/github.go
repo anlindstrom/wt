@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/giturl"
+	"github.com/anlindstrom/wt/internal/printable"
 )
 
 // The deadlines bounding the CLI. ListDeadline bounds the branch lookup
@@ -165,7 +167,10 @@ type callError struct {
 	out []byte
 }
 
-func (e *callError) Error() string { return e.call + " failed: " + e.reason }
+// Error shows what gh passed on of git's words as git.Error does.
+func (e *callError) Error() string {
+	return giturl.RedactText(printable.Text(e.call + " failed: " + e.reason))
+}
 
 // called is the call as a message names it: the subcommand and its arguments,
 // without the flags. The --json field list alone runs to 200 characters.

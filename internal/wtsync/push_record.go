@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/atomicfile"
+	"github.com/anlindstrom/wt/internal/giturl"
 )
 
 // PushRecord is what a --stack run leaves for the push that comes later: the
@@ -402,7 +403,11 @@ func destinationsDiffer(entries []MergedItem) string {
 		case e.Remote != first.Remote || e.RemoteBranch != first.RemoteBranch:
 			return fmt.Sprintf("%s pushes it to %s/%s, %s to %s/%s", first.TipFrom.Name(), first.Remote, first.RemoteBranch, e.TipFrom.Name(), e.Remote, e.RemoteBranch)
 		case e.Endpoint != first.Endpoint:
-			return fmt.Sprintf("%s pushed to %s when %s took its lease and to %s for %s", e.Remote, first.Endpoint, first.TipFrom.Name(), e.Endpoint, e.TipFrom.Name())
+			was, is := giturl.Shown(first.Endpoint), giturl.Shown(e.Endpoint)
+			if was == is {
+				return fmt.Sprintf("%s pushed to %s with other credentials when %s took its lease than for %s", e.Remote, was, first.TipFrom.Name(), e.TipFrom.Name())
+			}
+			return fmt.Sprintf("%s pushed to %s when %s took its lease and to %s for %s", e.Remote, was, first.TipFrom.Name(), is, e.TipFrom.Name())
 		}
 	}
 	return ""

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/printable"
 )
 
 // A fold with --onto replays the line onto another commit, so the tip cannot
@@ -126,7 +127,7 @@ func ontoReplay(dir string, all []lineCommit, onto string, skip map[string]bool)
 				paths = append(paths, c.Path)
 			}
 			return fmt.Sprintf("the line does not replay onto %s: %s %q conflicts with it in %s", git.ShortID(onto, 7),
-				git.ShortID(all[i].sha, 7), oneLinePlan(all[i].subject), strings.Join(paths, ", "))
+				git.ShortID(all[i].sha, 7), oneLinePlan(all[i].subject), printable.Line(strings.Join(paths, ", ")))
 		},
 		between: func(string) string { return "" },
 	}, err

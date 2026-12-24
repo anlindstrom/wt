@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
@@ -169,7 +170,7 @@ func stackEdit(main string, rec *wtsync.StackRecord, oldTip, newTip string) (*St
 func printEdit(w io.Writer, e *StackEdit) {
 	paths := "nothing"
 	if len(e.Paths) > 0 {
-		paths = strings.Join(e.Paths, ", ")
+		paths = kit.OneLine(strings.Join(e.Paths, ", "))
 	}
 	what := "the amend"
 	if len(e.added) > 0 {

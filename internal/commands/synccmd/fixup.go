@@ -86,7 +86,7 @@ func SyncFixup(ctx *kit.Context, opts FixupOptions, w io.Writer) error {
 	}
 	fmt.Fprintf(w, "  a fixup of %s\n", refLine(*res.Target))
 	for _, f := range res.Files {
-		fmt.Fprintf(w, "  %s %s\n", f.Status, f.Path)
+		fmt.Fprintf(w, "  %s %s\n", f.Status, kit.OneLine(f.Path))
 	}
 	if fold != "" && res.Commit.SHA != nil {
 		fmt.Fprintf(w, "  nothing is folded yet: %s\n", fold)

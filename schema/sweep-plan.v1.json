@@ -77,7 +77,7 @@
             "required": ["pid", "command", "reap"],
             "properties": {
               "pid": { "type": "integer", "minimum": 2 },
-              "command": { "type": "string", "description": "Its command line as ps shows it, arguments joined with spaces." },
+              "command": { "type": "string", "description": "Its command line as ps shows it, arguments joined with spaces, without the credentials of an address in it and without control characters." },
               "reap": { "type": "boolean" }
             }
           }

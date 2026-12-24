@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/jsonout"
 	"github.com/anlindstrom/wt/internal/wtsync"
@@ -36,7 +37,7 @@ func printReplayReport(w io.Writer, res wtsync.Result) {
 		if d.Layer != "" {
 			layer = " [layer " + d.Layer + "]"
 		}
-		fmt.Fprintf(w, "  ⚠ %s: %s %s%s (%s)\n", what, git.ShortID(d.Commit, 7), d.Subject, layer, why)
+		fmt.Fprintf(w, "  ⚠ %s: %s %s%s (%s)\n", what, git.ShortID(d.Commit, 7), kit.OneLine(d.Subject), layer, why)
 	}
 	for _, d := range res.Emptied {
 		if d.Planned {

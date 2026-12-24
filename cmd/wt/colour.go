@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/anlindstrom/wt/internal/colour"
+	"github.com/anlindstrom/wt/internal/printable"
 )
 
 // colorValue is the value of --color: auto, always or never. It refuses
@@ -138,5 +139,5 @@ func paintStatus(line string) string {
 // errorLine is the line Execute prints for an error: the tool's name in red
 // when stderr is a person's terminal.
 func errorLine(w io.Writer, err error) string {
-	return fmt.Sprintf("%s %v\n", colour.Paint(colourOn(w), colour.Red, "wt:"), err)
+	return fmt.Sprintf("%s %v\n", colour.Paint(colourOn(w), colour.Red, "wt:"), printable.Text(err.Error()))
 }

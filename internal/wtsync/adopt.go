@@ -406,7 +406,7 @@ func CheckTips(wtPath string, cfg *Config, tips []Tip, unavailable map[string]st
 				started = true
 				res.Checked++
 				if log != nil {
-					fmt.Fprintf(log, "  ▸ check %s at its tip %s %s\n", tip.Branch, git.ShortID(tip.Commit, 7), subject)
+					fmt.Fprintf(log, "  ▸ check %s at its tip %s %s\n", tip.Branch, git.ShortID(tip.Commit, 7), oneLinePlan(subject))
 				}
 			}
 			why, output, retried, took := runTimed(rec, tip.Branch+" tip "+git.ShortID(tip.Commit, 7), dir, s, EachCommitTimeout)

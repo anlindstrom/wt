@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/printable"
 )
 
 // EachCommitTimeout bounds one each_commit check at one commit. The run's
@@ -607,7 +608,7 @@ func (d *driver) atCheck(sha string, edited bool, p Progress, forced bool) (*Che
 				if at == 0 {
 					at = d.res.Checked
 				}
-				fmt.Fprintf(d.log, "  ▸ check %d/%d %s %s\n", at, max(len(d.calls.commits), at), git.ShortID(head, 7), subject)
+				fmt.Fprintf(d.log, "  ▸ check %d/%d %s %s\n", at, max(len(d.calls.commits), at), git.ShortID(head, 7), oneLinePlan(subject))
 			}
 		}
 		why, output, retried := d.runCheckStep(visit, at[j], s, head, subject)
@@ -770,7 +771,7 @@ func runCheck(wtPath, run string, timeout time.Duration, full io.Writer) (why, o
 	case serr != nil:
 		return "status could not be read: " + serr.Error(), output
 	case len(files) > 0:
-		return "changed tracked files: " + strings.Join(files, ", "), output
+		return "changed tracked files: " + printable.Line(strings.Join(files, ", ")), output
 	}
 	return "", output
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
+	"github.com/anlindstrom/wt/internal/git"
 	"github.com/anlindstrom/wt/internal/gittest"
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
@@ -107,5 +108,13 @@ func TestOnlyAStackItsFinishVerifiedIsPushedOrKept(t *testing.T) {
 	var none *StackRun
 	if none.Pushable() {
 		t.Error("no stack is pushable")
+	}
+}
+
+// The words in the parentheses are the remote's own.
+func TestARejectionsReasonIsPrintable(t *testing.T) {
+	err := &git.Error{Stderr: "To https://host.example/r\n ! [remote rejected] a -> b (\x1b[2Jsee https://sEcReT@host.example/why)\n"}
+	if got, want := refusals(err)["b"], "[2Jsee https://host.example/why"; got != want {
+		t.Errorf("reason %q, want %q", got, want)
 	}
 }

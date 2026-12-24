@@ -148,3 +148,46 @@ func TestIsLocalPath(t *testing.T) {
 		}
 	}
 }
+
+func TestShown(t *testing.T) {
+	for url, want := range map[string]string{ //nolint:gosec // G101: made-up credentials, to test their removal
+		"https://tok@host/r":                "https://host/r",
+		"https://me@example.com:p/w@host/r": "https://host/r",
+		"ssh://git:pw@host/r":               "ssh://host/r",
+		"git:pw@host:o/r":                   "host:o/r",
+		"git@host:o/r":                      "git@host:o/r",
+		"ssh://git@host/r":                  "ssh://git@host/r",
+		"/srv/a@b/r.git":                    "/srv/a@b/r.git",
+		"https://host/r?mail=a@b":           "https://host/r?mail=a@b",
+		"ext::https://tok@host/o/":          "ext::https://host/o/",
+	} {
+		if got := Shown(url); got != want {
+			t.Errorf("Shown(%q) = %q, want %q", url, got, want)
+		}
+	}
+}
+
+func TestRedactText(t *testing.T) {
+	for text, want := range map[string]string{ //nolint:gosec // G101: made-up credentials, to test their removal
+		"": "",
+		"fatal: unable to access 'https://me:pw@host/r': no": "fatal: unable to access 'https://host/r': no",
+		"https://a@one/r and\nhttps://b:c@two":               "https://one/r and\nhttps://two",
+		"HTTPS://tok@host/r":                                 "HTTPS://host/r",
+		"url.https://tok@host/.insteadof":                    "url.https://host/.insteadof",
+		"https://me@example.com:pw@host/r":                   "https://host/r",
+		"feat/x git+https://tok@host/r":                      "feat/x git+https://host/r",
+		"ssh://git@host/r, git+ssh://git@host/r":             "ssh://git@host/r, git+ssh://git@host/r",
+		"ssh://git:pw@host/r":                                "ssh://host/r",
+		"https://host/r is not a@b's":                        "https://host/r is not a@b's",
+		"no 'https://me:p/w@host/r': bad port":               "no 'https://host/r': bad port",
+		"https://me@example.com:p/w@host/r":                  "https://host/r",
+		"https://host:8080/r/a@b":                            "https://host:8080/r/a@b",
+		"https://[::1]/r/a@b":                                "https://[::1]/r/a@b",
+		"https://host by a@b":                                "https://host by a@b",
+		"git@host:o/r, a://, ://b and c@d stay":              "git@host:o/r, a://, ://b and c@d stay",
+	} {
+		if got := RedactText(text); got != want {
+			t.Errorf("RedactText(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
