@@ -78,3 +78,9 @@ func TestColourNeverReachesAProgramOrAnAgent(t *testing.T) {
 		}
 	})
 }
+
+func TestAnErrorLineSteersNoTerminal(t *testing.T) {
+	if got, want := errorLine(&bytes.Buffer{}, errors.New("locked: \x1b[2Jmine\n  next")), "wt: locked: [2Jmine\n  next\n"; got != want {
+		t.Errorf("line %q, want %q", got, want)
+	}
+}

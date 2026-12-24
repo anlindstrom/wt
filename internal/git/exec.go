@@ -14,6 +14,9 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/anlindstrom/wt/internal/giturl"
+	"github.com/anlindstrom/wt/internal/printable"
 )
 
 // WaitDelay bounds how long RunBounded waits for a process's stdio to close
@@ -347,8 +350,11 @@ type Error struct {
 
 // Error is what git said on stderr. A git that failed silently still says
 // something, since an empty error reads as success wherever it is printed:
-// the command and its exit status, or what happened to it instead.
-func (e *Error) Error() string {
+// the command and its exit status, or what happened to it instead. An address
+// in it shows no credentials, and nothing in it steers a terminal.
+func (e *Error) Error() string { return giturl.RedactText(printable.Text(e.said())) }
+
+func (e *Error) said() string {
 	cmd := "git " + strings.Join(e.Args, " ")
 	if e.TimedOut {
 		return fmt.Sprintf("%s: timed out after %s", cmd, e.Timeout)

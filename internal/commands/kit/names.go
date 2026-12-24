@@ -11,7 +11,7 @@ import (
 func SessionLabel(a *agents.Agent) string {
 	switch {
 	case a.Name != "":
-		return a.Name
+		return OneLine(a.Name)
 	case a.Kind != "":
 		return a.Kind
 	}

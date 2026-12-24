@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/anlindstrom/wt/internal/commands/admin"
+	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/github"
 )
 
@@ -173,7 +174,7 @@ func (pk *picker) render() {
 	for i, r := range shown {
 		fmt.Fprintf(tw, "  %d\t#%d\t%s\t%s\t%s\t%s\t%s\n",
 			i+1, r.PR.Number, r.PR.StateLabel(), orDash(r.PR.AuthorLogin()),
-			r.PR.HeadRefName, elide(r.PR.Title, pickTitleWidth), marker(r))
+			kit.OneLine(r.PR.HeadRefName), elide(kit.OneLine(r.PR.Title), pickTitleWidth), marker(r))
 	}
 	_ = tw.Flush()
 	if len(shown) < len(pk.rows) {

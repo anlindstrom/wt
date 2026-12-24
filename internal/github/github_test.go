@@ -312,3 +312,12 @@ func TestNotLoggedInReadsTheFirstLineOfAFailedCall(t *testing.T) {
 		t.Errorf("NotLoggedIn(%v) = false once wrapped", wrapped)
 	}
 }
+
+// gh passes on what the git it ran said, an address with its token included.
+func TestAFailedCallShowsNoCredentials(t *testing.T) {
+	c, _ := fake(t, `printf "fatal: \033[2Jcould not read Password for 'https://sEcReT@github.com'\n" >&2; exit 1`)
+	_, err := c.run(t.TempDir(), time.Minute, "pr", "checkout", "12")
+	if err == nil || !strings.HasSuffix(err.Error(), "[2Jcould not read Password for 'https://github.com'") {
+		t.Errorf("err %v, want git's words without the token", err)
+	}
+}

@@ -29,7 +29,8 @@ internal/wtsync, repo, git, config, ...   the domain: no cobra, no flags
 Dependencies point down only. `cmd/wt` builds the command tree and turns flags
 into an options struct; the command package does the work against a
 `kit.Context`; the domain packages know nothing of commands. A domain package
-never imports `internal/commands`, and `internal/git` imports nothing of wt's.
+never imports `internal/commands`, and `internal/git` imports only the two
+packages that clean text it prints, `giturl` and `printable`.
 `go list -f '{{.Imports}}' ./internal/<pkg>` shows the edges.
 
 ### `cmd/wt`
@@ -122,7 +123,8 @@ None: `kit`.
 | `wtsync` | the sync engine: parsing `.wt-sync.yaml` (`Parse`, `LoadFromRef`), the simulation (`SimulateRebase`, `Assess`), the strategies, the rebase driver (`Rebase`, `Resume`), stacks (`ReadLine`, `ReadHolder`), steps (`RunDeferred`, `each_commit.go`), safety refs, the lock, the handover, `Undo`, `Doctor` |
 | `repo` | discovers a repository and its worktrees; every fact comes from git, never from a path's shape |
 | `git` | a thin wrapper over the git CLI, typed answers to a few of its questions (`ask.go`, `remote.go`), the stop a signal makes (`interrupt.go`: `Interrupt`, and `UnlessInterrupted` for a change wt makes without a command), what counts as a writing command (`writes.go`), and the reaper that stops what wt started when wt is killed |
-| `giturl` | git remote URLs read as text: which carry a secret (`HasCredentials`), how one is printed (`Redacted`), whether two name one repository (`SameRepository`), the host and path of one (`HostAndPath`) and whether one is a path on this machine (`IsLocalPath`) |
+| `giturl` | git remote URLs read as text: which carry a secret (`HasCredentials`), how one is printed (`Shown`, `Redacted`), and how text that may hold one is (`RedactText`), whether two name one repository (`SameRepository`), the host and path of one (`HostAndPath`) and whether one is a path on this machine (`IsLocalPath`) |
+| `printable` | text other people wrote (a commit's subject, a pull request's title, a lock's reason) without the characters a terminal obeys |
 | `config` | `bin/worktree/worktree.conf` (or `worktree.toml`) and the user's `~/.config/wt/config.toml` |
 | `naming` | work name ↔ branch ↔ path (`Scheme.Branch`, `Scheme.Dir`); by default the path tail is the branch name, but a branch suffix or type names of its own (`WORKTREE_BRANCH_SUFFIX`, `type_names`) make them differ: `feature/login` can live at `feat_wt/login`. `Scheme.Classify` and `ToolLayout` name the layout a path is in: wt's, Superset's, T3 Code's, Orca's or none |
 | `agents` | the Claude and Codex sessions and other processes in a worktree, and stopping them |
@@ -144,10 +146,11 @@ for `RenameKeepingPush`:
 | Package | Imports, of this module |
 |---|---|
 | `about` | `textwrap` |
-| `agents` | `git`, `repo` |
+| `agents` | `git`, `giturl`, `printable`, `repo` |
 | `atomicfile` | `git` |
 | `config` | `naming` |
-| `github` | `git`, `giturl` |
+| `git` | `giturl`, `printable` |
+| `github` | `git`, `giturl`, `printable` |
 | `quarantine` | `git`, `repo`, `wtsync`, `schema` |
 | `refpins` | `git`, `giturl`, `repo` |
 | `repo` | `config`, `git` |
@@ -155,9 +158,9 @@ for `RenameKeepingPush`:
 | `runlog` | `atomicfile`, `wtsync` |
 | `superset` | `git` |
 | `timemachine` | `git` |
-| `wtsync` | `agents`, `atomicfile`, `config`, `git`, `giturl`, `repo` |
+| `wtsync` | `agents`, `atomicfile`, `config`, `git`, `giturl`, `printable`, `repo` |
 
-None: `colour`, `devports`, `find`, `git`, `giturl`, `jsonout`, `naming`, `textwrap`.
+None: `colour`, `devports`, `find`, `giturl`, `jsonout`, `naming`, `printable`, `textwrap`.
 <!-- imports:end -->
 
 Outside `internal/`: `schema/` embeds the JSON Schemas (`schema.All`), `shell/`

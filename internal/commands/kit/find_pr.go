@@ -112,7 +112,7 @@ func findPR(ctx *Context, pattern string, number int, explicit bool) ([]find.Sco
 	}
 	// GH_REPO holds the checkout to the repository asked about here.
 	return nil, fmt.Errorf("#%d (%s) has no worktree here; next: GH_REPO=%s/%s wt pr checkout %d",
-		number, pr.Title, gh.Remote.Host, gh.Remote.Slug, number)
+		number, OneLine(pr.Title), gh.Remote.Host, gh.Remote.Slug, number)
 }
 
 // prHeadWorktrees is every worktree on pr's head: its branch tracks it,

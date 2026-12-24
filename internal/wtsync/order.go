@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/printable"
 )
 
 // orderPrefix starts the subject of an order! commit: an empty commit above
@@ -430,7 +431,7 @@ func proveOrder(dir string, line Line, got *Reordered, subjects map[string]strin
 			for _, c := range conflicts {
 				paths = append(paths, c.Path)
 			}
-			return fmt.Sprintf("%s conflicts in %s at %s: nothing is reordered", what, strings.Join(paths, ", "), named(all[i].sha))
+			return fmt.Sprintf("%s conflicts in %s at %s: nothing is reordered", what, printable.Line(strings.Join(paths, ", ")), named(all[i].sha))
 		},
 	})
 	if err != nil || why != "" {

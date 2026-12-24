@@ -1,8 +1,11 @@
 package kit
 
 import (
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/anlindstrom/wt/internal/agents"
 )
 
 func TestCountSaysTheNounInTheNumberItIs(t *testing.T) {
@@ -46,5 +49,16 @@ func TestShortAgeStepsFromMinutesToADate(t *testing.T) {
 		if got := ShortAge(now.Add(-tc.ago), now); got != tc.want {
 			t.Errorf("ShortAge(%v before now) = %q, want %q", tc.ago, got, tc.want)
 		}
+	}
+}
+
+func TestLabelsSteerNoTerminal(t *testing.T) {
+	t.Parallel()
+	if got := SessionLabel(&agents.Agent{Name: "a\x1b[2Jb"}); got != "a[2Jb" {
+		t.Errorf("SessionLabel = %q", got)
+	}
+	var out strings.Builder
+	if err := PrintTable(&out, [][]string{{"x\x1b[2J", "y"}}); err != nil || out.String() != "x[2J  y\n" {
+		t.Errorf("PrintTable wrote %q, %v", out.String(), err)
 	}
 }

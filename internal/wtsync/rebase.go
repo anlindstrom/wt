@@ -16,6 +16,7 @@ import (
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/atomicfile"
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/printable"
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
@@ -1876,7 +1877,7 @@ func logStop(log io.Writer, s StopResult) {
 		if f.Resolved {
 			mark, note = "✓", f.By()
 		}
-		parts = append(parts, strings.TrimSpace(mark+" "+f.Path+" "+note))
+		parts = append(parts, printable.Line(mark+" "+f.Path+" "+note))
 	}
 	fmt.Fprintln(log, strings.Join(parts, "  "))
 }

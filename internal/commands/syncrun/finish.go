@@ -461,9 +461,9 @@ func printDeferred(w io.Writer, d wtsync.DeferredResult) {
 func filesNamed(d wtsync.DeferredResult) string {
 	const most = 10
 	if len(d.Files) <= most {
-		return strings.Join(d.Files, ", ")
+		return kit.OneLine(strings.Join(d.Files, ", "))
 	}
-	return fmt.Sprintf("%s and %d more (git show --stat %s)", strings.Join(d.Files[:most], ", "), len(d.Files)-most, d.Commit)
+	return fmt.Sprintf("%s and %d more (git show --stat %s)", kit.OneLine(strings.Join(d.Files[:most], ", ")), len(d.Files)-most, d.Commit)
 }
 
 func lastLines(s string, n int) []string {

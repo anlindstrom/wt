@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/printable"
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
@@ -360,5 +361,5 @@ func pathsAre(paths []string) string {
 	if len(paths) == 1 {
 		return paths[0] + " was"
 	}
-	return strings.Join(paths, ", ") + " were"
+	return printable.Line(strings.Join(paths, ", ")) + " were"
 }

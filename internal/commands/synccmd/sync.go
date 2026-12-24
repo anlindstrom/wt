@@ -891,7 +891,7 @@ func printDetailRun(w io.Writer, work string, a wtsync.Assessment, run string) {
 	if len(a.Divergent) > 0 {
 		fmt.Fprintln(w, "\ndivergent: the openapi strategy refuses these at the endpoint")
 		for _, c := range a.Divergent {
-			fmt.Fprintf(w, "  %s\n", c.Path)
+			fmt.Fprintf(w, "  %s\n", kit.OneLine(c.Path))
 			printKeyGroups(w, 2, c.Groups)
 		}
 	}
@@ -948,7 +948,7 @@ func printErrorAndHandover(w io.Writer, a wtsync.Assessment) {
 			if f.Resolved {
 				verdict = fileVerdict(f)
 			}
-			fmt.Fprintf(w, "    %s %s  %s\n", fileMark(f.Resolved), f.Path, verdict)
+			fmt.Fprintf(w, "    %s %s  %s\n", fileMark(f.Resolved), kit.OneLine(f.Path), verdict)
 		}
 	}
 }
@@ -980,7 +980,7 @@ func runVerdict(work string, a wtsync.Assessment) string {
 // it — or lifted its version without any conflict — or ✗ and why it is
 // yours, then any keys it collided on.
 func printFileDetail(w io.Writer, f wtsync.FileOutcome) {
-	fmt.Fprintf(w, "    %s %s  %s\n", fileMark(f.Resolved), f.Path, fileVerdict(f))
+	fmt.Fprintf(w, "    %s %s  %s\n", fileMark(f.Resolved), kit.OneLine(f.Path), fileVerdict(f))
 	if len(f.Groups) > 0 {
 		printKeyGroups(w, 3, f.Groups)
 		return
@@ -1018,9 +1018,9 @@ func printKeyGroups(w io.Writer, depth int, groups []wtsync.KeyGroup) {
 // printList is a label with its count, then its items one per line beneath.
 func printList(w io.Writer, depth int, label string, items []string) {
 	indent := strings.Repeat("  ", depth)
-	fmt.Fprintf(w, "%s%s (%d)\n", indent, label, len(items))
+	fmt.Fprintf(w, "%s%s (%d)\n", indent, kit.OneLine(label), len(items))
 	for _, item := range items {
-		fmt.Fprintf(w, "%s  %s\n", indent, item)
+		fmt.Fprintf(w, "%s  %s\n", indent, kit.OneLine(item))
 	}
 }
 
@@ -1032,8 +1032,5 @@ func printLines(w io.Writer, depth int, text string) {
 }
 
 func shortPath(p string) string {
-	if i := strings.LastIndex(p, "/"); i >= 0 {
-		return p[i+1:]
-	}
-	return p
+	return kit.OneLine(p[strings.LastIndex(p, "/")+1:])
 }

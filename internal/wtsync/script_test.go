@@ -1,6 +1,7 @@
 package wtsync
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -417,5 +418,13 @@ func TestGitEnvFailureSaysWhatGitSaidAndHowItExited(t *testing.T) {
 	}
 	if code, aerr := git.Answer(err, 3); code != 3 || aerr != nil {
 		t.Fatalf("the exit status is lost: %d, %v", code, aerr)
+	}
+}
+
+func TestGitEnvFailureShowsNoCredentials(t *testing.T) {
+	dir := gittest.NewRepo(t, t.TempDir(), "r")
+	_, err := gitEnv(dir, nil, nil, "-c", `alias.say=!echo "no answer from $1" >&2; exit 3 #`, "say", "https://me:sEcReT@host.example/r")
+	if got, want := fmt.Sprint(err), "no answer from https://host.example/r (exit status 3)"; got != want {
+		t.Errorf("err %q, want %q", got, want)
 	}
 }

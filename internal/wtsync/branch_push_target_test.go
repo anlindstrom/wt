@@ -1,6 +1,7 @@
 package wtsync
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -134,5 +135,15 @@ func TestUpdateTrackingTakesARefGitAlreadyMoved(t *testing.T) {
 	}
 	if got := strings.TrimSpace(gittest.Git(t, dir, "rev-parse", "refs/remotes/origin/s1")); got != b {
 		t.Errorf("origin/s1 is at %s, want it left at %s", got, b)
+	}
+}
+
+// The base of a rewrite is where a token often stands.
+func TestARefusedRewriteShowsNoCredentials(t *testing.T) {
+	dir := gittest.NewRepo(t, t.TempDir(), "r")
+	gittest.Git(t, dir, "config", "url.https://sEcReT@host.example/.insteadOf", "https://me:")
+	_, err := pushTarget(dir, "https://me:sEcReT@host.example/r")
+	if got, want := fmt.Sprint(err), "url.https://host.example/.insteadof would rewrite https://host.example/r; not pushing to it"; got != want {
+		t.Errorf("err %q, want %q", got, want)
 	}
 }

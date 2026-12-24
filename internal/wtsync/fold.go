@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/printable"
 )
 
 // LayerStep is what one per-layer step came to at the end of one layer: why
@@ -458,7 +459,7 @@ func (d *driver) commitStep(r *LayerStep, head string, files []string) error {
 	return nil
 }
 
-func kitOneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+func kitOneLine(s string) string { return printable.Line(s) }
 
 // stepOutput is what a step left in the worktree: the files it changed
 // under its paths, tracked or new, and the tracked files it changed outside
@@ -816,7 +817,7 @@ func (d *driver) logLayerStep(r LayerStep) {
 	case LayerUnchanged:
 		fmt.Fprintf(d.log, "    ✓ nothing to fold  %s\n", FormatDuration(r.Elapsed))
 	case LayerFolded:
-		fmt.Fprintf(d.log, "    ✓ folded into %s %s  %s\n", git.ShortID(r.Owner, 7), r.OwnerSubject, FormatDuration(r.Elapsed))
+		fmt.Fprintf(d.log, "    ✓ folded into %s %s  %s\n", git.ShortID(r.Owner, 7), oneLinePlan(r.OwnerSubject), FormatDuration(r.Elapsed))
 	case LayerCommitted:
 		fmt.Fprintf(d.log, "    ✓ no commit of the layer owns it: committed %s %s  %s\n", git.ShortID(r.Commit, 7), r.Step.Commit, FormatDuration(r.Elapsed))
 	}

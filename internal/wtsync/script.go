@@ -265,8 +265,8 @@ func (e gitError) Error() string {
 	if e.err.TimedOut {
 		return e.err.Error()
 	}
-	if msg := strings.TrimSpace(e.err.Stderr); msg != "" {
-		return msg + " (" + e.err.Err.Error() + ")"
+	if strings.TrimSpace(e.err.Stderr) != "" {
+		return e.err.Error() + " (" + e.err.Err.Error() + ")"
 	}
 	return e.err.Err.Error()
 }

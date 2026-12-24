@@ -414,7 +414,7 @@ func (o AttachOptions) list(t attachTarget, can []int) {
 			where, state = "this session", "-"
 		case s.Kind == "interactive":
 			where = "in another terminal" + pidNote(s)
-			if state = printable(s.Status); state == "" {
+			if state = kit.OneLine(s.Status); state == "" {
 				state = "-"
 			}
 		case attachID(s.ID):
@@ -486,7 +486,7 @@ func (o AttachOptions) resume(ctx *kit.Context, read *ClaudeSessions) error {
 		}
 		return o.start("continue", "", t.path)
 	}
-	if strings.HasPrefix(o.Session, "-") || o.Session != printable(o.Session) {
+	if strings.HasPrefix(o.Session, "-") || o.Session != kit.OneLine(o.Session) {
 		return fmt.Errorf("%q is not a session id", o.Session)
 	}
 	for _, s := range read.all() {

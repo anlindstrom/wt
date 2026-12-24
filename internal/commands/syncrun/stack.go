@@ -468,14 +468,14 @@ func printLayers(w io.Writer, s *Stack, refused bool) {
 		if l.Worktree != nil {
 			where = cmp.Or(l.why, layerState(l))
 		}
-		fmt.Fprintf(w, "    %-24s %s  %3d  %-50s  %s\n", l.Branch, git.ShortID(l.OldTip, 7), l.Commits, l.Subject, where)
+		fmt.Fprintf(w, "    %-24s %s  %3d  %-50s  %s\n", l.Branch, git.ShortID(l.OldTip, 7), l.Commits, kit.OneLine(l.Subject), where)
 	}
 	if t := s.Top; t != nil {
 		what := "the top: the rebase moves it"
 		if refused {
 			what = "the top"
 		}
-		fmt.Fprintf(w, "    %-24s %s  %3d  %-50s  %s\n", t.Branch, git.ShortID(t.OldTip, 7), t.Commits, t.Subject, what)
+		fmt.Fprintf(w, "    %-24s %s  %3d  %-50s  %s\n", t.Branch, git.ShortID(t.OldTip, 7), t.Commits, kit.OneLine(t.Subject), what)
 	}
 	for _, k := range s.Skipped {
 		fmt.Fprintf(w, "    %-24s %s  not taken: %s\n", k.Branch, git.ShortID(k.Tip, 7), k.Reason)
@@ -524,7 +524,7 @@ func printLayers(w io.Writer, s *Stack, refused bool) {
 // sidePlace is where a side branch hangs off the line, its own commits and its
 // worktree.
 func sidePlace(x StackSide) string {
-	where := "forks at " + git.ShortID(x.Fork, 7) + " " + x.ForkSubject
+	where := "forks at " + git.ShortID(x.Fork, 7) + " " + kit.OneLine(x.ForkSubject)
 	switch {
 	case x.On != nil:
 		where = "on " + *x.On
@@ -946,7 +946,7 @@ func (f *stackFinisher) verifyTips(plans []wtsync.LayerPlan) ([]wtsync.LayerTip,
 	if unclear := wtsync.UnclearDrops(plans, in.Dropped); len(unclear) > 0 && rec.Edit == nil {
 		var names []string
 		for _, d := range unclear {
-			names = append(names, git.ShortID(d.Commit, 7)+" "+d.Subject)
+			names = append(names, git.ShortID(d.Commit, 7)+" "+kit.OneLine(d.Subject))
 		}
 		why += "; the rebase dropped " + strings.Join(names, ", ") + ", which wt cannot tell from another commit with the same author, date and subject, so no layer's count was lowered for it"
 	}

@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/anlindstrom/wt/internal/printable"
 )
 
 // ShellQuote single-quotes a value so that eval cannot reinterpret it.
@@ -97,7 +99,5 @@ func Count(n int, noun string, many ...string) string {
 
 // OneLine flattens a note fragment to fit one line of the overview: an
 // embedded newline, carriage return or tab would break the layout of every
-// line printed after it.
-func OneLine(s string) string {
-	return strings.Join(strings.Fields(s), " ")
-}
+// line printed after it. Nothing in it steers a terminal.
+func OneLine(s string) string { return printable.Line(s) }

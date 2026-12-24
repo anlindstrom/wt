@@ -40,6 +40,6 @@ func PROpen(ctx *kit.Context, arg string, w io.Writer) error {
 	if !ok {
 		return fmt.Errorf("no pull request in %s has %s as its head branch", gh.Remote.Slug, wt.Branch)
 	}
-	fmt.Fprintf(w, "Opening %s · %s\n", kit.PRLabel(pr, kit.Trunks(ctx)), pr.Title)
+	fmt.Fprintf(w, "Opening %s · %s\n", kit.PRLabel(pr, kit.Trunks(ctx)), kit.OneLine(pr.Title))
 	return gh.Fail(gh.CLI.OpenWeb(ctx.Repo.MainRoot, pr.Number))
 }

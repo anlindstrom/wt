@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/anlindstrom/wt/internal/github"
+	"github.com/anlindstrom/wt/internal/printable"
 )
 
 // ListPadding is the gap tabwriter leaves after every column but the last.
@@ -55,11 +56,11 @@ func FitPaths(rows [][]string, width int) {
 	})
 }
 
-// PrintTable writes rows as aligned columns.
+// PrintTable writes rows as aligned columns, each cell as printable text.
 func PrintTable(w io.Writer, rows [][]string) error {
 	tw := tabwriter.NewWriter(w, 0, 0, ListPadding, ' ', 0)
 	for _, r := range rows {
-		fmt.Fprintln(tw, strings.Join(r, "\t"))
+		fmt.Fprintln(tw, printable.Text(strings.Join(r, "\t")))
 	}
 	return tw.Flush()
 }

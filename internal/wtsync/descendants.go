@@ -10,6 +10,7 @@ import (
 
 	"github.com/anlindstrom/wt/internal/config"
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/printable"
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
@@ -492,7 +493,7 @@ func ReplaySide(dir, base, tip, onto string) (newTip, conflict string, err error
 				paths = append(paths, x.Path)
 			}
 			subject, _ := gitEnv(dir, nil, nil, "log", "-1", "--format=%s", c)
-			return "", fmt.Sprintf("%s %q conflicts in %s", git.ShortID(c, 7), subject, strings.Join(paths, ", ")), nil
+			return "", fmt.Sprintf("%s %q conflicts in %s", git.ShortID(c, 7), subject, printable.Line(strings.Join(paths, ", "))), nil
 		}
 	}
 	return parent, "", nil

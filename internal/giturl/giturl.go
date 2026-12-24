@@ -48,6 +48,56 @@ func Redacted(url string) string {
 	return url[:start] + url[end:]
 }
 
+// Shown is the URL as wt prints it in a sentence: Redacted when it carries a
+// secret, else as it is, with the user it names.
+func Shown(url string) string {
+	if HasCredentials(url) {
+		url = Redacted(url)
+	}
+	return RedactText(url)
+}
+
+// RedactText is text, such as what git said, with the userinfo taken out of
+// every <scheme>:// URL in it. Only a plain ssh user stays. An scp-like
+// user:secret@host:path is not found: in running text it looks like any other
+// word. A password with a bare / in it, which git takes for the start of the path,
+// is taken out too, since git names such an address when it cannot reach it, unless
+// what comes before the / reads as a host: me:p@s/w@host, me:12/w@host.
+func RedactText(text string) string {
+	var out strings.Builder
+	for {
+		i := strings.Index(text, "://")
+		if i < 0 {
+			return out.String() + text
+		}
+		scheme, rest := text[:i], text[i+len("://"):]
+		out.WriteString(text[:i+len("://")])
+		url := rest
+		if end := strings.IndexFunc(rest, unicode.IsSpace); end >= 0 {
+			url = rest[:end]
+		}
+		authority := url
+		if end := strings.IndexAny(url, "/?#"); end >= 0 {
+			authority = url[:end]
+		}
+		if !endsInHostOrPort(authority[strings.LastIndex(authority, "@")+1:]) {
+			authority = url
+		}
+		userinfo := authority[:strings.LastIndex(authority, "@")+1]
+		if strings.HasSuffix(strings.ToLower(scheme), "ssh") && !strings.Contains(userinfo, ":") {
+			out.WriteString(userinfo)
+		}
+		text = rest[len(userinfo):]
+	}
+}
+
+// endsInHostOrPort is false for a host[:port] whose last colon starts something
+// else than a port, as the cut-off user:pass of user:pass/word@host does.
+func endsInHostOrPort(authority string) bool {
+	port := authority[strings.LastIndex(authority, ":")+1:]
+	return !strings.Contains(authority, ":") || strings.Contains(port, "]") || strings.Trim(port, "0123456789") == ""
+}
+
 // schemeOf is https of https://…; false for scp-like and local forms.
 func schemeOf(url string) (string, bool) {
 	i := strings.Index(url, "://")

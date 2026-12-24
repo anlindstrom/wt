@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/git"
+	"github.com/anlindstrom/wt/internal/giturl"
+	"github.com/anlindstrom/wt/internal/printable"
 )
 
 // Process is one row of the machine's process table. Argv is the command
@@ -39,9 +41,12 @@ func (p Process) HasTerminal() bool {
 	return true
 }
 
-// Command is the command line as one string.
-func (p Process) Command() string {
-	return strings.Join(p.Argv, " ")
+// Command is the command line as one string, to print: git gives its helper
+// for https a remote's address, credentials included.
+func (p Process) Command() string { return printed(p.Argv) }
+
+func printed(argv []string) string {
+	return giturl.RedactText(printable.Text(strings.Join(argv, " ")))
 }
 
 // Short is the command line cut for a line of text: the program's name
@@ -50,7 +55,7 @@ func (p Process) Short(n int) string {
 	if len(p.Argv) == 0 {
 		return "?"
 	}
-	s := []rune(strings.Join(append([]string{filepath.Base(p.Argv[0])}, p.Argv[1:]...), " "))
+	s := []rune(printed(append([]string{filepath.Base(p.Argv[0])}, p.Argv[1:]...)))
 	if len(s) <= n {
 		return string(s)
 	}

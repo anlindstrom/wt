@@ -4,6 +4,15 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-24 22:53 — wt prints no token, and nothing that steers your terminal
+
+With a token in a remote's address, a push that failed without a word or ran out of time printed it, and so did a refusal
+because the address had changed. `wt remove` and `wt sweep` showed it in the command line of a git still running in the
+worktree. wt now leaves the credentials out of every address it prints, in text and `--json`, and says so when only they
+differ. An escape sequence in a commit's subject, a file's name, a pull request's title or a lock's reason is printed as
+plain text. Files and logs already on disk are as they were: "A token in a remote's address" in `docs/configuration.md` says
+how to find and clear a token there.
+
 ## 2026-12-24 22:23 — wt judges the right worktree when git runs it
 
 Run from a git alias, a hook or `git rebase --exec` in a linked worktree, wt took what git told it about that worktree for

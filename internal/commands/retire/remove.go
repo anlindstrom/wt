@@ -1492,9 +1492,9 @@ func (p Plan) releaseLock(ctx *kit.Context, w io.Writer) error {
 		return fmt.Errorf("could not release the lock on %s: %s", p.Path, gitSaid(err))
 	}
 	if p.LockHeld {
-		fmt.Fprintf(w, "! broke the lock on the checkout: %s\n", p.LockHolder)
+		fmt.Fprintf(w, "! broke the lock on the checkout: %s\n", kit.OneLine(p.LockHolder))
 	} else {
-		fmt.Fprintf(w, "- released a stale lock: %s\n", p.LockHolder)
+		fmt.Fprintf(w, "- released a stale lock: %s\n", kit.OneLine(p.LockHolder))
 	}
 	return nil
 }
@@ -1509,7 +1509,7 @@ func (p Plan) lockAgain(ctx *kit.Context, w io.Writer, failed error) error {
 	if err := ctx.Repo.LockWorktree(p.Path, p.LockReason); err != nil {
 		return fmt.Errorf("%w; its lock is released and could not be put back: %s", failed, gitSaid(err))
 	}
-	fmt.Fprintf(w, "- put the lock back: %s\n", p.LockHolder)
+	fmt.Fprintf(w, "- put the lock back: %s\n", kit.OneLine(p.LockHolder))
 	return failed
 }
 
@@ -1823,7 +1823,7 @@ func (p Plan) relock(ctx *kit.Context, w io.Writer) string {
 	if err := ctx.Repo.LockWorktree(p.Path, p.LockReason); err != nil {
 		return "the lock it had is released and could not be put back (" + gitSaid(err) + ")"
 	}
-	fmt.Fprintf(w, "- put the lock back: %s\n", p.LockHolder)
+	fmt.Fprintf(w, "- put the lock back: %s\n", kit.OneLine(p.LockHolder))
 	return ""
 }
 

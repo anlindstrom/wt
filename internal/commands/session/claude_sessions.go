@@ -5,10 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -141,13 +138,13 @@ func (s ClaudeSession) state() string {
 		if s.Status == "" {
 			return "in a terminal"
 		}
-		return printable(s.Status) + " in a terminal"
+		return kit.OneLine(s.Status) + " in a terminal"
 	case s.State == "blocked":
 		return "needs input"
 	case s.State != "":
-		return printable(s.State)
+		return kit.OneLine(s.State)
 	case s.Status != "":
-		return printable(s.Status)
+		return kit.OneLine(s.Status)
 	}
 	return "listed"
 }
@@ -155,30 +152,13 @@ func (s ClaudeSession) state() string {
 // name is what the session goes by: the name somebody gave it, cleaned, or
 // the id claude attach takes when it has none.
 func (s ClaudeSession) name() string {
-	switch name := printable(s.Name); {
+	switch name := kit.OneLine(s.Name); {
 	case name != "":
 		return name
 	case s.ID != "":
-		return printable(s.ID)
+		return kit.OneLine(s.ID)
 	}
 	return "unnamed"
-}
-
-// printable makes free text safe to print in a table: a session's name is
-// whatever somebody typed. Control and formatting characters go — an escape
-// sequence, a newline, a right-to-left override — and runs of space become
-// one.
-func printable(s string) string {
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r):
-			return ' '
-		case unicode.IsControl(r), unicode.Is(unicode.Cf, r), r == utf8.RuneError:
-			return -1
-		}
-		return r
-	}, s)
-	return strings.Join(strings.Fields(s), " ")
 }
 
 // sessionCell is the SESSION column for one worktree: the first session's
