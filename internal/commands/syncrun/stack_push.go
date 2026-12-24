@@ -234,7 +234,7 @@ func (run *StackRun) HasPush() bool {
 // without a push. It pushes only when told to or when the person says yes;
 // with --no-push, or with nobody to ask, it changes nothing. The targets
 // returned are for OfferPush, with the mode to offer them in.
-func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, run *StackRun, targets []PushTarget) (rest []PushTarget, restMode PushMode, pushed, failed []string) {
+func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, run *StackRun, targets []PushTarget) (rest []PushTarget, restMode PushMode, pushed []PushTarget, failed []string) {
 	rest, restMode = targets, mode
 	// Whatever way this ends, what is left to print or ask about.
 	defer func() { rest = run.withoutLine(ctx, w, rest) }()
@@ -244,7 +244,7 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, ru
 	}
 	// refuse is the whole push declined: the targets are printed, not asked
 	// about or pushed, and a push that was asked for is a failure.
-	refuse := func(why string) ([]PushTarget, PushMode, []string, []string) {
+	refuse := func(why string) ([]PushTarget, PushMode, []PushTarget, []string) {
 		fmt.Fprintf(w, "\n  ✗ stack not pushed: %s; nothing was pushed, and the push of each branch is the command printed for it\n", why)
 		var f []string
 		if mode == PushAlways {
@@ -367,7 +367,7 @@ func PushStack(ctx *kit.Context, w io.Writer, mode PushMode, ask PushOptions, ru
 	}
 	run.settleLayerPushes()
 	if results[run.Report.Branch].Outcome == PushedOK {
-		pushed = append(pushed, top.Work)
+		pushed = append(pushed, *top)
 	}
 	if !allIn {
 		failed = append(failed, run.work+" (stack push failed)")

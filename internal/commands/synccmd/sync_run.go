@@ -79,8 +79,11 @@ type RunOptions struct {
 	// Own is the remotes as a caller that already fetched read them: the
 	// keeper, and a run across repositories, which fetch before the run
 	// they then start with NoFetch.
-	Own   *wtsync.Own
-	Hooks Hooks
+	Own *wtsync.Own
+	// RecordPushes is given every branch the run is about to push, or to offer to,
+	// before the first goes. On its error none does, and the run fails.
+	RecordPushes func([]syncrun.PushTarget) error
+	Hooks        Hooks
 	syncrun.VerbOptions
 	syncrun.PushOptions
 	syncrun.StepOptions
@@ -217,8 +220,9 @@ type RunPlan struct {
 	// What the keeper records of a run with nothing named: the worktrees it
 	// left alone with what holds them, the ones it rebased, the ones it
 	// pushed, and the ones it only fast-forwarded to their own remote.
-	Left, Rebased, Pushed []string
-	Forwarded             []string
+	Left, Rebased []string
+	Pushed        []syncrun.PushTarget
+	Forwarded     []string
 	// notReady is the work name of every worktree selectReady left behind
 	// trunk, for a run that must say so: IfReady fails on them.
 	notReady []string
@@ -476,6 +480,12 @@ func (r *RunPlan) run(works []string) error {
 	if opts.Stack != nil && opts.Hooks.BeforePush != nil {
 		opts.Hooks.BeforePush()
 	}
+	if opts.RecordPushes != nil && len(r.Pushable) > 0 {
+		if err := opts.RecordPushes(r.Pushable); err != nil {
+			r.failures = append(r.failures, fmt.Sprintf("the pushes (they could not be written down first: %v; nothing is pushed)", err))
+			return fmt.Errorf("not completed: %s", strings.Join(r.failures, ", "))
+		}
+	}
 	unlock := r.stack.HoldLine(opts.Push, opts.Clock())
 	defer unlock()
 	pushed, pushFailed, err := syncrun.PushAtEnd(r.ctx, w, syncrun.EndPush{
@@ -486,7 +496,7 @@ func (r *RunPlan) run(works []string) error {
 	}
 	r.Pushed = pushed
 	for _, t := range r.Pushable {
-		went := slices.Contains(pushed, t.Work)
+		went := syncrun.HasBranch(pushed, t.Branch)
 		opts.Journal.Set(t.Branch, func(jp *syncrun.UpParticipant) {
 			if moved := r.stack.Moved(); moved != "" && t.Branch == r.stack.Report.Branch {
 				jp.PushCommand, jp.NoPushReason, jp.FixCommand = nil, jsonout.Strp(moved), nil

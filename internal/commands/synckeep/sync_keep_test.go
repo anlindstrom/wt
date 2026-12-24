@@ -412,10 +412,11 @@ func TestSyncKeepRunCountsThePushesItRetries(t *testing.T) {
 	}
 	// A second branch the last pass left unpushed: origin lacks its tip.
 	tip := testkit.GitOut(t, bump, "rev-parse", "HEAD")
-	testkit.GitOut(t, ctx.Repo.MainRoot, "branch", "feat_wt/second", tip)
+	second := filepath.Join(filepath.Dir(bump), "second")
+	testkit.GitOut(t, ctx.Repo.MainRoot, "worktree", "add", "-q", "-b", "feat_wt/second", second, tip)
 	_, statePath := keepFiles(t, ctx)
 	st := readKeep(t, ctx)
-	st.Unpushed = append(st.Unpushed, keepstate.UnpushedTarget{Work: "second", Branch: "feat_wt/second", Path: ctx.Repo.MainRoot, Tip: tip})
+	st.Unpushed = append(st.Unpushed, keepstate.UnpushedTarget{Work: "second", Branch: "feat_wt/second", Path: second, Tip: tip})
 	if err := writeKeepState(statePath, st); err != nil {
 		t.Fatal(err)
 	}

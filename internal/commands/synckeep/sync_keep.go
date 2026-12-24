@@ -41,13 +41,13 @@ type KeepOptions struct {
 }
 
 // writeKeepState writes the state file whole, through a rename, so a reader
-// never sees half of it.
+// never sees half of it. The next pass pushes what it says is unpushed.
 func writeKeepState(path string, st keepstate.KeepState) error {
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
-	return atomicfile.WriteUnsynced(path, append(data, '\n'))
+	return atomicfile.WriteDurable(path, append(data, '\n'))
 }
 
 // keepLockGrace is how long a lock found held is tried again before it is
@@ -107,7 +107,11 @@ func Run(ctx *kit.Context, opts KeepOptions, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	pass := keepPass{ctx: ctx, opts: opts, w: w, now: now, logPath: logPath, prev: st.Unpushed}
+	pass := keepPass{ctx: ctx, opts: opts, w: w, now: now, logPath: logPath, unpushed: st.Unpushed}
+	pass.store = func() error {
+		st.Unpushed = pass.unpushed
+		return writeKeepState(statePath, st)
+	}
 	// Signals from here on: the fetch is a git of its own, and a Ctrl-C or
 	// a bootout during it has to take it down too. The run watches again
 	// inside this, and its watch is the one a signal finds while it lasts.
@@ -162,11 +166,17 @@ type keepPass struct {
 	result              string
 	log                 *os.File
 	facts               []string // the record's one-line facts, written at the end
-	// prev is what earlier passes left unpushed; unpushed is what this one
-	// leaves. ranRun says the run itself happened, acted that the run or a
-	// retried push did: a pass that found nothing to do has done nothing.
-	prev, unpushed []keepstate.UnpushedTarget
-	ranRun, acted  bool
+	// unpushed is what is known to be unpushed: what earlier passes left, until
+	// this one has read the branches again. store puts it on disk; unstored is
+	// why it could not be before the run's pushes, and then none is made.
+	unpushed []keepstate.UnpushedTarget
+	store    func() error
+	unstored error
+	// held is why some of unpushed is not offered, by branch.
+	held map[string]string
+	// ranRun says the run itself happened, acted that the run or a retried push
+	// did: a pass that found nothing to do has done nothing.
+	ranRun, acted bool
 }
 
 // run fetches, compares and, when trunk moved, runs; then it offers every
@@ -278,8 +288,13 @@ func (p *keepPass) pass(recorded string) error {
 			fmt.Fprintf(p.log, "  %s\n", trunkLine)
 		}
 	}
-	retry := stillUnpushed(ctx.Repo.MainRoot, p.prev)
-	if after == recorded && len(retry) == 0 {
+	retry, err := p.lookAgain(nil)
+	if err != nil {
+		p.header(p.onto)
+		p.result = "failed: " + err.Error()
+		return err
+	}
+	if after == recorded && len(p.unpushed) == 0 {
 		p.result = "trunk unchanged"
 		p.header(fmt.Sprintf("%s %s unchanged; nothing to do", p.onto, git.ShortID(after, 7)))
 		fmt.Fprintf(p.w, "wt sync keep once  %s %s unchanged; nothing to do\n", p.onto, git.ShortID(after, 7))
@@ -304,6 +319,7 @@ func (p *keepPass) pass(recorded string) error {
 		noteTrunk()
 		ropts := synccmd.RunOptions{NoFetch: true, Unattended: true, Own: own, VerbOptions: p.opts.VerbOptions, PushOptions: syncrun.PushOptions{Push: p.opts.Push}}
 		ropts.Confirm = nil
+		ropts.RecordPushes = p.recordPushes
 		// An unattended pass has to know who is in a worktree: no claude to
 		// ask is not nobody there, it is not knowing, and nothing moves.
 		if ropts.Agents == nil {
@@ -322,53 +338,60 @@ func (p *keepPass) pass(recorded string) error {
 			p.ranRun = true
 		}
 	}
-	// A branch this run rebased again is pushed as this run's, not as an
-	// earlier pass's; the rest of what was left unpushed is offered again.
-	retry = slices.DeleteFunc(retry, func(u keepstate.UnpushedTarget) bool {
-		return slices.ContainsFunc(r.Pushable, func(t syncrun.PushTarget) bool { return t.Work == u.Work })
-	})
-	targets := make([]syncrun.PushTarget, len(retry))
-	for i, u := range retry {
-		targets[i] = u.Target()
-	}
-	retried, failed, perr := syncrun.OfferPush(ctx, w, p.opts.Push, syncrun.PushOptions{}, targets)
-	if perr != nil {
-		rerr = perr
-	}
-	// What is still unpushed after this pass, at the commit its run left it
-	// at: a branch that has moved since is not the keeper's to push.
-	p.unpushed = nil
-	for _, t := range r.Pushable {
-		if !contains(r.Pushed, t.Work) {
-			p.unpushed = append(p.unpushed, keepstate.UnpushedTarget{Work: t.Work, Branch: t.Branch, Path: t.Path, Tip: t.Tip})
+	var failed []string
+	if p.ranRun {
+		// The run moves branches too. One it rebased again is pushed as its own, not
+		// as an earlier pass's; the rest of what was left unpushed is offered again.
+		if retry, err = p.lookAgain(r.Pushable); err != nil {
+			failed = append(failed, "what earlier passes left (not pushed: "+err.Error()+")")
 		}
 	}
-	for _, u := range retry {
-		if !contains(retried, u.Work) {
-			p.unpushed = append(p.unpushed, u)
+	for _, u := range p.unpushed {
+		if why := p.held[u.Branch]; why != "" {
+			fmt.Fprintf(w, "  %s not pushed: %s\n", u.Branch, why)
 		}
 	}
+	var retried []syncrun.PushTarget
+	if p.unstored == nil {
+		targets := make([]syncrun.PushTarget, len(retry))
+		for i, u := range retry {
+			targets[i] = u.Target()
+		}
+		var notPushed []string
+		var perr error
+		if retried, notPushed, perr = syncrun.OfferPush(ctx, w, p.opts.Push, syncrun.PushOptions{}, targets); perr != nil {
+			rerr = perr
+		}
+		failed = append(failed, notPushed...)
+	}
+	pushed := append(slices.Clone(r.Pushed), retried...)
+	p.unpushed = slices.DeleteFunc(p.unpushed, func(u keepstate.UnpushedTarget) bool { return syncrun.HasBranch(pushed, u.Branch) })
 	// A push that did not come off is named with the command that does it
 	// by hand, in the log too, while the branch is where the run left it; --no-push
 	// has syncrun.OfferPush print it already.
-	if p.opts.Push == syncrun.PushAlways {
+	if p.opts.Push == syncrun.PushAlways || p.unstored != nil {
 		for _, u := range p.unpushed {
-			// One with nowhere to push has been named with why already.
+			if p.held[u.Branch] != "" {
+				continue
+			}
 			to := syncrun.PushOf(ctx, u.Target())
-			if _, moved := syncrun.NotAtTip(ctx, u.Target()); moved == "" && to.Remote != "" {
+			// The push that was tried has named one with nowhere to go, with why.
+			if _, moved := syncrun.NotAtTip(ctx, u.Target()); moved == "" && (to.Remote != "" || p.unstored != nil) {
 				fmt.Fprintln(w, syncrun.PushLine(u.Target(), to))
 			}
 		}
 	}
 	rerr = withPushFailures(rerr, failed)
-	pushed := append(slices.Clone(r.Pushed), retried...)
-	var unpushedWorks []string
+	var pushedWorks, unpushedWorks []string
+	for _, t := range pushed {
+		pushedWorks = append(pushedWorks, t.Work)
+	}
 	for _, u := range p.unpushed {
 		unpushedWorks = append(unpushedWorks, u.Work)
 	}
 	p.facts = []string{
 		"rebased  " + orNone(r.Rebased),
-		"pushed   " + orNone(pushed),
+		"pushed   " + orNone(pushedWorks),
 		"left     " + orNone(r.Left),
 		"unpushed " + orNone(unpushedWorks),
 	}
@@ -398,6 +421,24 @@ func (p *keepPass) pass(recorded string) error {
 	return rerr
 }
 
+// recordPushes is synccmd.RunOptions.RecordPushes: targets go on disk as unpushed
+// beside what earlier passes left, so that a pass killed from here on leaves them
+// to the next one.
+func (p *keepPass) recordPushes(targets []syncrun.PushTarget) error {
+	var unpushed []keepstate.UnpushedTarget
+	for _, t := range targets {
+		unpushed = append(unpushed, keepstate.UnpushedTarget{Work: t.Work, Branch: t.Branch, Path: t.Path, Tip: t.Tip})
+	}
+	for _, u := range p.unpushed {
+		if !syncrun.HasBranch(targets, u.Branch) {
+			unpushed = append(unpushed, u)
+		}
+	}
+	p.unpushed = unpushed
+	p.unstored = p.store()
+	return p.unstored
+}
+
 // indentWriter puts prefix at the start of every non-empty line it writes
 // through, unbuffered, so what reaches it reaches the file at once.
 type indentWriter struct {
@@ -421,23 +462,86 @@ func (iw *indentWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// stillUnpushed is the part of prev that is still the keeper's to push:
-// the branch is at the tip the pass left it at, and origin does not have
-// that tip. A branch that moved, or a worktree that is gone, is somebody's
-// now; one origin already holds was pushed by hand.
-func stillUnpushed(mainRoot string, prev []keepstate.UnpushedTarget) []keepstate.UnpushedTarget {
-	var still []keepstate.UnpushedTarget
+// lookAgain reads the branches of unpushed again, but for the run's own, and drops
+// those that are no longer the keeper's to push. It returns the ones to offer: the
+// rest stay on record, and held says why. On an error that is all of them.
+func (p *keepPass) lookAgain(own []syncrun.PushTarget) (offer []keepstate.UnpushedTarget, err error) {
+	var kept, prev []keepstate.UnpushedTarget
+	for _, u := range p.unpushed {
+		if syncrun.HasBranch(own, u.Branch) {
+			kept = append(kept, u)
+		} else {
+			prev = append(prev, u)
+		}
+	}
+	still, held, err := stillUnpushed(p.ctx.Repo, p.after, prev)
+	if err != nil {
+		p.held = map[string]string{}
+		for _, u := range prev {
+			p.held[u.Branch] = "where it is now could not be read: " + err.Error()
+		}
+		return nil, err
+	}
+	p.unpushed, p.held = append(kept, still...), held
+	return slices.DeleteFunc(slices.Clone(still), func(u keepstate.UnpushedTarget) bool { return held[u.Branch] != "" }), nil
+}
+
+// stillUnpushed is the part of prev that is still the keeper's to push, each at the
+// worktree it is in now. One is done with when origin's branch is at its tip, or when
+// origin has no such branch and trunk has the tip: it was merged and deleted. A branch
+// that moved, or whose worktree is gone, is somebody's now. One that cannot be read
+// stays: nothing says it is not the keeper's. held is why one that stays is not to be
+// pushed yet, by branch.
+func stillUnpushed(r *repo.Repo, trunk string, prev []keepstate.UnpushedTarget) (still []keepstate.UnpushedTarget, held map[string]string, err error) {
+	worktrees, err := r.Worktrees()
+	if err != nil {
+		return nil, nil, err
+	}
+	common, err := git.CommonDir(r.MainRoot)
+	if err != nil {
+		return nil, nil, err
+	}
+	held = map[string]string{}
 	for _, u := range prev {
-		head, err := git.Tip(u.Path, "refs/heads/"+u.Branch)
-		if err != nil || head != u.Tip {
+		wt, on := worktrees.ByBranch(u.Branch)
+		if !on {
+			var there bool
+			if wt, there = worktrees.ByPath(u.Path); !there {
+				continue
+			}
+		}
+		u.Path = wt.Path
+		// git lists a worktree until it is pruned, whatever has taken its place.
+		if _, err := os.Stat(filepath.Join(u.Path, ".git")); errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if remote, err := git.Tip(mainRoot, "refs/remotes/origin/"+u.Branch); err == nil && remote == u.Tip {
+		if its, err := git.CommonDir(u.Path); err == nil && its != common {
 			continue
+		}
+		head, ok, unread := git.Resolve(r.MainRoot, "refs/heads/"+u.Branch)
+		if unread == nil && (!ok || head != u.Tip) {
+			continue
+		}
+		remote, onOrigin, err := git.Resolve(r.MainRoot, "refs/remotes/origin/"+u.Branch)
+		merged := false
+		if err == nil && !onOrigin {
+			merged, err = git.IsAncestor(git.Opts{Dir: r.MainRoot}, u.Tip, trunk)
+		}
+		if err == nil && (merged || remote == u.Tip) {
+			continue
+		}
+		switch {
+		case unread != nil:
+			held[u.Branch] = "its tip could not be read: " + unread.Error()
+		case err != nil:
+			held[u.Branch] = "whether origin has it already could not be read: " + err.Error()
+		case !on || wt.Rebasing:
+			// A push runs in the worktree, and its hooks look at the files there.
+			held[u.Branch] = "its worktree, " + u.Path + ", has something else checked out"
 		}
 		still = append(still, u)
 	}
-	return still
+	return still, held, nil
 }
 
 // withPushFailures adds the retried pushes that failed to the run's error,
@@ -461,15 +565,6 @@ func orNone(items []string) string {
 		return "none"
 	}
 	return strings.Join(items, " · ")
-}
-
-func contains(items []string, s string) bool {
-	for _, i := range items {
-		if i == s {
-			return true
-		}
-	}
-	return false
 }
 
 // Status prints whether a keeper is installed, its interval, what

@@ -43,10 +43,12 @@ type KeepState struct {
 	// finished clean clears them.
 	Problem   string    `json:"problem,omitzero"`
 	ProblemAt time.Time `json:"problem_at,omitzero"`
-	// Unpushed is every worktree a pass rebased and did not push: the lease
-	// refused, or --no-push left it to a person. Each is offered again every
-	// pass until the push goes through, origin has that tip, or the branch
-	// is not at it any more.
+	// Unpushed is every branch a pass rebased and is not known to have pushed:
+	// the lease refused, --no-push left it to a person, or the pass was killed,
+	// as they are written down before the first push. Each is offered again
+	// every pass until origin has that tip, in the branch or, with that gone,
+	// in trunk, or until the branch is not at it any more or its worktree is
+	// gone. One the pass cannot vouch for stays here and is not offered.
 	Unpushed []UnpushedTarget `json:"unpushed,omitzero"`
 	// Job is the launchd label start installed. It stays after stop: a
 	// repository whose plist is gone was kept by a job once, and the table
