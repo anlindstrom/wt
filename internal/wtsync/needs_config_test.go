@@ -108,7 +108,7 @@ func TestProbeNeedsEnvChecksSetAndNonEmptyWithoutNamingTheValue(t *testing.T) {
 	if err := os.Unsetenv("WT_NEEDS_TEST_UNSET"); err != nil {
 		t.Fatal(err)
 	}
-	got := ProbeNeeds([]string{"env:WT_NEEDS_TEST_SET", "env:WT_NEEDS_TEST_EMPTY", "env:WT_NEEDS_TEST_UNSET"})
+	got := ProbeNeedsWith(KnownNeeds, []string{"env:WT_NEEDS_TEST_SET", "env:WT_NEEDS_TEST_EMPTY", "env:WT_NEEDS_TEST_UNSET"})
 	if got["env:WT_NEEDS_TEST_SET"] != nil {
 		t.Errorf("set: %v", got["env:WT_NEEDS_TEST_SET"])
 	}
@@ -126,7 +126,7 @@ func TestProbeNeedsEnvReadsTheEnvironmentTheStepGets(t *testing.T) {
 	if err := os.Unsetenv("NO_COLOR"); err != nil {
 		t.Fatal(err)
 	}
-	if got := ProbeNeeds([]string{"env:NO_COLOR"})["env:NO_COLOR"]; got != nil {
+	if got := ProbeNeedsWith(KnownNeeds, []string{"env:NO_COLOR"})["env:NO_COLOR"]; got != nil {
 		t.Errorf("NO_COLOR is given to every step, but the probe says %v", got)
 	}
 	// GIT_EDITOR is replaced by wt: the caller's own value does not count
@@ -135,7 +135,7 @@ func TestProbeNeedsEnvReadsTheEnvironmentTheStepGets(t *testing.T) {
 	if err := os.Unsetenv("GIT_EDITOR"); err != nil {
 		t.Fatal(err)
 	}
-	if got := ProbeNeeds([]string{"env:GIT_EDITOR"})["env:GIT_EDITOR"]; got != nil {
+	if got := ProbeNeedsWith(KnownNeeds, []string{"env:GIT_EDITOR"})["env:GIT_EDITOR"]; got != nil {
 		t.Errorf("GIT_EDITOR is given to every step, but the probe says %v", got)
 	}
 	// What the probe says is what a step process sees.

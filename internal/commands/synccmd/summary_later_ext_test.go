@@ -117,7 +117,10 @@ func TestARecordTakenOrReplacedLeavesNoPushToNameOnlyWhereToLook(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
 	for name, take := range map[string]func(main string) error{
-		"taken": func(main string) error { return wtsync.ForgetPushRecord(main, gittest.StackTmp) },
+		"taken": func(main string) error {
+			_, _, err := wtsync.ForgetPushRecordLocked(main, gittest.StackTmp)
+			return err
+		},
 		"replaced": func(main string) error {
 			rec, _, err := wtsync.ReadPushRecord(main, gittest.StackTmp)
 			if err != nil {
@@ -184,7 +187,7 @@ func TestAForgottenRecordOfTheLineAloneSaysNothingIsLeftOut(t *testing.T) {
 	opts.Push = syncrun.PushNever
 	opts.Stack = &synccmd.StackOptions{Layers: []string{"tmp/layer/*"}, Autosquash: true}
 	opts.Hooks.BeforePush = func() {
-		if err := wtsync.ForgetPushRecord(m.ctx.Repo.MainRoot, mappedTop); err != nil {
+		if _, _, err := wtsync.ForgetPushRecordLocked(m.ctx.Repo.MainRoot, mappedTop); err != nil {
 			t.Error(err)
 		}
 	}

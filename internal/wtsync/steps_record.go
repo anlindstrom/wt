@@ -281,17 +281,9 @@ func stoppedAtOwnTip(mainRoot string, s Safety, handed *Owed, want, tip string) 
 	return false, committing, err
 }
 
-// CutShort says whether the newest run of branch was stopped once its rebase had
-// moved the branch and before it wrote down what it still had to do: nothing
-// tells which steps those were.
-func CutShort(mainRoot, branch string) (bool, error) {
-	s, ok, err := LatestSafety(mainRoot, branch)
-	if err != nil || !ok {
-		return false, err
-	}
-	return cutShort(mainRoot, s)
-}
-
+// cutShort says whether the run of s, the newest of its branch, was stopped once
+// its rebase had moved the branch and before it wrote down what it still had to
+// do: nothing tells which steps those were.
 func cutShort(mainRoot string, s Safety) (bool, error) {
 	branch := s.Branch
 	tip, ok, err := resolveRev(mainRoot, "refs/heads/"+branch)
@@ -330,7 +322,7 @@ func cutShort(mainRoot string, s Safety) (bool, error) {
 
 // stoppedRun is where the last run of a branch was stopped after its rebase.
 type stoppedRun struct {
-	// cut is CutShort's.
+	// cut is cutShort's.
 	cut bool
 	// onOld is, for a cut run, the branches in no worktree on the line it found. It
 	// was to move them, or to leave them: nothing says which, but for a stack's run

@@ -176,19 +176,19 @@ func TestParseAgentsSurvivesASessionIDItCannotRead(t *testing.T) {
 	}
 }
 
-func TestAgentAtMatchesTheWorktreeOrADirectoryInsideIt(t *testing.T) {
+func TestSessionsAtMatchesTheWorktreeOrADirectoryInsideIt(t *testing.T) {
 	t.Parallel()
 	agents, _ := ParseAgents([]byte(agentsJSON))
-	if a := AgentAt(agents, "/repo_wt/feat_wt/one"); a == nil || a.Name != "fix it" {
+	if a := SessionsAt(agents, "/repo_wt/feat_wt/one"); len(a) == 0 || a[0].Name != "fix it" {
 		t.Errorf("one = %+v", a)
 	}
-	if a := AgentAt(agents, "/repo_wt/feat_wt/two"); a == nil || a.Name != "two-3a" {
+	if a := SessionsAt(agents, "/repo_wt/feat_wt/two"); len(a) == 0 || a[0].Name != "two-3a" {
 		t.Errorf("two = %+v", a)
 	}
-	if a := AgentAt(agents, "/repo_wt/feat_wt/three"); a != nil {
+	if a := SessionsAt(agents, "/repo_wt/feat_wt/three"); len(a) != 0 {
 		t.Errorf("three should be empty, got %+v", a)
 	}
-	if a := AgentAt(agents, "/repo_wt/feat_wt/tw"); a != nil {
+	if a := SessionsAt(agents, "/repo_wt/feat_wt/tw"); len(a) != 0 {
 		t.Errorf("prefix of a path is not inside it, got %+v", a)
 	}
 }
@@ -200,14 +200,14 @@ func TestParseAgentsRejectsGarbage(t *testing.T) {
 	}
 }
 
-func TestAgentAtPrefersFewerSegmentsNotShorterStrings(t *testing.T) {
+func TestSessionsAtPutsFewerSegmentsFirstNotShorterStrings(t *testing.T) {
 	t.Parallel()
 	agents := []Agent{
 		{Name: "shallow", Cwd: "/wt/aaaaaaaaaaaa", State: "blocked", Kind: "interactive"},
 		{Name: "deep", Cwd: "/wt/a/b", State: "blocked", Kind: "interactive"},
 	}
-	a := AgentAt(agents, "/wt")
-	if a == nil || a.Name != "shallow" {
+	a := SessionsAt(agents, "/wt")
+	if len(a) == 0 || a[0].Name != "shallow" {
 		t.Errorf("expected shallow (1 segment), got %+v", a)
 	}
 }

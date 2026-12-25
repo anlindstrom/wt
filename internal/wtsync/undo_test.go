@@ -535,7 +535,7 @@ func TestUndoAbortsAHandedOverRebase(t *testing.T) {
 		t.Fatalf("restored %+v", got)
 	}
 	gitIn(t, wt, "rebase", "-q", "-X", "theirs", "main")
-	if cut, err := CutShort(dir, "feature"); err != nil || cut || gitIn(t, wt, "rev-parse", "HEAD") == old {
+	if cut, err := newestCutShort(dir, "feature"); err != nil || cut || gitIn(t, wt, "rev-parse", "HEAD") == old {
 		t.Fatalf("a rebase by hand after the undo is taken for the run's: %v %v", cut, err)
 	}
 }

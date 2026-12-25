@@ -1305,19 +1305,13 @@ func aheadOf(n int, base string) string {
 	return fmt.Sprintf("%d commits ahead of %s", n, base)
 }
 
-// apply carries out the plan. Every decision was already made in planFor, so
-// nothing here re-reads state that the removal itself has changed — except
-// the checkout, read once more right before it goes.
-func (p Plan) apply(ctx *kit.Context, w io.Writer) error {
-	_, err := p.run(ctx, w)
-	return err
-}
-
-// run is apply, reporting what it did effect by effect. The checkout goes
-// first, deleted or quarantined, and then the branch step, so a removal
-// that fails leaves its branch where it was. Once the checkout is gone from
-// its path, its Superset workspace goes too; it is looked up before, while
-// the path still resolves. KeepSuperset asks Superset nothing.
+// run carries out the plan and reports what it did, effect by effect. Every
+// decision was already made in planFor, so nothing here re-reads state that the
+// removal itself has changed — except the checkout, read once more right before
+// it goes. The checkout goes first, deleted or quarantined, and then the branch
+// step, so a removal that fails leaves its branch where it was. Once the
+// checkout is gone from its path, its Superset workspace goes too; it is looked
+// up before, while the path still resolves. KeepSuperset asks Superset nothing.
 func (p Plan) run(ctx *kit.Context, w io.Writer) (RemoveResult, error) {
 	workspaces := supersetws.Kept(ctx)
 	if !p.KeepSuperset {

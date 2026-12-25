@@ -276,7 +276,7 @@ func TestSweepAsksGitHubPastAYoungCache(t *testing.T) {
 	tip := testkit.GitOut(t, main, "rev-parse", "fix_wt/login-crash")
 	GoneUpstream(t, main, "fix_wt/login-crash")
 	// The cache says there is no pull request, written just now.
-	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/login-crash": nil}, time.Now())
+	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{"fix_wt/login-crash": nil}, time.Now(), false)
 	testkit.FakeGitHub(t, ctx, MergedPR(34, "fix_wt/login-crash", tip))
 
 	p := planWith(t, ctx, SweepOptions{Agents: []agents.Agent{}})

@@ -18,13 +18,12 @@ import (
 
 // The 16 standard ANSI colours, so the terminal's theme applies.
 const (
-	Reset  = "\x1b[0m"
-	Bold   = "\x1b[1m"
-	Dim    = "\x1b[2m"
-	Red    = "\x1b[31m"
-	Green  = "\x1b[32m"
-	Yellow = "\x1b[33m"
-	Cyan   = "\x1b[36m"
+	Reset = "\x1b[0m"
+	Bold  = "\x1b[1m"
+	Dim   = "\x1b[2m"
+	Red   = "\x1b[31m"
+	Green = "\x1b[32m"
+	Cyan  = "\x1b[36m"
 )
 
 // markers are the variables an agent or a CI runner sets. Some harnesses run a

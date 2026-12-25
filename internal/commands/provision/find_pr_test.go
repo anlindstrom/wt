@@ -164,7 +164,7 @@ func TestFindPRNumberWithoutGitHub(t *testing.T) {
 			testkit.FakeGitHub(t, ctx)
 			// A warm cache does not outlive the integration being off.
 			pr := testkit.OpenPR(num, "feat_wt/login", "Login")
-			kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{pr.HeadRefName: &pr}, time.Now())
+			kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{pr.HeadRefName: &pr}, time.Now(), false)
 			tc.disable(ctx)
 			if got := found(t, ctx, bare); got != paths["feat/issue-"+bare] {
 				t.Errorf("Find = %s, want the fuzzy match", got)
@@ -183,12 +183,12 @@ func TestFindPRNumberAnswersFromTheCacheOfThisRemote(t *testing.T) {
 
 	elsewhere := testkit.GhRepo
 	elsewhere.Slug = "t/elsewhere"
-	kit.WritePRCache(ctx, elsewhere, answers, time.Now())
+	kit.WritePRCache(ctx, elsewhere, answers, time.Now(), false)
 	if got := found(t, ctx, bare); got != paths["feat/login"] {
 		t.Errorf("another remote's cache answered: %s", got)
 	}
 
-	kit.WritePRCache(ctx, testkit.GhRepo, answers, time.Now())
+	kit.WritePRCache(ctx, testkit.GhRepo, answers, time.Now(), false)
 	before := asked(t, log)
 	if got := found(t, ctx, bare); got != paths["feat/cached"] || asked(t, log) != before {
 		t.Errorf("Find = %s after %d calls, want the cached branch and none", got, asked(t, log)-before)
@@ -352,7 +352,7 @@ func TestFindPRNumberAsksAgainOnAnIncompleteCacheEntry(t *testing.T) {
 	pr.IsCrossRepository = true
 	pr.HeadRepositoryOwner.Login = "robin"
 	log := testkit.FakeGitHub(t, ctx, pr)
-	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{pr.HeadRefName: &pr}, time.Now())
+	kit.WritePRCache(ctx, testkit.GhRepo, map[string]*github.PR{pr.HeadRefName: &pr}, time.Now(), false)
 	if got := found(t, ctx, bare); got != paths["feat/login"] || asked(t, log) != 1 {
 		t.Errorf("Find = %s after %d calls, want one live lookup", got, asked(t, log))
 	}

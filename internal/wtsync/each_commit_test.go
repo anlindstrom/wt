@@ -228,12 +228,12 @@ func TestRebaseChecksACommitAfterItsStopIsResolved(t *testing.T) {
 	}
 }
 
-func TestPlanChecksListsTheCommitsARunWouldCheck(t *testing.T) {
+func TestChecksDueListsTheCommitsARunWouldCheck(t *testing.T) {
 	t.Parallel()
 	dir, wt, cfg, logPath := checkRepo(t,
 		[]map[string]string{{"a.txt": "a2\n"}},
 		[]map[string]string{{"src/x.txt": "x2\n"}, {"doc.md": "d2\n"}, {"src/y.txt": "y\n"}}, "")
-	commits, err := PlanChecks(wt, cfg, "origin/main", "feature")
+	commits, _, err := checksDue(wt, cfg, Target{Onto: "origin/main"}, "feature")
 	if err != nil {
 		t.Fatal(err)
 	}

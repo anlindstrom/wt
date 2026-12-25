@@ -628,16 +628,6 @@ func (run PushRun) endsWith(epoch int64) bool {
 	return run.Epoch == epoch || slices.Contains(run.OwedClearedBy, epoch)
 }
 
-// ForgetPushRecord deletes the line's record, if it has one.
-func ForgetPushRecord(mainRoot, branch string) error {
-	unlock, err := lockPushRecords(mainRoot)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	return forgetPushRecord(mainRoot, branch)
-}
-
 // ForgetPushRecordLocked deletes the line's record under the flock, reading it
 // first, and returns what it dropped; nil when the line had none. A record
 // that cannot be read or decoded is deleted all the same (it is what blocks

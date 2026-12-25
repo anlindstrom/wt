@@ -30,11 +30,6 @@ func Doctor(ctx *kit.Context, w io.Writer) (int, error) {
 	return f.Problems(), err
 }
 
-// DoctorFindings is Doctor into f.
-func DoctorFindings(ctx *kit.Context, f *kit.Findings) error {
-	return doctor(ctx, f, true)
-}
-
 // DoctorJSON is Doctor as one JSON object. A nil ctx is outside every
 // repository, where the roots and profiles are all there is to check.
 func DoctorJSON(ctx *kit.Context, u *config.User, userErr error, w io.Writer) error {

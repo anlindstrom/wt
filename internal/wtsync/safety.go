@@ -146,7 +146,7 @@ func WriteResult(mainRoot, branch, tip string, epoch int64) error {
 
 // pinPutBack pins the tip the run of s found as its result, once its branch is
 // back there and when it has none, so that a rebase a person makes from that tip
-// later is not taken for the run's (CutShort). A run that fast-forwarded the
+// later is not taken for the run's (cutShort). A run that fast-forwarded the
 // branch gets none: beside its fast-forward ref a result says that the branch was
 // at the remote's commit (formerTip).
 func pinPutBack(mainRoot string, s Safety) error {

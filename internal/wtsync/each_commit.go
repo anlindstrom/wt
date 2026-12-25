@@ -130,21 +130,12 @@ type Unchecked struct {
 	Why  string `json:"why"`
 }
 
-// Owed is how the run names the unchecked step among the owed ones.
-func (u Unchecked) Owed() string { return u.Step + " (not checked: " + u.Why + ")" }
-
-// PlanChecks lists, oldest first, the commits of base...branch a rebase
-// would check: each one that changes a path some each_commit step lists,
-// or every one when a step lists none. A commit trunk already carries is
-// left out, since the rebase drops it, unless a lifting rule claims a file
-// it changes, which the run replays and lifts.
-func PlanChecks(wtPath string, cfg *Config, base, branch string) ([]Commit, error) {
-	commits, _, err := checksDue(wtPath, cfg, Target{Onto: base}, branch)
-	return commits, err
-}
-
-// checksDue is PlanChecks with the each_commit steps that run at one of
-// the commits at least, in the order declared.
+// checksDue lists, oldest first, the commits a rebase of branch onto t would
+// check: each one that changes a path some each_commit step lists, or every one
+// when a step lists none. A commit trunk already carries is left out, since the
+// rebase drops it, unless a lifting rule claims a file it changes, which the
+// run replays and lifts. The steps are the ones that run at one of the commits
+// at least, in the order declared.
 func checksDue(wtPath string, cfg *Config, t Target, branch string) ([]Commit, []EachCommit, error) {
 	if cfg == nil || len(cfg.EachCommit) == 0 {
 		return nil, nil, nil

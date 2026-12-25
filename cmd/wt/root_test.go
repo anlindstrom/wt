@@ -137,9 +137,8 @@ func TestAboutPrintsTheVersionAndWhatIsNew(t *testing.T) {
 	if !strings.Contains(out, version) {
 		t.Errorf("about does not print the version %q:\n%s", version, out)
 	}
-	if !strings.Contains(out, about.NewestHeading()) {
-		t.Errorf("about does not print the what's-new heading %q:\n%s",
-			about.NewestHeading(), out)
+	if _, whatsNew, _ := strings.Cut(about.Text(version, "", "", 0), "\n\n"); whatsNew == "" || !strings.Contains(out, whatsNew) {
+		t.Errorf("about does not print what is new:\n%s", out)
 	}
 }
 

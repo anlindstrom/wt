@@ -22,7 +22,7 @@ func TestDoctorRecordsAnUnansweredSupersetAsUnknown(t *testing.T) {
 	ctx.SupersetFake = &superset.Status{Exe: "/fake/superset", Err: git.NoAnswer("superset status did not answer within 10s")}
 
 	f := kit.NewFindings(io.Discard)
-	if err := DoctorFindings(ctx, f); err != nil {
+	if err := doctor(ctx, f, true); err != nil {
 		t.Fatal(err)
 	}
 	if f.Problems() != 1 {

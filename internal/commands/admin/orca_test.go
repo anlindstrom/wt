@@ -39,7 +39,7 @@ func TestDoctorSaysWhetherOrcaRunsWtSetup(t *testing.T) {
 			ctx, _ := kit.Open(main, io.Discard)
 
 			f := kit.NewFindings(io.Discard)
-			if err := DoctorFindings(ctx, f); err != nil {
+			if err := doctor(ctx, f, true); err != nil {
 				t.Fatal(err)
 			}
 			got := ""
@@ -74,7 +74,7 @@ func TestDoctorSaysWhenOrcasSettingsCannotBeReadInFull(t *testing.T) {
 			ctx, _ := kit.Open(main, io.Discard)
 
 			f := kit.NewFindings(io.Discard)
-			if err := DoctorFindings(ctx, f); err != nil {
+			if err := doctor(ctx, f, true); err != nil {
 				t.Fatal(err)
 			}
 			for _, r := range f.Records() {
