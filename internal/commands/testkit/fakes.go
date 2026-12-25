@@ -27,11 +27,14 @@ func NoProcesses([]agents.Agent) (*agents.ProcessScan, error) { return &agents.P
 // NoAncestors names no process above this one.
 func NoAncestors() (map[int]bool, error) { return map[int]bool{}, nil }
 
+// NoThread is a T3 Code that has none of the threads it is asked about.
+func NoThread(string) (agents.T3Thread, error) { return agents.T3Thread{}, nil }
+
 // NoAgents names no session and finds no process: kit.MachineAgents in every
 // command package's tests. Reap is the real one, which only signals the
 // processes it is handed, and a scan that finds none hands it none.
 var NoAgents = kit.Agents{List: NoSessions, Required: NoSessions, Claude: NoClaudeSessions,
-	Codex: NoSessions, Ancestors: NoAncestors, Scan: NoProcesses, Reap: agents.Reap}
+	Codex: NoSessions, Ancestors: NoAncestors, Scan: NoProcesses, Reap: agents.Reap, Thread: NoThread}
 
 // AgentsOf is ctx's Agents, made when it has none, for a test to set a field
 // of: the rest stay kit.MachineAgents'.

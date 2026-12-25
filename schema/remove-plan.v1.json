@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove-plan.v1.json",
-  "x-version": "1.11.0",
+  "x-version": "1.12.0",
   "title": "wt remove <work> --dry-run --json",
   "description": "What `wt remove <work>` would do, and the token that holds a later removal to it. Printed by `wt remove <work> --dry-run --json`, and by `wt remove <work> --json` without --yes, as the only thing on stdout; nothing is changed. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
@@ -176,7 +176,7 @@
       "items": {
         "$ref": "#/$defs/session"
       },
-      "description": "{id, name, kind, pid, state} for each agent session in the checkout, other than the one running wt: kind claude or codex (since 1.4.0), state idle or busy."
+      "description": "{id, name, kind, pid, state} for each agent session in the checkout, other than the one running wt: kind claude or codex (since 1.4.0), state idle or busy. With no session there, each open T3 Code thread that works in the checkout: id is the thread's, name its title, pid null, kind codex for one on Codex and claude for any other (since 1.12.0)."
     },
     "sessionsError": {
       "type": [

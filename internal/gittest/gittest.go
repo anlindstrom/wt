@@ -30,7 +30,7 @@ var identity = []string{
 // url rewrite of the user's applies, and none of the GIT_ variables the
 // environment carries (an agent launcher's GIT_CONFIG_* and GIT_SSH_COMMAND,
 // a hook's GIT_DIR). HOME is an empty directory, with no XDG_CONFIG_HOME,
-// CODEX_HOME or WT_ROOTS pointing elsewhere, and the PATH finds no claude and
+// CODEX_HOME or WT_ROOTS pointing elsewhere and no T3 Code thread around it, and the PATH finds no claude and
 // no devports: where none is installed, as in CI, is the state a test starts
 // from, and one that wants either puts its own first. The global config holds one thing:
 // no automatic maintenance, whose detached git would still be working in a
@@ -57,6 +57,7 @@ func Isolate() func() {
 	_ = os.Unsetenv("WT_ROOTS")
 	_ = os.Unsetenv("XDG_CONFIG_HOME")
 	_ = os.Unsetenv("CODEX_HOME")
+	_ = os.Unsetenv("T3CODE_THREAD_ID")
 	_ = os.Setenv("HOME", home)
 	_ = os.Setenv("GIT_CONFIG_GLOBAL", global)
 	_ = os.Setenv("GIT_CONFIG_NOSYSTEM", "1")

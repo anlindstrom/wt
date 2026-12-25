@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/list.v1.json",
-  "x-version": "1.1.0",
+  "x-version": "1.2.0",
   "title": "wt list --json",
   "description": "Every worktree of the repository, as wt list prints them. Printed by `wt list --json` as the only thing on stdout; it writes nothing but the pull request cache wt list keeps. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
@@ -77,6 +77,7 @@
         "path",
         "isMain",
         "layout",
+        "t3Threads",
         "pullRequest"
       ],
       "properties": {
@@ -151,6 +152,13 @@
             "foreign"
           ],
           "description": "Whose layout the path follows, as wt list's first column marks it. main: the main checkout. wt: a folder of the kind wt makes, <repo>_wt/<type>_wt/<name>, whatever branch is in it. t3, superset, orca: a folder that tool made and holds (t, s, o in wt list); leave it where it is. foreign: a path no layout wt knows (! in wt list), which wt migrate can move."
+        },
+        "t3Threads": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Since 1.2.0. The T3 Code threads that ran wt setup in the worktree, by id, oldest first. Noted, not asked about: a thread may since have been settled, deleted or moved elsewhere, which `t3 thread show <id> --json` says. Empty when none did."
         },
         "pullRequest": {
           "oneOf": [

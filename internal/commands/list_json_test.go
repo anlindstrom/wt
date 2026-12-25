@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/provision/provisiontest"
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/jsonout/jsonouttest"
+	"github.com/anlindstrom/wt/internal/repo"
 )
 
 // listJSON is `wt list --json` for ctx, validated against its schema.
@@ -68,8 +71,18 @@ func TestListJSONNamesEveryWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	admin, err := repo.AdminDir(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(admin, "wt-t3-threads"), []byte("t-1\nt-2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	doc := listJSON(t, ctx, ListOptions{NoPR: true})
 
+	if got := worktreeAt(t, doc, wt).Threads; !slices.Equal(got, []string{"t-1", "t-2"}) {
+		t.Errorf("t3Threads = %q", got)
+	}
 	if orNull(doc.Repo) != ctx.Repo.MainRoot || doc.Error != nil {
 		t.Errorf("repo %s, error %s; want %s and none", orNull(doc.Repo), orNull(doc.Error), ctx.Repo.MainRoot)
 	}

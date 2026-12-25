@@ -694,6 +694,7 @@ In each worktree's own git dir (`.git/worktrees/<name>/`):
 | `wt-sync-run-pending.json` | none | `runlog`, for a run about to work there that holds no lock yet; removed when it takes the lock, left by one that never does, replaced once that run is over | `wt sync wait` |
 | `wt-sync-plan.md`, `wt-sync-state.json` | the state 1 (`StateFormat`), 2 with what a finished rebase left to settle; the plan none | a handover; a stack run, from the end of its rebase to the end of its layers | the person; resume and undo |
 | `wt-sync-fold-index` | none | a stack run, while it runs | the run itself |
+| `wt-t3-threads` | none: a T3 Code thread id a line | `wt setup`, run in a thread (`kit.RecordThread`) | `wt remove` and `wt sweep`, `wt list --json` |
 
 Inside the rebase's own directory, so git's abort removes them:
 `wt-sync-layer-end` (format 1; what the last layer end left: where that layer

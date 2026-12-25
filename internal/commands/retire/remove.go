@@ -89,6 +89,9 @@ type RemoveOptions struct {
 	// keepBusy keeps the worktree for the processes working in it, unless
 	// Reap ends them: a sweep takes only what nothing is using.
 	keepBusy bool
+	// threads is the T3 Code threads open on each worktree of a sweep, asked
+	// about together; nil asks for this plan.
+	threads map[string]agents.Sessions
 }
 
 // RemoveResult is what a removal did, effect by effect, as far as it got.
@@ -481,6 +484,7 @@ func planFor(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions) Plan {
 		}
 	}
 	p.setSessions(ctx.SessionsIn(listed, agentsErr, p.Path))
+	p.addThreads(ctx, opts.threads)
 	p.readProcesses(ctx, opts.Scan, listed, agentsErr)
 	p.readLock(wt)
 	p.AdminDir, _ = repo.AdminDir(wt.Path)
@@ -557,6 +561,20 @@ func (p *Plan) setSessions(s agents.Sessions, err error) {
 		return
 	}
 	p.Sessions = s
+}
+
+// addThreads counts the T3 Code threads open on the worktree as sessions,
+// where no session was found: one that is there may be the thread's own. A
+// listing that failed does not answer for them.
+// asked is their answer when the caller has it, nil to ask.
+func (p *Plan) addThreads(ctx *kit.Context, asked map[string]agents.Sessions) {
+	if len(p.Sessions) > 0 {
+		return
+	}
+	if asked == nil {
+		asked = ctx.OpenThreads(p.Path)
+	}
+	p.Sessions = asked[p.Path]
 }
 
 // relistAgents is the listing for the check right before the checkout
@@ -1149,11 +1167,11 @@ func (p Plan) Render(w io.Writer) {
 	if p.Operation != "" {
 		rows = append(rows, []string{"  operation", "a " + p.Operation + " is in progress"})
 	}
-	switch {
-	case p.SessionsError != "":
+	if p.SessionsError != "" {
 		rows = append(rows, []string{"  sessions", "cannot list agent sessions (" + p.SessionsError + ")"})
-	case len(p.Sessions) > 0:
-		rows = append(rows, []string{"  sessions", kit.WhoLabel(p.Sessions) + " working in it"})
+	}
+	if len(p.Sessions) > 0 {
+		rows = append(rows, []string{"  sessions", kit.WhoLabel(p.Sessions) + " in it"})
 	}
 	if p.Locked {
 		rows = append(rows, []string{"  lock", p.lockLine()})
@@ -1804,6 +1822,7 @@ func (p Plan) recheck(lockErr error) (now Plan, why error) {
 		listed = []agents.Agent{}
 	}
 	now.setSessions(p.deps.who.SessionsIn(listed, err, p.Path))
+	now.addThreads(p.deps.who, nil)
 	now.setSyncLock(lockErr)
 	now.readCheckout()
 	if now.Head != p.Head && now.StatusError == "" {

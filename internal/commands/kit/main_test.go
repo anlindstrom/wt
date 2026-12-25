@@ -34,7 +34,8 @@ func TestMain(m *testing.M) {
 		Claude:    func(time.Duration) ([]agents.Agent, bool, error) { return nil, false, nil },
 		Ancestors: func() (map[int]bool, error) { return map[int]bool{}, nil },
 		Scan:      func([]agents.Agent) (*agents.ProcessScan, error) { return &agents.ProcessScan{}, nil },
-		Reap:      agents.Reap}
+		Reap:      agents.Reap,
+		Thread:    func(string) (agents.T3Thread, error) { return agents.T3Thread{}, nil }}
 	agents.Deadline = time.Minute
 	code := m.Run()
 	if err := os.RemoveAll(dir); err != nil {

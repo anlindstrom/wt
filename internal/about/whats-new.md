@@ -5,6 +5,12 @@ Newest first, each heading stamped with the local date and time of the change
 would want read out to them; the full story is in git history,
 and so are the entries older than the newest 30 or so.
 
+## 2026-12-25 00:39 — An open T3 Code thread keeps its worktree
+
+T3 stops the agent of a quiet thread, and `wt remove` and `wt sweep` then saw nobody in its worktree. `wt setup` now notes the thread it
+runs in, and both ask T3 about it: an open one counts as an idle session (`--force=idle-sessions` goes past it), a settled one does not.
+`wt list --json` has the threads as `t3Threads`.
+
 ## 2026-12-25 00:24 — Sessions that T3 Code started are called that
 
 `wt list` says "idle in T3 Code" where it said "in a terminal", and `wt attach` and the refusals of `wt remove` and `wt sweep` name T3 Code too.

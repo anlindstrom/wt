@@ -36,8 +36,14 @@ type SetupOptions struct {
 // A build-init failure is reported as a warning and does not fail the command,
 // because every agent that provisions a worktree would otherwise start failing
 // on a transient dependency problem.
+//
+// The T3 Code thread it runs in is noted here and not in setup, which `wt new`
+// runs for a worktree the thread does not work in.
 func Setup(ctx *kit.Context, target string, opts SetupOptions, w io.Writer) error {
 	kit.ExcludeFromTimeMachine(ctx, target, w)
+	if err := kit.RecordThread(target); err != nil {
+		fmt.Fprintf(w, " ! could not note the T3 Code thread this runs in: %v\n", err)
+	}
 	return setup(ctx, target, opts, w, nil)
 }
 
