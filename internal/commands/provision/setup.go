@@ -1,6 +1,7 @@
 package provision
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -56,7 +57,7 @@ func setup(ctx *kit.Context, target string, opts SetupOptions, w io.Writer, j *C
 		fmt.Fprintf(w, " - source %s not found; skipping config sync\n", src)
 		j.finish(jsonout.StepConfig, jsonout.StepSkipped, "source "+src+" not found", "")
 	} else {
-		failed := append(copyConfigDirs(ctx, src, target, w), copyConfigFiles(ctx, src, target, w)...)
+		failed := copyConfig(ctx, src, target, w)
 		j.finish(jsonout.StepConfig, failedResult(failed), strings.Join(failed, "; "), "")
 	}
 	j.start(jsonout.StepCache)
@@ -114,65 +115,56 @@ func within(base, candidate string) bool {
 	return repo.Inside(base, candidate, false)
 }
 
-// copyConfigDirs copies the declared directories, and returns a line for
-// each it could not.
-func copyConfigDirs(ctx *kit.Context, src, target string, w io.Writer) (failed []string) {
+// copyConfig copies the declared developer directories and files that are not
+// in target yet, and returns a line for each it could not. It writes through an
+// os.Root on target: a branch may have made a folder on the way a symlink, and
+// a copy through one that is absolute or leaves the worktree is refused.
+func copyConfig(ctx *kit.Context, src, target string, w io.Writer) (failed []string) {
+	root, err := os.OpenRoot(target)
+	if err != nil {
+		fmt.Fprintf(w, " ! cannot copy developer config: %v\n", err)
+		return []string{err.Error()}
+	}
+	defer func() { _ = root.Close() }()
+	entry := func(name string, inSource bool, copyInto func(from string, root *os.Root, to string) error) {
+		switch copied, whyNot, err := copyEntry(root, src, name, inSource, copyInto); {
+		case err != nil:
+			fmt.Fprintf(w, " ! failed to copy %s: %v\n", name, err)
+			failed = append(failed, fmt.Sprintf("%s: %v", name, err))
+		case copied:
+			fmt.Fprintf(w, " ✓ copied %s\n", name)
+		default:
+			fmt.Fprintf(w, " - %s %s, skipping\n", name, whyNot)
+		}
+	}
 	for _, d := range ctx.Config.DeveloperConfigDirs {
-		from, to := filepath.Join(src, d), filepath.Join(target, d)
-		if !within(target, to) {
-			fmt.Fprintf(w, " ! %s escapes the worktree, refusing to copy it\n", d)
-			failed = append(failed, d+" escapes the worktree")
-			continue
-		}
-		if _, err := os.Stat(from); err != nil {
-			fmt.Fprintf(w, " - %s not in source, skipping\n", d)
-			continue
-		}
-		if _, err := os.Stat(to); err == nil {
-			fmt.Fprintf(w, " - %s already exists, skipping\n", d)
-			continue
-		}
-		if err := copyTree(from, to); err != nil {
-			fmt.Fprintf(w, " ! failed to copy %s: %v\n", d, err)
-			failed = append(failed, fmt.Sprintf("%s: %v", d, err))
-			continue
-		}
-		fmt.Fprintf(w, " ✓ copied %s\n", d)
+		_, err := os.Stat(filepath.Join(src, d))
+		entry(d, err == nil, copyTree)
+	}
+	for _, f := range ctx.Config.DeveloperConfigFiles {
+		st, err := os.Stat(filepath.Join(src, f))
+		entry(f, err == nil && !st.IsDir(), copyFile)
 	}
 	return failed
 }
 
-// copyConfigFiles copies the declared files, and returns a line for each it
-// could not.
-func copyConfigFiles(ctx *kit.Context, src, target string, w io.Writer) (failed []string) {
-	for _, f := range ctx.Config.DeveloperConfigFiles {
-		from, to := filepath.Join(src, f), filepath.Join(target, f)
-		if !within(target, to) {
-			fmt.Fprintf(w, " ! %s escapes the worktree, refusing to copy it\n", f)
-			failed = append(failed, f+" escapes the worktree")
-			continue
-		}
-		if st, err := os.Stat(from); err != nil || st.IsDir() {
-			fmt.Fprintf(w, " - %s not in source, skipping\n", f)
-			continue
-		}
-		if _, err := os.Stat(to); err == nil {
-			fmt.Fprintf(w, " - %s already exists, skipping\n", f)
-			continue
-		}
-		if err := git.UnlessInterrupted(func() error { return os.MkdirAll(filepath.Dir(to), 0o755) }); err != nil {
-			fmt.Fprintf(w, " ! failed to create %s: %v\n", filepath.Dir(to), err)
-			failed = append(failed, fmt.Sprintf("%s: %v", f, err))
-			continue
-		}
-		if err := copyFile(from, to); err != nil {
-			fmt.Fprintf(w, " ! failed to copy %s: %v\n", f, err)
-			failed = append(failed, fmt.Sprintf("%s: %v", f, err))
-			continue
-		}
-		fmt.Fprintf(w, " ✓ copied %s\n", f)
+// copyEntry copies one declared entry with copyInto, or says why there is
+// nothing to copy. inSource says src has it.
+func copyEntry(root *os.Root, src, entry string, inSource bool, copyInto func(from string, root *os.Root, to string) error) (copied bool, whyNot string, err error) {
+	to := filepath.Join(".", entry)
+	if !filepath.IsLocal(to) {
+		return false, "", errors.New("it escapes the worktree")
 	}
-	return failed
+	if !inSource {
+		return false, "not in source", nil
+	}
+	if _, err := os.Stat(filepath.Join(root.Name(), to)); err == nil {
+		return false, "already exists", nil
+	}
+	if err := git.UnlessInterrupted(func() error { return root.MkdirAll(filepath.Dir(to), 0o755) }); err != nil {
+		return false, "", err
+	}
+	return true, "", copyInto(filepath.Join(src, entry), root, to)
 }
 
 // runProvision executes the repository's own setup step, if it declares one.
@@ -268,7 +260,8 @@ func failedResult(failed []string) string {
 	return jsonout.StepDone
 }
 
-func copyFile(from, to string) error {
+// copyFile copies the file from to the path to in root.
+func copyFile(from string, root *os.Root, to string) error {
 	b, err := os.ReadFile(from)
 	if err != nil {
 		return err
@@ -277,14 +270,11 @@ func copyFile(from, to string) error {
 	if err != nil {
 		return err
 	}
-	// #nosec G703 -- callers guard the destination with within(), which keeps
-	// it inside the worktree being provisioned. gosec's taint analysis cannot
-	// see that guard across the call. Covered by
-	// TestSetupRefusesConfigEntriesThatEscapeTheWorktree.
-	return git.UnlessInterrupted(func() error { return os.WriteFile(to, b, st.Mode().Perm()) })
+	return git.UnlessInterrupted(func() error { return root.WriteFile(to, b, st.Mode().Perm()) })
 }
 
-func copyTree(from, to string) error {
+// copyTree copies from, symlinks as they are, to the path to in root.
+func copyTree(from string, root *os.Root, to string) error {
 	return filepath.Walk(from, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -295,15 +285,15 @@ func copyTree(from, to string) error {
 		}
 		dst := filepath.Join(to, rel)
 		if info.IsDir() {
-			return git.UnlessInterrupted(func() error { return os.MkdirAll(dst, 0o755) })
+			return git.UnlessInterrupted(func() error { return root.MkdirAll(dst, 0o755) })
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			target, err := os.Readlink(path)
 			if err != nil {
 				return err
 			}
-			return git.UnlessInterrupted(func() error { return os.Symlink(target, dst) })
+			return git.UnlessInterrupted(func() error { return root.Symlink(target, dst) })
 		}
-		return copyFile(path, dst)
+		return copyFile(path, root, dst)
 	})
 }

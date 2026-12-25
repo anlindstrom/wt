@@ -22,11 +22,13 @@ bin/worktree_functions.sh      a shim sourcing ~/.local/share/wt/worktree_functi
 
 ## `worktree.conf`
 
-Read as a bash subset, or as `worktree.toml` if you prefer. Every key is
-validated: an unknown or misspelled key is an error, not silence, and a retired
-key is an error that says what became of it. `wt init` writes every key, the
-ones it did not ask about commented out at their defaults, so the file is that
-repository's reference for what it may set.
+Read as a bash subset, or as `worktree.toml` if you prefer: quotes, comments and
+the `)` that ends an array are bash's, nothing is expanded, and a quote or an
+array left open is an error. Every key is validated: an unknown or misspelled
+key is an error, not silence, and a retired key is an error that says what
+became of it. `wt init` writes every key, the ones it did not ask about
+commented out at their defaults, so the file is that repository's reference for
+what it may set.
 
 | key | type | default |
 |---|---|---|
@@ -64,6 +66,8 @@ ambiguous. See [What each type is called](#what-each-type-is-called).
 
 `DEVELOPER_CONFIG_DIRS` and `DEVELOPER_CONFIG_FILES` are the gitignored
 developer files `wt setup` copies from the source checkout into a new worktree.
+A copy never goes through a symlink that is absolute or leaves the worktree: that
+entry fails, and setup names it.
 
 `WORKTREE_CACHE_DIRS` names gitignored build caches, such as `(node_modules
 .gradle target)`, that `wt setup` clones from the source checkout before

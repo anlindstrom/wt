@@ -4,6 +4,13 @@ Newest first, each heading stamped with the local date and time of the change
 (several land per day). `wt about` prints the newest 5 entries, so keep each entry to a few lines a human
 would want read out to them; the full story is in git history.
 
+## 2026-12-24 23:00 — Setup reads worktree.conf as bash does, and copies only into the worktree
+
+A list in `worktree.conf` whose `)` stood at the end of its last item's line swallowed the settings after it, so a new worktree
+could go without its `.env`. Such a file now means what it says, as do quoted blanks, a `#` inside a word and backslashes. A quote
+or a list left open, or a second setting on one line, is an error that names the line. And where a branch has made a folder a
+symlink out of the worktree, setup no longer copies developer files through it: it names the entry it could not copy.
+
 ## 2026-12-24 22:53 — wt prints no token, and nothing that steers your terminal
 
 With a token in a remote's address, a push that failed without a word or ran out of time printed it, and so did a refusal

@@ -23,11 +23,16 @@ func TestSetupCopiesNothingAfterAnInterrupt(t *testing.T) {
 	if err := os.Symlink("file", link); err != nil {
 		t.Fatal(err)
 	}
+	root, err := os.OpenRoot(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
 	git.Interrupt()
 	before := gittest.Parked()
-	go func() { _ = copyTree(file, filepath.Join(to, "file")) }()
-	go func() { _ = copyTree(link, filepath.Join(to, "link")) }()
-	go func() { _ = copyTree(from, filepath.Join(to, "dir")) }()
+	go func() { _ = copyTree(file, root, "file") }()
+	go func() { _ = copyTree(link, root, "link") }()
+	go func() { _ = copyTree(from, root, "dir") }()
 	go func() { _, _ = makeParents(to, filepath.Join(to, "a", "cache")) }()
 	gittest.WaitParked(t, before, 4)
 	if left, err := os.ReadDir(to); err != nil || len(left) != 0 {
