@@ -169,8 +169,8 @@ generating types from it:
 | `wt refs sweep --yes --json` | [`schema/refs-sweep.v1.json`](../schema/refs-sweep.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-sweep.v1.json` |
 | `wt refs sweep --dry-run --json` | [`schema/refs-sweep-plan.v1.json`](../schema/refs-sweep-plan.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-sweep-plan.v1.json` |
 | `wt refs swept --json` | [`schema/refs-swept.v1.json`](../schema/refs-swept.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/refs-swept.v1.json` |
-| `wt remove <work> --yes --json` | [`schema/remove.v1.json`](../schema/remove.v1.json) | 1.8.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove.v1.json` |
-| `wt remove <work> --dry-run --json` | [`schema/remove-plan.v1.json`](../schema/remove-plan.v1.json) | 1.10.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove-plan.v1.json` |
+| `wt remove <work> --yes --json` | [`schema/remove.v1.json`](../schema/remove.v1.json) | 1.9.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove.v1.json` |
+| `wt remove <work> --dry-run --json` | [`schema/remove-plan.v1.json`](../schema/remove-plan.v1.json) | 1.11.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/remove-plan.v1.json` |
 | `wt restore <dir> --json` | [`schema/restore.v1.json`](../schema/restore.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/restore.v1.json` |
 | `wt restore <dir> --dry-run --json` | [`schema/restore-plan.v1.json`](../schema/restore-plan.v1.json) | 1.2.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/restore-plan.v1.json` |
 | `wt session list --json` | [`schema/session-list.v1.json`](../schema/session-list.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/session-list.v1.json` |
@@ -1214,7 +1214,7 @@ rename, folder fsync) before anything changes and before and after each step:
 5. `relink` — `<dir>/checkout/.git` names `<dir>/admin`, so a new worktree that
    takes the id is never the one git in the folder works on;
 6. `branch` — the branch's local config section is recorded, then the branch is
-   deleted or renamed as the plan says.
+   deleted when the plan says so.
 
 A file written after the last check moves with the checkout. Nothing is deleted:
 emptying the folder is the user's own act, or `wt purge <dir>`'s. The
@@ -1248,7 +1248,7 @@ folder deleted or moved by hand leaves them in the repository
 | `branch` | object \| null | yes | The branch checked out; null for a detached HEAD or a branch with no commit. |
 | `branch.name` | string | yes |  |
 | `branch.tip` | string, matching `^[0-9a-f]{40,64}$` | yes |  |
-| `branch.plan` | `"delete"` \| `"keep"` \| `"none"` | yes | delete: merged, deleted. keep: renamed to keepAs. none: left alone. |
+| `branch.plan` | `"delete"` \| `"keep"` \| `"none"` | yes | delete: merged, deleted. keep: renamed to keepAs, by wt v0.28.0 and older. none: left alone. |
 | `branch.keepAs` | string \| null | yes |  |
 | `branch.config` | array of object \| null | yes | The branch's section of the local config, every value in order, captured right before the branch step; null until then. |
 | `branch.config[].key` | string | yes |  |
@@ -3313,31 +3313,10 @@ what it would leave unreachable, and a token. It changes nothing. `wt remove
 [agent sessions](#sessions--claude-and-codex) and never fetches: merged is measured against
 `origin/<trunk>` as last fetched and `<trunk>`.
 
-An unmerged branch wt made keeps its name (outcome `none`, since 1.10.0) when it
-has an upstream, a push, a wt sync record, a place in a `gh stack` or an open pull
-request, as far as this repository can tell; `branch.reason` says which. One that
-nothing uses is renamed (outcome `keep`). `branch.staleRoutes` lists each remote
-branch a push under the new name would reach that holds commits the branch lacks, as
-last fetched, and the way there (`via`; `recorded` and `upstream`, with `dropped`
-true, are not produced since 1.10.0):
-
-| `via` | The route | The removal |
-|---|---|---|
-| `sameName` | the kept name on the remote a plain push goes to | leaves it, and says that git refuses the push unless forced |
-| `refspec` | a `remote.<name>.push` refspec whose source is the kept branch or `HEAD`, or a pattern that matches it, mapped to its destination | leaves it, and says so; with a `+` it refuses, below |
-
-Configuration is read as git reads it, from every scope; the writes stay in the
-repository's own. A `remote.<name>.push` refspec is shared by every checkout and
-wt does not change it. One with a `+` (`forces`) makes a plain `git push` from the
-kept copy overwrite the branch that moved on, so the removal refuses before it
-changes anything: the problem `staleForcedPush`, which no `--force` goes past,
-and a null token. Delete the branch by hand with `git branch -D` once you have
-checked it is an old copy, or remove the refspec. The token covers every route and
-the commit compared, so a plan read before the remote moved, or moved further, no
-longer matches. Nothing is fetched, and a destination with no remote-tracking ref
-is not compared. A push setting or remote-tracking ref git could not read is not
-one that is absent: the routes are then unknown, and the removal refuses with the
-problem `staleRoutesUnknown`, which no `--force` goes past either.
+An unmerged branch keeps its name, whoever made it: outcome `none`, with
+`branch.reason`. Until 1.11.0 wt renamed one it had made that nothing else used
+(outcome `keep`), so `branch.keepAs` is always null now and `branch.staleRoutes`,
+where such a copy could push, always empty.
 
 A plan the removal would refuse is still the whole object, with `error` set, a
 null token and a non-zero exit; so is one that cannot be made (no such
@@ -3365,15 +3344,15 @@ worktree, the main checkout), with the worktree fields null.
 | `branch.base` | string \| null | yes | The base the standing is about. |
 | `branch.ahead` | integer, at least 0 | yes | Commits base lacks; meaningful for unmerged and applied. |
 | `branch.pullRequest` | integer \| null | yes | A pull request GitHub merged into trunk at exactly tip, as wt list or wt sweep recorded it; it makes an unmerged branch deletable. |
-| `branch.outcome` | `"delete"` \| `"keep"` \| `"none"` | yes | delete: merged, applied or pullRequest; deleted after the checkout, only at tip. keep: an unmerged branch wt made that nothing else uses by name; renamed to keepAs. none: left as it is. reason says why for keep and none. The same names recovery.json's branch.plan uses. |
-| `branch.keepAs` | string \| null | yes |  |
-| `branch.staleRoutes` | array of object | yes | Since 1.6.0. For outcome keep: every remote branch the kept copy could push to that holds commits the branch lacks, as last fetched, each with how it would get there and what the removal does about it. via: sameName (the kept name on the remote a plain push goes to), refspec (a remote.<name>.push refspec, as remote.<name>.push=<refspec>, which wt does not change: it is the remote's, shared by every checkout). A plain push there is refused by git unless forced. recorded and upstream, and dropped true, are not produced since 1.10.0: a branch with such a route keeps its name. forces: a refspec with +, which a plain push follows over a branch that moved on; that refuses the removal (problem staleForcedPush) and nothing is changed. The token covers every route and the commit compared. Empty when none, or the branch is not kept. |
+| `branch.outcome` | `"delete"` \| `"keep"` \| `"none"` | yes | delete: merged, applied or pullRequest; deleted after the checkout, only at tip. none: left as it is, under its name; reason says why. keep, renamed to keepAs, is not produced since 1.11.0: no removal renames a branch. The same names recovery.json's branch.plan uses. |
+| `branch.keepAs` | string \| null | yes | Always null since 1.11.0. |
+| `branch.staleRoutes` | array of object | yes | Since 1.6.0. Always empty since 1.11.0: it listed where a renamed branch could push. |
 | `branch.staleRoutes[].ref` | string | yes | The remote branch, as origin/feat. |
 | `branch.staleRoutes[].via` | `"recorded"` \| `"upstream"` \| `"sameName"` \| `"refspec"` | yes |  |
 | `branch.staleRoutes[].refspec` | string \| null | yes | For via refspec: the setting, remote.<name>.push=<refspec>. Null otherwise. |
 | `branch.staleRoutes[].forces` | boolean | yes |  |
 | `branch.staleRoutes[].dropped` | boolean | yes |  |
-| `branch.reason` | string \| null | yes | Why, for none and, since 1.10.0, for keep; its wording may change. Null for delete. |
+| `branch.reason` | string \| null | yes | Why, for none; its wording may change. Null for delete. |
 | `bases` | array of object | yes | What merged is measured against, first first: origin/<trunk> as last fetched, then <trunk>. Remove never fetches. |
 | `bases[].name` | string | yes |  |
 | `bases[].tip` | string, matching `^[0-9a-f]{40,64}$` | yes |  |
@@ -3414,7 +3393,7 @@ worktree, the main checkout), with the worktree fields null.
 | `force` | boolean | yes | Bare --force was given: the problems with force true do not refuse. False for --force=<list>, whose categories forceWith names. |
 | `forceWith` | array of `"idle-sessions"` \| `"busy-sessions"` \| `"sessions-unknown"` \| `"hidden-files"` \| `"lock"` | yes | Since 1.2.0. The --force categories given, all five for bare --force; empty without it. The token covers them. |
 | `problems` | array of object | yes | Every problem with the removal; those that refuse it are all of them, less the ones whose forceWith is in the top-level forceWith. |
-| `problems[].code` | `"dirty"` \| `"statusUnknown"` \| `"session"` \| `"sessionsUnknown"` \| `"lockHeld"` \| `"operation"` \| `"hiddenChanges"` \| `"headUnreachable"` \| `"reachUnknown"` \| `"submoduleUnreachable"` \| `"nestedWorktree"` \| `"quarantineUnusable"` \| `"staleForcedPush"` \| `"staleRoutesUnknown"` \| `"processesUnknown"` \| `"syncRun"` \| `"planChanged"` | yes | dirty: anything uncommitted, submodules included, or a submodule not at its recorded commit. statusUnknown: git status, the git dir or HEAD could not be read. session: an agent session is in it, idle or busy. sessionsUnknown: the sessions could not be listed. lockHeld: git's worktree lock, and its holder is still running. operation: a rebase, merge, cherry-pick, revert or bisect in progress. hiddenChanges: files git status is told not to look at. headUnreachable: HEAD holds commits no surviving ref or worktree would. reachUnknown: what would be lost could not be worked out. submoduleUnreachable: a submodule commit only this worktree's copy holds. nestedWorktree: another worktree is inside it. staleForcedPush: a remote.<name>.push refspec with + would force a plain git push from the kept copy over a remote branch that moved on; nothing is changed (since 1.6.0). staleRoutesUnknown (since 1.8.0): a push setting or remote-tracking ref could not be read, so where the kept copy would push is not known; no --force goes past it. quarantineUnusable: the --move-to folder exists, is on another volume, or is inside the repository. processesUnknown: with --reap, the processes in it could not be found or told apart from agent sessions; no --force goes past it. syncRun (since 1.7.0): a wt sync run, another removal or wt migrate holds the worktree (its wt-sync.lock is live, or cannot be read); --force=lock goes past it. planChanged (result only): --expect named another plan. The codes shared with sweep-plan's kept mean the same there. |
+| `problems[].code` | `"dirty"` \| `"statusUnknown"` \| `"session"` \| `"sessionsUnknown"` \| `"lockHeld"` \| `"operation"` \| `"hiddenChanges"` \| `"headUnreachable"` \| `"reachUnknown"` \| `"submoduleUnreachable"` \| `"nestedWorktree"` \| `"quarantineUnusable"` \| `"staleForcedPush"` \| `"staleRoutesUnknown"` \| `"processesUnknown"` \| `"syncRun"` \| `"planChanged"` | yes | dirty: anything uncommitted, submodules included, or a submodule not at its recorded commit. statusUnknown: git status, the git dir or HEAD could not be read. session: an agent session is in it, idle or busy. sessionsUnknown: the sessions could not be listed. lockHeld: git's worktree lock, and its holder is still running. operation: a rebase, merge, cherry-pick, revert or bisect in progress. hiddenChanges: files git status is told not to look at. headUnreachable: HEAD holds commits no surviving ref or worktree would. reachUnknown: what would be lost could not be worked out. submoduleUnreachable: a submodule commit only this worktree's copy holds. nestedWorktree: another worktree is inside it. staleForcedPush and staleRoutesUnknown are not produced since 1.11.0. quarantineUnusable: the --move-to folder exists, is on another volume, or is inside the repository. processesUnknown: with --reap, the processes in it could not be found or told apart from agent sessions; no --force goes past it. syncRun (since 1.7.0): a wt sync run, another removal or wt migrate holds the worktree (its wt-sync.lock is live, or cannot be read); --force=lock goes past it. planChanged (result only): --expect named another plan. The codes shared with sweep-plan's kept mean the same there. |
 | `problems[].message` | string | yes | The problem as a sentence. |
 | `problems[].force` | boolean | yes | --force goes past it: somebody's claim on the checkout, not work that would be lost. |
 | `problems[].forceWith` | `"idle-sessions"` \| `"busy-sessions"` \| `"sessions-unknown"` \| `"hidden-files"` \| `"lock"` \| `null` | yes | Since 1.2.0. The --force category that goes past it; null when force is false. A session problem is either idle-sessions or busy-sessions: idle and busy sessions are two problems. Null when force is false (since 1.2.0). |
@@ -3438,8 +3417,7 @@ mean the same there:
 | `reachUnknown` | what would be lost could not be worked out |
 | `nestedWorktree` | another worktree is inside it |
 | `quarantineUnusable` | the `--move-to` folder exists, is on another volume, or is inside the repository |
-| `staleForcedPush` | since 1.6.0: a `remote.<name>.push` refspec with `+` would force a plain `git push` from the kept copy over a remote branch that moved on; no `--force` goes past it |
-| `staleRoutesUnknown` | since 1.8.0: a push setting or remote-tracking ref could not be read, so where the kept copy would push is not known; no `--force` goes past it |
+| `staleForcedPush`, `staleRoutesUnknown` | not produced since `remove-plan` 1.11.0 and `remove` 1.9.0: they were about a renamed branch |
 | `processesUnknown` | since 1.5.0, with `--reap`: the processes in it could not be found, or told apart from agent sessions; no `--force` goes past it |
 | `planChanged` | result only: `--expect` named another plan |
 
@@ -3455,8 +3433,8 @@ now, and a listing that fails refuses unless it names `sessions-unknown`.
 
 The **token** covers the repository, trunk's name, how it was found and both
 bases' commits, the wt configuration file, and everything the removal turns on: the checkout, its
-admin dir, HEAD, the branch, its tip, standing, pull request and outcome, the
-commit its kept name holds, anything uncommitted or hidden, moved submodules, nested worktrees, the
+admin dir, HEAD, the branch, its tip, standing, pull request and outcome,
+anything uncommitted or hidden, moved submodules, nested worktrees, the
 operation, the sessions by id and state (idle or busy), the lock (reason,
 pid, held), what would be lost, the `--move-to` folder or its absence, the
 `--force` categories, whether the
@@ -3496,15 +3474,15 @@ with no object.
 | `outcome` | `"removed"` \| `"removedWithBranchProblem"` \| `"refused"` \| `"partial"` \| `"interrupted"` | yes | removed: the worktree is gone, or quarantined, and the branch step did what the plan said. removedWithBranchProblem: the worktree is gone and the branch was left as it was on purpose (it moved, is no longer merged, or a worktree took it); error says which. refused: nothing in the repository changed; problems says why, and reaped lists any process stopped before the refusal. partial: something changed and a later step failed — a quarantine that stopped after writing recovery.json, the second move, or the branch step; the steps and quarantine say which, and restoreCommand undoes a quarantine. interrupted: a signal ended the run. |
 | `error` | string \| null | yes | Why it refused or stopped. |
 | `problems` | array of object | yes | For refused: why, as the plan names it, and planChanged for --expect. |
-| `problems[].code` | `"dirty"` \| `"statusUnknown"` \| `"session"` \| `"sessionsUnknown"` \| `"lockHeld"` \| `"operation"` \| `"hiddenChanges"` \| `"headUnreachable"` \| `"reachUnknown"` \| `"submoduleUnreachable"` \| `"nestedWorktree"` \| `"quarantineUnusable"` \| `"staleForcedPush"` \| `"staleRoutesUnknown"` \| `"processesUnknown"` \| `"syncRun"` \| `"planChanged"` | yes | dirty: anything uncommitted, submodules included, or a submodule not at its recorded commit. statusUnknown: git status, the git dir or HEAD could not be read. session: an agent session is in it, idle or busy. sessionsUnknown: the sessions could not be listed. lockHeld: git's worktree lock, and its holder is still running. operation: a rebase, merge, cherry-pick, revert or bisect in progress. hiddenChanges: files git status is told not to look at. headUnreachable: HEAD holds commits no surviving ref or worktree would. reachUnknown: what would be lost could not be worked out. submoduleUnreachable: a submodule commit only this worktree's copy holds. nestedWorktree: another worktree is inside it. staleForcedPush: a remote.<name>.push refspec with + would force a plain git push from the kept copy over a remote branch that moved on; nothing is changed (since 1.6.0). staleRoutesUnknown (since 1.8.0): a push setting or remote-tracking ref could not be read, so where the kept copy would push is not known; no --force goes past it. quarantineUnusable: the --move-to folder exists, is on another volume, or is inside the repository. processesUnknown: with --reap, the processes in it could not be found or told apart from agent sessions; no --force goes past it. syncRun (since 1.7.0): a wt sync run, another removal or wt migrate holds the worktree (its wt-sync.lock is live, or cannot be read); --force=lock goes past it. planChanged (result only): --expect named another plan. The codes shared with sweep-plan's kept mean the same there. |
+| `problems[].code` | `"dirty"` \| `"statusUnknown"` \| `"session"` \| `"sessionsUnknown"` \| `"lockHeld"` \| `"operation"` \| `"hiddenChanges"` \| `"headUnreachable"` \| `"reachUnknown"` \| `"submoduleUnreachable"` \| `"nestedWorktree"` \| `"quarantineUnusable"` \| `"staleForcedPush"` \| `"staleRoutesUnknown"` \| `"processesUnknown"` \| `"syncRun"` \| `"planChanged"` | yes | dirty: anything uncommitted, submodules included, or a submodule not at its recorded commit. statusUnknown: git status, the git dir or HEAD could not be read. session: an agent session is in it, idle or busy. sessionsUnknown: the sessions could not be listed. lockHeld: git's worktree lock, and its holder is still running. operation: a rebase, merge, cherry-pick, revert or bisect in progress. hiddenChanges: files git status is told not to look at. headUnreachable: HEAD holds commits no surviving ref or worktree would. reachUnknown: what would be lost could not be worked out. submoduleUnreachable: a submodule commit only this worktree's copy holds. nestedWorktree: another worktree is inside it. staleForcedPush and staleRoutesUnknown are not produced since 1.9.0. quarantineUnusable: the --move-to folder exists, is on another volume, or is inside the repository. processesUnknown: with --reap, the processes in it could not be found or told apart from agent sessions; no --force goes past it. syncRun (since 1.7.0): a wt sync run, another removal or wt migrate holds the worktree (its wt-sync.lock is live, or cannot be read); --force=lock goes past it. planChanged (result only): --expect named another plan. The codes shared with sweep-plan's kept mean the same there. |
 | `problems[].message` | string | yes | The problem as a sentence. |
 | `problems[].force` | boolean | yes | --force goes past it: somebody's claim on the checkout, not work that would be lost. |
 | `problems[].forceWith` | `"idle-sessions"` \| `"busy-sessions"` \| `"sessions-unknown"` \| `"hidden-files"` \| `"lock"` \| `null` | yes | Since 1.2.0. The --force category that goes past it; null when force is false. A session problem is either idle-sessions or busy-sessions: idle and busy sessions are two problems. |
 | `path` | string \| null | yes | From the plan: the checkout. |
 | `branch` | string \| null | yes | From the plan. |
 | `tip` | string \| null, matching `^[0-9a-f]{40,64}$` | yes | From the plan. |
-| `keepAs` | string \| null | yes | From the plan. |
-| `staleRoutes` | array of object | yes | Since 1.6.0. From the plan: the stale routes of the kept copy, as branch.staleRoutes lists them in the plan. |
+| `keepAs` | string \| null | yes | Always null since 1.9.0. |
+| `staleRoutes` | array of object | yes | Since 1.6.0. Always empty since 1.9.0, as in the plan. |
 | `staleRoutes[].ref` | string | yes | The remote branch, as origin/feat. |
 | `staleRoutes[].via` | `"recorded"` \| `"upstream"` \| `"sameName"` \| `"refspec"` | yes |  |
 | `staleRoutes[].refspec` | string \| null | yes | For via refspec: the setting, remote.<name>.push=<refspec>. Null otherwise. |
@@ -3512,7 +3490,7 @@ with no object.
 | `staleRoutes[].dropped` | boolean | yes |  |
 | `steps` | array of object | yes | worktree, branch and superset, always all three, in that order: step, result, commit, reason and pin. |
 | `steps[].step` | `"worktree"` \| `"branch"` \| `"superset"` | yes |  |
-| `steps[].result` | `"removed"` \| `"quarantined"` \| `"partlyMoved"` \| `"kept"` \| `"notRun"` \| `"interrupted"` \| `"deleted"` \| `"renamed"` \| `"untouched"` \| `"failed"` \| `"deregistered"` \| `"notRegistered"` \| `"skipped"` \| `"optedOut"` | yes | worktree: removed, quarantined (both moves done), partlyMoved (the checkout moved, its admin dir not), kept (still there). branch: deleted, renamed (to keepAs), untouched, kept (turned down on purpose), failed (git failed). superset: deregistered, notRegistered, skipped, failed, optedOut (since 1.1.0: --keep-superset; Superset was not asked). Any: notRun (not reached), interrupted (a signal caught it and its state does not say it finished). |
+| `steps[].result` | `"removed"` \| `"quarantined"` \| `"partlyMoved"` \| `"kept"` \| `"notRun"` \| `"interrupted"` \| `"deleted"` \| `"renamed"` \| `"untouched"` \| `"failed"` \| `"deregistered"` \| `"notRegistered"` \| `"skipped"` \| `"optedOut"` | yes | worktree: removed, quarantined (both moves done), partlyMoved (the checkout moved, its admin dir not), kept (still there). branch: deleted, untouched, kept (turned down on purpose), failed (git failed); renamed is not produced since 1.9.0. superset: deregistered, notRegistered, skipped, failed, optedOut (since 1.1.0: --keep-superset; Superset was not asked). Any: notRun (not reached), interrupted (a signal caught it and its state does not say it finished). |
 | `steps[].commit` | string \| null, matching `^[0-9a-f]{40,64}$` | yes | branch's tip. |
 | `steps[].reason` | string \| null | yes |  |
 | `steps[].pin` | string \| null, matching `^refs/wt-swept/` | yes | Since 1.4.0: for branch, the ref the deleted branch was moved into, read back; null otherwise. |
@@ -3526,9 +3504,9 @@ with no object.
 | `quarantine.steps[].name` | `"lock"` \| `"pin"` \| `"moveCheckout"` \| `"moveAdmin"` \| `"relink"` \| `"branch"` | yes | The step, as recovery.json records it. |
 | `quarantine.steps[].state` | `"pending"` \| `"running"` \| `"done"` \| `"failed"` | yes |  |
 | `quarantine.steps[].error` | string \| null | yes |  |
-| `restoreCommand` | array of string \| null | yes | The argv that puts back what went, to run in repo: wt restore <dir> once a quarantine wrote its recovery.json; since 1.4.0 wt refs restore <runId> --only refs/heads/<name> --yes for a branch moved into a pin; else git -C <repo> branch <name> <tip> for a branch gone from its name (renamed to keepAs); null when nothing needs it. |
+| `restoreCommand` | array of string \| null | yes | The argv that puts back what went, to run in repo: wt restore <dir> once a quarantine wrote its recovery.json; since 1.4.0 wt refs restore <runId> --only refs/heads/<name> --yes for a branch moved into a pin; else git -C <repo> branch <name> <tip> for a branch gone from its name; null when nothing needs it. |
 | `recovery` | string \| null | yes | For interrupted: what wt printed. |
-| `runId` | string \| null, matching `^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4,32}$` | yes | Since 1.4.0. The run under refs/wt-swept/ the deleted branch was moved into, as wt refs sweep moves backups: wt refs swept lists it, wt refs restore puts it back, wt refs purge deletes it for good. null when the branch was not moved: renamed, untouched, kept, or deleted by a quarantine, which pins it itself. A run a signal ended may name a run that holds only its meta. |
+| `runId` | string \| null, matching `^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4,32}$` | yes | Since 1.4.0. The run under refs/wt-swept/ the deleted branch was moved into, as wt refs sweep moves backups: wt refs swept lists it, wt refs restore puts it back, wt refs purge deletes it for good. null when the branch was not moved: untouched, kept, or deleted by a quarantine, which pins it itself. A run a signal ended may name a run that holds only its meta. |
 | `reaped` | array of object | yes | Since 1.5.0. With --reap: each process the removal ended, or tried to, right before the checkout went, found afresh then. Empty without --reap, when there were none, and for a run a signal ended. |
 | `reaped[].pid` | integer, at least 2 | yes |  |
 | `reaped[].command` | string | yes |  |
@@ -3538,9 +3516,8 @@ with no object.
 Since 1.4.0 a removal without `--move-to` deletes a merged branch the way a
 sweep does (see [Deleted branches are pinned](#deleted-branches-are-pinned)):
 into `refs/wt-swept/<runId>/heads/<name>`, in a run of its own, begun only when
-the branch step deletes. An unmerged branch wt made is renamed to `keepAs`,
-which keeps its commits under a name, so nothing is pinned and `runId` is null;
-so it is for a branch left `untouched` or `kept`. With `--move-to`, the
+the branch step deletes. For a branch left `untouched` or `kept`, nothing is
+pinned and `runId` is null. With `--move-to`, the
 removal pins the branch under `refs/wt-quarantine/`, and `wt restore <dir>`
 puts it back with the worktree.
 
@@ -3549,7 +3526,7 @@ puts it back with the worktree.
 | Step | Results |
 |---|---|
 | `worktree` | `removed`, `quarantined` (both moves), `partlyMoved` (the checkout moved, its admin dir not), `kept` (still there; `reason` says why) |
-| `branch` | `deleted`, `renamed` (to `keepAs`), `untouched`, `kept` (turned down on purpose: it moved, is no longer merged, or a worktree took it), `failed` (git failed) |
+| `branch` | `deleted`, `untouched`, `kept` (turned down on purpose: it moved, is no longer merged, or a worktree took it), `failed` (git failed) |
 | `superset` | `deregistered`, `notRegistered`, `skipped`, `failed`, and since 1.1.0 `optedOut` (`--keep-superset`), as in `sweep`, where the risk `--keep-superset` closes is explained |
 | any | `notRun` (not reached), `interrupted` (a signal caught it, and its state does not say it finished) |
 
@@ -3877,5 +3854,6 @@ change made it.
 | `sweep-plan` 1.10.0 | the `kept` code `orcaWorkspace`: a worktree Orca made, in its own directory, is no longer removed by `wt sweep` as merged; it is an `inUse` item |
 | `remove-plan` 1.9.0 | `holder`: the tool whose directory the worktree is in, `superset`, `t3` or `orca`, or null; the plan warns before removing one of Orca's |
 | `remove-plan` 1.10.0 | `branch.reason` is set for the outcome `keep` too; an unmerged branch wt made whose name is in use has the outcome `none`, where it had `keep`; `staleRoutes` has no `recorded`, no `upstream` and no `dropped` that is true any more |
+| `remove-plan` 1.11.0, `remove` 1.9.0 | no removal renames a branch: an unmerged one has the outcome `none` and the result `untouched`. Not produced any more: the outcome `keep`, the result `renamed`, a `keepAs`, a `staleRoutes` entry, the problem codes `staleForcedPush` and `staleRoutesUnknown` |
 | `list` 1.0.0 | `wt list --json`, every worktree of the repository with its name, layout, commit and pull request |
 | `list` 1.1.0 | `authoredAt` and `checkout` on each worktree: when its commit was written and what it holds uncommitted, as `wt list`'s CHANGED column shows them; `--sort changed` orders the worktrees |

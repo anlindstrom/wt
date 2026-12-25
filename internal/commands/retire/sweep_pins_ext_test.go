@@ -16,6 +16,7 @@ import (
 	"github.com/anlindstrom/wt/internal/commands/testkit"
 	"github.com/anlindstrom/wt/internal/github"
 	"github.com/anlindstrom/wt/internal/jsonout"
+	"github.com/anlindstrom/wt/internal/quarantine"
 	"github.com/anlindstrom/wt/internal/refpins"
 )
 
@@ -117,21 +118,20 @@ func TestSweepInterruptedAfterAMoveNamesThePin(t *testing.T) {
 	}
 }
 
-// An unmerged branch is renamed, not deleted: its commits keep a name, and
-// no run is made.
-func TestRemoveRenamesAnUnmergedBranchWithoutAPin(t *testing.T) {
+// An unmerged branch is left as it is, and no run is made.
+func TestRemoveLeavesAnUnmergedBranchWithoutAPin(t *testing.T) {
 	t.Parallel()
 	ctx, path := provisiontest.SafetyWorktree(t, "fix/unfinished")
 	testkit.GitIn(t, path, "commit", "-q", "--allow-empty", "-m", "unfinished")
 	r, err := retiretest.RemoveJSON(t, ctx, path, retire.RemoveOptions{})
-	if err != nil || r.Outcome != retire.RemoveRemoved || r.RunID != nil || r.KeepAs == nil {
+	if err != nil || r.Outcome != retire.RemoveRemoved || r.RunID != nil || r.KeepAs != nil {
 		t.Fatalf("%v %+v", err, r)
 	}
-	if s := retiretest.Step(t, r, jsonout.StepBranch); s.Result != "renamed" || s.Pin != nil {
+	if s := retiretest.Step(t, r, jsonout.StepBranch); s.Result != quarantine.BranchUntouched || s.Pin != nil {
 		t.Errorf("branch %+v", s)
 	}
 	if left := testkit.GitOut(t, ctx.Repo.MainRoot, "for-each-ref", refpins.SweptPrefix); left != "" {
-		t.Errorf("a rename pins nothing: %s", left)
+		t.Errorf("a kept branch pins nothing: %s", left)
 	}
 }
 

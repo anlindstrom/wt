@@ -55,7 +55,7 @@ func TestRemoveDeletesABranchWhoseCommitsWereRebasedOntoTrunk(t *testing.T) {
 	if err := RemoveAt(ctx, path, RemoveOptions{Agents: []agents.Agent{}}, &buf); err != nil {
 		t.Fatalf("RemoveAt: %v\n%s", err, buf.String())
 	}
-	if ctx.Repo.BranchExists("feat_wt/rates") || ctx.Repo.BranchExists("rates") {
+	if ctx.Repo.BranchExists("feat_wt/rates") {
 		t.Errorf("a branch whose every commit is on trunk should be deleted, not kept:\n%s", buf.String())
 	}
 	for _, want := range []string{
@@ -87,7 +87,7 @@ func TestRemoveKeepsABranchWithACommitTrunkLacks(t *testing.T) {
 	if err := RemoveAt(ctx, path, RemoveOptions{Agents: []agents.Agent{}}, &buf); err != nil {
 		t.Fatalf("RemoveAt: %v\n%s", err, buf.String())
 	}
-	if !ctx.Repo.BranchExists("rates") {
+	if !ctx.Repo.BranchExists("feat_wt/rates") {
 		t.Fatalf("a commit trunk lacks must keep the branch:\n%s", buf.String())
 	}
 	if !strings.Contains(buf.String(), "not merged: 2 commits ahead of origin/main") {
@@ -208,7 +208,7 @@ func TestRemoveSaysSomethingElseRemovedTheWorktree(t *testing.T) {
 			}
 			want := "branch feat_wt/elsewhere is gone too"
 			if !alsoBranch {
-				want = "branch feat_wt/elsewhere is still here (1 commit ahead of origin/main); wt sweep lists it"
+				want = "branch feat_wt/elsewhere is still here\n"
 			}
 			if !strings.Contains(out, want) {
 				t.Errorf("want %q in:\n%s", want, out)

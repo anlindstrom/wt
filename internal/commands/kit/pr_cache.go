@@ -105,16 +105,6 @@ func (c PRCache) Merged(branch string) (github.PR, bool) {
 	return *e.PR, true
 }
 
-// Open is the pull request the cache holds for branch, at any age, when it was
-// open then. It may be closed by now, which a caller has to be able to stand.
-func (c PRCache) Open(branch string) (github.PR, bool) {
-	e, ok := c.Branches[branch]
-	if !ok || e.PR == nil || !e.PR.Open() {
-		return github.PR{}, false
-	}
-	return *e.PR, true
-}
-
 // PRCachePath is the cache file, or "" when the git dir cannot be resolved.
 func PRCachePath(ctx *Context) string {
 	dir, err := ctx.Repo.GitDir()

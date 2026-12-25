@@ -187,9 +187,7 @@
 //     syncrun's (own_remote.go).
 //   - rename.go: RenameKeepingPush, a branch's rename that keeps its pushes
 //     where they went.
-//   - name_in_use.go: NameInUse, what refers to a branch by its name, so that
-//     wt remove leaves the name alone.
 //
-// Used from outside: NameInUse, RenameKeepingPush, Own, ReadOwn, ReadOwnOrUnknown, OwnState, OwnRemote,
+// Used from outside: RenameKeepingPush, Own, ReadOwn, ReadOwnOrUnknown, OwnState, OwnRemote,
 // OwnBlocks, Push, OwnAsk, Remotes.
 package wtsync

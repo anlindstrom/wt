@@ -312,6 +312,23 @@ func TestRestoreUnlocksAQuarantineLockWithNoRecord(t *testing.T) {
 	}
 }
 
+// A removal by an older wt that stopped after it renamed the branch, and
+// before it said so, is put back too.
+func TestRestoreRenamesBackABranchTheRecordDoesNotSayWasRenamed(t *testing.T) {
+	t.Parallel()
+	ctx, path, branch, tip, dir := retiretest.Quarantined(t, "fix/unsaid", true)
+	r := testkit.LoadRecord(t, dir)
+	r.Step("branch").State, r.Branch.Result = quarantine.Running, nil
+	if err := r.Save("test"); err != nil {
+		t.Fatal(err)
+	}
+	quarantinecmdtest.Restore(t, ctx, dir)
+	testkit.AssertBack(t, ctx, path, dir, "ref: refs/heads/"+branch)
+	if branchTip(t, ctx, branch) != tip || ctx.Repo.BranchExists("unsaid") {
+		t.Error("the branch must have its name back")
+	}
+}
+
 // A removal that stops after any journal write — or after a step it ran but
 // did not get to record — is put back by wt restore.
 func TestRestorePutsBackARemovalStoppedAtEveryStep(t *testing.T) {
@@ -319,7 +336,7 @@ func TestRestorePutsBackARemovalStoppedAtEveryStep(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration: stops the run at every step, over real repositories")
 	}
-	points := journalPoints(func(h *quarantine.Hooks) { retiretest.QuarantinedWith(t, "fix/count", true, h) })
+	points := journalPoints(func(h *quarantine.Hooks) { retiretest.QuarantinedWith(t, "fix/count", false, h) })
 	if len(points) < 13 {
 		t.Fatalf("points %v", points)
 	}
@@ -334,7 +351,6 @@ func TestRestorePutsBackARemovalStoppedAtEveryStep(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				ctx, path := provisiontest.SafetyWorktree(t, "fix/crash")
-				testkit.GitIn(t, path, "commit", "-q", "--allow-empty", "-m", "work")
 				testkit.GitIn(t, ctx.Repo.MainRoot, "config", "branch.fix_wt/crash.description", "mine")
 				tip := strings.TrimSpace(testkit.GitOut(t, path, "rev-parse", "HEAD"))
 				dir := testkit.TrashFor(t, ctx)
@@ -353,8 +369,8 @@ func TestRestorePutsBackARemovalStoppedAtEveryStep(t *testing.T) {
 				}
 				quarantinecmdtest.Restore(t, ctx, dir)
 				testkit.AssertBack(t, ctx, path, dir, "ref: refs/heads/fix_wt/crash")
-				if branchTip(t, ctx, "fix_wt/crash") != tip || ctx.Repo.BranchExists("crash") {
-					t.Error("the branch must be back under its name")
+				if branchTip(t, ctx, "fix_wt/crash") != tip {
+					t.Error("the branch must be back")
 				}
 				if got := strings.TrimSpace(testkit.GitOut(t, ctx.Repo.MainRoot, "config", "--get-all", "branch.fix_wt/crash.description")); got != "mine" {
 					t.Errorf("its config must be back once: %q", got)

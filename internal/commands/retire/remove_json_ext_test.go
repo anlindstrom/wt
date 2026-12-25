@@ -164,13 +164,6 @@ func TestRemoveExpectRefusesEveryChangeTouchingNothing(t *testing.T) {
 			change: func(_ *testing.T, _ *kit.Context, _ string, run *retire.RemoveOptions) {
 				run.Quarantine += "-elsewhere"
 			}},
-		{name: "kept name taken",
-			setup: func(t *testing.T, _ *kit.Context, path string, _, _ *retire.RemoveOptions) {
-				testkit.GitIn(t, path, "commit", "-q", "--allow-empty", "-m", "unmerged")
-			},
-			change: func(t *testing.T, ctx *kit.Context, _ string, _ *retire.RemoveOptions) {
-				testkit.GitIn(t, ctx.Repo.MainRoot, "branch", "expect")
-			}},
 		{name: "superset opt-in", change: func(_ *testing.T, ctx *kit.Context, _ string, _ *retire.RemoveOptions) {
 			testkit.OptIn(ctx)
 		}},
@@ -336,8 +329,7 @@ func assertInterruptedObjectIsOnDisk(t *testing.T, r retire.RemoveOutput) {
 func TestRemoveJSONBranchFailureAfterTheMovesIsPartial(t *testing.T) {
 	t.Parallel()
 	ctx, path := provisiontest.SafetyWorktree(t, "fix/json-partial")
-	testkit.GitIn(t, path, "commit", "-q", "--allow-empty", "-m", "work")
-	testkit.GitIn(t, path, "branch", "json-partial")
+	testkit.MustWrite(t, filepath.Join(ctx.Repo.MainRoot, ".git", "refs", "heads", "fix_wt", "json-partial.lock"), "")
 	dir := testkit.TrashFor(t, ctx)
 	r, err := retiretest.RemoveJSON(t, ctx, path, retire.RemoveOptions{Quarantine: dir})
 	if err == nil || r.Outcome != retire.RemovePartial || r.Error == nil {

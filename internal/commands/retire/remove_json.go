@@ -29,7 +29,7 @@ var mergeNames = map[MergeState]string{MergeUnknown: "unknown", Merged: "merged"
 
 // The branch outcomes, as recovery.json names them.
 var outcomeNames = map[BranchOutcome]string{BranchUntouched: quarantine.BranchPlanNone,
-	BranchDeleted: quarantine.BranchPlanDelete, BranchKept: quarantine.BranchPlanKeep}
+	BranchDeleted: quarantine.BranchPlanDelete}
 
 // RemoveTarget names the worktree to remove: Arg as wt remove takes it, or
 // Path for one already resolved (., --me-at).
@@ -47,16 +47,17 @@ func (t RemoveTarget) locate(ctx *kit.Context) (repo.Worktree, error) {
 
 // RemoveBranchPlan is the branch checked out in the worktree, for --json.
 type RemoveBranchPlan struct {
-	Name        string                         `json:"name"`
-	Tip         *string                        `json:"tip"`
-	Merge       string                         `json:"merge"`
-	Base        *string                        `json:"base"`
-	Ahead       int                            `json:"ahead"`
-	PullRequest *int                           `json:"pullRequest"`
-	Outcome     string                         `json:"outcome"`
-	KeepAs      *string                        `json:"keepAs"`
-	StaleRoutes jsonout.List[RemoveStaleRoute] `json:"staleRoutes"`
-	Reason      *string                        `json:"reason"`
+	Name        string  `json:"name"`
+	Tip         *string `json:"tip"`
+	Merge       string  `json:"merge"`
+	Base        *string `json:"base"`
+	Ahead       int     `json:"ahead"`
+	PullRequest *int    `json:"pullRequest"`
+	Outcome     string  `json:"outcome"`
+	// KeepAs is always null, and StaleRoutes empty: no removal renames a branch.
+	KeepAs      *string                `json:"keepAs"`
+	StaleRoutes jsonout.List[struct{}] `json:"staleRoutes"`
+	Reason      *string                `json:"reason"`
 }
 
 // RemoveSession is an agent session working in the checkout; Kind is
@@ -172,28 +173,29 @@ type RemoveQuarantine struct {
 
 // RemoveOutput is the one object wt remove --yes --json prints.
 type RemoveOutput struct {
-	Schema         int                            `json:"schema"`
-	SchemaVersion  string                         `json:"schemaVersion"`
-	Command        string                         `json:"command"`
-	Repo           *string                        `json:"repo"`
-	Trunk          *string                        `json:"trunk"`
-	TrunkSource    *string                        `json:"trunkSource"`
-	Token          *string                        `json:"token"`
-	Outcome        string                         `json:"outcome"`
-	Error          *string                        `json:"error"`
-	Problems       jsonout.List[RemoveProblem]    `json:"problems"`
-	Path           *string                        `json:"path"`
-	Branch         *string                        `json:"branch"`
-	Tip            *string                        `json:"tip"`
-	KeepAs         *string                        `json:"keepAs"`
-	StaleRoutes    jsonout.List[RemoveStaleRoute] `json:"staleRoutes"`
-	Steps          jsonout.List[RemoveStep]       `json:"steps"`
-	Forced         jsonout.List[string]           `json:"forced"`
-	Quarantine     *RemoveQuarantine              `json:"quarantine"`
-	RestoreCommand []string                       `json:"restoreCommand"`
-	Recovery       *string                        `json:"recovery"`
-	RunID          *string                        `json:"runId"`
-	Reaped         jsonout.List[ReapedProcess]    `json:"reaped"`
+	Schema        int                         `json:"schema"`
+	SchemaVersion string                      `json:"schemaVersion"`
+	Command       string                      `json:"command"`
+	Repo          *string                     `json:"repo"`
+	Trunk         *string                     `json:"trunk"`
+	TrunkSource   *string                     `json:"trunkSource"`
+	Token         *string                     `json:"token"`
+	Outcome       string                      `json:"outcome"`
+	Error         *string                     `json:"error"`
+	Problems      jsonout.List[RemoveProblem] `json:"problems"`
+	Path          *string                     `json:"path"`
+	Branch        *string                     `json:"branch"`
+	Tip           *string                     `json:"tip"`
+	// KeepAs is always null, and StaleRoutes empty, as in the plan.
+	KeepAs         *string                     `json:"keepAs"`
+	StaleRoutes    jsonout.List[struct{}]      `json:"staleRoutes"`
+	Steps          jsonout.List[RemoveStep]    `json:"steps"`
+	Forced         jsonout.List[string]        `json:"forced"`
+	Quarantine     *RemoveQuarantine           `json:"quarantine"`
+	RestoreCommand []string                    `json:"restoreCommand"`
+	Recovery       *string                     `json:"recovery"`
+	RunID          *string                     `json:"runId"`
+	Reaped         jsonout.List[ReapedProcess] `json:"reaped"`
 }
 
 // removeToken names a plan: the repository, trunk and the bases' commits,
@@ -222,17 +224,7 @@ func hashRemove(t *jsonout.Token, ctx *kit.Context, p Plan) *jsonout.Token {
 		t.Str("bases.Name", b.Name).Str("bases.Tip", b.Tip)
 	}
 	t.Str("Path", p.Path).Str("AdminDir", p.AdminDir).Str("Head", p.Head).Str("Branch", p.Branch).Str("Tip", p.Tip).
-		Str("Outcome", outcomeNames[p.Outcome]).Str("KeepAs", p.KeepAs).Str("NameInUse", p.NameInUse)
-	t.Int("Stale", int64(len(p.Stale))).Str("StaleError", p.StaleError)
-	for _, r := range p.Stale {
-		t.Str("Stale.Ref", r.Ref).Str("Stale.Tip", r.Tip).Str("Stale.Via", r.Via).Str("Stale.Refspec", r.Refspec).
-			Bool("Stale.Forces", r.Forces)
-	}
-	if p.KeepAs != "" {
-		// A name taken meanwhile turns the rename into a failure.
-		taken, _, err := ctx.Repo.ResolveRef("refs/heads/" + p.KeepAs)
-		t.Str("keepAsTaken", taken).Bool("keepAsTakenError", err != nil)
-	}
+		Str("Outcome", outcomeNames[p.Outcome])
 	t.Str("Reason", p.Reason).Str("Merge", mergeNames[p.Merge]).Int("Ahead", int64(p.Ahead)).Str("Base", p.Base).
 		Int("MergedPR", int64(p.MergedPR)).Bool("Dirty", p.Dirty).Str("StatusError", p.StatusError).
 		List("Hidden", p.Hidden...).List("Moved", p.Moved...).List("Nested", p.Nested...).Str("Operation", p.Operation)
@@ -303,17 +295,13 @@ func removePlanOutput(ctx *kit.Context, p Plan, token string) RemovePlanOutput {
 	o.Path, o.AdminDir, o.Head, o.Detached = jsonout.Strp(p.Path), jsonout.Strp(p.AdminDir), jsonout.Strp(p.Head), p.Branch == ""
 	if p.Branch != "" {
 		b := &RemoveBranchPlan{Name: p.Branch, Tip: jsonout.Strp(p.Tip), Merge: mergeNames[p.Merge], Base: jsonout.Strp(p.Base),
-			Ahead: p.Ahead, Outcome: outcomeNames[p.Outcome], KeepAs: jsonout.Strp(p.KeepAs),
-			StaleRoutes: staleRoutesOf(p.Stale)}
+			Ahead: p.Ahead, Outcome: outcomeNames[p.Outcome]}
 		if p.MergedPR > 0 {
 			n := p.MergedPR
 			b.PullRequest = &n
 		}
-		switch p.Outcome {
-		case BranchUntouched:
+		if p.Outcome == BranchUntouched {
 			b.Reason = jsonout.Strp(p.Reason)
-		case BranchKept:
-			b.Reason = jsonout.Strp(whyRenamed)
 		}
 		o.Branch = b
 	}
@@ -558,8 +546,7 @@ func removeOutput(ctx *kit.Context, plan *Plan, token, runID string, started boo
 		}
 		tip := ""
 		if plan != nil {
-			o.Path, o.Branch, o.Tip, o.KeepAs = jsonout.Strp(plan.Path), jsonout.Strp(plan.Branch), jsonout.Strp(plan.Tip), jsonout.Strp(plan.KeepAs)
-			o.StaleRoutes = staleRoutesOf(plan.Stale)
+			o.Path, o.Branch, o.Tip = jsonout.Strp(plan.Path), jsonout.Strp(plan.Branch), jsonout.Strp(plan.Tip)
 			tip = plan.Tip
 			if res != nil {
 				o.Problems = blockingOf(*plan)
@@ -572,8 +559,7 @@ func removeOutput(ctx *kit.Context, plan *Plan, token, runID string, started boo
 		return o
 	}
 
-	o.Path, o.Branch, o.Tip, o.KeepAs = jsonout.Strp(plan.Path), jsonout.Strp(plan.Branch), jsonout.Strp(plan.Tip), jsonout.Strp(plan.KeepAs)
-	o.StaleRoutes = staleRoutesOf(plan.Stale)
+	o.Path, o.Branch, o.Tip = jsonout.Strp(plan.Path), jsonout.Strp(plan.Branch), jsonout.Strp(plan.Tip)
 	worktree := WorktreeKept
 	if dir := plan.Quarantine; dir != "" {
 		q := &RemoveQuarantine{Dir: dir, RecoveryFile: filepath.Join(dir, quarantine.FileName)}
@@ -648,7 +634,7 @@ func removeOutput(ctx *kit.Context, plan *Plan, token, runID string, started boo
 		if worktree == WorktreeKept {
 			wstep.Result = jsonout.StepInterrupted
 		}
-		bstep.Result = interruptedBranch(ctx, *plan, gone, branchGone)
+		bstep.Result = interruptedBranch(*plan, gone, branchGone)
 		// Superset follows the branch step whatever it came to, so once
 		// the worktree is gone it may have begun.
 		if gone {
@@ -672,7 +658,7 @@ func operationName(op string) string {
 // ended, read from the repository: not run while the worktree is still
 // there, the branch's state once it is gone, interrupted when that state
 // does not say the step finished.
-func interruptedBranch(ctx *kit.Context, p Plan, worktreeGone, branchGone bool) string {
+func interruptedBranch(p Plan, worktreeGone, branchGone bool) string {
 	switch {
 	case !worktreeGone:
 		return jsonout.StepNotRun
@@ -680,30 +666,6 @@ func interruptedBranch(ctx *kit.Context, p Plan, worktreeGone, branchGone bool) 
 		return quarantine.BranchUntouched
 	case p.Outcome == BranchDeleted && branchGone:
 		return quarantine.BranchDeleted
-	case p.Outcome == BranchKept && branchGone:
-		// A name git cannot read leaves the step interrupted, which claims nothing.
-		if _, ok, _ := ctx.Repo.ResolveRef("refs/heads/" + p.KeepAs); ok {
-			return quarantine.BranchRenamed
-		}
 	}
 	return jsonout.StepInterrupted
-}
-
-// RemoveStaleRoute is a way the kept copy could push to a remote branch that
-// has moved on, for --json.
-type RemoveStaleRoute struct {
-	Ref     string  `json:"ref"`
-	Via     string  `json:"via"`
-	Refspec *string `json:"refspec"`
-	Forces  bool    `json:"forces"`
-	// Dropped is always false: a branch with a route of its own keeps its name.
-	Dropped bool `json:"dropped"`
-}
-
-func staleRoutesOf(routes []StaleRoute) []RemoveStaleRoute {
-	var out []RemoveStaleRoute
-	for _, r := range routes {
-		out = append(out, RemoveStaleRoute{Ref: r.Ref, Via: r.Via, Refspec: jsonout.Strp(r.Refspec), Forces: r.Forces})
-	}
-	return out
 }

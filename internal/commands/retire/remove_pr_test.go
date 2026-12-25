@@ -63,18 +63,16 @@ func TestRemoveKeepsABranchMergedIntoItsParent(t *testing.T) {
 	if strings.Contains(out.String(), "#34") {
 		t.Errorf("wt remove acted on the pull request:\n%s", out.String())
 	}
-	// Kept the way any unmerged branch is: renamed out of the type prefix,
-	// with its commits intact.
-	if !strings.Contains(out.String(), "branch kept as login-crash") {
+	if !strings.Contains(out.String(), "branch fix_wt/login-crash is kept") {
 		t.Errorf("wt remove said\n%s", out.String())
 	}
-	if _, ok, err := ctx.Repo.ResolveRef("refs/heads/login-crash"); err != nil || !ok {
+	if _, ok, err := ctx.Repo.ResolveRef("refs/heads/" + branch); err != nil || !ok {
 		t.Errorf("%s went although nothing reached trunk", branch)
 	}
 }
 
 // With nothing in the cache, `wt remove` is exactly what it was before any of
-// this existed: the branch is renamed aside, not deleted.
+// this existed: the branch is kept.
 func TestRemoveWithNoCacheEntryIsUnchanged(t *testing.T) {
 	t.Parallel()
 	ctx, _, _ := testkit.SweepRepo(t)
@@ -85,10 +83,10 @@ func TestRemoveWithNoCacheEntryIsUnchanged(t *testing.T) {
 	if err := Remove(ctx, path, RemoveOptions{}, &out); err != nil {
 		t.Fatalf("Remove: %v\n%s", err, out.String())
 	}
-	if !strings.Contains(out.String(), "branch kept as login-crash") {
+	if !strings.Contains(out.String(), "branch fix_wt/login-crash is kept") {
 		t.Errorf("wt remove said\n%s", out.String())
 	}
-	if _, ok, err := ctx.Repo.ResolveRef("refs/heads/" + branch); err != nil || ok {
+	if _, ok, err := ctx.Repo.ResolveRef("refs/heads/" + branch); err != nil || !ok {
 		t.Error("the branch was deleted with nothing saying it had landed")
 	}
 }
@@ -103,7 +101,7 @@ func TestRemoveIgnoresTheCacheWithGitHubOff(t *testing.T) {
 	if err := Remove(ctx, path, RemoveOptions{}, &out); err != nil {
 		t.Fatalf("Remove: %v\n%s", err, out.String())
 	}
-	if !strings.Contains(out.String(), "branch kept as login-crash") {
+	if !strings.Contains(out.String(), "branch fix_wt/login-crash is kept") {
 		t.Errorf("%s went although GitHub is switched off:\n%s", branch, out.String())
 	}
 }

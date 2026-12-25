@@ -437,8 +437,8 @@ GH
         no_gh
         run wt remove login-crash --yes
         [ "$status" -eq 0 ]
-        [[ "$output" == *"branch kept as login-crash"* ]]
+        [[ "$output" == *"branch fix_wt/login-crash is kept"* ]]
     )
-    run git -C "$REPO" rev-parse --verify --quiet refs/heads/login-crash
+    run git -C "$REPO" rev-parse --verify --quiet refs/heads/fix_wt/login-crash
     [ "$status" -eq 0 ]
 }

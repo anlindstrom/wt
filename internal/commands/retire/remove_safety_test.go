@@ -216,24 +216,6 @@ func TestRemoveRefusesASubmoduleWorktreeWithWorkInTheSubmodule(t *testing.T) {
 	refused(t, ctx, path, RemoveOptions{Force: kit.ForceAll}, "uncommitted changes")
 }
 
-// A branch kept under its bare name, when that name is taken, is not a
-// removal that went to plan.
-func TestRemoveSaysSoWhenTheBranchCannotBeKept(t *testing.T) {
-	t.Parallel()
-	ctx, path := provisiontest.SafetyWorktree(t, "fix/kept")
-	testkit.GitIn(t, path, "commit", "-q", "--allow-empty", "-m", "work")
-	testkit.GitIn(t, path, "branch", "kept")
-
-	var buf bytes.Buffer
-	err := RemoveAt(ctx, path, RemoveOptions{}, &buf)
-	if err == nil {
-		t.Fatalf("want an error: the branch could not be renamed\n%s", buf.String())
-	}
-	if !ctx.Repo.BranchExists("fix_wt/kept") {
-		t.Error("the branch must still be there under its old name")
-	}
-}
-
 // What was read when the plan was made is read again right before the
 // delete: a file written in between keeps the worktree.
 func TestApplyReadsTheWorktreeAgainBeforeDeleting(t *testing.T) {

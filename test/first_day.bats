@@ -130,7 +130,7 @@ tip() { git -C "$HERE/shop" rev-parse --verify --quiet "$1"; }
 
     run wt remove login --yes
     [ "$status" -eq 0 ]
-    [[ "$output" == *"the branch keeps its name, fix_wt/login"* ]]
+    [[ "$output" == *"the branch will be kept: fix_wt/login"* ]]
     [ "$(tip refs/heads/fix_wt/login)" = "$newest" ]
     run ! tip refs/heads/login
 

@@ -43,8 +43,8 @@ func TestRemoveDeletesMergedBranch(t *testing.T) {
 	}
 }
 
-// 6. An unmerged branch is renamed to strip the prefix, never deleted.
-func TestRemoveRenamesUnmergedBranch(t *testing.T) {
+// 6. An unmerged branch keeps its name and its commits.
+func TestRemoveKeepsAnUnmergedBranchUnderItsName(t *testing.T) {
 	t.Parallel()
 	ctx, _ := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf), io.Discard)
 	var buf bytes.Buffer
@@ -53,21 +53,19 @@ func TestRemoveRenamesUnmergedBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	testkit.GitIn(t, path, "commit", "-q", "--allow-empty", "-m", "work")
+	branches := testkit.GitOut(t, ctx.Repo.MainRoot, "for-each-ref", "refs/heads")
 	buf.Reset()
 
 	if err := Remove(ctx, "fix/unmerged", RemoveOptions{}, &buf); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
-	if ctx.Repo.BranchExists("fix_wt/unmerged") {
-		t.Error("prefixed branch should be gone")
+	if now := testkit.GitOut(t, ctx.Repo.MainRoot, "for-each-ref", "refs/heads"); now != branches {
+		t.Errorf("the branches were\n%sand are\n%s", branches, now)
 	}
-	if !ctx.Repo.BranchExists("unmerged") {
-		t.Error("unmerged work must be kept under the stripped name")
-	}
-	// The plan is printed before anything happens, and names the outcome.
-	for _, want := range []string{path, "fix_wt/unmerged", "not merged: 1 commit ahead of main", "unmerged"} {
+	for _, want := range []string{path, "the branch will be kept: fix_wt/unmerged (not merged: 1 commit ahead of main)",
+		"branch fix_wt/unmerged is kept (not merged: 1 commit ahead of main)"} {
 		if !strings.Contains(buf.String(), want) {
-			t.Errorf("plan should mention %q:\n%s", want, buf.String())
+			t.Errorf("want %q in:\n%s", want, buf.String())
 		}
 	}
 }
@@ -288,8 +286,7 @@ func TestRemoveConfirmReceivesThePlan(t *testing.T) {
 }
 
 // A branch this tooling did not create is still named in the plan, so the
-// confirmation identifies what is being removed; only the outcome says it is
-// left alone.
+// confirmation identifies what is being removed; the outcome says it is kept.
 func TestRemovePlanNamesForeignBranch(t *testing.T) {
 	t.Parallel()
 	main := testkit.CommittedRepo(t, testkit.MinimalConf)
@@ -308,7 +305,7 @@ func TestRemovePlanNamesForeignBranch(t *testing.T) {
 	if got.Outcome != BranchUntouched {
 		t.Errorf("plan outcome = %v, want BranchUntouched", got.Outcome)
 	}
-	if !strings.Contains(buf.String(), "not created by wt and not merged") {
+	if !strings.Contains(buf.String(), "the branch will be kept: someones-work (not merged: 2 commits ahead of main)") {
 		t.Errorf("rendered plan should name the branch and the reason, got:\n%s", buf.String())
 	}
 	if !strings.Contains(buf.String(), "someones-work — not merged: 2 commits ahead of main") {
@@ -601,7 +598,7 @@ func TestRemoveDeletesABranchMergedOnlyOnOrigin(t *testing.T) {
 }
 
 // Remove never fetches, so a merge origin has that this clone has not seen is
-// not a merge yet: the branch is kept under its stripped name, as before.
+// not a merge yet: the branch is kept.
 func TestRemoveKeepsABranchOnlyAnUnreadOriginHas(t *testing.T) {
 	t.Parallel()
 	for name, hide := range map[string]func(t *testing.T, main string){
@@ -634,8 +631,8 @@ func TestRemoveKeepsABranchOnlyAnUnreadOriginHas(t *testing.T) {
 			if err := RemoveAt(ctx, path, RemoveOptions{Agents: []agents.Agent{}}, &buf); err != nil {
 				t.Fatalf("RemoveAt: %v\n%s", err, buf.String())
 			}
-			if !ctx.Repo.BranchExists("unseen") {
-				t.Fatalf("the branch must be kept under its stripped name:\n%s", buf.String())
+			if !ctx.Repo.BranchExists("fix_wt/unseen") {
+				t.Fatalf("the branch must be kept:\n%s", buf.String())
 			}
 			if !strings.Contains(buf.String(), "1 commit ahead of main") {
 				t.Errorf("with no origin/main to read, the count is against main:\n%s", buf.String())

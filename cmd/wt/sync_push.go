@@ -165,10 +165,9 @@ func newSyncPushToCmd() *cobra.Command {
 			"branch unpushed and name this command. A branch that tracks trunk, a\n" +
 			"local branch, or the remote branch of another local branch is not asked\n" +
 			"about: it pushes under its own name.\n\n" +
-			"wt migrate, wt adopt --relocate and wt remove record where a branch\n" +
-			"pushed when they rename one that pushed under its own name, so its\n" +
-			"pushes keep going where its pull request is. wt new gives its branch no\n" +
-			"upstream.\n\n" +
+			"wt migrate and wt adopt --relocate record where a branch pushed when\n" +
+			"they rename one that pushed under its own name, so its pushes keep\n" +
+			"going where its pull request is. wt new gives its branch no upstream.\n\n" +
 			"wt pushes at the end of a rebase, and for a --stack line rebased with\n" +
 			"--no-push, when wt sync push <work> --stack is run; at no other time.\n" +
 			"For a branch with something to push now, this command prints the push to\n" +

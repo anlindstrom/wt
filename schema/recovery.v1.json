@@ -194,7 +194,7 @@
             "keep",
             "none"
           ],
-          "description": "delete: merged, deleted. keep: renamed to keepAs. none: left alone."
+          "description": "delete: merged, deleted. keep: renamed to keepAs, by wt v0.28.0 and older. none: left alone."
         },
         "keepAs": {
           "type": [

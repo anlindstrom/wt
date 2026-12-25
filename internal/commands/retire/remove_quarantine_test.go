@@ -152,8 +152,7 @@ func TestRemoveReportsABranchFailureAfterTheFolderIsGoneAsPartial(t *testing.T) 
 	for _, q := range []bool{false, true} {
 		t.Run(map[bool]string{false: "delete", true: "quarantine"}[q], func(t *testing.T) {
 			ctx, path := provisiontest.SafetyWorktree(t, "fix/kept-partial")
-			testkit.GitIn(t, path, "commit", "-q", "--allow-empty", "-m", "work")
-			testkit.GitIn(t, path, "branch", "kept-partial")
+			testkit.MustWrite(t, filepath.Join(ctx.Repo.MainRoot, ".git", "refs", "heads", "fix_wt", "kept-partial.lock"), "")
 			opts := RemoveOptions{}
 			if q {
 				opts.Quarantine = testkit.TrashFor(t, ctx)

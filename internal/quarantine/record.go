@@ -83,8 +83,10 @@ type Place struct {
 // What the removal plans for the branch.
 const (
 	BranchPlanDelete = "delete"
-	BranchPlanKeep   = "keep"
-	BranchPlanNone   = "none"
+	// BranchPlanKeep, with BranchRenamed, is in the records of wt v0.28.0 and
+	// older, which kept an unmerged branch under another name.
+	BranchPlanKeep = "keep"
+	BranchPlanNone = "none"
 )
 
 // What the removal's branch step came to.
@@ -92,7 +94,7 @@ const (
 	BranchDeleted   = "deleted"
 	BranchRenamed   = "renamed"
 	BranchUntouched = "untouched"
-	// BranchKept is a delete or rename the removal turned down on purpose:
+	// BranchKept is a delete the removal turned down on purpose:
 	// the branch moved, is no longer merged, or a worktree took it.
 	BranchKept   = "kept"
 	BranchFailed = "failed"
