@@ -128,7 +128,7 @@ func orderSessions(sessions []ClaudeSession) {
 // "Needs input" in the same words, without saying in one place that they are
 // the same, so the pairing is wt's reading of it. Every other state, one
 // this build has not seen included, is printed as claude spells it. A
-// session open in a terminal has only a status, and says where it is,
+// session open in a terminal or T3 Code has only a status, and says where it is,
 // because that is why it cannot be attached.
 func (s ClaudeSession) state() string {
 	switch {
@@ -136,9 +136,9 @@ func (s ClaudeSession) state() string {
 		return "this session"
 	case s.Kind == "interactive":
 		if s.Status == "" {
-			return "in a terminal"
+			return "in " + s.Place()
 		}
-		return kit.OneLine(s.Status) + " in a terminal"
+		return kit.OneLine(s.Status) + " in " + s.Place()
 	case s.State == "blocked":
 		return "needs input"
 	case s.State != "":
@@ -147,6 +147,14 @@ func (s ClaudeSession) state() string {
 		return kit.OneLine(s.Status)
 	}
 	return "listed"
+}
+
+// elsewhere is Place for a reader who is in a terminal too.
+func (s ClaudeSession) elsewhere() string {
+	if s.InT3() {
+		return s.Place()
+	}
+	return "another terminal"
 }
 
 // name is what the session goes by: the name somebody gave it, cleaned, or

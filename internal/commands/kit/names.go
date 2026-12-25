@@ -57,12 +57,16 @@ func WorktreeName(ctx *Context, branch, path string) string {
 }
 
 // WhoLabel is the sessions in a worktree as a row names them: "session
-// parked-1 (idle) +1", or "an unnamed session" when there is nothing to
+// parked-1 (idle) +1", "T3 Code session parked-1 (idle)", or "an unnamed session" when there is nothing to
 // call the lead by.
 func WhoLabel(s agents.Sessions) string {
 	label := s.Label(SessionLabel)
-	if lead := s.Lead(); lead != nil && (lead.Name != "" || lead.Kind != "") {
-		return "session " + label
+	lead := s.Lead()
+	if lead == nil || (lead.Name == "" && lead.Kind == "") {
+		return label
 	}
-	return label
+	if lead.InT3() {
+		return "T3 Code session " + label
+	}
+	return "session " + label
 }

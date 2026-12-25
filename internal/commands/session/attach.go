@@ -176,7 +176,7 @@ func whyNotAttachable(s ClaudeSession) string {
 	case s.Own:
 		return "is the session wt is running in"
 	case s.Kind == "interactive":
-		return "is open in a terminal" + pidNote(s) + ", and is used there: claude attach opens background sessions only"
+		return "is open in " + s.Place() + pidNote(s) + ", and is used there: claude attach opens background sessions only"
 	case s.ID == "":
 		return "is a background session claude lists without an id to attach by"
 	}
@@ -308,7 +308,7 @@ func (o AttachOptions) choose(t attachTarget) (ClaudeSession, error) {
 	case 0:
 		o.list(t, nil)
 		return ClaudeSession{}, errors.New("nothing here can be attached: claude attach opens a background " +
-			"session, and a session in a terminal is used in that terminal")
+			"session, and an interactive one is used where it is open")
 	case 1:
 		s := t.sessions[can[0]]
 		if t.work != nil {
@@ -413,7 +413,7 @@ func (o AttachOptions) list(t attachTarget, can []int) {
 		case s.Own:
 			where, state = "this session", "-"
 		case s.Kind == "interactive":
-			where = "in another terminal" + pidNote(s)
+			where = "in " + s.elsewhere() + pidNote(s)
 			if state = kit.OneLine(s.Status); state == "" {
 				state = "-"
 			}
@@ -474,7 +474,7 @@ func (o AttachOptions) resume(ctx *kit.Context, read *ClaudeSessions) error {
 	if o.Session == "" {
 		if len(t.sessions) > 0 {
 			o.list(t, nil)
-			hint := "it is used in its terminal"
+			hint := "it is used where it is open"
 			switch {
 			case slices.ContainsFunc(t.sessions, ClaudeSession.canOpen):
 				hint = "wt attach " + t.arg + "  opens the background one"

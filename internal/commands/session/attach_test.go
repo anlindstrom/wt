@@ -162,7 +162,9 @@ func TestAttachPicksTheSessionNamed(t *testing.T) {
 	ctx, _, wt := attachFixture(t)
 	review := testkit.Background("review of bbbbbbbb", "aaaaaaaa", "working", wt)
 	build := testkit.Background("build", "bbbbbbbb", "working", wt)
-	testkit.ClaudeLists(ctx, review, build, testkit.InTerminal("typing", "idle", wt, 4242))
+	thread := testkit.InTerminal("in a thread", "idle", wt, 4343)
+	thread.Entrypoint = "t3-code"
+	testkit.ClaudeLists(ctx, review, build, testkit.InTerminal("typing", "idle", wt, 4242), thread)
 
 	for session, want := range map[string]string{
 		"aaaaaaaa":          "aaaaaaaa",
@@ -183,12 +185,19 @@ func TestAttachPicksTheSessionNamed(t *testing.T) {
 	o := forShell("thing")
 	o.Session = "i"
 	_, shown, err := attach(t, ctx, o, "")
-	if err == nil || !strings.Contains(err.Error(), `3 sessions match "i"`) || !strings.Contains(shown, "typing") {
+	if err == nil || !strings.Contains(err.Error(), `4 sessions match "i"`) || !strings.Contains(shown, "typing") {
 		t.Errorf("want a tie listed and nothing opened, got %v\n%s", err, shown)
 	}
 	o.Session = "typing"
 	if _, _, err := attach(t, ctx, o, ""); err == nil || !strings.Contains(err.Error(), "open in a terminal (pid 4242)") {
 		t.Errorf("want the terminal's session refused by name, got %v", err)
+	}
+	o.Session = "in a thread"
+	if _, _, err := attach(t, ctx, o, ""); err == nil || !strings.Contains(err.Error(), "open in T3 Code (pid 4343)") {
+		t.Errorf("want the T3 Code session refused by name, got %v", err)
+	}
+	if !strings.Contains(shown, "in T3 Code (pid 4343)") || !strings.Contains(shown, "in another terminal (pid 4242)") {
+		t.Errorf("want each listed where it is open:\n%s", shown)
 	}
 	o.Session = "nothing-like-it"
 	if _, _, err := attach(t, ctx, o, ""); err == nil || !strings.Contains(err.Error(), "no session in thing has") {
@@ -332,7 +341,7 @@ func TestAttachResumeRefusesAListedConversation(t *testing.T) {
 
 	// In the main checkout the session is in a terminal: nothing to attach.
 	o.Pattern = "/"
-	if _, _, err := attach(t, ctx, o, ""); err == nil || !strings.Contains(err.Error(), "used in its terminal") {
+	if _, _, err := attach(t, ctx, o, ""); err == nil || !strings.Contains(err.Error(), "used where it is open") {
 		t.Errorf("want the terminal's session to block it too, got %v", err)
 	}
 

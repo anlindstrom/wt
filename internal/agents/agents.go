@@ -61,6 +61,10 @@ type Agent struct {
 	// ("permission prompt", "input needed"), as claude spells it; read by
 	// ParseClaudeSessions only.
 	WaitingFor string `json:"-"`
+	// Entrypoint is what started a Claude session, as claude's registry file
+	// for its process spells it ("cli", "t3-code"); empty when that is not
+	// known, and for Codex.
+	Entrypoint string `json:"-"`
 	// pids is every process of a Codex session. hosted marks a thread an
 	// app-server runs, viaHost an interactive codex whose thread one runs.
 	pids    []int
@@ -109,12 +113,20 @@ func (a Agent) Idle() bool {
 // What only a person reads is left out of each row, so two listings of one
 // session compare equal whatever it is waiting for.
 func ParseAgents(data []byte) ([]Agent, error) {
+	return parseAgents(data, func([]Agent) {})
+}
+
+// parseAgents is ParseAgents with fill run on the rows while each still has
+// its conversation's id.
+func parseAgents(data []byte, fill func([]Agent)) ([]Agent, error) {
 	rows, err := decodeListing(data)
 	if err != nil {
 		return nil, err
 	}
+	rows = foldResumed(rows, func(a Agent) bool { return a.PID > 1 })
+	fill(rows)
 	var live []Agent
-	for _, a := range foldResumed(rows, func(a Agent) bool { return a.PID > 1 }) {
+	for _, a := range rows {
 		if a.State != "done" {
 			a.SessionID, a.StartedAt, a.WaitingFor = "", 0, ""
 			live = append(live, a)
@@ -185,7 +197,7 @@ func ListAgents() ([]Agent, error) {
 	if !found || err != nil {
 		return nil, err
 	}
-	return ParseAgents(data)
+	return parseAgents(data, readEntrypoints)
 }
 
 // claudeListing is what claude agents --json prints, given deadline to print
@@ -245,6 +257,7 @@ func ListClaudeSessionsWith(deadline time.Duration, ancestors func() (map[int]bo
 	if sessions, err = ParseClaudeSessions(data); err != nil {
 		return nil, true, err
 	}
+	readEntrypoints(sessions)
 	pids := <-caller
 	for i, a := range sessions {
 		sessions[i].Own = a.PID > 1 && pids[a.PID]
