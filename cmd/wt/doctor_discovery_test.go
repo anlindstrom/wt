@@ -96,7 +96,9 @@ func TestDoctorJSONUnansweredDiscoveryIsUnknown(t *testing.T) {
 	git.GitTimeout = 2 * time.Second
 	t.Cleanup(func() { git.GitTimeout = was })
 
-	for _, args := range [][]string{{"doctor"}, {"doctor", "--repo", repo}, {"sync", "doctor"}} {
+	// No --repo row: each row waits the timeout out, and the test above covers
+	// --repo where it costs no waiting.
+	for _, args := range [][]string{{"doctor"}, {"sync", "doctor"}} {
 		records, _, status := doctorRecords(t, args...)
 		if got := strings.Join(records, ", "); got != "repo.open unknown" || status != 0 {
 			t.Errorf("%v: records %q, exit %d; want repo.open unknown, exit 0", args, got, status)
