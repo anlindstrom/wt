@@ -31,6 +31,13 @@ func setUpBy(t *testing.T, ctx *kit.Context, path string, threads ...string) {
 	t.Setenv("T3CODE_THREAD_ID", "")
 }
 
+// recordThreads notes threads on the worktree at path, as wt setup run from
+// each of them does.
+func recordThreads(t *testing.T, path string, threads ...string) {
+	t.Helper()
+	testkit.WriteFile(t, testkit.GitDirFor(t, path), "wt-t3-threads", strings.Join(threads, "\n")+"\n")
+}
+
 // t3Has has ctx's T3 Code know threads, each by its id, and counts the questions.
 func t3Has(ctx *kit.Context, threads map[string]agents.T3Thread) *atomic.Int32 {
 	asked := new(atomic.Int32)
@@ -49,6 +56,7 @@ func removeErr(ctx *kit.Context, path string, opts RemoveOptions) error {
 // T3 Code stops the agent of a quiet thread, and then no session is listed in
 // its worktree. The thread is asked about, and an open one is an idle session.
 func TestRemoveRefusesAWorktreeWithAnOpenThread(t *testing.T) {
+	// Not parallel: sets T3CODE_THREAD_ID.
 	ctx, path := provisiontest.SafetyWorktree(t, "feat/quiet")
 	setUpBy(t, ctx, path, "t-open", "t-settled", "t-open")
 	if got := kit.RecordedThreads(path); !slices.Equal(got, []string{"t-open", "t-settled"}) {
@@ -68,20 +76,18 @@ func TestRemoveRefusesAWorktreeWithAnOpenThread(t *testing.T) {
 }
 
 func TestRemoveGoesPastThreadsThatAreNotThere(t *testing.T) {
+	t.Parallel()
 	for name, thread := range map[string]agents.T3Thread{
-		"settled":          {Worktree: "HERE"},
-		"moved elsewhere":  {Worktree: "/somewhere/else", Open: true},
-		"in the main one":  {Open: true},
-		"the caller's own": {Worktree: "HERE", Open: true},
+		"settled":         {Worktree: "HERE"},
+		"moved elsewhere": {Worktree: "/somewhere/else", Open: true},
+		"in the main one": {Open: true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, path := provisiontest.SafetyWorktree(t, "feat/quiet")
-			setUpBy(t, ctx, path, "t-1")
+			recordThreads(t, path, "t-1")
 			if thread.Worktree == "HERE" {
 				thread.Worktree = path
-			}
-			if name == "the caller's own" {
-				t.Setenv("T3CODE_THREAD_ID", "t-1")
 			}
 			t3Has(ctx, map[string]agents.T3Thread{"t-1": thread})
 			if err := removeErr(ctx, path, RemoveOptions{}); err != nil || testkit.Exists(path) {
@@ -91,10 +97,23 @@ func TestRemoveGoesPastThreadsThatAreNotThere(t *testing.T) {
 	}
 }
 
+// The thread wt runs in does not hold its own worktree.
+func TestRemoveGoesPastTheCallersOwnThread(t *testing.T) {
+	// Not parallel: sets T3CODE_THREAD_ID.
+	ctx, path := provisiontest.SafetyWorktree(t, "feat/quiet")
+	recordThreads(t, path, "t-1")
+	t.Setenv("T3CODE_THREAD_ID", "t-1")
+	t3Has(ctx, map[string]agents.T3Thread{"t-1": {Worktree: path, Open: true}})
+	if err := removeErr(ctx, path, RemoveOptions{}); err != nil || testkit.Exists(path) {
+		t.Errorf("want it removed, got %v", err)
+	}
+}
+
 // Not knowing whether a thread is open is said, and refuses nothing.
 func TestRemoveSaysWhenT3CannotBeAsked(t *testing.T) {
+	t.Parallel()
 	ctx, path := provisiontest.SafetyWorktree(t, "feat/quiet")
-	setUpBy(t, ctx, path, "t-1", "t-2")
+	recordThreads(t, path, "t-1", "t-2")
 	testkit.AgentsOf(ctx).Thread = func(string) (agents.T3Thread, error) { return agents.T3Thread{}, errors.New("no server") }
 	var warned bytes.Buffer
 	ctx.Warn = &warned
@@ -109,8 +128,9 @@ func TestRemoveSaysWhenT3CannotBeAsked(t *testing.T) {
 // Going past a failed session listing does not go past an open thread, which
 // has a name of its own to go past it by.
 func TestRemoveNamesAnOpenThreadWhenTheListingFailed(t *testing.T) {
+	t.Parallel()
 	ctx, path := provisiontest.SafetyWorktree(t, "feat/quiet")
-	setUpBy(t, ctx, path, "t-1")
+	recordThreads(t, path, "t-1")
 	t3Has(ctx, map[string]agents.T3Thread{"t-1": {Title: "Quiet work", Worktree: path, Open: true}})
 	opts := RemoveOptions{AgentsErr: errors.New("claude did not answer"), Force: kit.ForceSessionsUnknown}
 	err := RemoveAt(ctx, path, opts, io.Discard)
@@ -121,8 +141,9 @@ func TestRemoveNamesAnOpenThreadWhenTheListingFailed(t *testing.T) {
 
 // T3 may report the folder by another path than git does.
 func TestRemoveKnowsAThreadsFolderThroughASymlink(t *testing.T) {
+	t.Parallel()
 	ctx, path := provisiontest.SafetyWorktree(t, "feat/quiet")
-	setUpBy(t, ctx, path, "t-1")
+	recordThreads(t, path, "t-1")
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(path, link); err != nil {
 		t.Fatal(err)
@@ -135,10 +156,11 @@ func TestRemoveKnowsAThreadsFolderThroughASymlink(t *testing.T) {
 
 // Each worktree a sweep could not ask about is named, once.
 func TestSweepSaysForEachWorktreeWhenT3CannotBeAsked(t *testing.T) {
+	t.Parallel()
 	ctx, _, _ := testkit.SweepRepo(t)
 	paths := []string{provisiontest.MergedWorktree(t, ctx, "feat/one"), provisiontest.MergedWorktree(t, ctx, "feat/two")}
 	for _, path := range paths {
-		setUpBy(t, ctx, path, "t-1")
+		recordThreads(t, path, "t-1")
 	}
 	testkit.AgentsOf(ctx).Thread = func(string) (agents.T3Thread, error) { return agents.T3Thread{}, errors.New("no server") }
 	var warned bytes.Buffer
@@ -155,6 +177,7 @@ func TestSweepSaysForEachWorktreeWhenT3CannotBeAsked(t *testing.T) {
 
 // A thread reopened while the question stands, or after it, stops the removal.
 func TestRemoveStopsForAThreadReopenedMeanwhile(t *testing.T) {
+	t.Parallel()
 	for name, during := range map[string]func(reopen func()) RemoveOptions{
 		"the question": func(reopen func()) RemoveOptions {
 			return RemoveOptions{Confirm: func(Plan) bool { reopen(); return true }}
@@ -164,8 +187,9 @@ func TestRemoveStopsForAThreadReopenedMeanwhile(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, path := provisiontest.SafetyWorktree(t, "feat/quiet")
-			setUpBy(t, ctx, path, "t-1")
+			recordThreads(t, path, "t-1")
 			threads := map[string]agents.T3Thread{}
 			t3Has(ctx, threads)
 			err := removeErr(ctx, path, during(func() {
@@ -181,8 +205,9 @@ func TestRemoveStopsForAThreadReopenedMeanwhile(t *testing.T) {
 // A session that is there may be the thread's own, so T3 is not asked and it
 // is counted once.
 func TestRemoveDoesNotAskAboutThreadsWhereASessionIs(t *testing.T) {
+	t.Parallel()
 	ctx, path := provisiontest.SafetyWorktree(t, "feat/quiet")
-	setUpBy(t, ctx, path, "t-1")
+	recordThreads(t, path, "t-1")
 	asked := t3Has(ctx, nil)
 	err := RemoveAt(ctx, path, RemoveOptions{Agents: []agents.Agent{AgentIn(t, path, "here", true)}}, io.Discard)
 	if err == nil || asked.Load() != 0 {
@@ -191,10 +216,11 @@ func TestRemoveDoesNotAskAboutThreadsWhereASessionIs(t *testing.T) {
 }
 
 func TestSweepKeepsAWorktreeWithAnOpenThread(t *testing.T) {
+	t.Parallel()
 	ctx, _, _ := testkit.SweepRepo(t)
 	quiet, done := provisiontest.MergedWorktree(t, ctx, "feat/quiet"), provisiontest.MergedWorktree(t, ctx, "feat/done")
-	setUpBy(t, ctx, quiet, "t-open")
-	setUpBy(t, ctx, done, "t-settled")
+	recordThreads(t, quiet, "t-open")
+	recordThreads(t, done, "t-settled")
 	t3Has(ctx, map[string]agents.T3Thread{
 		"t-open":    {Title: "Quiet work", Worktree: quiet, Open: true},
 		"t-settled": {Title: "Done work", Worktree: done},
@@ -211,10 +237,11 @@ func TestSweepKeepsAWorktreeWithAnOpenThread(t *testing.T) {
 // A thread opened after a sweep removed its first worktree keeps the next one,
 // and is named.
 func TestSweepKeepsAWorktreeWhoseThreadReopensMeanwhile(t *testing.T) {
+	t.Parallel()
 	ctx, _, _ := testkit.SweepRepo(t)
 	paths := []string{provisiontest.MergedWorktree(t, ctx, "feat/one"), provisiontest.MergedWorktree(t, ctx, "feat/two")}
-	setUpBy(t, ctx, paths[0], "0")
-	setUpBy(t, ctx, paths[1], "1")
+	recordThreads(t, paths[0], "0")
+	recordThreads(t, paths[1], "1")
 	testkit.AgentsOf(ctx).Thread = func(id string) (agents.T3Thread, error) {
 		own, other := paths[0], paths[1]
 		if id == "1" {
@@ -232,9 +259,10 @@ func TestSweepKeepsAWorktreeWhoseThreadReopensMeanwhile(t *testing.T) {
 // A sweep's threads are asked about together: each question here waits for
 // the other to have been put.
 func TestSweepAsksAboutThreadsSideBySide(t *testing.T) {
+	t.Parallel()
 	ctx, _, _ := testkit.SweepRepo(t)
-	setUpBy(t, ctx, provisiontest.MergedWorktree(t, ctx, "feat/one"), "t-1")
-	setUpBy(t, ctx, provisiontest.MergedWorktree(t, ctx, "feat/two"), "t-2")
+	recordThreads(t, provisiontest.MergedWorktree(t, ctx, "feat/one"), "t-1")
+	recordThreads(t, provisiontest.MergedWorktree(t, ctx, "feat/two"), "t-2")
 	var asked atomic.Int32
 	both := make(chan struct{})
 	testkit.AgentsOf(ctx).Thread = func(string) (agents.T3Thread, error) {
