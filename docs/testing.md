@@ -246,7 +246,9 @@ way the reason is one of these:
 - the registries of the locks held and the interrupt journal, which belong
   to the process;
 - a wall-clock bound that a loaded machine can break: such a test stays
-  serial, since a process of its own is under the same load.
+  serial, since a process of its own is under the same load. A bound far
+  above the wait it times, as the script hang tests' `hangBound` is, does
+  not make a test serial.
 
 Every serial test of a package finishes before its first parallel test
 starts, so a signal from a serial test never reaches a parallel test's git.
