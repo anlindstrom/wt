@@ -70,7 +70,7 @@ jobs:
           fi
           echo "full=$full" >>"$GITHUB_OUTPUT"
 
-  # The whole suite, in ci.yml's three parts. due, above, finds these jobs by
+  # The whole suite, in three parts. due, above, finds these jobs by
   # the start of their name and counts three.
   full:
     name: full (${{ matrix.part }})

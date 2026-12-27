@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  # The two slowest packages under -race run as jobs of their own beside the
-  # rest, so each job stays well under its limit and the suite still gates
+  # The two slowest packages under -race run apart from the rest, synccmd in
+  # two jobs, so each job stays well under its limit and the suite still gates
   # every change in full. On Linux only: macOS is macos.yml's.
   test:
     name: test (${{ matrix.os }}, ${{ matrix.part }})
@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        part: [synccmd, syncfix, rest]
+        part: [synccmd-1, synccmd-2, syncfix, rest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -46,17 +46,22 @@ jobs:
       - name: go test (${{ matrix.part }})
         env:
           PART: ${{ matrix.part }}
+          # synccmd-1 runs the tests this names and synccmd-2 skips them, so
+          # each test, a new one too, runs in exactly one.
+          HALF: "^Test[A-O]"
         shell: bash # pipefail: a go list that fails part-way fails the step
         run: |
+          which=()
           case "$PART" in
-            synccmd) pkgs=./internal/commands/synccmd ;;
+            synccmd-1) pkgs=./internal/commands/synccmd which=(-run "$HALF") ;;
+            synccmd-2) pkgs=./internal/commands/synccmd which=(-skip "$HALF") ;;
             syncfix) pkgs=./internal/commands/syncfix ;;
             rest) pkgs=$(go list ./... | grep -v -e '/internal/commands/synccmd$' -e '/internal/commands/syncfix$') ;;
           esac
           # -count=1: the restored cache also holds test results, and these tests
           # depend on the git they run, which go does not see.
           # shellcheck disable=SC2086 # one package path per word
-          go test -timeout 45m -race -count=1 $pkgs
+          go test -timeout 45m -race -count=1 "${which[@]}" $pkgs
 
   lint:
     runs-on: ubuntu-latest
