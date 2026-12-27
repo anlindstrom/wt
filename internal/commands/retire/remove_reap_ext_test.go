@@ -19,7 +19,7 @@ import (
 // --yes --json reports each process it stopped; one that will not stop
 // refuses the removal, with nothing removed.
 func TestRemoveJSONReportsReapedAndRefusesOnOneThatWillNotStop(t *testing.T) {
-	// Not parallel: signals real processes.
+	t.Parallel()
 	ctx, _ := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf), io.Discard)
 	retire.RealProcesses(ctx)
 	var buf bytes.Buffer

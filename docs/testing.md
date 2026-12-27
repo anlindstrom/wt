@@ -252,8 +252,10 @@ way the reason is one of these:
 
 Every serial test of a package finishes before its first parallel test
 starts, so a signal from a serial test never reaches a parallel test's git.
-Keep it that way: a test that signals or swaps a hook does not call
-`t.Parallel()` itself; it is serial, or `gittest.OwnProcess` runs it.
+Keep it that way: a test that calls `git.Interrupt`, signals the test process
+or swaps a hook does not call `t.Parallel()` itself; it is serial, or
+`gittest.OwnProcess` runs it. A test that signals only processes of its own,
+found in a directory of its own, as the `--reap` tests do, can be parallel.
 
 ## Fixtures built once
 
@@ -346,7 +348,7 @@ part spent before the first parallel test started.
 | internal/commands/synccmd | 377 | 4 | the stack and fold tests run wt on real repositories; alone, 208 s |
 | internal/commands/syncfix | 285 | 0 | the same |
 | internal/wtsync | 144 | 40 | the serial part waits out real timeouts |
-| internal/commands/retire | 119 | 49 | the remove and sweep --reap tests: real processes, signals, a 5 s grace |
+| internal/commands/retire | 119 | 49 | the --reap tests, serial in this run, scan the machine's process table |
 | cmd/wt | 117 | 19 | the sync-wait and layerless tests build a wt binary (`go build`) once and run it in child processes |
 | internal/commands/quarantinecmd | 79 | 4 | wt restore and wt purge, stopped at every step |
 | internal/commands/provision | 49 | 36 | |

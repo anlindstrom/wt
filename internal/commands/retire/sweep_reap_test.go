@@ -17,7 +17,7 @@ import (
 // kept for what runs in it, in sweep's words; under --reap the process the
 // plan never listed is the one that gets stopped.
 func TestSweepKeepsAWorktreeThatTurnedBusyAfterThePlan(t *testing.T) {
-	// Not parallel: signals real processes.
+	t.Parallel()
 	ctx, _, _ := testkit.SweepRepo(t)
 	RealProcesses(ctx)
 	path := provisiontest.MergedWorktree(t, ctx, "fix/login-crash")
