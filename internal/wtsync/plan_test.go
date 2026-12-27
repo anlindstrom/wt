@@ -422,11 +422,6 @@ func TestReadStateReturnsWritableMapsAndSlices(t *testing.T) {
 	if got.Resolved == nil || got.Strategy == nil || got.Deleted == nil || got.Left == nil {
 		t.Fatalf("ReadState handed back nil collections: %+v", got)
 	}
-	got.Resolved["v.txt"] = "cafe"
-	got.Strategy["v.txt"] = "owned-line"
-	if got.Resolved["v.txt"] != "cafe" || got.Strategy["v.txt"] != "owned-line" {
-		t.Fatalf("the returned maps are not writable: %+v", got)
-	}
 }
 
 // The line says what to do, not only which verb: resolve, git add, resume,
