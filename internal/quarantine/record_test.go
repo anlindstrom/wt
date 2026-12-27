@@ -1,10 +1,10 @@
 package quarantine
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -100,14 +100,19 @@ func TestSetWritesEachStepAndCallsTheHook(t *testing.T) {
 	}
 }
 
+// Everything else in the record is one wt would act on, so only the major
+// can be what refuses it.
 func TestLoadRejectsAnotherMajor(t *testing.T) {
-	dir := t.TempDir()
-	data, _ := json.Marshal(map[string]any{"schema": 2})
-	if err := os.WriteFile(filepath.Join(dir, FileName), data, 0o644); err != nil {
+	dir := filepath.Join(t.TempDir(), "q")
+	r, err := Begin(dir, sampleRecord(dir), nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(dir); err == nil {
-		t.Error("a record of another major is not one this wt can act on")
+	defer r.UnlockDir()
+	r.Schema = 2
+	save(t, r)
+	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "is schema 2") {
+		t.Errorf("err %v, want the record refused for its schema", err)
 	}
 }
 

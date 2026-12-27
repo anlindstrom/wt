@@ -239,8 +239,9 @@ func TestPlanPurgeDecidesWhatItDeletes(t *testing.T) {
 			gittest.WriteFile(t, filepath.Join(dir, FileName), "{")
 			return ""
 		}, ProblemNoRecord, ""},
-		{"a record of another schema", func(t *testing.T, dir string, _ *Record) string {
-			gittest.WriteFile(t, filepath.Join(dir, FileName), `{"schema":2}`)
+		{"a record of another schema", func(t *testing.T, _ string, r *Record) string {
+			r.Schema = 2
+			save(t, r)
 			return ""
 		}, ProblemNoRecord, ""},
 		{"a record wt cannot act on", func(t *testing.T, dir string, _ *Record) string {
