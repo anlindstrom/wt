@@ -59,44 +59,53 @@ func mappedLineTemplate(t *testing.T, top string, run bool) (*mappedLine, string
 		tips        map[string]string
 	}
 	ctx, b, move := synccmdtest.LineTemplate(t, fmt.Sprintf("mappedLine %q %v", top, run), 1, func(main, wtDir string, more []string) built {
-		b := built{bare: filepath.Join(more[0], "origin.git"), tips: map[string]string{}}
-		gittest.WriteFile(t, filepath.Join(main, "t.txt"), "t\n")
-		gittest.Git(t, main, "add", "-A")
-		gittest.Git(t, main, "commit", "-q", "--no-verify", "-m", "base")
-		gittest.Git(t, main, "checkout", "-q", "-b", top)
-		for _, l := range mappedLayers {
-			gittest.WriteFile(t, filepath.Join(main, l+".txt"), l+"\n")
-			gittest.Git(t, main, "add", "-A")
-			gittest.Git(t, main, "commit", "-q", "--no-verify", "-m", "feat("+l+"): add "+l)
-			gittest.Git(t, main, "branch", "tmp/layer/"+l)
-			b.tips[l] = gittest.Git(t, main, "rev-parse", "HEAD")
-		}
-		b.tips[top] = b.tips["c"]
-		gittest.Git(t, main, "checkout", "-q", "main")
-		gittest.WriteFile(t, filepath.Join(main, ".wt-sync.yaml"), "conflicts: []\n")
-		gittest.Git(t, main, "add", "-A")
-		gittest.Git(t, main, "commit", "-q", "--no-verify", "-m", "chore: declare")
-		gittest.WriteFile(t, filepath.Join(main, "trunk.txt"), "trunk\n")
-		gittest.Git(t, main, "add", "-A")
-		gittest.Git(t, main, "commit", "-q", "--no-verify", "-m", "feat: trunk's own")
-		gittest.Git(t, main, "init", "-q", "--bare", b.bare)
-		gittest.Git(t, main, "push", "-q", b.bare, "refs/heads/main:refs/heads/main")
-		for _, l := range mappedLayers {
-			gittest.Git(t, main, "push", "-q", b.bare, "refs/heads/tmp/layer/"+l+":refs/heads/feat_wt/"+l)
-		}
-		gittest.Git(t, main, "remote", "add", "origin", b.bare)
-		gittest.Git(t, main, "fetch", "-q", "origin")
-		gittest.Git(t, main, "worktree", "add", "-q", filepath.Join(wtDir, "x"), top)
-		// The mapping a person records by hand, until wt sync push-to --branch.
-		for _, l := range mappedLayers {
-			testkit.GitIn(t, main, "config", "branch.tmp/layer/"+l+".wtPushTo", "origin feat_wt/"+l)
-		}
+		b := built{}
+		b.bare, b.tips = buildMappedLine(t, main, wtDir, more[0], top)
 		if run {
 			b.human = (&mappedLine{ctx: synccmdtest.OpenMain(t, main)}).noPushRun(t)
 		}
 		return b
 	})
 	return &mappedLine{ctx: ctx, bare: move(b.bare), tips: maps.Clone(b.tips)}, b.human
+}
+
+// buildMappedLine builds the mapped line, with top for its own branch, in the
+// repository main: its worktree under wtDir and its bare origin in parent.
+func buildMappedLine(t *testing.T, main, wtDir, parent, top string) (bare string, tips map[string]string) {
+	t.Helper()
+	bare, tips = filepath.Join(parent, "origin.git"), map[string]string{}
+	gittest.WriteFile(t, filepath.Join(main, "t.txt"), "t\n")
+	gittest.Git(t, main, "add", "-A")
+	gittest.Git(t, main, "commit", "-q", "--no-verify", "-m", "base")
+	gittest.Git(t, main, "checkout", "-q", "-b", top)
+	for _, l := range mappedLayers {
+		gittest.WriteFile(t, filepath.Join(main, l+".txt"), l+"\n")
+		gittest.Git(t, main, "add", "-A")
+		gittest.Git(t, main, "commit", "-q", "--no-verify", "-m", "feat("+l+"): add "+l)
+		gittest.Git(t, main, "branch", "tmp/layer/"+l)
+		tips[l] = gittest.Git(t, main, "rev-parse", "HEAD")
+	}
+	tips[top] = tips["c"]
+	gittest.Git(t, main, "checkout", "-q", "main")
+	gittest.WriteFile(t, filepath.Join(main, ".wt-sync.yaml"), "conflicts: []\n")
+	gittest.Git(t, main, "add", "-A")
+	gittest.Git(t, main, "commit", "-q", "--no-verify", "-m", "chore: declare")
+	gittest.WriteFile(t, filepath.Join(main, "trunk.txt"), "trunk\n")
+	gittest.Git(t, main, "add", "-A")
+	gittest.Git(t, main, "commit", "-q", "--no-verify", "-m", "feat: trunk's own")
+	gittest.Git(t, main, "init", "-q", "--bare", bare)
+	gittest.Git(t, main, "push", "-q", bare, "refs/heads/main:refs/heads/main")
+	for _, l := range mappedLayers {
+		gittest.Git(t, main, "push", "-q", bare, "refs/heads/tmp/layer/"+l+":refs/heads/feat_wt/"+l)
+	}
+	gittest.Git(t, main, "remote", "add", "origin", bare)
+	gittest.Git(t, main, "fetch", "-q", "origin")
+	gittest.Git(t, main, "worktree", "add", "-q", filepath.Join(wtDir, "x"), top)
+	// The mapping a person records by hand, until wt sync push-to --branch.
+	for _, l := range mappedLayers {
+		testkit.GitIn(t, main, "config", "branch.tmp/layer/"+l+".wtPushTo", "origin feat_wt/"+l)
+	}
+	return bare, tips
 }
 
 func (m *mappedLine) refs(t *testing.T) string { return bareRefs(t, m.bare) }

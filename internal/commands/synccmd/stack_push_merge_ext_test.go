@@ -3,6 +3,7 @@ package synccmd_test
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"strings"
 	"testing"
@@ -61,34 +62,37 @@ func (p *pushedLine) runAt(t *testing.T, epoch int64, layers ...string) {
 	}
 }
 
+// newMovedLine is built once; what both runs left is the same in every copy.
 func newMovedLine(t *testing.T) *movedLine {
 	t.Helper()
-	p := newPushedLine(t)
-	m := &movedLine{pushedLine: p, leases: map[string]string{}}
-	for _, b := range movedBranches {
-		m.leases[b] = refIn(t, p.bare, b)
-	}
-	p.runAt(t, epochA)
-	m.atA = p.tips(t)
-	for _, b := range movedBranches {
-		if m.atA[b] == m.leases[b] {
-			t.Fatalf("run A did not move %s", b)
+	p, m := pushedLineAfter(t, "", "origin.git", "moved", func(p *pushedLine) movedLine {
+		m := movedLine{leases: map[string]string{}}
+		for _, b := range movedBranches {
+			m.leases[b] = refIn(t, p.bare, b)
 		}
-	}
-	p.runAt(t, epochB, "s4")
-	m.pushes0 = pushCount(t, p.hooks)
-	m.atB = p.tips(t)
-	for _, b := range []string{"s1", "s2"} {
-		if m.atB[b] != m.atA[b] {
-			t.Fatalf("run B moved %s, which it was not to", b)
+		p.runAt(t, epochA)
+		m.atA = p.tips(t)
+		for _, b := range movedBranches {
+			if m.atA[b] == m.leases[b] {
+				t.Fatalf("run A did not move %s", b)
+			}
 		}
-	}
-	for _, b := range []string{"s4", gittest.StackTmp} {
-		if m.atB[b] == m.atA[b] {
-			t.Fatalf("run B did not move %s", b)
+		p.runAt(t, epochB, "s4")
+		m.pushes0 = pushCount(t, p.hooks)
+		m.atB = p.tips(t)
+		for _, b := range []string{"s1", "s2"} {
+			if m.atB[b] != m.atA[b] {
+				t.Fatalf("run B moved %s, which it was not to", b)
+			}
 		}
-	}
-	return m
+		for _, b := range []string{"s4", gittest.StackTmp} {
+			if m.atB[b] == m.atA[b] {
+				t.Fatalf("run B did not move %s", b)
+			}
+		}
+		return m
+	})
+	return &movedLine{pushedLine: p, leases: maps.Clone(m.leases), atA: maps.Clone(m.atA), atB: maps.Clone(m.atB), pushes0: m.pushes0}
 }
 
 // Run A moved s1, s2, s4 and the line; run B only s4 and the line. The push
