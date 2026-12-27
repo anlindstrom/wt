@@ -360,14 +360,9 @@ func TestSimulateWithoutAConfigStopsAtTheFirst(t *testing.T) {
 	}
 }
 
-// The resolved bytes must be what the NEXT commit replays against. Trunk
-// is 2.0.0, so stop 1 resolves max-plus-patch(branch 1.1.0, trunk 2.0.0) to
-// 2.0.1. The second branch commit touches v.txt again AND a file nothing
-// claims, so the replay stops there and keeps that stop's blobs — and the
-// trunk side of its v.txt conflict is the proof: 2.0.1 means the resolved
-// blob was carried forward, 2.0.0 means it was not. (Unchained, the second
-// resolution would come out 2.0.1 instead of 2.0.2, so asserting on the
-// blob is both simpler and stricter than asserting on the version.)
+// The next commit replays against the resolved bytes. Stop 1 resolves v.txt to
+// 2.0.1 (branch 1.1.0, trunk 2.0.0), so the trunk side of stop 2's v.txt
+// conflict reads 2.0.1 if the blob was carried forward and 2.0.0 if not.
 func TestSimulateChainsTheResolvedContent(t *testing.T) {
 	t.Parallel()
 	dir := linearRepo(t,

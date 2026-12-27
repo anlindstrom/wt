@@ -117,17 +117,12 @@ func TestRunDeferredTimesOut(t *testing.T) {
 	}
 }
 
-// TestRunDeferredTimesOutEvenWhenAnOrphanedChildMakesTheStepLookClean covers
-// a step whose own process exits 0 quickly but leaves a child detached into
-// its own process group (so our group kill can't reach it) still holding
-// stdout/stderr open past the wait delay: exec reports that as
-// exec.ErrWaitDelay, which looks like success, but ctx already timed out by
-// the time Wait returns. The deadline must win over that appearance of
-// success (script.go's proven order), or the step is silently reported as a
-// clean success even though it ran past its deadline.
+// The step exits 0 but leaves a child in its own process group, out of the
+// group kill's reach, holding stdout and stderr past the wait delay. exec
+// reports exec.ErrWaitDelay, which looks like success; the deadline has passed
+// by then and must win.
 //
-// setsid isn't on macOS, so a perl one-liner stands in for it: it calls
-// setpgrp(0,0) to leave the shell's process group before exec'ing sleep.
+// setsid is not on macOS, so perl's setpgrp(0,0) leaves the shell's group.
 func TestRunDeferredTimesOutEvenWhenAnOrphanedChildMakesTheStepLookClean(t *testing.T) {
 	// Not parallel: bounds wall time to the timeout plus git.WaitDelay.
 	if testing.Short() {

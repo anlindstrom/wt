@@ -276,12 +276,8 @@ func TestScriptTimesOutInsteadOfHanging(t *testing.T) {
 	}
 }
 
-// TestResolveInWorktreeAcceptsAScriptThatBackgroundsAJob covers a script that
-// resolves the conflict, then backgrounds a job that outlives it (a
-// daemonising build tool, say). The direct process exits 0, but the
-// backgrounded child keeps holding the stderr pipe past git.WaitDelay, so
-// Wait returns exec.ErrWaitDelay for an otherwise-successful run: that must
-// still be treated as exit 0, not a failure.
+// A job the script backgrounds holds stderr past git.WaitDelay, so Wait returns
+// exec.ErrWaitDelay for a script that exited 0: that is still exit 0.
 func TestResolveInWorktreeAcceptsAScriptThatBackgroundsAJob(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
