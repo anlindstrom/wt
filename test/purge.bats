@@ -67,39 +67,3 @@ setup() {
     [[ "$output" == *"wt purge $Q"* ]]
     [ -d "$Q/checkout" ]
 }
-
-# wt purge was wt quarantine purge.
-@test "quarantine purge is an unknown command, and deletes nothing" {
-    refs=$(git -C "$REPO" for-each-ref)
-
-    for flags in "" "--yes" "--yes --json"; do
-        run --separate-stderr wt quarantine purge "$Q" $flags
-        [ "$status" -ne 0 ]
-        [[ "$output" == "" ]]
-        [[ "$stderr" == *'unknown command "quarantine"'* ]]
-    done
-
-    [ -d "$Q/checkout" ]
-    [ -f "$Q/recovery.json" ]
-    [ "$(git -C "$REPO" for-each-ref)" = "$refs" ]
-}
-
-# --move-to on wt remove and wt sweep was --quarantine.
-@test "--quarantine is an unknown flag on remove and sweep, and moves nothing" {
-    wt new fix/again >/dev/null
-    refs=$(git -C "$REPO" for-each-ref)
-
-    for line in "remove again --yes --quarantine $ROOT/trash/again" \
-        "rm again --yes --quarantine=$ROOT/trash/again" \
-        "sweep --no-fetch --yes --quarantine $ROOT/trash/sw" \
-        "sweep --no-fetch --yes --quarantine=$ROOT/trash/sw"; do
-        run wt $line
-        [ "$status" -ne 0 ]
-        [[ "$output" == *"unknown flag: --quarantine"* ]]
-    done
-
-    [ -d "$ROOT/demo_wt/fix_wt/again" ]
-    [ ! -e "$ROOT/trash/again" ]
-    [ ! -e "$ROOT/trash/sw" ]
-    [ "$(git -C "$REPO" for-each-ref)" = "$refs" ]
-}

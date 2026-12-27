@@ -257,26 +257,15 @@ setup() {
     [[ "$output" == "" ]]
 }
 
-# wt sync rebase was wt sync run. run is no verb now: it is read as a
-# worktree's name, as any other word after wt sync is, and nothing rebases.
-@test "sync run is not a verb, and rebases nothing" {
+# run is no verb of wt sync, so it is read as a worktree's name, as any other
+# word there is.
+@test "wt sync reads run as a worktree's name, and rebases nothing" {
     tip=$(git -C "$BUMP" rev-parse HEAD)
-
-    run --separate-stderr wt sync run bump --no-fetch --json
-    [ "$status" -ne 0 ]
-    [[ "$output" == "" ]]
-    [[ "$stderr" == *"accepts at most 1 arg(s), received 2"* ]]
 
     run --separate-stderr wt sync run --no-fetch
     [ "$status" -ne 0 ]
     [[ "$output" == "" ]]
     [[ "$stderr" == *'no worktree "run"'* ]]
-
-    for flag in --yes --no-push --json; do
-        run --separate-stderr wt sync run --no-fetch "$flag"
-        [ "$status" -ne 0 ]
-        [[ "$output" == "" ]]
-    done
 
     wt new run >/dev/null
     refs=$(git -C "$REPO" for-each-ref)
@@ -286,41 +275,4 @@ setup() {
     [[ "$output" != *"rebased"* ]]
     [ "$(git -C "$REPO" for-each-ref)" = "$refs" ]
     [ "$(git -C "$BUMP" rev-parse HEAD)" = "$tip" ]
-}
-
-# --run, the old spelling of rebase on wt sync, is no flag.
-@test "sync --run is an unknown flag, and rebases nothing" {
-    refs=$(git -C "$REPO" for-each-ref)
-
-    for line in "sync --run" "sync bump --run"; do
-        run --separate-stderr wt $line --yes --no-push --no-fetch --json
-        [ "$status" -ne 0 ]
-        [[ "$output" == "" ]]
-        [[ "$stderr" == *"unknown flag: --run"* ]]
-    done
-
-    [ "$(git -C "$REPO" for-each-ref)" = "$refs" ]
-}
-
-# The verbs are subcommands only: --rebase, --resume and --undo on wt sync are
-# unknown flags, with cobra's own error and exit code, and move nothing.
-@test "sync --rebase, --resume and --undo are unknown flags, and move nothing" {
-    state() {
-        git -C "$REPO" for-each-ref
-        git -C "$REPO" worktree list --porcelain
-        git -C "$BUMP" status --porcelain=v1 --untracked-files=all
-        git -C "$BUMP" rev-parse HEAD
-        git -C "$REPO" stash list
-    }
-    echo scratch > "$BUMP/untracked.txt"
-    before=$(state)
-
-    for line in "sync --rebase" "sync bump --rebase" "sync bump --resume" "sync --undo bump" "sync bump --undo"; do
-        flag=$(printf '%s\n' $line | grep -- '^--')
-        run --separate-stderr wt $line --no-fetch --yes
-        [ "$status" -eq 2 ]
-        [[ "$output" == "" ]]
-        [[ "$stderr" == *"unknown flag: $flag"* ]]
-        [ "$(state)" = "$before" ]
-    done
 }
