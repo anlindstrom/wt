@@ -23,9 +23,20 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      # Its own cache is keyed by go.mod, so it keeps the build of the first run
+      # after go.mod changed. The next step's keeps each commit's.
       - uses: actions/setup-go@v7
+        id: go
         with:
           go-version: "1.27"
+          cache: false
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ${{ steps.go.outputs.GOCACHE }}
+            ${{ steps.go.outputs.GOMODCACHE }}
+          key: go-test-${{ runner.os }}-${{ matrix.part }}-${{ steps.go.outputs.go-version }}-${{ github.sha }}
+          restore-keys: go-test-${{ runner.os }}-${{ matrix.part }}-${{ steps.go.outputs.go-version }}-
       # The suite shells out to git and commits, so it needs an identity.
       - name: Configure git
         run: |
@@ -35,14 +46,17 @@ jobs:
       - name: go test (${{ matrix.part }})
         env:
           PART: ${{ matrix.part }}
+        shell: bash # pipefail: a go list that fails part-way fails the step
         run: |
           case "$PART" in
             synccmd) pkgs=./internal/commands/synccmd ;;
             syncfix) pkgs=./internal/commands/syncfix ;;
             rest) pkgs=$(go list ./... | grep -v -e '/internal/commands/synccmd$' -e '/internal/commands/syncfix$') ;;
           esac
+          # -count=1: the restored cache also holds test results, and these tests
+          # depend on the git they run, which go does not see.
           # shellcheck disable=SC2086 # one package path per word
-          go test -timeout 45m -race $pkgs
+          go test -timeout 45m -race -count=1 $pkgs
 
   lint:
     runs-on: ubuntu-latest
