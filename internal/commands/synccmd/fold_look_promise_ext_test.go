@@ -189,36 +189,6 @@ func TestFoldLookSaysHowARunWithHeldSideBranchesEnds(t *testing.T) {
 	}
 }
 
-func TestFoldLookWithAloneMovesNoLayer(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	ctx, s := synccmdtest.StackLine(t, "")
-	fixup(t, s.Paths[gittest.StackTmp], "b1.txt", "feat(s2): b1.txt")
-	main := ctx.Repo.MainRoot
-	got := foldLook(t, ctx, gittest.StackTmp, true)
-	if strings.Contains(got, "re-pointed: s") {
-		t.Errorf("the look with --alone re-points a layer:\n%s", got)
-	}
-	if !strings.Contains(got, "--alone") {
-		t.Errorf("the look does not say --alone leaves the layers:\n%s", got)
-	}
-	before := tipsOf(t, main, append([]string{gittest.StackTmp}, s.Layers...)...)
-	opts := synccmdtest.NoAgents()
-	opts.Alone = true
-	opts.Stack = &synccmd.StackOptions{Autosquash: true}
-	if _, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts); err != nil {
-		t.Fatalf("%v\n%s", err, human)
-	}
-	for b, tip := range tipsOf(t, main, s.Layers...) {
-		if tip != before[b] {
-			t.Errorf("%s moved with --alone", b)
-		}
-	}
-	if testkit.GitOut(t, main, "rev-parse", gittest.StackTmp) == before[gittest.StackTmp] {
-		t.Error("the run did not fold the line with --alone")
-	}
-}
-
 // A line on trunk's tip is skipped by a plain run, and folded by an in-place
 // fold: the look says the second.
 func TestFoldLookProceedsWhereTheLineIsCurrentWithTrunk(t *testing.T) {

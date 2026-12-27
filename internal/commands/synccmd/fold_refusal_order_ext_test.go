@@ -55,6 +55,10 @@ func TestFoldLookAndRunNameTheSameRefusalOfTwo(t *testing.T) {
 			if !strings.Contains(*fold.Refusal, tc.want) {
 				t.Errorf("the --json look refuses for %q, want %q", *fold.Refusal, tc.want)
 			}
+			if len(fold.Folds) != 0 {
+				t.Errorf("a refused fold lists %+v", fold.Folds)
+			}
+			wantSummary(t, fold, "none 0 0 0 0 0")
 			if !strings.Contains(text.String(), "refused: the fold: ") || !strings.Contains(text.String(), tc.want) || strings.Contains(text.String(), tc.not) {
 				t.Errorf("the text look does not refuse for %q alone:\n%s", tc.want, text.String())
 			}

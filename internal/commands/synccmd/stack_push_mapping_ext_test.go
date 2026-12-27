@@ -160,8 +160,15 @@ func TestPushLaterMovesMappedLayersAndCreatesNothing(t *testing.T) {
 			t.Errorf("feat_wt/%s is at %s, want the rebased tip %s (was %s)\n%s", l, got, want, m.tips[l], human)
 		}
 	}
-	if got := strings.Count(after, "\n") - strings.Count(before, "\n"); got != 0 {
-		t.Errorf("the set of remote refs changed:\nbefore %s\nafter %s", before, after)
+	names := func(refs string) string {
+		var n []string
+		for _, l := range strings.Split(refs, "\n") {
+			n = append(n, strings.Fields(l)[0])
+		}
+		return strings.Join(n, " ")
+	}
+	if got, want := names(after), names(before); got != want {
+		t.Errorf("the set of remote refs changed: %s, was %s", got, want)
 	}
 	if !strings.Contains(human, mappedTop) || !strings.Contains(human, "--push-line") {
 		t.Errorf("the push does not name the line as left out, with the flag that includes it:\n%s", human)

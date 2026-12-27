@@ -2,6 +2,7 @@ package synccmd_test
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -333,27 +334,38 @@ func TestPushLaterHoldsTheLineLockWhileItAsks(t *testing.T) {
 	}
 }
 
-// A run with nothing to rebase leaves the record an earlier run kept; one that
-// moved a layer replaces it. Deleting a record early is what costs, so a record
-// only goes when a run moved on.
-func TestKeepStackPushLeavesTheRecordOfARunThatMovedNothing(t *testing.T) {
+// A run that moved nothing leaves the record an earlier run kept, and so does
+// one that moved branches but is not pushable (a step failed or is owed): only a
+// push that sent everything, --forget, or an undo of the last contribution
+// deletes it. Deleting a record early is what costs.
+func TestKeepStackPushLeavesTheEarlierRunsRecord(t *testing.T) {
 	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: a stack over real repositories and a worktree each")
-	}
-	ctx, s := synccmdtest.StackLine(t, "")
-	main := ctx.Repo.MainRoot
-	rec := &wtsync.PushRecord{Branch: gittest.StackTmp, Work: gittest.StackTmp, Epoch: 7, Written: time.Now(), Head: s.Tips[gittest.StackTmp], LayersRead: true}
-	if err := wtsync.WritePushRecord(main, rec); err != nil {
-		t.Fatal(err)
-	}
-	targets := []syncrun.PushTarget{{Work: gittest.StackTmp, Branch: gittest.StackTmp}}
-	// The line is where the run found it and no layer moved.
-	st := &syncrun.StackRun{Report: &syncrun.Stack{Branch: gittest.StackTmp, Head: s.Tips[gittest.StackTmp]}}
-	var out bytes.Buffer
-	syncrun.KeepStackPush(ctx, &out, st, targets, st.Report.Head)
-	if got, ok, err := wtsync.ReadPushRecord(main, gittest.StackTmp); err != nil || !ok || got.Epoch != 7 {
-		t.Errorf("the earlier run's record is gone: %+v %v %v\n%s", got, ok, err, out.String())
+	skipShort(t)
+	const elsewhere = "0123456789abcdef0123456789abcdef01234567"
+	for name, c := range map[string]struct {
+		targets []syncrun.PushTarget
+		// tip is the line's after the run, "" for where the run found it.
+		tip string
+	}{
+		"nothing moved":             {targets: []syncrun.PushTarget{{Work: gittest.StackTmp, Branch: gittest.StackTmp}}},
+		"the line moved, no target": {tip: elsewhere},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			main := testkit.CommittedRepo(t, testkit.MinimalConf)
+			ctx := synccmdtest.OpenMain(t, main)
+			head := testkit.GitOut(t, main, "rev-parse", "HEAD")
+			rec := &wtsync.PushRecord{Branch: gittest.StackTmp, Work: gittest.StackTmp, Epoch: 7, Written: time.Now(), Head: head, LayersRead: true}
+			if _, err := wtsync.AddPushRun(main, rec); err != nil {
+				t.Fatal(err)
+			}
+			st := &syncrun.StackRun{Report: &syncrun.Stack{Branch: gittest.StackTmp, Head: head}}
+			var out bytes.Buffer
+			syncrun.KeepStackPush(ctx, &out, st, c.targets, cmp.Or(c.tip, head))
+			if got, ok, err := wtsync.ReadPushRecord(main, gittest.StackTmp); err != nil || !ok || got.Epoch != 7 {
+				t.Errorf("the earlier run's record is gone: %+v %v %v\n%s", got, ok, err, out.String())
+			}
+		})
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 )
 
 // The doctor's plan row says where each handover stands, as the overview's
-// row does: waiting at its stop, or aborted by hand.
+// row does: waiting at its stop, or aborted by hand, which is sent to undo.
 func TestSyncDoctorSaysWhereAHandoverStands(t *testing.T) {
 	t.Parallel()
 	ctx, bump, _, _ := synccmdtest.HandedOver(t)
@@ -38,5 +38,14 @@ func TestSyncDoctorSaysWhereAHandoverStands(t *testing.T) {
 	testkit.GitOut(t, bump, "rebase", "--abort")
 	if row, want := planRow(), "bump: "+wtsync.WayOut(wtsync.Way{Work: "bump", Path: bump, Plan: true, Aborted: true}); !strings.Contains(row, want) {
 		t.Fatalf("aborted: row %q, want %q", row, want)
+	}
+	var overview bytes.Buffer
+	if err := synccmd.Sync(ctx, synccmd.SyncOptions{NoFetch: true}, &overview); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	block := synccmd.SyncBlock(t, overview.String(), "bump")
+	want := wtsync.WayOut(wtsync.Way{Plan: true, Aborted: true})
+	if !strings.Contains(block, want) || !strings.Contains(want, "aborted") || !strings.Contains(want, "wt sync undo") {
+		t.Fatalf("want %q in the bump block:\n%s", want, block)
 	}
 }

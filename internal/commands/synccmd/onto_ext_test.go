@@ -133,14 +133,27 @@ func TestOntoWithUpstreamMovesALayerWithItsOwnCommitsOnly(t *testing.T) {
 		t.Errorf("without --upstream the look counts the parent's commit too:\n%s", look.String())
 	}
 
+	main := ctx.Repo.MainRoot
+	cfg, err := wtsync.LoadFromRef(main, testkit.GitOut(t, main, "rev-parse", "origin/main"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The look's simulated result is the tree the run then commits.
+	rep, err := wtsync.SimulateRebaseTo(main, wtsync.Target{Onto: integ, Upstream: parentTip}, "feat_wt/child", cfg)
+	if err != nil || rep.Tree == "" {
+		t.Fatalf("simulation %+v %v", rep, err)
+	}
+
 	var out bytes.Buffer
 	if err := synccmd.SyncRebase(ctx, []string{"child"}, synccmdtest.Onto("integ", "feat_wt/bump"), &out); err != nil {
 		t.Fatalf("err %v\n%s", err, out.String())
 	}
+	if got := testkit.GitOut(t, child, "rev-parse", "HEAD^{tree}"); got != rep.Tree {
+		t.Errorf("run's tree %s, look's %s", got, rep.Tree)
+	}
 	if strings.Contains(out.String(), "is a stack with") {
 		t.Errorf("the parent was added to the run:\n%s", out.String())
 	}
-	main := ctx.Repo.MainRoot
 	if got := testkit.GitOut(t, main, "rev-list", "--count", "integ..feat_wt/child"); got != "1" {
 		t.Errorf("%s commits above integ, want child's own one", got)
 	}
@@ -149,32 +162,6 @@ func TestOntoWithUpstreamMovesALayerWithItsOwnCommitsOnly(t *testing.T) {
 	}
 	if testkit.GitOut(t, bump, "rev-parse", "HEAD") != parentTip {
 		t.Error("the parent moved")
-	}
-}
-
-// The look's simulated result is the tree the run then commits.
-func TestOntoTheLookEndsOnTheTreeTheRunCommits(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	ctx, _ := provisiontest.RunFixture(t, false)
-	child := provisiontest.StackFixture(t, ctx)
-	integ := synccmdtest.Integration(t, ctx)
-	main := ctx.Repo.MainRoot
-	bumpTip := testkit.GitOut(t, main, "rev-parse", "feat_wt/bump")
-	cfg, err := wtsync.LoadFromRef(main, testkit.GitOut(t, main, "rev-parse", "origin/main"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	rep, err := wtsync.SimulateRebaseTo(main, wtsync.Target{Onto: integ, Upstream: bumpTip}, "feat_wt/child", cfg)
-	if err != nil || rep.Tree == "" {
-		t.Fatalf("simulation %+v %v", rep, err)
-	}
-	var out bytes.Buffer
-	if err := synccmd.SyncRebase(ctx, []string{"child"}, synccmdtest.Onto("integ", "feat_wt/bump"), &out); err != nil {
-		t.Fatalf("err %v\n%s", err, out.String())
-	}
-	if got := testkit.GitOut(t, child, "rev-parse", "HEAD^{tree}"); got != rep.Tree {
-		t.Errorf("run's tree %s, look's %s", got, rep.Tree)
 	}
 }
 

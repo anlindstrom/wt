@@ -93,6 +93,13 @@ func TestSyncRebaseStackRebasesOnceAndMovesTheLayers(t *testing.T) {
 	if len(res.Worktrees) != 1 {
 		t.Errorf("the run rebased %d worktrees, want only the line", len(res.Worktrees))
 	}
+	// With no check and no step there is nothing to time: no summary.
+	if strings.Contains(human, "⏱") {
+		t.Errorf("a summary for a run that timed nothing:\n%s", human)
+	}
+	if len(p.Timings.Runs) != 0 || len(p.Timings.Slowest) != 0 {
+		t.Errorf("timings %+v, want none", p.Timings)
+	}
 	main := ctx.Repo.MainRoot
 	layers := layersOf(p.Stack)
 	for b, want := range map[string]struct{ result, mapped, count string }{

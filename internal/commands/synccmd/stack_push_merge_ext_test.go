@@ -272,27 +272,6 @@ func TestPushLaterPushesARecordOfTheOldShape(t *testing.T) {
 	}
 }
 
-// A newer run that moved branches but is not pushable (a step failed or is
-// owed) adds nothing, and leaves what the earlier runs kept: only a push that
-// sent everything, --forget, or an undo of the last contribution deletes it.
-func TestKeepStackPushKeepsEarlierRunsWhenANewerRunIsNotPushable(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	ctx, s := synccmdtest.StackLine(t, "")
-	main := ctx.Repo.MainRoot
-	rec := &wtsync.PushRecord{Branch: gittest.StackTmp, Work: gittest.StackTmp, Epoch: 7, Written: time.Now(), Head: s.Tips[gittest.StackTmp], LayersRead: true}
-	if _, err := wtsync.AddPushRun(main, rec); err != nil {
-		t.Fatal(err)
-	}
-	// The run moved the line, and no target of it can be pushed.
-	st := &syncrun.StackRun{Report: &syncrun.Stack{Branch: gittest.StackTmp, Head: s.Tips[gittest.StackTmp]}}
-	var out bytes.Buffer
-	syncrun.KeepStackPush(ctx, &out, st, nil, "0123456789abcdef0123456789abcdef01234567")
-	if got, ok, err := wtsync.ReadPushRecord(main, gittest.StackTmp); err != nil || !ok || got.Epoch != 7 {
-		t.Errorf("the earlier run's record is gone: %+v %v %v\n%s", got, ok, err, out.String())
-	}
-}
-
 // --forget removes a record that cannot be read, which is when it is needed,
 // says so, and --dry-run says it would.
 func TestPushLaterForgetRemovesAnUnreadableRecord(t *testing.T) {

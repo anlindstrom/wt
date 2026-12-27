@@ -39,16 +39,3 @@ func TestFoldLookJSONNamesTheFoldInPlace(t *testing.T) {
 		t.Errorf("fold without --autosquash: %+v", o.Fold)
 	}
 }
-
-// An unresolved fixup is the fold's refusal in --json, with no fold listed.
-func TestFoldLookJSONCarriesTheRefusal(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	ctx, tmp := lowLine(t)
-	fixup(t, tmp, "b.txt", "feat: nowhere")
-	o := synccmdtest.OverviewJSONWith(t, ctx, synccmd.SyncOptions{NoFetch: true, Stack: &synccmd.StackLook{Work: "tmp/low", Autosquash: true}})
-	if o.Fold == nil || o.Fold.Refusal == nil || !strings.Contains(*o.Fold.Refusal, "names no commit earlier on the line") || len(o.Fold.Folds) != 0 {
-		t.Errorf("fold %+v", o.Fold)
-	}
-	wantSummary(t, o.Fold, "none 0 0 0 0 0")
-}

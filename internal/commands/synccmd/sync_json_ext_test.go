@@ -66,34 +66,6 @@ func TestSyncJSONGroupsEveryWorktreeAndMovesNoRef(t *testing.T) {
 	}
 }
 
-// A worktree already on trunk is listed as current: the human overview
-// leaves it out, a tool still sees it.
-func TestSyncJSONListsACurrentWorktree(t *testing.T) {
-	t.Parallel()
-	ctx, _ := provisiontest.RunFixture(t, false)
-	o := synccmdtest.OverviewJSON(t, ctx)
-	if other := synccmdtest.OverviewRow(t, o, "other"); other.Group != synccmd.GroupCurrent || other.Class != "current" {
-		t.Errorf("other = %+v", other)
-	}
-}
-
-// The stack a worktree belongs to is listed parents first, on every member.
-func TestSyncJSONNamesTheStack(t *testing.T) {
-	t.Parallel()
-	ctx, _ := provisiontest.RunFixture(t, false)
-	provisiontest.StackFixture(t, ctx)
-	o := synccmdtest.OverviewJSON(t, ctx)
-	for _, work := range []string{"bump", "child"} {
-		var branches []string
-		for _, m := range synccmdtest.OverviewRow(t, o, work).Stack {
-			branches = append(branches, m.Branch)
-		}
-		if !slices.Equal(branches, []string{"feat_wt/bump", "feat_wt/child"}) {
-			t.Errorf("%s stack = %v", work, branches)
-		}
-	}
-}
-
 // Nothing a run would start on: no token.
 func TestSyncJSONHasNoTokenWhenNothingIsEligible(t *testing.T) {
 	t.Parallel()
@@ -110,16 +82,33 @@ func TestSyncJSONHasNoTokenWhenNothingIsEligible(t *testing.T) {
 	}
 }
 
-// The token changes with what a run would take, and not otherwise.
-func TestSyncJSONTokenFollowsWhatARunWouldTake(t *testing.T) {
+// The token changes with what a run would take, and not otherwise. A worktree
+// already on trunk is listed as current: the human overview leaves it out, a
+// tool still sees it. The stack a worktree belongs to is listed parents first,
+// on every member.
+func TestSyncJSONListsCurrentWorktreesAndStacksUnderAToken(t *testing.T) {
 	t.Parallel()
 	ctx, _ := provisiontest.RunFixture(t, false)
-	first := synccmdtest.OverviewJSON(t, ctx).Token
+	o := synccmdtest.OverviewJSON(t, ctx)
+	if other := synccmdtest.OverviewRow(t, o, "other"); other.Group != synccmd.GroupCurrent || other.Class != "current" {
+		t.Errorf("other = %+v", other)
+	}
+	first := o.Token
 	if again := synccmdtest.OverviewJSON(t, ctx).Token; *again != *first {
 		t.Fatalf("the same overview gave %s and %s", *first, *again)
 	}
 	provisiontest.StackFixture(t, ctx)
-	if grown := synccmdtest.OverviewJSON(t, ctx).Token; *grown == *first {
+	grown := synccmdtest.OverviewJSON(t, ctx)
+	if *grown.Token == *first {
 		t.Fatal("a grown stack kept the token")
+	}
+	for _, work := range []string{"bump", "child"} {
+		var branches []string
+		for _, m := range synccmdtest.OverviewRow(t, grown, work).Stack {
+			branches = append(branches, m.Branch)
+		}
+		if !slices.Equal(branches, []string{"feat_wt/bump", "feat_wt/child"}) {
+			t.Errorf("%s stack = %v", work, branches)
+		}
 	}
 }

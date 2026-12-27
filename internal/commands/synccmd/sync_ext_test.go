@@ -14,12 +14,15 @@ import (
 	"github.com/anlindstrom/wt/internal/wtsync"
 )
 
-// A handed-over worktree's staged resolutions are what a person is
-// finishing, not dirt: its row says it is waiting, and nothing else.
-func TestSyncShowsAHandedOverWorktreeWithoutCallingItDirty(t *testing.T) {
+// A handed-over worktree's staged resolutions are what a person is finishing,
+// not dirt: its row says it is waiting, and keeps what a person returning cold
+// needs, the stop and its total, the subject of the commit being replayed, the
+// file that is theirs, then the way out. wt sync <work> is what the overview
+// points at for the detail, so there it names the plan file and the files.
+func TestSyncShowsAHandedOverWorktree(t *testing.T) {
 	t.Parallel()
 	ctx, bump := provisiontest.ContestedFixture(t)
-	synccmdtest.HandOverNow(t, ctx, bump)
+	gitDir, st := synccmdtest.HandOverNow(t, ctx, bump)
 	var buf bytes.Buffer
 	if err := synccmd.Sync(ctx, synccmd.SyncOptions{NoFetch: true}, &buf); err != nil {
 		t.Fatalf("Sync: %v", err)
@@ -36,32 +39,30 @@ func TestSyncShowsAHandedOverWorktreeWithoutCallingItDirty(t *testing.T) {
 	if strings.Index(buf.String(), "needs you") > strings.Index(buf.String(), "  bump ") {
 		t.Errorf("a handover is filed under needs you:\n%s", buf.String())
 	}
-}
-
-// A handed-over row keeps what a person returning cold needs: the stop and
-// its total, the subject of the commit being replayed, the file that is
-// theirs, then the way out. Before this the row said only that the worktree
-// was left mid-rebase, and everything the same row had shown before the run
-// was gone.
-func TestSyncKeepsTheStopAndFileOnAHandedOverRow(t *testing.T) {
-	t.Parallel()
-	ctx, bump := provisiontest.ContestedFixture(t)
-	_, st := synccmdtest.HandOverNow(t, ctx, bump)
-	var buf bytes.Buffer
-	if err := synccmd.Sync(ctx, synccmd.SyncOptions{NoFetch: true}, &buf); err != nil {
-		t.Fatalf("Sync: %v", err)
-	}
-	block := synccmd.SyncBlock(t, buf.String(), "bump")
 	want := fmt.Sprintf("at %d/%d %q  a.txt✗ v.txt✓  waits on you: %s", st.Stop, st.Total, "bump", wtsync.WayOut(wtsync.Way{Plan: true, Rebasing: true}))
 	if !strings.Contains(block, want) {
 		t.Fatalf("want %q in the bump block:\n%s", want, block)
+	}
+	buf.Reset()
+	if err := synccmd.SyncWorktree(ctx, "bump", synccmd.SyncOptions{NoFetch: true}, &buf); err != nil {
+		t.Fatalf("SyncWorktree: %v", err)
+	}
+	out := buf.String()
+	for _, want := range []string{
+		"\n  plan    " + wtsync.PlanPath(gitDir) + "\n",
+		"\nhanded over at 1/1  bump\n",
+		"\n    ✗ a.txt  yours\n",
+		"\n    ✓ v.txt  resolved by owned-line\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("want %q in:\n%s", want, out)
+		}
 	}
 }
 
 // A handover whose rebase somebody finished with git alone is not left
 // mid-rebase any more: the row says it was finished by hand and that
 // resume runs what is left, and the detail view's run line says the same.
-// One aborted by hand is called that, and sent to undo.
 func TestSyncShowsAFinishedByHandHandoverAsSuch(t *testing.T) {
 	t.Parallel()
 	ctx, bump := provisiontest.ContestedFixture(t)
@@ -99,18 +100,6 @@ func TestSyncShowsAFinishedByHandHandoverAsSuch(t *testing.T) {
 		t.Fatalf("the detail view lists a finished stop as live, or lost the plan line:\n%s", buf.String())
 	}
 
-	ctx, bump = provisiontest.ContestedFixture(t)
-	synccmdtest.HandOverNow(t, ctx, bump)
-	testkit.GitOut(t, bump, "rebase", "--abort")
-	buf.Reset()
-	if err := synccmd.Sync(ctx, synccmd.SyncOptions{NoFetch: true}, &buf); err != nil {
-		t.Fatalf("Sync: %v", err)
-	}
-	block = synccmd.SyncBlock(t, buf.String(), "bump")
-	want = wtsync.WayOut(wtsync.Way{Plan: true, Aborted: true})
-	if !strings.Contains(block, want) || !strings.Contains(want, "aborted") || !strings.Contains(want, "wt sync undo") {
-		t.Fatalf("want %q in the bump block:\n%s", want, block)
-	}
 }
 
 // A handover finished by hand with a commit made inside it is one resume
@@ -143,29 +132,5 @@ func TestSyncShowsAHandoverFinishedWithACommitInsideAsMoved(t *testing.T) {
 	}
 	if want := "bump: " + wtsync.WayOut(wtsync.Way{Work: "bump", Path: bump, Plan: true, Moved: true}); !strings.Contains(buf.String(), want) {
 		t.Fatalf("want %q in doctor's plan row:\n%s", want, buf.String())
-	}
-}
-
-// wt sync <work> is what the overview points at for the detail, so
-// mid-handover it must at least name the plan file and the files that are
-// the person's, not only the run's refusal.
-func TestSyncDetailNamesThePlanAndTheYoursFilesMidHandover(t *testing.T) {
-	t.Parallel()
-	ctx, bump := provisiontest.ContestedFixture(t)
-	gitDir, _ := synccmdtest.HandOverNow(t, ctx, bump)
-	var buf bytes.Buffer
-	if err := synccmd.SyncWorktree(ctx, "bump", synccmd.SyncOptions{NoFetch: true}, &buf); err != nil {
-		t.Fatalf("SyncWorktree: %v", err)
-	}
-	out := buf.String()
-	for _, want := range []string{
-		"\n  plan    " + wtsync.PlanPath(gitDir) + "\n",
-		"\nhanded over at 1/1  bump\n",
-		"\n    ✗ a.txt  yours\n",
-		"\n    ✓ v.txt  resolved by owned-line\n",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("want %q in:\n%s", want, out)
-		}
 	}
 }
