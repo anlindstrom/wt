@@ -338,6 +338,7 @@ func TestSweepDoesNotDeleteOnAPullRequestThatDidNotLandHere(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, main, _ := testkit.SweepRepo(t)
 			testkit.BranchWithWork(t, main, "fix_wt/login-crash", 1)
 			tip := testkit.GitOut(t, main, "rev-parse", "fix_wt/login-crash")

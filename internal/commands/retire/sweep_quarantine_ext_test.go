@@ -24,6 +24,7 @@ func TestSweepQuarantineRefusesBeforeAnyChange(t *testing.T) {
 	t.Parallel()
 	for _, why := range []string{"exists", "volume"} {
 		t.Run(why, func(t *testing.T) {
+			t.Parallel()
 			ctx, main, _ := testkit.SweepRepo(t)
 			testkit.BranchWithWork(t, main, "done-work", 1)
 			testkit.LandOnMain(t, main, "done-work")
