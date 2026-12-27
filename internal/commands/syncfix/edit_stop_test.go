@@ -527,6 +527,16 @@ func TestSyncRebaseStackEditDropsACommitTheAmendEmpties(t *testing.T) {
 	if !strings.Contains(human, "fix(e3): set the value") {
 		t.Errorf("the emptied commit is not named:\n%s", human)
 	}
+	// The edit reports it, so it is not named a second time as a drop.
+	if !strings.Contains(human, "emptied and dropped: ") {
+		t.Fatalf("the edit does not name the emptied commit:\n%s", human)
+	}
+	if strings.Contains(human, "dropped as empty") || strings.Contains(human, "not found after") {
+		t.Errorf("the emptied commit is named twice:\n%s", human)
+	}
+	if len(p.Emptied) != 0 || len(p.TestsOnly) != 0 {
+		t.Errorf("emptied %+v testsOnly %+v", p.Emptied, p.TestsOnly)
+	}
 }
 
 // --edit names exactly one commit of the line, or the run refuses before

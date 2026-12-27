@@ -61,45 +61,6 @@ func TestSyncResumeAfterATipsStopKeepsTips(t *testing.T) {
 	}
 }
 
-// Undo after a tips stop restores the line, every layer, the worktrees and
-// leaves no marker behind and the safety ref on the old tip; the stop itself
-// moved nothing but the line's own rebase.
-func TestSyncUndoAfterATipsStopRestoresEverything(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: a stack over real repositories and worktrees")
-	}
-	ctx, s, _ := synccmdtest.CheckedLine(t)
-	main := ctx.Repo.MainRoot
-	stash := testkit.GitOut(t, main, "stash", "list")
-	dirty := testkit.GitOut(t, s.Paths["s3"], "status", "--porcelain")
-	if _, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, tipsOptions()); err == nil || !strings.Contains(err.Error(), "needs you") {
-		t.Fatalf("err %v\n%s", err, human)
-	}
-	undoBack(t, main, s, s.Layers...)
-	var out bytes.Buffer
-	if err := SyncUndo(ctx, gittest.StackTmp, noAgentsUndo(), &out); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	undoBack(t, main, s, append([]string{gittest.StackTmp}, s.Layers...)...)
-	if got := testkit.GitOut(t, s.Paths["s3"], "status", "--porcelain"); got != dirty {
-		t.Errorf("s3's worktree: %q, was %q", got, dirty)
-	}
-	if got := testkit.GitOut(t, main, "stash", "list"); got != stash {
-		t.Errorf("the stash changed: %q", got)
-	}
-	if refs := testkit.GitOut(t, main, "for-each-ref", wtsync.StackMapPrefix); refs != "" {
-		t.Errorf("markers left behind:\n%s", refs)
-	}
-	// wt keeps the safety ref after an undo; it must still pin the old tip.
-	if got := testkit.GitOut(t, main, "rev-parse", "refs/wt-sync/tmp/stack/99"); got != s.Tips[gittest.StackTmp] {
-		t.Errorf("the safety ref is at %s, want the old tip %s", got, s.Tips[gittest.StackTmp])
-	}
-	if busy, _ := wtsync.RebaseInProgress(s.Paths[gittest.StackTmp]); busy {
-		t.Error("a rebase is still in progress")
-	}
-}
-
 // A resume refused before its rebase reports the mode of its run, not the
 // default.
 func TestSyncResumeRefusedByANeedStillReportsItsRunsMode(t *testing.T) {

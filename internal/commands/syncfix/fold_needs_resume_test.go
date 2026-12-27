@@ -11,8 +11,10 @@ import (
 	"github.com/anlindstrom/wt/internal/gittest"
 )
 
-// A resume of a fold in place asks for no need of a path only trunk changed.
-func TestSyncResumeOfAnInPlaceFoldNeedsNothingOfPathsOnlyTrunkChanged(t *testing.T) {
+// A resume of a fold in place asks for no need of the check of a commit the
+// rebase is already past and left as it was, nor of a step over a path only
+// trunk changed.
+func TestSyncResumeOfAnInPlaceFoldNeedsNothingItWillNotRun(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration: a stack over real repositories and worktrees")
@@ -24,10 +26,12 @@ func TestSyncResumeOfAnInPlaceFoldNeedsNothingOfPathsOnlyTrunkChanged(t *testing
 			gittest.Git(t, main, "add", "-A")
 			gittest.Git(t, main, "commit", "-q", "--no-verify", "-m", msg)
 		}
-		commit(".wt-sync.yaml", "conflicts: []\ndefer:\n  - run: 'true'\n    paths: [trunk.txt]\n    needs: [docker]\n", "base")
+		commit(".wt-sync.yaml", "conflicts: []\neach_commit:\n  - run: 'true'\n    paths: [low.txt]\n    needs: [docker]\n"+
+			"defer:\n  - run: 'true'\n    paths: [trunk.txt]\n    needs: [docker]\n", "base")
 		gittest.Git(t, main, "checkout", "-q", "-b", "tmp/low")
-		commit("a.txt", "one\n", "feat: a")
+		commit("low.txt", "low\n", "feat: low")
 		gittest.Git(t, main, "branch", "low1")
+		commit("a.txt", "one\n", "feat: a")
 		commit("a.txt", "two\n", "feat: b")
 		commit("a.txt", "three\n", "fixup! feat: a")
 		gittest.Git(t, main, "checkout", "-q", "main")
@@ -55,6 +59,6 @@ func TestSyncResumeOfAnInPlaceFoldNeedsNothingOfPathsOnlyTrunkChanged(t *testing
 		t.Fatalf("the resume did not go on to the next stop: %v\n%+v", err, res)
 	}
 	if docker.Calls() != 0 {
-		t.Errorf("docker was probed %d times", docker.Calls())
+		t.Errorf("docker was probed %d times, for the check below the stop or the step over trunk's path", docker.Calls())
 	}
 }

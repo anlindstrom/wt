@@ -78,33 +78,6 @@ func TestSyncResumeOfAStackNamesLayersAndLeavesOutTheFoldedFixups(t *testing.T) 
 	}
 }
 
-// The commits an --edit amend empties on purpose are reported by the edit,
-// and are not named a second time as drops.
-func TestSyncRebaseStackEditDoesNotNameTheCommitsTheAmendEmptied(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: a stack over real repositories and worktrees")
-	}
-	c := newEditCase(t, true)
-	if _, human, err := c.run(t, c.s.A); err == nil {
-		t.Fatalf("the run did not stop:\n%s", human)
-	}
-	c.amendA(t, nil)
-	done, human, err := c.resume(t)
-	if err != nil {
-		t.Fatalf("resume: %v\n%s", err, human)
-	}
-	if !strings.Contains(human, "emptied and dropped: ") {
-		t.Fatalf("the edit does not name the emptied commit:\n%s", human)
-	}
-	if strings.Contains(human, "dropped as empty") || strings.Contains(human, "not found after") {
-		t.Errorf("the emptied commit is named twice:\n%s", human)
-	}
-	if p := synccmdtest.Participant(t, done, gittest.EditTmp); len(p.Emptied) != 0 || len(p.TestsOnly) != 0 {
-		t.Errorf("emptied %+v testsOnly %+v", p.Emptied, p.TestsOnly)
-	}
-}
-
 // A layer check that refuses after a rebase finished by hand puts the line
 // back: what the discarded rebase did to its commits is not reported.
 func TestSyncResumeOfARestoredEditReportsNothingAboutTheDiscardedRebase(t *testing.T) {
