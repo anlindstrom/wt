@@ -43,7 +43,7 @@ func deskFile(changed map[int]string) string {
 // name on l1's commit. It returns the context opened in the line's worktree.
 func ownLine(t *testing.T, yaml string) (ctx *kit.Context, main, tmp string) {
 	t.Helper()
-	_, main = synccmdtest.OpenLine(t, func(main, wtDir string) {
+	opened, tmp, move := synccmdtest.LineTemplate(t, "ownLine "+yaml, 0, func(main, wtDir string, _ []string) string {
 		write := func(rel, content string) { gittest.WriteFile(t, filepath.Join(main, rel), content) }
 		commit := func(msg string) {
 			gittest.Git(t, main, "add", "-A")
@@ -67,10 +67,12 @@ func ownLine(t *testing.T, yaml string) (ctx *kit.Context, main, tmp string) {
 		gittest.Git(t, main, "checkout", "-q", "main")
 		gittest.Git(t, main, "remote", "add", "origin", main)
 		gittest.Git(t, main, "fetch", "-q", "origin")
-		tmp = filepath.Join(wtDir, "tmp_own")
+		tmp := filepath.Join(wtDir, "tmp_own")
 		gittest.Git(t, main, "worktree", "add", "-q", tmp, ownTmp)
+		return tmp
 	})
-	return openAt(t, tmp), main, tmp
+	tmp = move(tmp)
+	return openAt(t, tmp), opened.Repo.MainRoot, tmp
 }
 
 func openAt(t *testing.T, dir string) *kit.Context {

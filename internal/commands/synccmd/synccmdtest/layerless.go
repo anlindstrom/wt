@@ -28,16 +28,15 @@ func (l *Layerless) Commit(t *testing.T, subject, file, content string) {
 	gittest.Git(t, l.Path, "commit", "-q", "--no-verify", "-m", subject)
 }
 
-// LayerlessLine builds a Layerless with yaml declared on trunk; fixups false
+// LayerlessLine is a Layerless with yaml declared on trunk; fixups false
 // leaves the two fixups out.
 func LayerlessLine(t *testing.T, yaml string, fixups bool) *Layerless {
 	t.Helper()
 	if yaml == "" {
 		yaml = "conflicts:\n  - paths: [v.txt]\n    strategy: owned-line\n    line: '^\\d'\n    rule: max-plus-patch\n"
 	}
-	l := &Layerless{}
-	l.Ctx, l.Main = OpenLine(t, func(main, wtDir string) {
-		l.Main, l.Path = main, filepath.Join(wtDir, "tmp_line")
+	ctx, path, move := LineTemplate(t, fmt.Sprintf("LayerlessLine %q %v", yaml, fixups), 0, func(main, wtDir string, _ []string) string {
+		path := filepath.Join(wtDir, "tmp_line")
 		write := func(file, content string) { gittest.WriteFile(t, filepath.Join(main, file), content) }
 		commit := func(subject string) {
 			gittest.Git(t, main, "add", "-A")
@@ -65,9 +64,10 @@ func LayerlessLine(t *testing.T, yaml string, fixups bool) *Layerless {
 		commit("feat: trunk")
 		gittest.Git(t, main, "remote", "add", "origin", main)
 		gittest.Git(t, main, "fetch", "-q", "origin")
-		gittest.Git(t, main, "worktree", "add", "-q", l.Path, LayerlessWork)
+		gittest.Git(t, main, "worktree", "add", "-q", path, LayerlessWork)
+		return path
 	})
-	return l
+	return &Layerless{Ctx: ctx, Main: ctx.Repo.MainRoot, Path: move(path)}
 }
 
 // BareOrigin moves origin to a bare repository holding main and, with
