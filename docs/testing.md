@@ -68,9 +68,9 @@ A package run with `-run` takes seconds here and needs no offload.
 
 | workflow | when | runs |
 |---|---|---|
-| `ci.yml` | every pull request and push to main | on Linux: the Go suite with `-race` in three parts, lint, bats and the mod suite |
+| `ci.yml` | every pull request and push to main | on Linux: the Go suite with `-race` in four jobs, lint, bats and the mod suite |
 | `macos.yml` | every pull request | one job: every Go package but `synccmd` and `syncfix`, with `-race` |
-| `macos.yml` | nightly, and by hand | the whole Go suite with `-race`, in ci.yml's three parts |
+| `macos.yml` | nightly, and by hand | the whole Go suite with `-race`, in three parts: `synccmd`, `syncfix` and the rest |
 
 A release waits for `ci.yml` alone ([Releasing](releasing.md)), and GitHub
 often has no Mac for a job. So what gates macOS is the full check on a Mac
