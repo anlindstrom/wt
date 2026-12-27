@@ -2,6 +2,7 @@ package github
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -68,11 +69,12 @@ func TestPRsOnBranchesBatches(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("argv = %d calls, want 2", len(got))
 	}
-	for _, b := range branches {
-		if !strings.Contains(got[0]+got[1], "="+b+" ") && !strings.HasSuffix(got[0], "="+b) {
-			if !strings.Contains(got[0]+" "+got[1], "="+b) {
-				t.Errorf("branch %q was never asked about", b)
-			}
+	// The alias starts again at b0 in each call, and the whole argument is
+	// compared: "=work-1" is also there in "=work-10".
+	for i, b := range branches {
+		want := fmt.Sprintf("b%d=%s", i%BranchBatch, b)
+		if !slices.Contains(strings.Fields(got[i/BranchBatch]), want) {
+			t.Errorf("branch %q was never asked about: no %q in call %d", b, want, i/BranchBatch+1)
 		}
 	}
 }
