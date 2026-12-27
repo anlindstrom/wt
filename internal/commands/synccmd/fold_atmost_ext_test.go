@@ -42,21 +42,25 @@ func (g gitLine) git(args ...string) { gittest.Git(g.t, g.main, args...) }
 // trunk that declares yaml and then does trunk.
 func builtLine(t *testing.T, yaml string, line, trunk lineStep) *kit.Context {
 	t.Helper()
-	ctx, _ := synccmdtest.OpenLine(t, func(main, wtDir string) {
-		g := gitLine{t, main}
-		g.write(".wt-sync.yaml", yaml)
-		g.commit("base")
-		g.git("checkout", "-q", "-b", "tmp/low")
-		line(g)
-		g.git("checkout", "-q", "main")
-		if trunk != nil {
-			trunk(g)
-		}
-		g.git("remote", "add", "origin", main)
-		g.git("fetch", "-q", "origin")
-		g.git("worktree", "add", "-q", filepath.Join(wtDir, "tmp_low"), "tmp/low")
-	})
+	ctx, _ := synccmdtest.OpenLine(t, func(main, wtDir string) { buildLine(t, main, wtDir, yaml, line, trunk) })
 	return ctx
+}
+
+// buildLine puts builtLine's line in main and its worktree in wtDir.
+func buildLine(t *testing.T, main, wtDir, yaml string, line, trunk lineStep) {
+	t.Helper()
+	g := gitLine{t, main}
+	g.write(".wt-sync.yaml", yaml)
+	g.commit("base")
+	g.git("checkout", "-q", "-b", "tmp/low")
+	line(g)
+	g.git("checkout", "-q", "main")
+	if trunk != nil {
+		trunk(g)
+	}
+	g.git("remote", "add", "origin", main)
+	g.git("fetch", "-q", "origin")
+	g.git("worktree", "add", "-q", filepath.Join(wtDir, "tmp_low"), "tmp/low")
 }
 
 // lookOf is the fold look of tmp/low with docker down.

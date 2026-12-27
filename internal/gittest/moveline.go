@@ -2,7 +2,9 @@ package gittest
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -34,6 +36,13 @@ const (
 	MoveSource  = "feat(l3): feature"
 	MovePath    = "desk/refuse.go"
 )
+
+// CopyAt is the line for a test whose directories are a copy of the ones s
+// was built in, as a Template's are.
+func (s *MoveLine) CopyAt(move Move) *MoveLine {
+	return &MoveLine{Dir: move(s.Dir), Base: s.Base, Layers: slices.Clone(s.Layers), Tips: maps.Clone(s.Tips),
+		Path: move(s.Path)}
+}
 
 // MoveBody is the body of a move! commit that moves paths from source.
 func MoveBody(source string, paths ...string) string {

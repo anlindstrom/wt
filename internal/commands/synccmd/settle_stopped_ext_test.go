@@ -47,33 +47,47 @@ type settleLine struct {
 
 func newSettleLine(t *testing.T, steps bool) *settleLine {
 	t.Helper()
-	return newSettleLineWith(t, func(l *settleLine) string {
-		yaml := "conflicts: []\neach_commit:\n  - run: git log -1 --format=%s >> " + l.checked + "; test ! -e " + l.check + "\n" +
-			"  - run: git log -1 --format=%s >> " + l.made + "\n    paths: [trunk.txt]\n"
-		if !steps {
-			return yaml
-		}
-		return yaml + "defer:\n  - run: \"echo regen >> " + l.ran + "; if test -e " + l.hold + "; then while test -e " + l.hold + "; do sleep 0.1; done; exit 1; fi; " +
-			"test ! -e " + l.fail + " || exit 1; test ! -e " + l.during + " || . " + l.during + "; cat *.txt | wc -l > gen.txt; echo regen >> trunk.txt\"\n    paths: ['*.txt']\n    commit: \"chore: regen\"\n" +
-			"  - run: \"echo after >> " + l.ran + "; test ! -e " + l.block + "\"\n    paths: ['*.txt']\n"
-	})
+	yaml := "conflicts: []\neach_commit:\n" +
+		"  - run: " + inInfo("git log -1 --format=%s >> $d/checked; test ! -e $d/check") + "\n" +
+		"  - run: " + inInfo("git log -1 --format=%s >> $d/made") + "\n    paths: [trunk.txt]\n"
+	if steps {
+		yaml += "defer:\n  - run: \"" + inInfo("echo regen >> $d/ran; if test -e $d/hold; then while test -e $d/hold; do sleep 0.1; done; exit 1; fi; "+
+			"test ! -e $d/fail || exit 1; test ! -e $d/during || . $d/during; cat *.txt | wc -l > gen.txt; echo regen >> trunk.txt") +
+			"\"\n    paths: ['*.txt']\n    commit: \"chore: regen\"\n" +
+			"  - run: \"" + inInfo("echo after >> $d/ran; test ! -e $d/block") + "\"\n    paths: ['*.txt']\n"
+	}
+	return newSettleLineWith(t, yaml)
 }
 
+// inInfo is cmd as a run line of a settle line's declaration, with d the git
+// dir's info folder, where the files the steps read and write are: the
+// declaration names no path of the test, so the line is a template.
+func inInfo(cmd string) string {
+	return "d=$(git rev-parse --path-format=absolute --git-path info); " + cmd
+}
+
+// named is how the declaration spells path, one of the settle line's files,
+// as an error that quotes a run line holds it.
+func named(path string) string { return "$d/" + filepath.Base(path) }
+
 // newSettleLineWith is newSettleLine with the declaration its own.
-func newSettleLineWith(t *testing.T, declare func(l *settleLine) string) *settleLine {
+func newSettleLineWith(t *testing.T, yaml string) *settleLine {
 	t.Helper()
-	dir := t.TempDir()
+	type built struct{ bare string }
+	ctx, b, move := synccmdtest.LineTemplate(t, "settleLine "+yaml, 1, func(main, wtDir string, more []string) built {
+		buildLine(t, main, wtDir, yaml, func(g gitLine) {
+			g.commit("feat: a", "a.txt", "gen.txt")
+			g.git("branch", "low1")
+			g.commit("feat: b", "b.txt")
+			g.git("branch", "low2")
+			g.commit("feat: c", "c.txt")
+		}, trunkMoves)
+		return built{addRemoteIn(t, main, more[0], "origin", "origin.git")}
+	})
+	dir := filepath.Join(ctx.Repo.MainRoot, ".git", "info")
 	l := &settleLine{ran: filepath.Join(dir, "ran"), block: filepath.Join(dir, "block"), check: filepath.Join(dir, "check"), hold: filepath.Join(dir, "hold"), fail: filepath.Join(dir, "fail"), during: filepath.Join(dir, "during"),
 		checked: filepath.Join(dir, "checked"), made: filepath.Join(dir, "made")}
-	ctx := builtLine(t, declare(l), func(g gitLine) {
-		g.commit("feat: a", "a.txt", "gen.txt")
-		g.git("branch", "low1")
-		g.commit("feat: b", "b.txt")
-		g.git("branch", "low2")
-		g.commit("feat: c", "c.txt")
-	}, trunkMoves)
-	l.pushedLine = &pushedLine{ctx: ctx, origin: "origin.git"}
-	l.bare = l.addRemote(t, "origin")
+	l.pushedLine = &pushedLine{ctx: ctx, origin: "origin.git", bare: move(b.bare)}
 	l.wt, l.before = lineWorktree(t, ctx), l.refs(t)
 	return l
 }
@@ -622,7 +636,7 @@ func TestAStackRunThatCannotWriteDownItsEndIsFinishedByAResume(t *testing.T) {
 				t.Errorf("the stack's record: %v, %v; want it left", ok, err)
 			}
 			human, err = l.resume(t)
-			if c.owes != (err != nil) || c.owes && !strings.Contains(err.Error(), l.checked) {
+			if c.owes != (err != nil) || c.owes && !strings.Contains(err.Error(), named(l.checked)) {
 				t.Fatalf("the resume: %v, want the check owed: %v\n%s", err, c.owes, human)
 			}
 			l.noRun(t, 400)
@@ -670,9 +684,7 @@ func TestAStackRunThatLeavesAFileOfItsHandoverIsDone(t *testing.T) {
 func TestACheckLeftOwedIsForStepsToRun(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
-	l := newSettleLineWith(t, func(l *settleLine) string {
-		return "conflicts: []\neach_commit:\n  - run: git log -1 --format=%s >> " + l.checked + "\n    needs: [docker]\n"
-	})
+	l := newSettleLineWith(t, "conflicts: []\neach_commit:\n  - run: "+inInfo("git log -1 --format=%s >> $d/checked")+"\n    needs: [docker]\n")
 	opts := l.options(400)
 	opts.Probes, opts.AllowOwed = synccmdtest.DockerDown().Probes(), true
 	_, human, err := synccmdtest.StackRun(t, l.ctx, settledTop, opts)
@@ -974,7 +986,7 @@ func testStoppedResume(t *testing.T, at stopAt, left string, adopt, checked bool
 	}
 	// The checks of the adopted commits have not run: they are owed too, and keep
 	// the line off its remote until they have.
-	check, owes := "test ! -e "+l.check, "1 check"
+	check, owes := "test ! -e "+named(l.check), "1 check"
 	regenIn := !strings.Contains(left, "regen")
 	if regenIn {
 		// What regen committed is due a check no adopted commit is.
@@ -982,7 +994,7 @@ func testStoppedResume(t *testing.T, at stopAt, left string, adopt, checked bool
 	}
 	taken(t, l.checked)
 	taken(t, l.made)
-	if human, err := l.resume(t); err == nil || !strings.Contains(err.Error(), check) || strings.Contains(err.Error(), l.made) != regenIn {
+	if human, err := l.resume(t); err == nil || !strings.Contains(err.Error(), check) || strings.Contains(err.Error(), named(l.made)) != regenIn {
 		t.Fatalf("the resume: %v, want %s left owed\n%s", err, owes, human)
 	}
 	if ran := taken(t, l.checked); len(ran) > 0 {

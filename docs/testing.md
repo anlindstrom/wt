@@ -265,17 +265,20 @@ is asked for, in directories it keeps, and gives every test a copy with git's
 recorded paths pointing into it and each checkout's index refreshed. The
 stack and fold lines (`synccmdtest.StackLine`, `FoldLine`, and
 `CheckedLine` on top of the first), `provisiontest.RunFixture`,
-`synccmdtest.NewTrunkFixture` and synccmd's pushed and mapped lines are
-templates, the last two also as their `--no-push` run left them, so a test
-of the later push does not repeat the run. `synccmdtest.LineTemplate` makes
-one of any line.
+`synccmdtest.NewTrunkFixture`, `testkit.SweepRepo` and `BackupsRepo`, and
+synccmd's pushed and mapped lines are templates. Where several tests start
+from what the same runs left, that is a template too, so a test of the later
+push does not repeat them. `synccmdtest.LineTemplate` makes one of any line.
 
 A build leaves no process running, registers no cleanup and commits no path
 of its directories. A fixture whose declaration names a path of the test, as
 a line with a check log does, is built for that test alone: given a key that
 names a path under the temporary directory, `gittest.Template` builds in the
-test's own directories and keeps nothing. `MoveLine` and `SignatureLine` are
-not templates at all.
+test's own directories and keeps nothing. A check that logs what it ran
+writes into the git common directory (`synccmdtest.CheckLog`), so its line
+stays a template; a targets look replays in a scratch repository with a git
+directory of its own, so a line it looks at logs to a path of the test
+(`synccmdtest.MoveLineForLook`). `SignatureLine` is not a template.
 
 A test's own fakes go with the call, not into a package variable:
 

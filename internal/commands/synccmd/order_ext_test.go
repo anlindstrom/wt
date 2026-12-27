@@ -41,11 +41,12 @@ func newOrdered(t *testing.T) *ordered {
 	return newOrderedWith(t, "")
 }
 
-// newOrderedWith is newOrdered with more of a declaration on trunk.
+// newOrderedWith is newOrdered with more of a declaration on trunk. The line
+// is a template: its check logs in the git dir.
 func newOrderedWith(t *testing.T, yaml string) *ordered {
 	t.Helper()
-	o := &ordered{log: filepath.Join(t.TempDir(), "checked.log")}
-	o.ctx, _ = synccmdtest.OpenLine(t, func(main, wtDir string) {
+	ctx, built, move := synccmdtest.LineTemplate(t, "ordered "+yaml, 0, func(main, wtDir string, _ []string) ordered {
+		var o ordered
 		commit := func(subject, file string) string {
 			gittest.WriteFile(t, filepath.Join(main, file), subject+"\n")
 			testkit.GitIn(t, main, "add", "-A")
@@ -53,7 +54,7 @@ func newOrderedWith(t *testing.T, yaml string) *ordered {
 			return testkit.GitOut(t, main, "rev-parse", "HEAD")
 		}
 		gittest.WriteFile(t, filepath.Join(main, ".wt-sync.yaml"),
-			"each_commit:\n  - run: git log -1 --format=%s >> '"+o.log+"'\n"+yaml)
+			"each_commit:\n  - run: "+synccmdtest.LoggedCheck+"\n"+yaml)
 		o.base = commit("chore: declare", "base.txt")
 		testkit.GitIn(t, main, "checkout", "-q", "-b", ordBranch)
 		o.first = commit(ordFirst, "a.txt")
@@ -68,8 +69,10 @@ func newOrderedWith(t *testing.T, yaml string) *ordered {
 		testkit.GitIn(t, main, "fetch", "-q", "origin")
 		o.path = filepath.Join(wtDir, "tmp_order")
 		testkit.GitIn(t, main, "worktree", "add", "-q", o.path, ordBranch)
+		return o
 	})
-	o.was = o.top
+	o := &built
+	o.ctx, o.log, o.path, o.was = ctx, synccmdtest.CheckLog(ctx), move(o.path), o.top
 	return o
 }
 
