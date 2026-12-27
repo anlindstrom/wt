@@ -12,7 +12,9 @@ scripts/release.sh patch|minor|major
 tags the next version on a merged HEAD and pushes the tag. Landing a branch
 runs it. The workflow publishes only once CI has passed on the tagged commit:
 it waits up to an hour for the CI run of that push to main, and fails when CI
-failed or never ran on it. A rerun is safe: a HEAD that already carries a `v*` tag gets that tag
+failed or never ran on it. CI is `ci.yml`, which runs on Linux; macOS is gated
+by the full check on a Mac before the merge ([Testing wt](testing.md#on-github)).
+A rerun is safe: a HEAD that already carries a `v*` tag gets that tag
 pushed if it is not yet, and no second one.
 
 ## Without GitHub Actions
