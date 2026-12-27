@@ -13,9 +13,9 @@ import (
 
 // A strong local hit ends the search.
 func TestFindStrongLocalHitWins(t *testing.T) {
-	// Not parallel: sets environment variables for the whole test binary.
-	t.Setenv("WT_ROOTS", t.TempDir())
+	t.Parallel()
 	ctx, _ := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf), io.Discard)
+	ctx.Roots = []string{t.TempDir()}
 	if _, err := New(ctx, "feat/wordsearch_ism", NewOptions{NoSetup: true}, os.Stderr); err != nil {
 		t.Fatal(err)
 	}
@@ -31,15 +31,15 @@ func TestFindStrongLocalHitWins(t *testing.T) {
 // The bug that started all this: standing in a repo where "arch" only appears
 // as a substring of "wordsearch", an exact match in another repo must win.
 func TestFindWeakLocalHitStillScansRoots(t *testing.T) {
-	// Not parallel: sets environment variables for the whole test binary.
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("WT_ROOTS", root)
 
 	local := testkit.ManagedRepo(t, root, "local")
 	lctx, _ := kit.Open(local, io.Discard)
+	lctx.Roots = []string{root}
 	if _, err := New(lctx, "feat/wordsearch", NewOptions{NoSetup: true}, os.Stderr); err != nil {
 		t.Fatal(err)
 	}
@@ -64,13 +64,13 @@ func TestFindWeakLocalHitStillScansRoots(t *testing.T) {
 // <repository>/<work> names a worktree outright. Another worktree whose
 // <type>/<work> merely starts with the same letters must not take its place.
 func TestFindRepoAndWorkBeatsTheStartOfATypedName(t *testing.T) {
-	// Not parallel: sets environment variables for the whole test binary.
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("WT_ROOTS", root)
 	ctx, _ := kit.Open(testkit.ManagedRepo(t, root, "feat"), io.Discard)
+	ctx.Roots = []string{root}
 	for _, spec := range []string{"fix/arch", "feat/archive"} {
 		if _, err := New(ctx, spec, NewOptions{NoSetup: true}, os.Stderr); err != nil {
 			t.Fatal(err)
@@ -103,13 +103,13 @@ func TestFindRepoAndWorkBeatsTheStartOfATypedName(t *testing.T) {
 // found a worktree in another repository before still finds it, however
 // loosely it matched there.
 func TestFindTheStartOfATypedNameYieldsToAnyOtherMatch(t *testing.T) {
-	// Not parallel: sets environment variables for the whole test binary.
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("WT_ROOTS", root)
 	lctx, _ := kit.Open(testkit.ManagedRepo(t, root, "demo"), io.Discard)
+	lctx.Roots = []string{root}
 	if _, err := New(lctx, "feat/archive", NewOptions{NoSetup: true}, os.Stderr); err != nil {
 		t.Fatal(err)
 	}
@@ -152,12 +152,11 @@ func TestFindReportsEveryTiedCandidate(t *testing.T) {
 // With a broken local config, a strong local hit must still beat a match in
 // another repository.
 func TestFindKeepsRepoFirstWithInvalidLocalConfig(t *testing.T) {
-	// Not parallel: sets environment variables for the whole test binary.
+	t.Parallel()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("WT_ROOTS", root)
 
 	other := testkit.ManagedRepo(t, root, "other")
 	octx, _ := kit.Open(other, io.Discard)
@@ -177,7 +176,9 @@ func TestFindKeepsRepoFirstWithInvalidLocalConfig(t *testing.T) {
 	}
 
 	var warn strings.Builder
-	got, err := kit.Find(kit.OpenLenient(local, &warn), "login")
+	lenient := kit.OpenLenient(local, &warn)
+	lenient.Roots = []string{root}
+	got, err := kit.Find(lenient, "login")
 	if err != nil {
 		t.Fatalf("Find: %v", err)
 	}
@@ -191,8 +192,7 @@ func TestFindKeepsRepoFirstWithInvalidLocalConfig(t *testing.T) {
 // repo is the most common jump there is, and it should not need the repo's
 // name.
 func TestFindRootResolvesToTheMainCheckout(t *testing.T) {
-	// Not parallel: sets environment variables for the whole test binary.
-	t.Setenv("WT_ROOTS", t.TempDir())
+	t.Parallel()
 	main := testkit.CommittedRepo(t, testkit.MinimalConf)
 	ctx, _ := kit.Open(main, io.Discard)
 	if _, err := New(ctx, "feat/somewhere", NewOptions{NoSetup: true}, os.Stderr); err != nil {
@@ -204,6 +204,7 @@ func TestFindRootResolvesToTheMainCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	inner.Roots = []string{}
 	for _, pattern := range []string{"/", ""} {
 		got, err := kit.Find(inner, pattern)
 		if err != nil {
@@ -219,8 +220,7 @@ func TestFindRootResolvesToTheMainCheckout(t *testing.T) {
 // from its root or anywhere below, and from the main checkout the main
 // checkout, which find may answer for.
 func TestFindDotResolvesToTheWorktreeYouStandIn(t *testing.T) {
-	// Not parallel: sets environment variables for the whole test binary.
-	t.Setenv("WT_ROOTS", t.TempDir())
+	t.Parallel()
 	main := testkit.CommittedRepo(t, testkit.MinimalConf)
 	ctx, _ := kit.Open(main, io.Discard)
 	if _, err := New(ctx, "feat/somewhere", NewOptions{NoSetup: true}, os.Stderr); err != nil {
@@ -242,6 +242,7 @@ func TestFindDotResolvesToTheWorktreeYouStandIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx.Roots = []string{}
 		for _, pattern := range []string{".", "./"} {
 			got, err := kit.Find(ctx, pattern)
 			if err != nil {
@@ -253,6 +254,7 @@ func TestFindDotResolvesToTheWorktreeYouStandIn(t *testing.T) {
 		}
 	}
 	inner, _ := kit.Open(wt, io.Discard)
+	inner.Roots = []string{}
 	if got, _ := kit.Find(inner, "."); len(got) != 1 || got[0].Work != "somewhere" {
 		t.Errorf("want the worktree's own work name, got %+v", got)
 	}
@@ -261,10 +263,10 @@ func TestFindDotResolvesToTheWorktreeYouStandIn(t *testing.T) {
 // A directory in no worktree of the repository is the error Locate gives for
 // ".", not a silent miss.
 func TestFindDotFromOutsideEveryWorktreeSaysSo(t *testing.T) {
-	// Not parallel: sets environment variables for the whole test binary.
-	t.Setenv("WT_ROOTS", t.TempDir())
+	t.Parallel()
 	ctx := locatable(t, "fix/login-crash")
 	ctx.Cwd = t.TempDir()
+	ctx.Roots = []string{}
 
 	_, err := kit.Find(ctx, ".")
 	if err == nil {
