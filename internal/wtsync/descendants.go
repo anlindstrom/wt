@@ -49,6 +49,8 @@ type SideBranch struct {
 	// one branch below it, or the branch it is on being left. "" for a
 	// branch a run carries.
 	Left string
+	// commit is the commit Tip names; see commitID.
+	commit string
 	// SameTip is the other branches at its very tip, by name: siblings,
 	// carried or held together onto one new commit. With is the one of them
 	// it moves with, which stands for them all; "" for that one, a backup,
@@ -94,7 +96,7 @@ func ReadSides(dir string, line Line, backups []string, guard SideGuard) ([]Side
 	for _, k := range line.Skipped {
 		taken[k.Branch] = true
 	}
-	refs, err := gitEnv(dir, nil, nil, "for-each-ref", "--contains", line.Commits[0], "--format=%(objectname) %(upstream) %(refname:lstrip=2)", "refs/heads/")
+	refs, err := gitEnv(dir, nil, nil, "for-each-ref", "--contains", line.Commits[0], "--format=%(objectname) "+commitID+" %(upstream) %(refname:lstrip=2)", "refs/heads/")
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +104,7 @@ func ReadSides(dir string, line Line, backups []string, guard SideGuard) ([]Side
 	upstream := map[string]bool{}
 	for _, r := range strings.Split(refs, "\n") {
 		tip, rest, _ := strings.Cut(r, " ")
+		commit, rest, _ := strings.Cut(rest, " ")
 		up, name, _ := strings.Cut(rest, " ")
 		upstream[name] = up != ""
 		if name == "" || taken[name] || pos[tip] > 0 || (guard.Protected != nil && guard.Protected(name)) {
@@ -119,7 +122,7 @@ func ReadSides(dir string, line Line, backups []string, guard SideGuard) ([]Side
 		} else if shared {
 			continue
 		}
-		s := SideBranch{Branch: name, Tip: tip, Kind: SideForked, Fork: fork, Count: pos[fork], Backup: backup(name, sweep)}
+		s := SideBranch{Branch: name, Tip: tip, commit: commit, Kind: SideForked, Fork: fork, Count: pos[fork], Backup: backup(name, sweep)}
 		if fork == line.Head {
 			s.Kind = SideAbove
 		}
@@ -129,23 +132,21 @@ func ReadSides(dir string, line Line, backups []string, guard SideGuard) ([]Side
 		sides = append(sides, s)
 	}
 	slices.SortFunc(sides, func(a, b SideBranch) int { return strings.Compare(a.Branch, b.Branch) })
-	// Which tip is below which, asked once per pair.
-	below := map[[2]int]bool{}
-	for i := range sides {
-		for j := range sides {
-			if i == j || sides[i].Tip == sides[j].Tip {
-				continue
-			}
-			if below[[2]int{i, j}], err = isAncestor(dir, sides[i].Tip, sides[j].Tip); err != nil {
-				return nil, err
-			}
-		}
+	// Every side tip contains the line's first commit, so nothing between two
+	// of them is in that commit's parents.
+	var tips []string
+	for _, s := range sides {
+		tips = append(tips, s.commit)
+	}
+	below, err := tipAncestry(dir, line.Commits[0]+"^@", tips)
+	if err != nil {
+		return nil, err
 	}
 	for j := range sides {
 		s := &sides[j]
 		var under []int
 		for i := range sides {
-			if below[[2]int{i, j}] && !sides[i].Backup {
+			if below[sides[j].commit][sides[i].commit] && !sides[i].Backup {
 				under = append(under, i)
 			}
 		}
@@ -155,7 +156,7 @@ func ReadSides(dir string, line Line, backups []string, guard SideGuard) ([]Side
 		for _, i := range under {
 			ok := true
 			for _, k := range under {
-				if k != i && sides[k].Tip != sides[i].Tip && !below[[2]int{k, i}] {
+				if k != i && sides[k].Tip != sides[i].Tip && !below[sides[i].commit][sides[k].commit] {
 					ok = false
 					break
 				}
