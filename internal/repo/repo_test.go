@@ -342,11 +342,16 @@ func TestWorktreesReportALockWithNoReason(t *testing.T) {
 	thing := filepath.Join(parent, "demo_wt", "feat_wt", "thing")
 	run(t, main, "worktree", "lock", thing)
 
-	worktrees, _ := r.Worktrees()
-	for _, w := range worktrees {
-		if w.Path == thing && (!w.Locked || w.LockReason != "") {
-			t.Errorf("got Locked=%v reason=%q, want locked with no reason", w.Locked, w.LockReason)
-		}
+	worktrees, err := r.Worktrees()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, ok := worktrees.ByPath(thing)
+	if !ok {
+		t.Fatalf("%s is not listed: %+v", thing, worktrees)
+	}
+	if !w.Locked || w.LockReason != "" {
+		t.Errorf("got Locked=%v reason=%q, want locked with no reason", w.Locked, w.LockReason)
 	}
 }
 
