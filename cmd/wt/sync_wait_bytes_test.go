@@ -65,8 +65,8 @@ func TestTheCopyLeavesTheOutputUntouched(t *testing.T) {
 		extra []string
 	}{{"text", nil}, {"json", []string{"--json"}}} {
 		t.Run(tc.name, func(t *testing.T) {
-			onDir, onPaths := twoBranches(t, failCheck)
-			offDir, offPaths := twoBranches(t, failCheck)
+			onDir, onPaths := twoBranches(t)
+			offDir, offPaths := twoBranches(t)
 			norm := func(s string) string {
 				return normaliseRun(s, [2]string{onDir, "<repo>"}, [2]string{offDir, "<repo>"},
 					[2]string{filepath.Dir(onPaths["feat/a"]), "<wts>"}, [2]string{filepath.Dir(offPaths["feat/a"]), "<wts>"})
