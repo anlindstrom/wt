@@ -9,17 +9,16 @@ import (
 	"github.com/anlindstrom/wt/internal/gittest"
 )
 
-// stackLine builds gittest's StackLine in a fresh directory, declaring yaml
-// on trunk.
+// stackLine is gittest's StackLine declaring yaml on trunk: a template, and
+// a copy of it for the test.
 func stackLine(t *testing.T, yaml string) *gittest.StackLine {
 	t.Helper()
-	parent, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := gittest.NewRepo(t, parent, "repo")
-	gitIn(t, dir, "config", "core.hooksPath", filepath.Join(dir, ".git", "hooks"))
-	return gittest.NewStackLine(t, dir, parent, yaml)
+	s, _, move := gittest.Template(t, "wtsync stackLine "+yaml, 1, func(dirs []string) *gittest.StackLine {
+		dir := gittest.NewRepo(t, dirs[0], "repo")
+		gitIn(t, dir, "config", "core.hooksPath", filepath.Join(dir, ".git", "hooks"))
+		return gittest.BuildStackLine(t, dir, dirs[0], yaml)
+	})
+	return s.CopyAt(t, move)
 }
 
 func TestReadLineFindsTheLayerBranchesBottomFirst(t *testing.T) {

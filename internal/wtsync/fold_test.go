@@ -11,15 +11,16 @@ import (
 	"github.com/anlindstrom/wt/internal/gittest"
 )
 
+// foldLine is gittest's FoldLine declaring yaml on trunk: a template, and a
+// copy of it for the test.
 func foldLine(t *testing.T, yaml string) *gittest.FoldLine {
 	t.Helper()
-	parent, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := gittest.NewRepo(t, parent, "repo")
-	gitIn(t, dir, "config", "core.hooksPath", filepath.Join(dir, ".git", "hooks"))
-	return gittest.NewFoldLine(t, dir, parent, yaml)
+	s, _, move := gittest.Template(t, "wtsync foldLine "+yaml, 1, func(dirs []string) *gittest.FoldLine {
+		dir := gittest.NewRepo(t, dirs[0], "repo")
+		gitIn(t, dir, "config", "core.hooksPath", filepath.Join(dir, ".git", "hooks"))
+		return gittest.NewFoldLine(t, dir, dirs[0], yaml)
+	})
+	return s.CopyAt(move)
 }
 
 // regenerates reports whether the generator, run at tip, leaves gen/ as tip

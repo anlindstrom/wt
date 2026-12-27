@@ -28,6 +28,13 @@ func repoWith(t *testing.T, base map[string]string, trunkEdits []map[string]stri
 	if err != nil {
 		t.Fatal(err)
 	}
+	buildRepoWith(t, dir, base, trunkEdits, branchEdits)
+	return dir
+}
+
+// buildRepoWith is repoWith in dir, an empty directory.
+func buildRepoWith(t *testing.T, dir string, base map[string]string, trunkEdits []map[string]string, branchEdits []map[string]string) {
+	t.Helper()
 	gitIn(t, dir, "init", "-q", "-b", "main")
 	gitIn(t, dir, "config", "commit.gpgsign", "false")
 	gitIn(t, dir, "config", "user.name", "t")
@@ -53,7 +60,6 @@ func repoWith(t *testing.T, base map[string]string, trunkEdits []map[string]stri
 		gitIn(t, dir, "commit", "-q", "-m", "branch "+string(rune('1'+i)))
 	}
 	gitIn(t, dir, "checkout", "-q", "main")
-	return dir
 }
 
 func TestSimulateRebaseReplaysDisjointCommitsCleanly(t *testing.T) {

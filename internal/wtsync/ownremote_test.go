@@ -21,18 +21,27 @@ type ownFixture struct {
 
 func newOwnFixture(t *testing.T) ownFixture {
 	t.Helper()
-	dir := gittest.NewRepo(t, t.TempDir(), "repo")
+	f, _, move := gittest.Template(t, "wtsync newOwnFixture", 1, func(dirs []string) ownFixture {
+		return buildOwnFixture(t, dirs[0])
+	})
+	return ownFixture{dir: move(f.dir), origin: move(f.origin), other: move(f.other)}
+}
+
+// buildOwnFixture puts an ownFixture's repository, origin and clone in parent.
+func buildOwnFixture(t *testing.T, parent string) ownFixture {
+	t.Helper()
+	dir := gittest.NewRepo(t, parent, "repo")
 	gittest.WriteFile(t, filepath.Join(dir, "a.txt"), "a\n")
 	gittest.Git(t, dir, "add", "-A")
 	gittest.Git(t, dir, "commit", "-q", "-m", "a")
-	origin := gittest.WithOrigin(t, dir)
+	origin := gittest.WithOriginIn(t, dir, parent)
 	gittest.Git(t, dir, "checkout", "-q", "-b", "feat")
 	gittest.WriteFile(t, filepath.Join(dir, "f.txt"), "f\n")
 	gittest.Git(t, dir, "add", "-A")
 	gittest.Git(t, dir, "commit", "-q", "-m", "feat 1")
 	gittest.Git(t, dir, "push", "-q", "-u", "origin", "feat")
-	other := filepath.Join(t.TempDir(), "other")
-	gittest.Git(t, filepath.Dir(other), "clone", "-q", origin, other)
+	other := filepath.Join(parent, "other")
+	gittest.Git(t, parent, "clone", "-q", origin, other)
 	gittest.Git(t, other, "config", "user.email", "t@example.com")
 	gittest.Git(t, other, "config", "user.name", "T")
 	return ownFixture{dir: dir, origin: origin, other: other}
