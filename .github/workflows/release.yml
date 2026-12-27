@@ -26,7 +26,9 @@ jobs:
           test "$(git rev-parse --is-shallow-repository)" = false
       # A tag publishes only a commit CI passed on. release.sh tags a merged
       # HEAD, but nothing else stops a tag on a commit still under test, or one
-      # whose tests failed. CI runs on every push to main. Under act (Actions
+      # whose tests failed. CI runs on every push to main, on Linux only; what
+      # gates macOS is the full check on a Mac before each merge
+      # (docs/testing.md), and macos.yml is not waited for. Under act (Actions
       # minutes out, scripts/release-local.sh) CI may not have run at all: the
       # person releasing checks it.
       - name: Require CI to have passed on the tagged commit

@@ -64,6 +64,37 @@ command; its exit code is the job's. The heavy commands take the host's one
 heavy slot, so suites from several worktrees queue rather than run at once.
 A package run with `-run` takes seconds here and needs no offload.
 
+## On GitHub
+
+| workflow | when | runs |
+|---|---|---|
+| `ci.yml` | every pull request and push to main | on Linux: the Go suite with `-race` in three parts, lint, bats and the mod suite |
+| `macos.yml` | every pull request | one job: every Go package but `synccmd` and `syncfix`, with `-race` |
+| `macos.yml` | nightly, and by hand | the whole Go suite with `-race`, in ci.yml's three parts |
+
+A release waits for `ci.yml` alone ([Releasing](releasing.md)), and GitHub
+often has no Mac for a job. So what gates macOS is the full check on a Mac
+before each merge, `offload run check` above. That runs without `-race`, and
+it is the only run of the bats tests on macOS.
+
+A night runs nothing when main's commit already had all three parts finish,
+passed or failed. Its run is green with the `full` job skipped, which says
+nothing about the suite: the result is that of the last run that has the parts.
+
+GitHub sends the notice of a red nightly run to whoever last changed the cron
+line in `macos.yml`, if their notifications for Actions are on. Open the run:
+
+- A job cancelled with "not acquired by Runner" got no Mac and ran no test.
+  The next night runs all three parts again; `gh workflow run macos.yml` runs
+  them now.
+- A failed test or a time limit is on main: fix it as any failure on main. Once
+  all three parts have finished, no later night runs that commit again.
+  `gh run rerun <run> --failed` tells a failure that comes and goes from one
+  that stays.
+
+GitHub turns a schedule off after 60 days without activity in the repository;
+`gh workflow enable macos.yml` turns it on again.
+
 ## What to run when
 
 | you changed | run |

@@ -1,0 +1,107 @@
+name: macOS
+
+# Apart from ci.yml, which releases wait for, because GitHub often has no Mac
+# for a job and cancels it unstarted. docs/testing.md, "On GitHub", says what
+# to do with a red run.
+on:
+  pull_request:
+  schedule:
+    - cron: "17 2 * * *" # UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # A pull request takes one Mac, for every package but synccmd and syncfix.
+  pr:
+    name: rest
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+      - name: Configure git
+        run: |
+          git config --global user.email ci@example.com
+          git config --global user.name CI
+      - run: go build ./...
+      - name: go test -race
+        shell: bash # pipefail: a go list that fails part-way fails the step
+        run: |
+          pkgs=$(go list ./... | grep -v -e '/internal/commands/synccmd$' -e '/internal/commands/syncfix$')
+          # shellcheck disable=SC2086 # one package path per word
+          go test -timeout 30m -race $pkgs
+
+  # Whether the night has anything to test. A full run counts, passed or
+  # failed, once every part of it ran: a part that got no Mac ends "cancelled",
+  # and the next night runs all of them again.
+  due:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    outputs:
+      full: ${{ steps.ask.outputs.full }}
+    steps:
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          full=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            ids=$(gh api "repos/$GH_REPO/actions/workflows/macos.yml/runs?head_sha=$GITHUB_SHA&status=completed&per_page=100" \
+              --jq '.workflow_runs[] | select(.event != "pull_request") | .id')
+            for id in $ids; do
+              ran=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" \
+                --jq '[.jobs[] | select((.name | startswith("full ("))
+                  and (.conclusion == "success" or .conclusion == "failure"))] | length == 3')
+              if [ "$ran" = true ]; then
+                echo "run $id tested all of $GITHUB_SHA; nothing new to test"
+                full=false
+                break
+              fi
+            done
+          fi
+          echo "full=$full" >>"$GITHUB_OUTPUT"
+
+  # The whole suite, in ci.yml's three parts. due, above, finds these jobs by
+  # the start of their name and counts three.
+  full:
+    name: full (${{ matrix.part }})
+    needs: due
+    if: needs.due.outputs.full == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [synccmd, syncfix, rest]
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+      - name: Configure git
+        run: |
+          git config --global user.email ci@example.com
+          git config --global user.name CI
+      - run: go build ./...
+      - name: go test (${{ matrix.part }})
+        env:
+          PART: ${{ matrix.part }}
+        shell: bash # pipefail, as above
+        run: |
+          case "$PART" in
+            synccmd) pkgs=./internal/commands/synccmd ;;
+            syncfix) pkgs=./internal/commands/syncfix ;;
+            rest) pkgs=$(go list ./... | grep -v -e '/internal/commands/synccmd$' -e '/internal/commands/syncfix$') ;;
+          esac
+          # synccmd has taken over 40 of 45 minutes on a Mac.
+          # shellcheck disable=SC2086 # one package path per word
+          go test -timeout 75m -race $pkgs

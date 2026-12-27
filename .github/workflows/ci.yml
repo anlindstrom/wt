@@ -11,13 +11,13 @@ permissions:
 jobs:
   # The two slowest packages under -race run as jobs of their own beside the
   # rest, so each job stays well under its limit and the suite still gates
-  # every change in full.
+  # every change in full. On Linux only: macOS is macos.yml's.
   test:
     name: test (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         part: [synccmd, syncfix, rest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
