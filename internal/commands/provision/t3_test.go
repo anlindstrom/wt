@@ -80,6 +80,10 @@ func adoptable(t *testing.T, main, path, branch string) {
 }
 
 func TestT3CreateCutsFromTrunkAsFetched(t *testing.T) {
+	// In its own process: sets T3CODE_HOME.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	f := newT3Fixture(t)
 	f.moveOrigin(t, 2)
 	f.mustCreate(t, f.request("t3/1a2b", "main"))
@@ -100,6 +104,10 @@ func TestT3CreateCutsFromTrunkAsFetched(t *testing.T) {
 // Local trunk is behind origin's, so the bases that are trunk give origin's
 // commit and the ones that name a commit of local trunk do not.
 func TestT3CreateBases(t *testing.T) {
+	// In its own process: sets T3CODE_HOME.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	f := newT3Fixture(t)
 	gittest.Git(t, f.other, "switch", "-q", "-c", "topic")
 	gittest.Git(t, f.other, "commit", "-q", "--allow-empty", "-m", "topic")
@@ -139,6 +147,10 @@ func TestT3CreateBases(t *testing.T) {
 // A name T3 sends in full, and origin/<branch>, is that ref: not a local branch
 // or a tag whose own name reads the same.
 func TestT3CreateTakesAFullNameForThatRef(t *testing.T) {
+	// In its own process: sets T3CODE_HOME.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	f := newT3Fixture(t)
 	f.moveOrigin(t, 2)
 	trunk, decoy := f.rev(t, f.other, "main"), f.rev(t, f.main, "HEAD")
@@ -184,6 +196,10 @@ func TestT3CreateTakesAFullNameForThatRef(t *testing.T) {
 // A clone that tracks one branch only has no origin/<branch> to say that its
 // own copy of another is behind.
 func TestT3CreateRefreshesABranchOriginIsNotTrackedFor(t *testing.T) {
+	// In its own process: sets T3CODE_HOME.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	f := newT3Fixture(t)
 	gittest.Git(t, f.main, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main")
 	gittest.Git(t, f.main, "branch", "topic")
@@ -199,6 +215,10 @@ func TestT3CreateRefreshesABranchOriginIsNotTrackedFor(t *testing.T) {
 // T3 compares with the ref recorded here, so a branch cut from local trunk
 // must not be compared with an origin/main that lacks trunk's own commits.
 func TestT3CreateRecordsTheBaseItCutFrom(t *testing.T) {
+	// In its own process: sets T3CODE_HOME.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	f := newT3Fixture(t)
 	f.commitLocal(t, 1)
 	f.mustCreate(t, f.request("t3/1a2b", "main"))
@@ -210,6 +230,10 @@ func TestT3CreateRecordsTheBaseItCutFrom(t *testing.T) {
 // T3 deletes the branch of a thread that is cancelled, so a new thread must
 // not take over a branch that is there.
 func TestT3CreateRefusesATakenBranchForANewThread(t *testing.T) {
+	// In its own process: sets T3CODE_HOME.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	f := newT3Fixture(t)
 	req := f.request("t3/1a2b", "main")
 	gittest.Git(t, f.main, "branch", req.Branch)
@@ -230,6 +254,10 @@ func TestT3CreateRefusesATakenBranchForANewThread(t *testing.T) {
 // A rebuild whose branch is on two remotes fails, and T3 then picks the newer
 // itself. A fresh branch from trunk would hide the work.
 func TestT3CreateDoesNotReplacePublishedWork(t *testing.T) {
+	// In its own process: sets T3CODE_HOME.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	f := newT3Fixture(t)
 	gittest.Git(t, f.main, "remote", "add", "fork", t.TempDir())
 	for _, remote := range []string{"origin", "fork"} {
@@ -247,6 +275,10 @@ func TestT3CreateDoesNotReplacePublishedWork(t *testing.T) {
 // An unknown base is refused, and one that reads as an option or a refspec
 // never reaches git fetch as one.
 func TestT3CreateRefusesABaseThatIsNone(t *testing.T) {
+	// In its own process: sets T3CODE_HOME.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	f := newT3Fixture(t)
 	touched := filepath.Join(t.TempDir(), "touched")
 	for _, base := range []string{
@@ -272,6 +304,10 @@ func TestT3CreateRefusesABaseThatIsNone(t *testing.T) {
 // branch keeps its commits, and the checkout is provisioned although T3's own
 // setup script provisions new ones, because it does not run for a rebuild.
 func TestT3CreateRebuildsAMissingFolder(t *testing.T) {
+	// In its own process: sets T3CODE_HOME.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	f := newT3Fixture(t)
 	gittest.WriteFile(t, f.settings, `{"projectSettingsFolded":true,"defaultProjectScripts":[{"command":"wt setup --source t3","runOnWorktreeCreate":true}]}`)
 	if out := f.mustCreate(t, f.request("t3/1a2b", "main")); strings.Contains(out, "Worktree setup complete") {
@@ -310,6 +346,10 @@ func TestT3CreateRebuildsAMissingFolder(t *testing.T) {
 // Taking over a stale registration forces git past its own check that the
 // branch is not checked out elsewhere, so wt makes that check.
 func TestT3CreateDoesNotCheckABranchOutTwice(t *testing.T) {
+	// In its own process: sets T3CODE_HOME.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	f := newT3Fixture(t)
 	f.mustCreate(t, f.request("t3/1a2b", "main"))
 	if err := os.RemoveAll(f.root); err != nil {
@@ -325,6 +365,10 @@ func TestT3CreateDoesNotCheckABranchOutTwice(t *testing.T) {
 // Without T3's setup script nothing else provisions, so the command does, and
 // a provisioning that fails is a worktree T3 should not start an agent in.
 func TestT3CreateProvisionsWhereT3DoesNot(t *testing.T) {
+	// In its own process: sets T3CODE_HOME.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	f := newT3Fixture(t)
 	script := filepath.Join(f.main, "bin", "worktree", "provision.sh")
 	gittest.WriteExecutable(t, script, "#!/bin/sh\ntouch provisioned\n")
@@ -343,6 +387,10 @@ func TestT3CreateProvisionsWhereT3DoesNot(t *testing.T) {
 // T3's folder mirrors the one that holds them all, and where the base is
 // missing, the project's own included, the branch starts from trunk.
 func TestT3CreateChecksOutTheOtherRepositories(t *testing.T) {
+	// In its own process: sets T3CODE_HOME.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	f := newT3Fixture(t)
 	parent := filepath.Dir(f.main)
 	web := gittest.NewRepo(t, parent, "web")
@@ -373,6 +421,10 @@ func TestT3CreateChecksOutTheOtherRepositories(t *testing.T) {
 
 // What the project has checked in may be a symlink where a repository goes.
 func TestT3CreateStaysInTheThreadsFolder(t *testing.T) {
+	// In its own process: sets T3CODE_HOME.
+	if gittest.OwnProcess(t) {
+		return
+	}
 	f := newT3Fixture(t)
 	outside := t.TempDir()
 	if err := os.Symlink(outside, filepath.Join(f.main, "libs")); err != nil {
