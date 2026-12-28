@@ -159,9 +159,14 @@ func TestSyncUndoAbortsWhatSyncRunHandedOver(t *testing.T) {
 	}
 	ctx, bump := provisiontest.ContestedFixture(t)
 	old := testkit.GitOut(t, bump, "rev-parse", "HEAD")
-	gitDir, _ := synccmdtest.HandOverNow(t, ctx, bump)
+	gitDir, st := synccmdtest.HandOverNow(t, ctx, bump)
 	if _, ok, err := wtsync.ReadLock(gitDir); err != nil || !ok {
 		t.Fatalf("ReadLock = %v, %v; the run kept no lock and the test is vacuous", ok, err)
+	}
+	// The sidecar records where the rebase's HEAD was at the handover, so undo
+	// can tell a commit made inside the rebase from the run's own picks exactly.
+	if head := testkit.GitOut(t, bump, "rev-parse", "HEAD"); st.Head == "" || st.Head != head {
+		t.Fatalf("sidecar head %q, HEAD %s", st.Head, head)
 	}
 
 	var out bytes.Buffer
@@ -319,21 +324,6 @@ func TestSyncUndoNamesTheCommitAPersonMadeInsideTheHandover(t *testing.T) {
 	}
 	if testkit.GitOut(t, bump, "rev-parse", "HEAD") != sha {
 		t.Fatal("HEAD moved despite the refusal")
-	}
-}
-
-// The sidecar records where the rebase's HEAD was when the run handed
-// over, so undo can tell a commit made inside the rebase from the run's
-// own picks exactly, not by counting.
-func TestSyncHandoverRecordsHead(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: a sync run over real repositories and worktrees")
-	}
-	ctx, bump := provisiontest.ContestedFixture(t)
-	_, st := synccmdtest.HandOverNow(t, ctx, bump)
-	if head := testkit.GitOut(t, bump, "rev-parse", "HEAD"); st.Head == "" || st.Head != head {
-		t.Fatalf("sidecar head %q, HEAD %s", st.Head, head)
 	}
 }
 

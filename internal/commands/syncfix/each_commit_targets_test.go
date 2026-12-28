@@ -20,8 +20,9 @@ import (
 type targetsLine struct {
 	ctx *kit.Context
 	s   *gittest.StackLine
-	// before is what every other worktree held, and the stash, before the run.
-	before string
+	// before is what every other worktree held, and the stash, before the run;
+	// tip is the line's own.
+	before, tip string
 }
 
 // workState is everything a person could lose in the worktrees a run is not
@@ -78,6 +79,7 @@ func targetsStop(t *testing.T) (*targetsLine, string) {
 		t.Fatal(err)
 	}
 	testkit.GitIn(t, tmp, "commit", "-q", "--no-verify", "-am", "fixup! feat(s2): b1.txt")
+	l.tip = testkit.GitOut(t, tmp, "rev-parse", "HEAD")
 	opts := synccmdtest.NoAgents()
 	opts.EachCommit = "targets"
 	opts.Stack = &synccmd.StackOptions{Autosquash: true}
@@ -138,7 +140,7 @@ func TestSyncUndoAfterATargetsStopRestoresEverything(t *testing.T) {
 	l, _ := targetsStop(t)
 	main := l.ctx.Repo.MainRoot
 	// The fixup commit is the line's own; the tip undo goes back to is that.
-	tip := testkit.GitOut(t, main, "rev-parse", "refs/wt-sync/tmp/stack/99")
+	tip := l.tip
 	undoBack(t, main, l.s, l.s.Layers...)
 	var out bytes.Buffer
 	if err := SyncUndo(l.ctx, gittest.StackTmp, noAgentsUndo(), &out); err != nil {

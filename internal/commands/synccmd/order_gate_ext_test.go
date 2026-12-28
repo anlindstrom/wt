@@ -97,7 +97,8 @@ func TestOrderExpectRefusesADivergenceTheLookDidNotShow(t *testing.T) {
 	}
 }
 
-// A run refused under the lock leaves local trunk where it was.
+// A layer added while the run is starting is refused under the lock, which
+// moves nothing and leaves local trunk where it was.
 func TestOrderRefusedUnderTheLockLeavesLocalTrunk(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
@@ -110,9 +111,8 @@ func TestOrderRefusedUnderTheLockLeavesLocalTrunk(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Local trunk is one behind its remote, which the run would fetch.
-	testkit.GitIn(t, main, "checkout", "-q", "--detach")
-	behind := testkit.GitOut(t, main, "rev-parse", "main~1")
-	testkit.GitIn(t, main, "branch", "-f", "main", behind)
+	behind := o.trunkBehind(t)
+	before := o.refs(t)
 	opts := synccmdtest.NoAgents()
 	opts.NoFetch = false
 	opts.Expect = printedToken(t, human)
@@ -123,6 +123,9 @@ func TestOrderRefusedUnderTheLockLeavesLocalTrunk(t *testing.T) {
 	_, out, err := o.run(t, opts)
 	if err == nil || !strings.Contains(err.Error()+out, "changed since the reorder was read") {
 		t.Fatalf("err %v, want a refusal under the lock\n%s", err, out)
+	}
+	if got := o.refs(t); !mapsEqual(got, before) {
+		t.Errorf("a refused run moved %v, want %v", got, before)
 	}
 	if got := testkit.GitOut(t, main, "rev-parse", "main"); got != behind {
 		t.Errorf("a refused run moved local trunk to %s", got)

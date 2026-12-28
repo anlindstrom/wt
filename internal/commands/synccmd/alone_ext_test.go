@@ -2,7 +2,6 @@ package synccmd_test
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -92,9 +91,21 @@ func TestSyncRunAloneRebasesOneWorktreeAndTouchesNoOther(t *testing.T) {
 
 	opts := synccmdtest.NoAgents()
 	opts.Alone = true
-	var out bytes.Buffer
+	var js, out bytes.Buffer
+	opts.Journal = syncrun.NewSyncRunJournal(&js, "sync rebase")
 	if err := synccmd.SyncRebase(ctx, []string{"bump"}, opts, &out); err != nil {
 		t.Fatalf("--alone: %v\n%s", err, out.String())
+	}
+	res := synccmdtest.DecodeSyncRun(t, js.Bytes())
+	left := map[string]string{}
+	for _, l := range res.LeftAlone {
+		left[l.Branch] = testkit.Str(l.Path)
+	}
+	if len(left) != 2 || !samePathAs(left["feat_wt/child"], child) || !samePathAs(left["feat_wt/grand"], grand) {
+		t.Errorf("leftAlone = %+v, want child and grand", res.LeftAlone)
+	}
+	if len(res.Worktrees) != 1 || res.Worktrees[0].Branch != "feat_wt/bump" {
+		t.Errorf("participants = %+v, want bump alone", res.Worktrees)
 	}
 	s := out.String()
 	if !testkit.GitAncestor(t, main, "origin/main", "feat_wt/bump") {
@@ -283,6 +294,14 @@ func TestSyncRunAloneWithStackFoldsTheCopyAndLeavesEveryLayer(t *testing.T) {
 		}
 	}
 
+	look := foldLook(t, ctx, gittest.StackTmp, true)
+	if strings.Contains(look, "re-pointed: s") {
+		t.Errorf("the look with --alone re-points a layer:\n%s", look)
+	}
+	if !strings.Contains(look, "--alone") {
+		t.Errorf("the look does not say --alone leaves the layers:\n%s", look)
+	}
+
 	opts := synccmdtest.NoAgents()
 	opts.Alone = true
 	opts.Stack = &synccmd.StackOptions{Autosquash: true}
@@ -377,35 +396,6 @@ func TestSyncRunAloneIfReadyJudgesOnlyTheWorktreeNamed(t *testing.T) {
 	}
 	if got := aloneStateOf(t, child, ctx.Repo.MainRoot); got != childBefore {
 		t.Errorf("the dirty worktree changed: %+v", got)
-	}
-}
-
-// The JSON result names the worktrees left alone.
-func TestSyncRunAloneJSONNamesTheWorktreesLeftAlone(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	ctx, _, child, grand := aloneFixture(t)
-	var js bytes.Buffer
-	j := syncrun.NewSyncRunJournal(&js, "sync rebase")
-	opts := synccmdtest.NoAgents()
-	opts.Alone, opts.Journal = true, j
-	var out bytes.Buffer
-	if err := synccmd.SyncRebase(ctx, []string{"bump"}, opts, &out); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	var res syncrun.RunResult
-	if err := json.Unmarshal(js.Bytes(), &res); err != nil {
-		t.Fatalf("%v\n%s", err, js.String())
-	}
-	got := map[string]string{}
-	for _, l := range res.LeftAlone {
-		got[l.Branch] = testkit.Str(l.Path)
-	}
-	if len(got) != 2 || !samePathAs(got["feat_wt/child"], child) || !samePathAs(got["feat_wt/grand"], grand) {
-		t.Errorf("leftAlone = %+v, want child and grand", res.LeftAlone)
-	}
-	if len(res.Worktrees) != 1 || res.Worktrees[0].Branch != "feat_wt/bump" {
-		t.Errorf("participants = %+v, want bump alone", res.Worktrees)
 	}
 }
 

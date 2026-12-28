@@ -255,52 +255,38 @@ func TestAWaitDoesNotFollowARunThatEndedBeforeItBegan(t *testing.T) {
 }
 
 // A wait can begin before the run it is for has come as far as naming the
-// worktree, which still points at the run before it: the wait holds on for
-// the new run and follows that one.
+// worktree, which still points at the run before it, or at none: the wait holds
+// on for the new run and follows that one.
 func TestAWaitBegunBeforeItsRunFollowsThatRun(t *testing.T) {
-	old := logFile(t, "yesterday's run\n")
-	ended := time.Now().Add(-time.Hour)
-	endsAt(t, old, 0, ended)
-	gitDir := run(t, 4242, ended.Add(-time.Minute), old)
-	locked := make(chan struct{})
-	go func() {
-		defer close(locked)
-		time.Sleep(100 * time.Millisecond)
-		log := logFile(t, "today's run\n")
-		if err := os.WriteFile(runlog.EndPath(log), []byte("3\n"), 0o644); err != nil {
-			t.Error(err)
-		}
-		point(t, gitDir, 5151, time.Now(), log)
-	}()
-	opts := Options{Timeout: 3 * time.Second, TimeoutLabel: "3s", Poll: 10 * time.Millisecond,
-		Running: func(int, time.Time) bool { return false }}
-	var out strings.Builder
-	err := follows(t, 5*time.Second, gitDir, opts, &out)
-	<-locked
-	if exitCode(err) != 3 || !strings.Contains(out.String(), "today's run\n") || strings.Contains(out.String(), "yesterday's run") {
-		t.Errorf("got %v and %q, want the new run's log and its 3", err, out.String())
-	}
-}
-
-// In a worktree that has seen no run the wait holds on for one all the same.
-func TestAWaitBegunBeforeAWorktreesFirstRunFollowsThatRun(t *testing.T) {
-	gitDir := t.TempDir()
-	locked := make(chan struct{})
-	go func() {
-		defer close(locked)
-		time.Sleep(100 * time.Millisecond)
-		log := logFile(t, "the first run\n")
-		if err := os.WriteFile(runlog.EndPath(log), []byte("3\n"), 0o644); err != nil {
-			t.Error(err)
-		}
-		point(t, gitDir, 5151, time.Now(), log)
-	}()
-	opts := Options{Timeout: 3 * time.Second, TimeoutLabel: "3s", Poll: 10 * time.Millisecond,
-		Running: func(int, time.Time) bool { return false }}
-	var out strings.Builder
-	err := follows(t, 5*time.Second, gitDir, opts, &out)
-	<-locked
-	if exitCode(err) != 3 || !strings.Contains(out.String(), "the first run\n") {
-		t.Errorf("got %v and %q, want the first run's log and its 3", err, out.String())
+	for name, gitDirBefore := range map[string]func(t *testing.T) string{
+		"after a run that ended": func(t *testing.T) string {
+			old := logFile(t, "yesterday's run\n")
+			ended := time.Now().Add(-time.Hour)
+			endsAt(t, old, 0, ended)
+			return run(t, 4242, ended.Add(-time.Minute), old)
+		},
+		"the worktree's first": func(t *testing.T) string { return t.TempDir() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			gitDir := gitDirBefore(t)
+			locked := make(chan struct{})
+			go func() {
+				defer close(locked)
+				time.Sleep(100 * time.Millisecond)
+				log := logFile(t, "today's run\n")
+				if err := os.WriteFile(runlog.EndPath(log), []byte("3\n"), 0o644); err != nil {
+					t.Error(err)
+				}
+				point(t, gitDir, 5151, time.Now(), log)
+			}()
+			opts := Options{Timeout: 3 * time.Second, TimeoutLabel: "3s", Poll: 10 * time.Millisecond,
+				Running: func(int, time.Time) bool { return false }}
+			var out strings.Builder
+			err := follows(t, 5*time.Second, gitDir, opts, &out)
+			<-locked
+			if exitCode(err) != 3 || !strings.Contains(out.String(), "today's run\n") || strings.Contains(out.String(), "yesterday's run") {
+				t.Errorf("got %v and %q, want the new run's log and its 3", err, out.String())
+			}
+		})
 	}
 }

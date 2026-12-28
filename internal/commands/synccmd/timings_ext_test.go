@@ -155,23 +155,6 @@ func TestARunSaysHowLongEachCheckAndStepTookAndSumsThemUp(t *testing.T) {
 	}
 }
 
-// A run with no check and no step has nothing to time: no summary.
-func TestARunWithNoChecksAndNoStepsPrintsNoSummary(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	ctx, _ := synccmdtest.StackLine(t, "")
-	res, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, synccmdtest.NoAgents())
-	if err != nil && strings.Contains(err.Error(), "needs you") {
-		t.Fatalf("stopped: %v\n%s", err, human)
-	}
-	if strings.Contains(human, "⏱") {
-		t.Errorf("a summary for a run that timed nothing:\n%s", human)
-	}
-	if p := synccmdtest.Participant(t, res, gittest.StackTmp); len(p.Timings.Runs) != 0 || len(p.Timings.Slowest) != 0 {
-		t.Errorf("timings %+v, want none", p.Timings)
-	}
-}
-
 // A signal ends the process without running a deferred summary, so the JSON
 // the handler writes must hold what the run had timed by then: a run caught
 // in a slow step has run its checks, and must not say it ran nothing.

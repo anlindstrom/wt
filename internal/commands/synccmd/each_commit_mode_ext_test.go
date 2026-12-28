@@ -84,27 +84,6 @@ func TestEachCommitTipsStopsAtTheLayersTip(t *testing.T) {
 	}
 }
 
-// Under off nothing is checked, the run finishes, and it says so.
-func TestEachCommitOffRunsNoCheck(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	ctx, _, logPath := synccmdtest.CheckedLine(t)
-	res, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, eachCommit("off"))
-	if err != nil && strings.Contains(err.Error(), "needs you") {
-		t.Fatalf("stopped: %v\n%s", err, human)
-	}
-	if got := synccmdtest.CheckedSubjects(t, logPath); len(got) != 0 {
-		t.Errorf("checks ran at %q", got)
-	}
-	p := synccmdtest.Participant(t, res, gittest.StackTmp)
-	if p.Result != syncrun.ResultRebased || p.Checked != 0 || p.EachCommit != "off" {
-		t.Errorf("participant %+v", p)
-	}
-	if !strings.Contains(human, "each_commit checks off (--each-commit=off)") {
-		t.Errorf("the summary does not say the checks were off:\n%s", human)
-	}
-}
-
 // A layer where only a middle commit touches the check's paths is still
 // checked at its tip.
 func TestEachCommitTipsChecksAtTheTipWhenOnlyAMiddleCommitTouchesThePaths(t *testing.T) {
@@ -268,18 +247,26 @@ func TestEachCommitTipsChecksTheSurvivingCommitWhenTheTipComesOutEmpty(t *testin
 	}
 }
 
-// Under off a step's need is not asked: a disabled check does not hold the
-// run back, and a deferred step's need still would.
-func TestEachCommitOffDoesNotAskForTheNeedsOfDisabledChecks(t *testing.T) {
+// Under off nothing is checked, the run finishes, and it says so. A disabled
+// check's need is not asked, so it does not hold the run back; a deferred
+// step's need still would.
+func TestEachCommitOffRunsNoCheckAndAsksForNoNeedOfOne(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
 	ctx, _, logPath := synccmdtest.CheckedLineWith(t, "each_commit:\n  - run: bin/check.sh\n    needs: [docker]\n")
 	docker := synccmdtest.DockerDown()
 	opts := eachCommit("off")
 	opts.Probes = docker.Probes()
-	_, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts)
+	res, human, err := synccmdtest.StackRun(t, ctx, gittest.StackTmp, opts)
 	if err != nil && (strings.Contains(err.Error(), "refused") || strings.Contains(err.Error(), "needs you")) {
 		t.Fatalf("refused: %v\n%s", err, human)
+	}
+	p := synccmdtest.Participant(t, res, gittest.StackTmp)
+	if p.Result != syncrun.ResultRebased || p.Checked != 0 || p.EachCommit != "off" {
+		t.Errorf("participant %+v", p)
+	}
+	if !strings.Contains(human, "each_commit checks off (--each-commit=off)") {
+		t.Errorf("the summary does not say the checks were off:\n%s", human)
 	}
 	if strings.Contains(human, "Docker") || strings.Contains(human, "docker") {
 		t.Errorf("the run speaks of docker:\n%s", human)

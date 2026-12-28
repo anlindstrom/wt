@@ -77,39 +77,6 @@ func rowOf(out, name string) string {
 	return ""
 }
 
-// The look lists the named top as the last layer, marked as the top, with
-// its own commit count, in text and in --json; the layers themselves stay
-// the branches a run moves.
-func TestSyncStackLookListsTheTopAsTheLastLayer(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: a stack over real repositories and worktrees")
-	}
-	l := newTwinLine(t)
-	o := synccmdtest.OverviewJSONWith(t, l.ctx, synccmd.SyncOptions{NoFetch: true, Stack: &synccmd.StackLook{Work: gittest.StackTmp}})
-	if o.Stack == nil || o.Stack.Top == nil {
-		t.Fatalf("no top in the look: %+v", o.Stack)
-	}
-	top := o.Stack.Top
-	if top.Branch != gittest.StackTmp || top.OldTip != l.top || top.Commits != 14 || top.Subject != "feat(top): f2.txt" ||
-		deref(top.Worktree) != l.s.Paths[gittest.StackTmp] {
-		t.Errorf("top %+v, want tmp/stack at %s with 14 commits", top, l.top)
-	}
-	if n := len(o.Stack.Layers); n != 5 || o.Stack.Layers[4].Branch != "s5" {
-		t.Errorf("layers %+v, want s1..s5 and no more", o.Stack.Layers)
-	}
-	out := lookText(t, l.ctx)
-	lines := strings.Split(out, "\n")
-	s5 := slicesIndex(lines, rowOf(out, "s5"))
-	row := rowOf(out, gittest.StackTmp)
-	if s5 < 0 || row == "" || slicesIndex(lines, row) != s5+1 {
-		t.Fatalf("the top is not the row after s5:\n%s", out)
-	}
-	if !strings.Contains(row, "  14  ") || !strings.Contains(row, "the top") || !strings.Contains(row, "feat(top): f2.txt") {
-		t.Errorf("top row %q, want its 14 commits, its subject, marked the top", row)
-	}
-}
-
 func slicesIndex(lines []string, l string) int {
 	for i, x := range lines {
 		if l != "" && x == l {
@@ -117,56 +84,6 @@ func slicesIndex(lines []string, l string) int {
 		}
 	}
 	return -1
-}
-
-// Two branches at one commit are siblings in the look: each says it is the
-// same commit as the other, neither is on the other with 0 commits, and
-// what is stacked above them is on the one with an upstream. A process in
-// the throwaway's worktree holds both, said once and short, with what frees
-// it.
-func TestSyncStackLookShowsTwinsAsSiblingsHeldTogether(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: a stack over real repositories and worktrees")
-	}
-	l := newTwinLine(t)
-	pid := gittest.StartIn(t, l.livePath)
-	o := synccmdtest.OverviewJSONWith(t, l.ctx, synccmd.SyncOptions{NoFetch: true, Stack: &synccmd.StackLook{Work: gittest.StackTmp}})
-	sides := sidesOf(o.Stack)
-	pass2, live, pass3 := sides["ui-pass2"], sides["chore/live"], sides["pass3"]
-	if deref(pass2.On) != "ui-check" || deref(live.On) != "ui-check" || pass2.Commits != 1 || live.Commits != 1 {
-		t.Errorf("ui-pass2 %+v, chore/live %+v: want both on ui-check, one commit each", pass2, live)
-	}
-	if strings.Join(pass2.SameTip, " ") != "chore/live" || strings.Join(live.SameTip, " ") != "ui-pass2" {
-		t.Errorf("sameTip: ui-pass2 %v, chore/live %v", pass2.SameTip, live.SameTip)
-	}
-	why := fmt.Sprintf("a process in its worktree: sleep (pid %d)", pid)
-	if live.Carry || deref(live.Left) != why {
-		t.Errorf("chore/live left %q, want %q", deref(live.Left), why)
-	}
-	if pass2.Carry || !strings.Contains(deref(pass2.Left), "chore/live") {
-		t.Errorf("ui-pass2 %+v, want held with chore/live", pass2)
-	}
-	if deref(pass3.On) != "ui-pass2" || pass3.Carry {
-		t.Errorf("pass3 %+v, want on ui-pass2 and held", pass3)
-	}
-	out := lookText(t, l.ctx)
-	for name, other := range map[string]string{"ui-pass2": "chore/live", "chore/live": "ui-pass2"} {
-		row := rowOf(out, name)
-		if !strings.Contains(row, "same commit as "+other) || strings.Contains(row, "0 commits") || strings.Contains(row, "on "+other) {
-			t.Errorf("%s row %q, want it the same commit as %s and on neither", name, row, other)
-		}
-	}
-	row := rowOf(out, "chore/live")
-	if !strings.Contains(row, "by hand") || strings.Contains(row, "prints the command") {
-		t.Errorf("chore/live row %q, want it moved by hand after ui-pass2, no command promised", row)
-	}
-	if strings.Count(row, "pid") != 1 || !strings.Contains(row, why) || !strings.Contains(row, "stop it, and a run carries it") {
-		t.Errorf("chore/live row %q, want %q once, and what frees it", row, why)
-	}
-	if strings.Contains(row, "process: pid") {
-		t.Errorf("chore/live row %q still says the raw state", row)
-	}
 }
 
 // A run carries both twins onto one new commit and what is stacked on them
@@ -218,6 +135,76 @@ func TestStackCarriesTwinsOntoOneCommitAndUndoPutsThemBack(t *testing.T) {
 	}
 }
 
+// wantTopLastLayer: the look lists the named top as the last layer, marked as
+// the top, with its own commit count, in text and in --json; the layers
+// themselves stay the branches a run moves.
+func wantTopLastLayer(t *testing.T, l *twinLine, o synccmd.SyncOverview, out string) {
+	t.Helper()
+	if o.Stack == nil || o.Stack.Top == nil {
+		t.Fatalf("no top in the look: %+v", o.Stack)
+	}
+	top := o.Stack.Top
+	if top.Branch != gittest.StackTmp || top.OldTip != l.top || top.Commits != 14 || top.Subject != "feat(top): f2.txt" ||
+		deref(top.Worktree) != l.s.Paths[gittest.StackTmp] {
+		t.Errorf("top %+v, want tmp/stack at %s with 14 commits", top, l.top)
+	}
+	if n := len(o.Stack.Layers); n != 5 || o.Stack.Layers[4].Branch != "s5" {
+		t.Errorf("layers %+v, want s1..s5 and no more", o.Stack.Layers)
+	}
+	lines := strings.Split(out, "\n")
+	s5 := slicesIndex(lines, rowOf(out, "s5"))
+	row := rowOf(out, gittest.StackTmp)
+	if s5 < 0 || row == "" || slicesIndex(lines, row) != s5+1 {
+		t.Fatalf("the top is not the row after s5:\n%s", out)
+	}
+	if !strings.Contains(row, "  14  ") || !strings.Contains(row, "the top") || !strings.Contains(row, "feat(top): f2.txt") {
+		t.Errorf("top row %q, want its 14 commits, its subject, marked the top", row)
+	}
+}
+
+// wantTwinsAsSiblings: two branches at one commit are siblings in the look. Each
+// says it is the same commit as the other, neither is on the other with 0
+// commits, and what is stacked above them is on the one with an upstream. A
+// process in the throwaway's worktree holds both, said once and short, with
+// what frees it.
+func wantTwinsAsSiblings(t *testing.T, o synccmd.SyncOverview, out string, pid int) {
+	t.Helper()
+	sides := sidesOf(o.Stack)
+	pass2, live, pass3 := sides["ui-pass2"], sides["chore/live"], sides["pass3"]
+	if deref(pass2.On) != "ui-check" || deref(live.On) != "ui-check" || pass2.Commits != 1 || live.Commits != 1 {
+		t.Errorf("ui-pass2 %+v, chore/live %+v: want both on ui-check, one commit each", pass2, live)
+	}
+	if strings.Join(pass2.SameTip, " ") != "chore/live" || strings.Join(live.SameTip, " ") != "ui-pass2" {
+		t.Errorf("sameTip: ui-pass2 %v, chore/live %v", pass2.SameTip, live.SameTip)
+	}
+	why := fmt.Sprintf("a process in its worktree: sleep (pid %d)", pid)
+	if live.Carry || deref(live.Left) != why {
+		t.Errorf("chore/live left %q, want %q", deref(live.Left), why)
+	}
+	if pass2.Carry || !strings.Contains(deref(pass2.Left), "chore/live") {
+		t.Errorf("ui-pass2 %+v, want held with chore/live", pass2)
+	}
+	if deref(pass3.On) != "ui-pass2" || pass3.Carry {
+		t.Errorf("pass3 %+v, want on ui-pass2 and held", pass3)
+	}
+	for name, other := range map[string]string{"ui-pass2": "chore/live", "chore/live": "ui-pass2"} {
+		row := rowOf(out, name)
+		if !strings.Contains(row, "same commit as "+other) || strings.Contains(row, "0 commits") || strings.Contains(row, "on "+other) {
+			t.Errorf("%s row %q, want it the same commit as %s and on neither", name, row, other)
+		}
+	}
+	row := rowOf(out, "chore/live")
+	if !strings.Contains(row, "by hand") || strings.Contains(row, "prints the command") {
+		t.Errorf("chore/live row %q, want it moved by hand after ui-pass2, no command promised", row)
+	}
+	if strings.Count(row, "pid") != 1 || !strings.Contains(row, why) || !strings.Contains(row, "stop it, and a run carries it") {
+		t.Errorf("chore/live row %q, want %q once, and what frees it", row, why)
+	}
+	if strings.Contains(row, "process: pid") {
+		t.Errorf("chore/live row %q still says the raw state", row)
+	}
+}
+
 // A process in one twin's worktree holds both: neither moves, what is on
 // them is held behind them, and the run prints for each the exact command
 // that moves it later.
@@ -229,6 +216,10 @@ func TestStackHoldsTwinsTogetherWithTheCommandThatMovesEach(t *testing.T) {
 	l := newTwinLine(t)
 	main := l.ctx.Repo.MainRoot
 	pid := gittest.StartIn(t, l.livePath)
+	o := synccmdtest.OverviewJSONWith(t, l.ctx, synccmd.SyncOptions{NoFetch: true, Stack: &synccmd.StackLook{Work: gittest.StackTmp}})
+	look := lookText(t, l.ctx)
+	wantTopLastLayer(t, l, o, look)
+	wantTwinsAsSiblings(t, o, look, pid)
 	res, human, err := synccmdtest.StackRun(t, l.ctx, gittest.StackTmp, synccmdtest.NoAgents())
 	if err == nil {
 		t.Fatalf("the run held nothing:\n%s", human)

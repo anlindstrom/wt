@@ -94,20 +94,6 @@ func TestMoveResumedKeepsTheTargetsCheck(t *testing.T) {
 	movedAndUndone(t, ctx, s, b, logPath, human+resumed.String(), b.tipBlob, []string{"feature.txt"}, []string{gittest.MoveBelow, gittest.MoveTarget, gittest.MoveSource})
 }
 
-// A source that is not its layer's tip is checked at itself, not only at
-// the tip above it.
-func TestMoveChecksASourceThatIsNotItsLayersTip(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	ctx, s, logPath := synccmdtest.MoveLineShaped(t, gittest.MoveShape{Move: true, Interior: true}, "", false)
-	b := readMoveBefore(t, ctx, s)
-	_, human, err := synccmdtest.StackRun(t, ctx, gittest.MoveTmp, targetsFold())
-	if err != nil {
-		t.Fatalf("run: %v\n%s", err, human)
-	}
-	movedAndUndone(t, ctx, s, b, logPath, human, b.tipBlob, []string{"feature.txt"}, []string{gittest.MoveTarget, gittest.MoveSource, gittest.MoveAfter})
-}
-
 // The part needs context a fixup of the target supplies: it applies after
 // the target's own fixups, where the fold puts it, and the run goes ahead.
 func TestMoveAppliesThePartAfterTheTargetsFixups(t *testing.T) {

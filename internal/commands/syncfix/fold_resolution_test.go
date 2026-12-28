@@ -65,6 +65,29 @@ func resumeFold(t *testing.T, ctx *kit.Context) (syncrun.RunResult, error) {
 	return syncResumeJSON(t, ctx, gittest.StackTmp, opts)
 }
 
+// wantOnlyUnmergedResolved: only a path that was unmerged when wt stopped is a
+// person's resolution. Another path the stop left them (a refused lift on a
+// clean merge) is not.
+func wantOnlyUnmergedResolved(t *testing.T, worktree string) {
+	t.Helper()
+	gitDir, err := wtsync.GitDir(worktree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, ok, err := wtsync.ReadState(gitDir)
+	if err != nil || !ok {
+		t.Fatalf("state %v %v", ok, err)
+	}
+	st.Left = append(st.Left, "a1.txt") // merged cleanly, so never unmerged
+	var got []string
+	for _, r := range wtsync.ResolutionsAtStop(worktree, st) {
+		got = append(got, r.Path)
+	}
+	if len(got) != 1 || got[0] != "t.txt" {
+		t.Errorf("recorded %v, want only t.txt", got)
+	}
+}
+
 // A stop's resolution that drops a line the textual merge keeps is the
 // person's: the fold's content check takes it, every layer moves, and undo
 // puts the line back exactly.
@@ -76,6 +99,7 @@ func TestFoldTakesWhatAStopResolvedThatTheMergeWouldNotGive(t *testing.T) {
 	ctx, s, was := resolutionLine(t)
 	main := ctx.Repo.MainRoot
 	resolveT(t, s, tText("t2 mine", "last"))
+	wantOnlyUnmergedResolved(t, s.Paths[gittest.StackTmp])
 	resumed, err := resumeFold(t, ctx)
 	if err == nil || !strings.Contains(err.Error(), "2 layers held") {
 		t.Fatalf("err %v, want the resume to say two layers were held", err)
@@ -103,35 +127,6 @@ func TestFoldTakesWhatAStopResolvedThatTheMergeWouldNotGive(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	sameState(t, "after the undo from the end", was, snapshotOf(t, ctx, s))
-}
-
-// Only a path that was unmerged when wt stopped is a person's resolution:
-// another path the stop left them (a refused lift on a clean merge) is not.
-func TestResolutionsAtStopAreOnlyThePathsThatWereUnmerged(t *testing.T) {
-	t.Parallel()
-	if testing.Short() {
-		t.Skip("integration: a stack over real repositories and worktrees")
-	}
-	ctx, s, _ := resolutionLine(t)
-	tmp := s.Paths[gittest.StackTmp]
-	resolveT(t, s, tText("t2 mine", "last"))
-	gitDir, err := wtsync.GitDir(tmp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, ok, err := wtsync.ReadState(gitDir)
-	if err != nil || !ok {
-		t.Fatalf("state %v %v", ok, err)
-	}
-	st.Left = append(st.Left, "a1.txt") // merged cleanly, so never unmerged
-	var got []string
-	for _, r := range wtsync.ResolutionsAtStop(tmp, st) {
-		got = append(got, r.Path)
-	}
-	if len(got) != 1 || got[0] != "t.txt" {
-		t.Errorf("recorded %v, want only t.txt", got)
-	}
-	_ = ctx
 }
 
 // A break inserted after the conflict, continued by hand and then amended,

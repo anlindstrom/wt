@@ -288,27 +288,6 @@ func TestOrderRunHoldsTheLooksExpectToken(t *testing.T) {
 	}
 }
 
-// A layer added while the run is starting is refused under the lock.
-func TestOrderRefusesALayerAddedBeforeTheRebase(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	o := newOrdered(t)
-	o.mark(t, o.bump, "Before", o.first)
-	before := o.refs(t)
-	opts := synccmdtest.NoAgents()
-	opts.Stack = &synccmd.StackOptions{Autosquash: true}
-	opts.Hooks.BeforeRebase = func() {
-		testkit.GitIn(t, o.ctx.Repo.MainRoot, "branch", "layer-new", o.second)
-	}
-	_, out, err := o.run(t, opts)
-	if err == nil || !strings.Contains(err.Error()+out, "changed since the reorder was read") {
-		t.Fatalf("err %v, want a refusal\n%s", err, out)
-	}
-	if got := o.refs(t); !mapsEqual(got, before) {
-		t.Errorf("a refused run moved %v, want %v", got, before)
-	}
-}
-
 // The look and the run refuse the same lines in the same words.
 func TestOrderLookAndRunRefuseAlike(t *testing.T) {
 	t.Parallel()
