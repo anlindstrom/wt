@@ -5,6 +5,11 @@ Newest first, each heading stamped with the local date and time of the change
 would want read out to them; the full story is in git history,
 and so are the entries older than the newest 30 or so.
 
+## 2026-12-27 20:31 — Many branches no longer make wt status --json, wt up and wt sync slow
+
+wt asked git once for every pair of branches that had a worktree, to see which is stacked on which. It now reads that in three git
+calls however many branches there are, so a repository with dozens of them answers in seconds where it took minutes or timed out.
+
 ## 2026-12-25 00:39 — An open T3 Code thread keeps its worktree
 
 T3 stops the agent of a quiet thread, and `wt remove` and `wt sweep` then saw nobody in its worktree. `wt setup` now notes the thread it

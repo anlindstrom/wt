@@ -396,3 +396,31 @@ func TestReadSidesTakesNoTagForAMissingTrunk(t *testing.T) {
 		t.Errorf("side is missing from %v", sides)
 	}
 }
+
+// Not parallel: sets PATH for the whole test binary.
+func TestReadSidesAsksNoAncestryPairByPair(t *testing.T) {
+	s := stackLine(t, "")
+	sideCommit(t, s.Dir, "side-a", s.Tips["s2"], "x1.txt")
+	sideCommit(t, s.Dir, "side-b", "side-a", "x2.txt")
+	sideCommit(t, s.Dir, "side-c", s.Tips["s1"], "x3.txt")
+	// side-a as a symbolic ref to an annotated tag: the same commit.
+	gitIn(t, s.Dir, "tag", "-a", "-m", "v", "v-side", "side-a")
+	gitIn(t, s.Dir, "symbolic-ref", "refs/heads/side-a", "refs/tags/v-side")
+	line, err := ReadLine(s.Dir, gittest.StackTmp, "origin/main", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := gitLoggedIn(t, s.Dir)
+	sides, err := ReadSides(s.Dir, line, nil, SideGuard{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if on := sidesByName(sides)["side-b"].On; on != "side-a" {
+		t.Errorf("side-b is on %q, want side-a", on)
+	}
+	for _, args := range ran() {
+		if strings.HasPrefix(args, "merge-base --is-ancestor") {
+			t.Errorf("git %s", args)
+		}
+	}
+}

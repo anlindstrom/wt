@@ -301,6 +301,15 @@ func execGit(o git.Opts, args ...string) ([]byte, error) {
 	return out, worded(err)
 }
 
+// walk is git.Walk with runGit's wording, its output as gitEnv gives it.
+func walk(dir string, from []string, stdin io.Reader, args ...string) (string, error) {
+	out, err := git.Walk(git.Opts{Dir: dir, Stdin: stdin}, from, args...)
+	if err != nil {
+		return "", worded(err)
+	}
+	return strings.TrimRight(string(out), "\n"), nil
+}
+
 // isAncestor is git.IsAncestor with runGit's wording.
 func isAncestor(dir, ancestor, descendant string) (bool, error) {
 	yes, err := git.IsAncestor(git.Opts{Dir: dir}, ancestor, descendant)

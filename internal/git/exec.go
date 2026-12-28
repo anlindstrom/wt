@@ -385,6 +385,31 @@ func (e *Error) Unwrap() error { return e.Err }
 // git runs with GIT_TERMINAL_PROMPT=0, so a repository wanting credentials
 // fails instead of blocking on a prompt nobody is there to answer.
 func Exec(o Opts, args ...string) ([]byte, error) {
+	out, _, err := execute(o, args...)
+	return out, err
+}
+
+// Walk is Exec for a read of the history of the commits from. git goes on
+// past a commit it cannot read and exits 0, saying error: on stderr, where
+// merge-base fails. It says error: of harmless things too, a stale alternate
+// among them, so after any Walk reads that history once more, leaving nothing
+// out: that fails on a commit that cannot be read, and only then. git runs
+// untranslated, for the word.
+func Walk(o Opts, from []string, args ...string) ([]byte, error) {
+	o.Env = append(slices.Clip(o.Env), untranslated...)
+	out, said, err := execute(o, args...)
+	if err != nil || !strings.Contains("\n"+said, "\nerror: ") {
+		return out, err
+	}
+	o.Stdin = strings.NewReader(strings.Join(from, "\n") + "\n")
+	if _, err := Exec(o, "rev-list", "--count", "--stdin"); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// execute is Exec, with what git said on stderr also when it did not fail.
+func execute(o Opts, args ...string) ([]byte, string, error) {
 	timeout := o.Timeout
 	if timeout <= 0 {
 		timeout = GitTimeout
@@ -398,12 +423,12 @@ func Exec(o Opts, args ...string) ([]byte, error) {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	timedOut, code, err := run(cmd, runOpts{timeout: timeout, afterInterrupt: o.AfterInterrupt})
 	if timedOut {
-		return nil, &Error{Args: args, Stderr: stderr.String(), Code: -1, TimedOut: true, Timeout: timeout}
+		return nil, stderr.String(), &Error{Args: args, Stderr: stderr.String(), Code: -1, TimedOut: true, Timeout: timeout}
 	}
 	if err != nil {
-		return stdout.Bytes(), &Error{Args: args, Stderr: stderr.String(), Code: code, Timeout: timeout, Err: err}
+		return stdout.Bytes(), stderr.String(), &Error{Args: args, Stderr: stderr.String(), Code: code, Timeout: timeout, Err: err}
 	}
-	return stdout.Bytes(), nil
+	return stdout.Bytes(), stderr.String(), nil
 }
 
 // parsed is args as wt runs them to read the answer: a log or show without
