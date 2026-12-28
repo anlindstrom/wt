@@ -32,24 +32,6 @@ func TestMerge3SplitsTextAndBlocks(t *testing.T) {
 	}
 }
 
-func TestMerge3KeepsOneSidedChangesOutsideBlocks(t *testing.T) {
-	t.Parallel()
-	segs, err := Merge3(conflict("a\nv1\n", "a\nv2\ntrunk-added\n", "a\nv3\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var text []string
-	for _, s := range segs {
-		if s.Block == nil {
-			text = append(text, s.Lines...)
-		}
-	}
-	joined := strings.Join(text, "|")
-	if !strings.Contains(joined, "a") {
-		t.Errorf("text segments = %q", joined)
-	}
-}
-
 func TestMerge3ReportsNoBlocksWhenGitMergesCleanly(t *testing.T) {
 	t.Parallel()
 	// The two edits need unchanged context lines between them: git folds

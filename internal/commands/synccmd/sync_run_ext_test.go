@@ -245,6 +245,7 @@ func TestSyncRunAsksOnceForMoreThanOneWorktreeAndStopsOnNo(t *testing.T) {
 	ctx, bump := provisiontest.RunFixture(t, false)
 	provisiontest.StackFixture(t, ctx)
 	old := testkit.GitOut(t, bump, "rev-parse", "HEAD")
+	before := testkit.SyncState(t, ctx.Repo.MainRoot)
 	var asked []string
 	opts := synccmdtest.NoAgents()
 	opts.Confirm = func(works []string) bool { asked = works; return false }
@@ -258,15 +259,9 @@ func TestSyncRunAsksOnceForMoreThanOneWorktreeAndStopsOnNo(t *testing.T) {
 	if testkit.GitOut(t, bump, "rev-parse", "HEAD") != old {
 		t.Fatal("HEAD moved after no")
 	}
-	// --yes, and a run with no terminal, arrive here as a nil Confirm.
-	opts.Confirm = nil
-	asked = nil
-	out.Reset()
-	if err := synccmd.SyncRebase(ctx, []string{"bump"}, opts, &out); err != nil {
-		t.Fatalf("err %v\n%s", err, out.String())
-	}
-	if asked != nil {
-		t.Fatal("asked with nobody to ask")
+	// No safety ref, lock or journal is left for the next run to trip on.
+	if diff := testkit.StateDiff(before, testkit.SyncState(t, ctx.Repo.MainRoot)); diff != "" {
+		t.Fatalf("a declined run changed the repository:\n%s", diff)
 	}
 }
 

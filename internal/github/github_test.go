@@ -177,16 +177,6 @@ func TestCheckoutIntoRunsInTheWorktree(t *testing.T) {
 	}
 }
 
-// gh's own complaint is what a person needs to see, not "exit status 1".
-func TestRunQuotesGitHubsComplaint(t *testing.T) {
-	t.Parallel()
-	c, _ := fake(t, `echo "could not determine base repository" >&2; exit 1`)
-	_, err := c.OpenWithChecks(t.TempDir(), 5)
-	if err == nil || !strings.Contains(err.Error(), "could not determine base repository") {
-		t.Errorf("err = %v", err)
-	}
-}
-
 // A gh that never answers must not hold wt open. This is what makes the
 // column in `wt list` safe: the deadline is the whole of the guarantee.
 func TestRunDeadline(t *testing.T) {

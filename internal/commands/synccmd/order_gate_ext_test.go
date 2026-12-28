@@ -97,31 +97,6 @@ func TestOrderExpectRefusesADivergenceTheLookDidNotShow(t *testing.T) {
 	}
 }
 
-// A marker committed between the token being classified and the line being
-// read is a reorder nobody was shown: an overview token does not run it.
-func TestOrderExpectRefusesAMarkerAddedAfterTheTokenWasRead(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	o := newOrdered(t)
-	main := o.ctx.Repo.MainRoot
-	token := synccmdtest.OverviewJSON(t, o.ctx).Token
-	if token == nil {
-		t.Fatal("no token")
-	}
-	before := testkit.GitOut(t, main, "rev-parse", "layer-a", "layer-b")
-	opts := synccmdtest.NoAgents()
-	opts.Expect = *token
-	opts.Stack = &synccmd.StackOptions{Autosquash: true}
-	opts.Hooks.AfterExpect = func() { o.mark(t, o.bump, "Before", o.first) }
-	_, out, err := o.run(t, opts)
-	if err == nil || !strings.Contains(err.Error(), "the look changed") {
-		t.Errorf("err %v, want the token refused\n%s", err, out)
-	}
-	if got := testkit.GitOut(t, main, "rev-parse", "layer-a", "layer-b"); got != before {
-		t.Errorf("a refused run moved a layer")
-	}
-}
-
 // A run refused under the lock leaves local trunk where it was.
 func TestOrderRefusedUnderTheLockLeavesLocalTrunk(t *testing.T) {
 	t.Parallel()
@@ -151,24 +126,6 @@ func TestOrderRefusedUnderTheLockLeavesLocalTrunk(t *testing.T) {
 	}
 	if got := testkit.GitOut(t, main, "rev-parse", "main"); got != behind {
 		t.Errorf("a refused run moved local trunk to %s", got)
-	}
-}
-
-// --edit on a line with an order! commit is refused before anything moves.
-func TestOrderRefusesAnEditRun(t *testing.T) {
-	t.Parallel()
-	skipShort(t)
-	o := newOrdered(t)
-	o.mark(t, o.bump, "Before", o.first)
-	before := o.refs(t)
-	opts := synccmdtest.NoAgents()
-	opts.Stack = &synccmd.StackOptions{Edit: o.second}
-	_, out, err := o.run(t, opts)
-	if err == nil || !strings.Contains(err.Error(), "cannot be made by an edit run") {
-		t.Errorf("err %v, want the edit refused\n%s", err, out)
-	}
-	if got := o.refs(t); !mapsEqual(got, before) {
-		t.Errorf("a refused run moved %v, want %v", got, before)
 	}
 }
 
@@ -332,35 +289,57 @@ func (o *ordered) trunkBehind(t *testing.T) string {
 	return behind
 }
 
-// A refused run of a marked line leaves local trunk: a marker that arrived
-// after the token was read, and an edit run.
-func TestOrderRefusalsOfAMarkedLineLeaveLocalTrunk(t *testing.T) {
+// A refused run of a marked line moves nothing, local trunk included, and says
+// which refusal it is: a marker committed between the token being classified
+// and the line being read is a reorder nobody was shown, so an overview token
+// does not run it, and an edit run cannot make one.
+func TestOrderRefusalsOfAMarkedLineMoveNothing(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
-	for name, late := range map[string]bool{"late marker": true, "edit": false} {
+	for name, c := range map[string]struct {
+		late    bool
+		refusal string
+	}{
+		"late marker": {true, "the look changed"},
+		"edit":        {false, "cannot be made by an edit run"},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			o := newOrdered(t)
+			main := o.ctx.Repo.MainRoot
 			o.bareOrigin(t)
 			opts := synccmdtest.NoAgents()
 			opts.NoFetch = false
-			if late {
+			if !c.late {
+				o.mark(t, o.bump, "Before", o.first)
+				opts.Stack = &synccmd.StackOptions{Edit: o.second}
+			}
+			behind := o.trunkBehind(t)
+			// What the run finds: the late marker's run finds it with the marker.
+			var before string
+			if c.late {
+				// Read with trunk already behind, so the marker is all that changes.
 				token := synccmdtest.OverviewJSON(t, o.ctx).Token
 				if token == nil {
 					t.Fatal("no token")
 				}
 				opts.Expect = *token
 				opts.Stack = &synccmd.StackOptions{Autosquash: true}
-				opts.Hooks.AfterExpect = func() { o.mark(t, o.bump, "Before", o.first) }
+				opts.Hooks.AfterExpect = func() {
+					o.mark(t, o.bump, "Before", o.first)
+					before = testkit.SyncState(t, main)
+				}
 			} else {
-				o.mark(t, o.bump, "Before", o.first)
-				opts.Stack = &synccmd.StackOptions{Edit: o.second}
+				before = testkit.SyncState(t, main)
 			}
-			behind := o.trunkBehind(t)
-			if _, out, err := o.run(t, opts); err == nil {
-				t.Fatalf("the run succeeded\n%s", out)
+			_, out, err := o.run(t, opts)
+			if err == nil || !strings.Contains(err.Error(), c.refusal) {
+				t.Errorf("err %v, want %q\n%s", err, c.refusal, out)
 			}
-			if got := testkit.GitOut(t, o.ctx.Repo.MainRoot, "rev-parse", "main"); got != behind {
+			if diff := testkit.StateDiff(before, testkit.SyncState(t, main)); diff != "" {
+				t.Errorf("a refused run changed the repository:\n%s", diff)
+			}
+			if got := testkit.GitOut(t, main, "rev-parse", "main"); got != behind {
 				t.Errorf("a refused run moved local trunk to %s", got)
 			}
 		})

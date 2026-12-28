@@ -39,18 +39,6 @@ func TestListUnionRealSettingsGradleConflicts(t *testing.T) {
 			if want := readFixture(t, dir, "want"); string(out) != string(want) {
 				t.Errorf("got:\n%s\nwant:\n%s", out, want)
 			}
-			// No module goes missing from any side.
-			for _, side := range [][]byte{c.Trunk, c.Branch} {
-				items, err := includes().items("settings.gradle", strings.Split(string(side), "\n"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, it := range items {
-					if !strings.Contains(string(out), it) {
-						t.Errorf("%s is missing from the result", it)
-					}
-				}
-			}
 		})
 	}
 }

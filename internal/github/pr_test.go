@@ -91,6 +91,8 @@ func TestChecksLabel(t *testing.T) {
 		"context pending":       {[]Check{check("", "", "PENDING")}, "running"},
 		"context failed":        {[]Check{check("", "", "ERROR")}, "failing"},
 		"failing beats running": {[]Check{check("IN_PROGRESS", "", ""), check("COMPLETED", "TIMED_OUT", "")}, "failing"},
+		// GitHub sums a cancelled run up as FAILURE, so one by one it reads the same.
+		"cancelled": {[]Check{check("COMPLETED", "CANCELLED", "")}, "failing"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			pr := PR{StatusCheckRollup: tc.rollup}
@@ -122,16 +124,6 @@ func TestChecksLabelFromTheRollupState(t *testing.T) {
 				t.Errorf("ChecksMark() = %q, want %q", got, want.mark)
 			}
 		})
-	}
-}
-
-// The two views agree on a cancelled run: GitHub sums it up as FAILURE, so the
-// checks one by one call it failing too.
-func TestChecksLabelCancelledAgreesWithTheRollupState(t *testing.T) {
-	t.Parallel()
-	one := PR{StatusCheckRollup: []Check{{Status: "COMPLETED", Conclusion: "CANCELLED"}}}
-	if got, want := one.ChecksLabel(), rolledUp("FAILURE").ChecksLabel(); got != want {
-		t.Errorf("a cancelled check reads %q, its rollup state reads %q", got, want)
 	}
 }
 

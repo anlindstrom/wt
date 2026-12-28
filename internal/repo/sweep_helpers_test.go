@@ -70,10 +70,12 @@ func TestBranchesWithoutUpstreamIsNotGone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, b := range got {
-		if b.Name == "wip" && (b.Gone || b.Upstream != "") {
-			t.Errorf("a branch with no upstream is not gone: %+v", b)
-		}
+	i := slices.IndexFunc(got, func(b Branch) bool { return b.Name == "wip" })
+	if i < 0 {
+		t.Fatalf("wip is not listed: %+v", got)
+	}
+	if got[i].Gone || got[i].Upstream != "" {
+		t.Errorf("a branch with no upstream is not gone: %+v", got[i])
 	}
 }
 

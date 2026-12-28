@@ -135,7 +135,7 @@ func TestSupersetRegister(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			raw := map[string]Value{KeyMainBranch: {Scalar: "main"}}
-			if tc.raw != "" {
+			if name != "unset" {
 				raw[KeySupersetRegister] = Value{Scalar: tc.raw}
 			}
 			c, err := FromRaw(raw, "main")

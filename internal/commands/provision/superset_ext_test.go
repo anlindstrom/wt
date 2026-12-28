@@ -30,13 +30,10 @@ func TestNewRegistersTheWorktreeWithSuperset(t *testing.T) {
 	testkit.OptIn(ctx)
 	log := provisiontest.FakeSuperset(t, ctx, ctx.Repo.MainRoot, true)
 
-	var out, errs bytes.Buffer
+	var errs bytes.Buffer
 	path, err := provision.New(ctx, "fix/login-crash", provision.NewOptions{}, &errs)
 	if err != nil {
 		t.Fatalf("New: %v", err)
-	}
-	if out.Len() != 0 {
-		t.Errorf("stdout written by the command itself: %q", out.String())
 	}
 	if !strings.Contains(errs.String(), "✓ registered with Superset as a workspace of project demo") {
 		t.Errorf("stderr = %q", errs.String())

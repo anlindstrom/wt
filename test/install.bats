@@ -77,7 +77,6 @@ GO
 @test "a wt built before the move to anlindstrom is upgraded in place" {
     mkdir -p "$PREFIX/bin"
     printf '#!/bin/sh\n# github.com/anders-lindstrom/wt\necho old\n' > "$PREFIX/bin/wt"
-    run bash "$ROOT/install.sh" "$PREFIX"; echo "# $output" >&3
     run bash "$ROOT/install.sh" "$PREFIX"
     [ "$status" -eq 0 ]
     [ "$("$PREFIX/bin/wt")" = test-build ]
