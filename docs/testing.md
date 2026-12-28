@@ -246,12 +246,16 @@ way the reason is one of these:
 - the registries of the locks held and the interrupt journal, which belong
   to the process;
 - a wall-clock bound that a loaded machine can break: such a test stays
-  serial, since a process of its own is under the same load.
+  serial, since a process of its own is under the same load. A bound far
+  above the wait it times, as the script hang tests' `hangBound` is, does
+  not make a test serial.
 
 Every serial test of a package finishes before its first parallel test
 starts, so a signal from a serial test never reaches a parallel test's git.
-Keep it that way: a test that signals or swaps a hook does not call
-`t.Parallel()` itself; it is serial, or `gittest.OwnProcess` runs it.
+Keep it that way: a test that calls `git.Interrupt`, signals the test process
+or swaps a hook does not call `t.Parallel()` itself; it is serial, or
+`gittest.OwnProcess` runs it. A test that signals only processes of its own,
+found in a directory of its own, as the `--reap` tests do, can be parallel.
 
 ## Fixtures built once
 
@@ -261,17 +265,20 @@ is asked for, in directories it keeps, and gives every test a copy with git's
 recorded paths pointing into it and each checkout's index refreshed. The
 stack and fold lines (`synccmdtest.StackLine`, `FoldLine`, and
 `CheckedLine` on top of the first), `provisiontest.RunFixture`,
-`synccmdtest.NewTrunkFixture` and synccmd's pushed and mapped lines are
-templates, the last two also as their `--no-push` run left them, so a test
-of the later push does not repeat the run. `synccmdtest.LineTemplate` makes
-one of any line.
+`synccmdtest.NewTrunkFixture`, `testkit.SweepRepo` and `BackupsRepo`, and
+synccmd's pushed and mapped lines are templates. Where several tests start
+from what the same runs left, that is a template too, so a test of the later
+push does not repeat them. `synccmdtest.LineTemplate` makes one of any line.
 
 A build leaves no process running, registers no cleanup and commits no path
 of its directories. A fixture whose declaration names a path of the test, as
 a line with a check log does, is built for that test alone: given a key that
 names a path under the temporary directory, `gittest.Template` builds in the
-test's own directories and keeps nothing. `MoveLine` and `SignatureLine` are
-not templates at all.
+test's own directories and keeps nothing. A check that logs what it ran
+writes into the git common directory (`synccmdtest.CheckLog`), so its line
+stays a template; a targets look replays in a scratch repository with a git
+directory of its own, so a line it looks at logs to a path of the test
+(`synccmdtest.MoveLineForLook`). `SignatureLine` is not a template.
 
 A test's own fakes go with the call, not into a package variable:
 
@@ -344,7 +351,7 @@ part spent before the first parallel test started.
 | internal/commands/synccmd | 377 | 4 | the stack and fold tests run wt on real repositories; alone, 208 s |
 | internal/commands/syncfix | 285 | 0 | the same |
 | internal/wtsync | 144 | 40 | the serial part waits out real timeouts |
-| internal/commands/retire | 119 | 49 | the remove and sweep --reap tests: real processes, signals, a 5 s grace |
+| internal/commands/retire | 119 | 49 | the --reap tests, serial in this run, scan the machine's process table |
 | cmd/wt | 117 | 19 | the sync-wait and layerless tests build a wt binary (`go build`) once and run it in child processes |
 | internal/commands/quarantinecmd | 79 | 4 | wt restore and wt purge, stopped at every step |
 | internal/commands/provision | 49 | 36 | |

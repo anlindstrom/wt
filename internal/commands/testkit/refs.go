@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
+	"github.com/anlindstrom/wt/internal/gittest"
 )
 
 // gitAt runs git in dir as if at when: commits and reflog entries carry that
@@ -57,7 +58,18 @@ var NoPRs = func([]string) (map[string]bool, error) { return map[string]bool{}, 
 //	feature           a branch no pattern matches
 func BackupsRepo(t *testing.T) (*kit.Context, string) {
 	t.Helper()
-	ctx, main, _ := SweepRepo(t)
+	_, dirs, _ := gittest.Template(t, "BackupsRepo", 3, func(dirs []string) struct{} {
+		buildBackups(t, buildSweepRepo(t, MinimalConf, dirs[0], dirs[1]), filepath.Join(dirs[2], "checked"))
+		return struct{}{}
+	})
+	main := filepath.Join(dirs[0], "demo")
+	return openSweepRepo(t, main), main
+}
+
+// buildBackups adds BackupsRepo's backups to main, with safe/checked checked
+// out at checked.
+func buildBackups(t *testing.T, main, checked string) {
+	t.Helper()
 	old := time.Now().Add(-30 * 24 * time.Hour)
 	first := GitOut(t, main, "rev-parse", "main")
 	GitIn(t, main, "commit", "-q", "--allow-empty", "-m", "second")
@@ -72,8 +84,7 @@ func BackupsRepo(t *testing.T) (*kit.Context, string) {
 	GitIn(t, main, "update-ref", "refs/heads/feature", GitOut(t, main, "rev-parse", "main"))
 	gitAt(t, main, old, "tag", "-a", "-m", "safety", "safe-tag", first)
 	GitIn(t, main, "branch", "safe/checked", first)
-	GitIn(t, main, "worktree", "add", "-q", filepath.Join(t.TempDir(), "checked"), "safe/checked")
+	GitIn(t, main, "worktree", "add", "-q", checked, "safe/checked")
 	GitIn(t, main, "branch", "release-safe", first)
 	GitIn(t, main, "config", "branch.safe/contained.description", "mine")
-	return ctx, main
 }

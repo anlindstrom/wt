@@ -3,6 +3,7 @@ package synccmd_test
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -38,8 +39,14 @@ type newLayerLine struct {
 
 func newNewLayerLine(t *testing.T) *newLayerLine {
 	t.Helper()
-	m := newMappedLine(t)
-	l := &newLayerLine{mappedLine: m, main: m.ctx.Repo.MainRoot, hooks: filepath.Join(t.TempDir(), "pushes.log")}
+	return addNewLayer(t, newMappedLine(t), filepath.Join(t.TempDir(), "pushes.log"))
+}
+
+// addNewLayer puts newLayer on top of the mapped line m, pushes the line's own
+// branch and has origin log each push it receives to hooks.
+func addNewLayer(t *testing.T, m *mappedLine, hooks string) *newLayerLine {
+	t.Helper()
+	l := &newLayerLine{mappedLine: m, main: m.ctx.Repo.MainRoot, hooks: hooks}
 	l.path = strings.TrimSpace(testkit.GitOut(t, l.main, "for-each-ref", "--format=%(worktreepath)", "refs/heads/"+mappedTop))
 	testkit.WriteFile(t, l.path, "d.txt", "d\n")
 	testkit.GitIn(t, l.path, "add", "-A")
@@ -363,15 +370,26 @@ func TestStackPushDoesNotCreateAnEmptiedLayer(t *testing.T) {
 }
 
 // leftOut is a line pushed without its new layer, which has nothing recorded
-// yet: the record is kept for it alone.
+// yet: the record is kept for it alone. It is built once.
 func leftOut(t *testing.T) *newLayerLine {
 	t.Helper()
-	l := newNewLayerLine(t)
-	l.run(t, syncrun.PushNever)
-	if human, err := l.push(t, false); err != nil {
-		t.Fatalf("push: %v\n%s", err, human)
+	type built struct {
+		bare, path, hooks string
+		tips              map[string]string
 	}
-	return l
+	ctx, b, move := synccmdtest.LineTemplate(t, "leftOut", 2, func(main, wtDir string, more []string) built {
+		bare, tips := buildMappedLine(t, main, wtDir, more[0], mappedTop)
+		m := &mappedLine{ctx: synccmdtest.OpenMain(t, main), bare: bare, tips: tips}
+		l := addNewLayer(t, m, filepath.Join(more[1], "pushes.log"))
+		l.run(t, syncrun.PushNever)
+		if human, err := l.push(t, false); err != nil {
+			t.Fatalf("push: %v\n%s", err, human)
+		}
+		return built{bare: bare, path: l.path, hooks: l.hooks, tips: tips}
+	})
+	m := &mappedLine{ctx: ctx, bare: move(b.bare), tips: maps.Clone(b.tips)}
+	// Its one run was the first.
+	return &newLayerLine{mappedLine: m, main: ctx.Repo.MainRoot, path: move(b.path), hooks: move(b.hooks), epoch: 1}
 }
 
 // A yes covers the push that was shown: a creation whose remote or destination
@@ -447,14 +465,7 @@ func TestRunPushRefusesASelectionChangedWhileTheQuestionWaits(t *testing.T) {
 func TestPushLaterRetriesACreationAtTheSavedDestination(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
-	l := leftOut(t)
-	l.record(t)
-	hook := filepath.Join(l.bare, "hooks", "pre-receive")
-	gittest.WriteExecutable(t, hook, "#!/bin/sh\nexit 1\n")
-	if human, err := l.push(t, false); err == nil || l.created(t) {
-		t.Fatalf("err %v, want the push to fail\n%s", err, human)
-	}
-	gittest.WriteExecutable(t, hook, "#!/bin/sh\nexit 0\n")
+	l := leftSaved(t)
 	// A layer sent earlier and worked on since does not hold the retry back.
 	testkit.GitIn(t, l.main, "branch", "-f", "tmp/layer/a", "main")
 	testkit.GitIn(t, l.main, "config", "branch."+newLayer+".wtPushTo", "origin feat_wt/e")

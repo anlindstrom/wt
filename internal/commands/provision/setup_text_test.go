@@ -94,6 +94,7 @@ func TestSetupTextIsUnchangedByStepReporting(t *testing.T) {
 			"  <path>\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx := ProvisionFixture(t, tc.provisionExit, tc.build, tc.badSubmodule)
 			path, err := New(ctx, "fix/golden", NewOptions{NoSetup: true}, &bytes.Buffer{})
 			if err != nil {

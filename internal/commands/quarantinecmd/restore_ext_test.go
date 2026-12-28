@@ -104,6 +104,7 @@ func TestRestoreDetachesWhenAnotherWorktreeHasTheBranch(t *testing.T) {
 	t.Parallel()
 	for _, how := range []string{"HEAD", "rebase", "bisect"} {
 		t.Run(how, func(t *testing.T) {
+			t.Parallel()
 			ctx, path, branch, tip, dir := retiretest.Quarantined(t, "fix/taken-"+strings.ToLower(how), false)
 			other := filepath.Join(ctx.Repo.Parent, "other-"+how)
 			switch how {
@@ -225,6 +226,7 @@ func TestRestoreOnlyUnlocksAWorktreeThatNeverMoved(t *testing.T) {
 	t.Parallel()
 	for _, how := range []string{"stopped after the lock", "the move failed"} {
 		t.Run(how, func(t *testing.T) {
+			t.Parallel()
 			ctx, path := provisiontest.SafetyWorktree(t, "fix/stayed")
 			dir := testkit.TrashFor(t, ctx)
 			h := testkit.CrashAt("lock:done")
@@ -350,6 +352,7 @@ func TestRestorePutsBackARemovalStoppedAtEveryStep(t *testing.T) {
 				name += "-unrecorded"
 			}
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				ctx, path := provisiontest.SafetyWorktree(t, "fix/crash")
 				testkit.GitIn(t, ctx.Repo.MainRoot, "config", "branch.fix_wt/crash.description", "mine")
 				tip := strings.TrimSpace(testkit.GitOut(t, path, "rev-parse", "HEAD"))
@@ -396,6 +399,7 @@ func TestRestoreFinishesARestoreStoppedAtEveryStep(t *testing.T) {
 	}
 	for _, point := range points {
 		t.Run(point, func(t *testing.T) {
+			t.Parallel()
 			ctx, path, branch, tip, dir := retiretest.Quarantined(t, "fix/crash-restore", false)
 			var buf bytes.Buffer
 			if err := quarantinecmd.Restore(ctx, dir, quarantinecmd.RestoreOptions{QuarantineHooks: testkit.CrashAt(point)}, &buf); !errors.Is(err, testkit.ErrCrash) && point != points[len(points)-1] {
@@ -420,6 +424,7 @@ func TestRestoreResumedReadsTheBranchAgain(t *testing.T) {
 	t.Parallel()
 	for _, change := range []string{"deleted", "moved"} {
 		t.Run(change, func(t *testing.T) {
+			t.Parallel()
 			ctx, path, branch, tip, dir := retiretest.Quarantined(t, "fix/resume-"+change, false)
 			var buf bytes.Buffer
 			if err := quarantinecmd.Restore(ctx, dir, quarantinecmd.RestoreOptions{QuarantineHooks: testkit.CrashAt("restore.branch:done")}, &buf); !errors.Is(err, testkit.ErrCrash) {

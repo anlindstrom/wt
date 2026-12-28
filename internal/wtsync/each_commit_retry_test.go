@@ -240,13 +240,15 @@ func TestEachCommitRetryUntrackedFilesStayAsForRun(t *testing.T) {
 }
 
 // A retry that outlives the limit has failed: the stop is the one a failing
-// run leaves, through the driver. Not parallel: it shortens the limit.
+// run leaves, through the driver.
 func TestEachCommitRetryTimingOutStopsLikeAFailingRun(t *testing.T) {
-	old := EachCommitTimeout
-	// Long enough for `exit 1` to start and finish on a loaded machine; only
-	// `sleep 30` can reach it.
-	EachCommitTimeout = 3 * time.Second
-	t.Cleanup(func() { EachCommitTimeout = old })
+	// In its own process: it shortens EachCommitTimeout.
+	if gittest.OwnProcess(t) {
+		return
+	}
+	// Long enough for `exit 1` to start and finish beside the package's
+	// parallel tests; only `sleep 30` can reach it.
+	EachCommitTimeout = 10 * time.Second
 	dir, wt, cfg, _ := retryRepo(t, "each_commit:\n  - run: exit 1\n    retry: sleep 30\n    paths: [\"src/**\"]\n")
 	oldTip := gitIn(t, wt, "rev-parse", "HEAD")
 	res, err := Rebase(dir, cfg, trunkReq(wt, 39), nil)

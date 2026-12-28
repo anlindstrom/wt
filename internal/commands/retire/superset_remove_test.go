@@ -30,6 +30,7 @@ func TestRemoveDeregistersTheSupersetWorkspace(t *testing.T) {
 			name = "quarantine"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, path := provisiontest.SafetyWorktree(t, "fix/mirrored")
 			testkit.OptIn(ctx)
 			log := provisiontest.SupersetAt(t, ctx, path, testkit.Deleted)
@@ -77,6 +78,7 @@ func TestRemoveSurvivesEverySupersetState(t *testing.T) {
 		"warns on lines": {nil, `printf '%s\n' '{"deleted":["w1"],"warnings":["teardown failed\nat line 3"]}'`, supersetws.StepDeregistered, "✓ deleted its Superset workspace; Superset warned: teardown failed at line 3"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, path := provisiontest.SafetyWorktree(t, "fix/mirrored")
 			testkit.OptIn(ctx)
 			at := path
@@ -125,6 +127,7 @@ func TestRemoveLeavesSupersetAloneWhenTheIntegrationIsOff(t *testing.T) {
 		"repo off":     func(c *kit.Context) { testkit.OptIn(c); c.Config.SupersetRegister = config.SupersetOff },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, path := provisiontest.SafetyWorktree(t, "fix/mirrored")
 			set(ctx)
 			log := provisiontest.SupersetAt(t, ctx, path, testkit.Deleted)
@@ -151,6 +154,7 @@ func TestRemoveThatDoesNotHappenKeepsTheSupersetWorkspace(t *testing.T) {
 	t.Parallel()
 	for name, dirty := range map[string]bool{"refused": true, "dry run": false} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, path := provisiontest.SafetyWorktree(t, "fix/mirrored")
 			testkit.OptIn(ctx)
 			log := provisiontest.SupersetAt(t, ctx, path, testkit.Deleted)
@@ -185,6 +189,7 @@ func TestRemoveKeepSupersetAsksSupersetNothing(t *testing.T) {
 			name = "quarantine"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, path := provisiontest.SafetyWorktree(t, "fix/kept-ws")
 			testkit.OptIn(ctx)
 			log := provisiontest.SupersetAt(t, ctx, path, testkit.Deleted)

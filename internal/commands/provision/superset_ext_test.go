@@ -84,6 +84,7 @@ func TestNewSurvivesEverySupersetState(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, err := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf), io.Discard)
 			if err != nil {
 				t.Fatal(err)
@@ -164,6 +165,7 @@ func TestNewSkipsSupersetWhenAsked(t *testing.T) {
 		"--no-setup":    {NoSetup: true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, err := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf), io.Discard)
 			if err != nil {
 				t.Fatal(err)
@@ -248,6 +250,7 @@ func TestNewSaysNothingAboutARepositorySupersetDoesNotTrack(t *testing.T) {
 		"on":   {config.SupersetOn, "! Superset has no project for "},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, err := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf), io.Discard)
 			if err != nil {
 				t.Fatal(err)

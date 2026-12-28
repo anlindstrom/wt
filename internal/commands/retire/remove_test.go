@@ -609,6 +609,7 @@ func TestRemoveKeepsABranchOnlyAnUnreadOriginHas(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			main := testkit.CommittedRepo(t, testkit.MinimalConf)
 			origin := filepath.Join(t.TempDir(), "origin.git")
 			testkit.GitIn(t, main, "clone", "-q", "--bare", main, origin)

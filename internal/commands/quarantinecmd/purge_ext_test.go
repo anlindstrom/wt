@@ -141,6 +141,7 @@ func TestPurgeFinishesAPurgeStoppedAtEveryStep(t *testing.T) {
 	}
 	for _, point := range points {
 		t.Run(point, func(t *testing.T) {
+			t.Parallel()
 			ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/crash-purge", true)
 			h := testkit.CrashAt(point)
 			if !strings.HasPrefix(point, "purge.") {
@@ -226,6 +227,7 @@ func TestPurgeBegunThroughAnAliasIsFinishedThroughTheName(t *testing.T) {
 func TestPurgeNeverDeletesAQuarantineInsideIt(t *testing.T) {
 	t.Parallel()
 	t.Run("beside the record of a restored one", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/outer-restored", false)
 		quarantinecmdtest.Restore(t, ctx, dir)
 		_, _, _, _, inner := retiretest.Quarantined(t, "fix/inner-a", false)
@@ -235,6 +237,7 @@ func TestPurgeNeverDeletesAQuarantineInsideIt(t *testing.T) {
 		quarantinecmd.PurgeRefused(t, ctx, dir, quarantine.ProblemForeignEntry)
 	})
 	t.Run("inside the quarantined checkout", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/outer-q", false)
 		_, _, _, _, inner := retiretest.Quarantined(t, "fix/inner-b", false)
 		if err := os.MkdirAll(filepath.Join(dir, "checkout", "sub"), 0o755); err != nil {
@@ -246,6 +249,7 @@ func TestPurgeNeverDeletesAQuarantineInsideIt(t *testing.T) {
 		quarantinecmd.PurgeRefused(t, ctx, dir, quarantine.ProblemNestedQuarantine)
 	})
 	t.Run("a project file named recovery.json is not one", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/outer-file", false)
 		testkit.MustWrite(t, filepath.Join(dir, "checkout", quarantine.FileName), `{"name":"not wt's"}`)
 		quarantinecmdtest.Purge(t, dir)

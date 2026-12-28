@@ -2,6 +2,7 @@ package synccmdtest
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -221,9 +222,18 @@ func SignatureLine(t *testing.T) (ctx *kit.Context, s *gittest.SignatureLine, lo
 // the part's context, and move puts the move! commit at the top.
 func MoveLine(t *testing.T, between, move bool) (ctx *kit.Context, s *gittest.MoveLine, logPath string) {
 	t.Helper()
+	return moveLine(t, gittest.MoveShape{Between: between, Move: move}, "each_commit:\n  - run: "+LoggedCheck+"\n")
+}
+
+// MoveLineForLook is MoveLine with its move! commit, built for one test, the
+// check logging to a file of the test's: a --each-commit=targets look runs
+// the checks in a scratch repository, and what is logged in its git dir goes
+// with it.
+func MoveLineForLook(t *testing.T) (ctx *kit.Context, s *gittest.MoveLine, logPath string) {
+	t.Helper()
 	logPath = filepath.Join(t.TempDir(), "checked.log")
 	yaml := "each_commit:\n  - run: git log -1 --format=%s >> '" + logPath + "'\n"
-	ctx, _ = OpenLine(t, func(main, wtDir string) { s = gittest.NewMoveLine(t, main, wtDir, yaml, between, move) })
+	ctx, _ = OpenLine(t, func(main, wtDir string) { s = gittest.NewMoveLine(t, main, wtDir, yaml, false, true) })
 	return ctx, s, logPath
 }
 
@@ -232,17 +242,31 @@ func MoveLine(t *testing.T, between, move bool) (ctx *kit.Context, s *gittest.Mo
 // time it runs and pass after.
 func MoveLineShaped(t *testing.T, shape gittest.MoveShape, paths string, failOnce bool) (ctx *kit.Context, s *gittest.MoveLine, logPath string) {
 	t.Helper()
-	logPath = filepath.Join(t.TempDir(), "checked.log")
-	yaml := "each_commit:\n  - run: |\n      git log -1 --format=%s >> '" + logPath + "'\n"
+	yaml := "each_commit:\n  - run: |\n      git log -1 --format=%s" + appendTo(checksLog) + "\n"
 	if shape.LiftAtSource {
 		yaml = StackYAML + yaml
 	}
 	if failOnce {
-		yaml += "      if [ ! -f '" + logPath + ".failed' ]; then touch '" + logPath + ".failed'; echo 'fails once'; exit 1; fi\n"
+		yaml += "      failed=\"$(git rev-parse --path-format=absolute --git-path " + checksLog + ").failed\"\n" +
+			"      if [ ! -f \"$failed\" ]; then touch \"$failed\"; echo 'fails once'; exit 1; fi\n"
 	}
 	if paths != "" {
 		yaml += "    paths: " + paths + "\n"
 	}
-	ctx, _ = OpenLine(t, func(main, wtDir string) { s = gittest.NewMoveLineShaped(t, main, wtDir, yaml, shape) })
-	return ctx, s, logPath
+	return moveLine(t, shape, yaml)
+}
+
+// moveLine is the template of the move line of shape and yaml, whose check
+// logs in the git dir, and the test's copy of it.
+func moveLine(t *testing.T, shape gittest.MoveShape, yaml string) (ctx *kit.Context, s *gittest.MoveLine, logPath string) {
+	t.Helper()
+	ctx, built, move := LineTemplate(t, fmt.Sprintf("MoveLine %#v %q", shape, yaml), 0, func(main, wtDir string, _ []string) *gittest.MoveLine {
+		return gittest.NewMoveLineShaped(t, main, wtDir, yaml, shape)
+	})
+	return ctx, built.CopyAt(move), CheckLog(ctx)
+}
+
+// CheckLog is the file LoggedCheck writes to in ctx's repository.
+func CheckLog(ctx *kit.Context) string {
+	return filepath.Join(ctx.Repo.MainRoot, ".git", checksLog)
 }

@@ -16,24 +16,36 @@ import (
 )
 
 // twoBranches is a repository with two branches of two commits each, each in
-// a worktree, and trunk moved on since they forked: a plain run moves both.
-func twoBranches(t *testing.T, yaml string) (dir string, paths map[string]string) {
+// a worktree, and trunk moved on since they forked: a plain run moves both, and
+// its check fails where the gate directory holds "fail". It is built once and
+// copied for each test.
+func twoBranches(t *testing.T) (dir string, paths map[string]string) {
 	t.Helper()
-	dir = testkit.CommittedRepo(t, testkit.MinimalConf)
-	gittest.Git(t, dir, "config", "core.hooksPath", filepath.Join(dir, ".git", "hooks"))
-	wtDir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+	paths, dirs, move := gittest.Template(t, "twoBranches", 2, func(dirs []string) map[string]string {
+		return buildTwoBranches(t, dirs[0], dirs[1])
+	})
+	moved := map[string]string{}
+	for b, path := range paths {
+		moved[b] = move(path)
 	}
+	return filepath.Join(dirs[0], "demo"), moved
+}
+
+// buildTwoBranches builds twoBranches at parent/demo with its worktrees under
+// wtDir and returns each branch's worktree.
+func buildTwoBranches(t *testing.T, parent, wtDir string) map[string]string {
+	t.Helper()
+	dir := testkit.CommittedRepoIn(t, parent, testkit.MinimalConf)
+	gittest.Git(t, dir, "config", "core.hooksPath", filepath.Join(dir, ".git", "hooks"))
 	commit := func(name string) {
 		gittest.WriteFile(t, filepath.Join(dir, name), name+"\n")
 		gittest.Git(t, dir, "add", "-A")
 		gittest.Git(t, dir, "commit", "-q", "--no-verify", "-m", "feat: "+name)
 	}
-	gittest.WriteFile(t, filepath.Join(dir, ".wt-sync.yaml"), yaml)
+	gittest.WriteFile(t, filepath.Join(dir, ".wt-sync.yaml"), failCheck)
 	gittest.Git(t, dir, "add", "-A")
 	gittest.Git(t, dir, "commit", "-q", "--no-verify", "-m", "chore: declare")
-	paths = map[string]string{}
+	paths := map[string]string{}
 	for _, b := range []string{"feat/a", "feat/b"} {
 		gittest.Git(t, dir, "checkout", "-q", "-b", b)
 		commit(strings.TrimPrefix(b, "feat/") + "1.txt")
@@ -47,7 +59,7 @@ func twoBranches(t *testing.T, yaml string) (dir string, paths map[string]string
 		paths[b] = filepath.Join(wtDir, strings.ReplaceAll(b, "/", "_"))
 		gittest.Git(t, dir, "worktree", "add", "-q", paths[b], b)
 	}
-	return dir, paths
+	return paths
 }
 
 const failCheck = "each_commit:\n  - run: test ! -e \"$WTGATE/fail\"\n"
@@ -76,7 +88,7 @@ func split(t *testing.T, dir, gate string, args ...string) (stdout, stderr strin
 // log, and on stderr once.
 func TestSyncWaitAfterAHandoverAndItsResume(t *testing.T) {
 	t.Parallel()
-	dir, paths := twoBranches(t, failCheck)
+	dir, paths := twoBranches(t)
 	gate := t.TempDir()
 	open(t, gate, "fail")
 	stdout, stderr, code := split(t, dir, gate, "sync", "rebase", "feat/a", "--yes", "--no-push", "--no-fetch")
@@ -128,7 +140,7 @@ func TestSyncWaitAfterAHandoverAndItsResume(t *testing.T) {
 // wait finds that refusal.
 func TestSyncWaitFollowsAResumeRefusedBeforeItsLock(t *testing.T) {
 	t.Parallel()
-	dir, _ := twoBranches(t, failCheck)
+	dir, _ := twoBranches(t)
 	gate := t.TempDir()
 	const refusal = "nothing to resume"
 	if out, code := wtOut(t, dir, gate, "sync", "resume", "feat/a"); code != 1 || !strings.Contains(out, refusal) {
@@ -143,7 +155,7 @@ func TestSyncWaitFollowsAResumeRefusedBeforeItsLock(t *testing.T) {
 // wait on either ends with the command's code.
 func TestSyncWaitOnEachWorktreeOfOneRun(t *testing.T) {
 	t.Parallel()
-	dir, paths := twoBranches(t, failCheck)
+	dir, paths := twoBranches(t)
 	gate := t.TempDir()
 	if out, code := wtOut(t, dir, gate, "sync", "rebase", "feat/a", "feat/b", "--yes", "--no-push", "--no-fetch"); code != 0 {
 		t.Fatalf("run exited %d:\n%s", code, out)
@@ -170,7 +182,7 @@ func TestSyncWaitOnEachWorktreeOfOneRun(t *testing.T) {
 // wt up keeps a log as a rebase does, and a wait follows it.
 func TestSyncWaitFollowsWtUp(t *testing.T) {
 	t.Parallel()
-	dir, _ := twoBranches(t, failCheck)
+	dir, _ := twoBranches(t)
 	gate := t.TempDir()
 	if out, code := wtOut(t, dir, gate, "up", "feat/a", "--yes", "--no-push", "--no-fetch"); code != 0 {
 		t.Fatalf("wt up exited %d:\n%s", code, out)
@@ -184,7 +196,7 @@ func TestSyncWaitFollowsWtUp(t *testing.T) {
 // still prints why, and exits with its code.
 func TestSyncWaitFollowsARunRefusedAtItsFetch(t *testing.T) {
 	t.Parallel()
-	dir, _ := twoBranches(t, failCheck)
+	dir, _ := twoBranches(t)
 	gate := t.TempDir()
 	gittest.Git(t, dir, "remote", "set-url", "origin", filepath.Join(gate, "gone"))
 	wait := startWt(t, dir, gate, "sync", "wait", "feat/a", "--timeout", "2m")
@@ -201,7 +213,7 @@ func TestSyncWaitFollowsARunRefusedAtItsFetch(t *testing.T) {
 // ended at its question.
 func TestSyncWaitFindsARunThatEndedAtItsQuestion(t *testing.T) {
 	t.Parallel()
-	dir, paths := twoBranches(t, failCheck)
+	dir, paths := twoBranches(t)
 	gate := t.TempDir()
 	const unasked = "There is no terminal to ask"
 	if out, _ := wtOut(t, dir, gate, "sync", "rebase", "--no-push", "--no-fetch"); !strings.Contains(out, unasked) {
@@ -219,7 +231,7 @@ func TestSyncWaitFindsARunThatEndedAtItsQuestion(t *testing.T) {
 // finds no run.
 func TestARunWhoseLogCannotBeWrittenFinishesAsBefore(t *testing.T) {
 	t.Parallel()
-	dir, paths := twoBranches(t, failCheck)
+	dir, paths := twoBranches(t)
 	gate := t.TempDir()
 	gittest.WriteFile(t, filepath.Join(dir, ".git", "wt-sync-logs"), "in the way\n")
 	stdout, stderr, code := split(t, dir, gate, "sync", "rebase", "feat/a", "--yes", "--no-push", "--no-fetch")
@@ -245,7 +257,7 @@ func TestARunWhoseLogCannotBeWrittenFinishesAsBefore(t *testing.T) {
 // exactly what went to stderr.
 func TestTheRunLogOfAJSONRunHoldsStderrOnly(t *testing.T) {
 	t.Parallel()
-	dir, _ := twoBranches(t, failCheck)
+	dir, _ := twoBranches(t)
 	gate := t.TempDir()
 	stdout, stderr, code := split(t, dir, gate, "sync", "rebase", "feat/a", "--json", "--yes", "--no-push", "--no-fetch")
 	if code != 0 {
@@ -294,7 +306,7 @@ func TestSyncWaitOnARunThatWasKilled(t *testing.T) {
 // on a worktree it moved finds no run.
 func TestARebaseAcrossRepositoriesWritesNoLog(t *testing.T) {
 	t.Parallel()
-	dir, paths := twoBranches(t, failCheck)
+	dir, paths := twoBranches(t)
 	gate := t.TempDir()
 	cmd := exec.Command(builtWt(t), "sync", "rebase", "--all", "--yes", "--no-push", "--no-fetch")
 	cmd.Dir = dir

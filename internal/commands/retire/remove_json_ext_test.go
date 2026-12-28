@@ -178,6 +178,7 @@ func TestRemoveExpectRefusesEveryChangeTouchingNothing(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			ctx, path := provisiontest.SafetyWorktree(t, "fix/expect")
 			testkit.GitIn(t, path, "commit", "-q", "--allow-empty", "-m", "on the branch")
 			testkit.GitIn(t, ctx.Repo.MainRoot, "merge", "-q", "--ff-only", "fix_wt/expect")

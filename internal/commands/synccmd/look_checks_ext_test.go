@@ -258,7 +258,7 @@ func TestTargetsLookChecksWhatTheRunChecks(t *testing.T) {
 		{"no path of the target", inPlace("[a1.txt]")},
 		{"a path of one tip", inPlace("[d2.txt]")},
 		{"move", func(t *testing.T) (*kit.Context, string, string) {
-			ctx, _, logPath := synccmdtest.MoveLine(t, false, true)
+			ctx, _, logPath := synccmdtest.MoveLineForLook(t)
 			return ctx, gittest.MoveTmp, logPath
 		}},
 	} {

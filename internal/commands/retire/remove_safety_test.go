@@ -76,6 +76,7 @@ func TestRemoveRefusesDuringEachOperation(t *testing.T) {
 		{"sequencer/todo", "cherry-pick or revert"},
 	} {
 		t.Run(tc.name+" "+tc.file, func(t *testing.T) {
+			t.Parallel()
 			ctx, path := provisiontest.SafetyWorktree(t, "fix/op")
 			testkit.MustWrite(t, filepath.Join(testkit.GitDirFor(t, path), tc.file), "x\n")
 			refused(t, ctx, path, RemoveOptions{Force: kit.ForceAll}, "a "+tc.name+" is in progress")

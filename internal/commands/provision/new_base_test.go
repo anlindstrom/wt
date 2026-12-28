@@ -21,20 +21,23 @@ type baseFixture struct {
 	main, origin, other string
 }
 
+// newBaseFixture is built once and copied for each test.
 func newBaseFixture(t *testing.T) *baseFixture {
 	t.Helper()
-	main := testkit.CommittedRepo(t, testkit.MinimalConf)
-	testkit.WriteFile(t, main, "tracked.txt", "one\n")
-	testkit.GitIn(t, main, "add", "tracked.txt")
-	testkit.GitIn(t, main, "commit", "-q", "-m", "tracked")
-	f := &baseFixture{main: main}
-	f.origin = gittest.WithOrigin(t, main)
-	f.other = filepath.Join(t.TempDir(), "other")
-	gittest.Git(t, filepath.Dir(f.other), "clone", "-q", f.origin, f.other)
-	gittest.Git(t, f.other, "config", "user.name", "T")
-	gittest.Git(t, f.other, "config", "user.email", "t@example.com")
-	gittest.Git(t, f.other, "config", "commit.gpgsign", "false")
-	return f
+	_, dirs, _ := gittest.Template(t, "baseFixture", 3, func(dirs []string) struct{} {
+		main := testkit.CommittedRepoIn(t, dirs[0], testkit.MinimalConf)
+		testkit.WriteFile(t, main, "tracked.txt", "one\n")
+		testkit.GitIn(t, main, "add", "tracked.txt")
+		testkit.GitIn(t, main, "commit", "-q", "-m", "tracked")
+		origin := gittest.WithOriginIn(t, main, dirs[1])
+		other := filepath.Join(dirs[2], "other")
+		gittest.Git(t, dirs[2], "clone", "-q", origin, other)
+		gittest.Git(t, other, "config", "user.name", "T")
+		gittest.Git(t, other, "config", "user.email", "t@example.com")
+		gittest.Git(t, other, "config", "commit.gpgsign", "false")
+		return struct{}{}
+	})
+	return &baseFixture{main: filepath.Join(dirs[0], "demo"), origin: filepath.Join(dirs[1], "origin.git"), other: filepath.Join(dirs[2], "other")}
 }
 
 // moveOrigin puts n commits on origin's main, from the second clone. The main

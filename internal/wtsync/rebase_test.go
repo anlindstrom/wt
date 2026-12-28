@@ -3,6 +3,7 @@ package wtsync
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,10 +17,34 @@ import (
 // runRepo builds a repository whose trunk declares v.txt owned-line
 // max-plus-patch and w.txt take-trunk, with origin pointing at itself so
 // origin/main exists, and a worktree on feature. The base has w.txt so a
-// w.txt conflict is a genuine three-way one, not an add/add.
+// w.txt conflict is a genuine three-way one, not an add/add. The repository
+// is a template, keyed by its files and edits, and each test has a copy.
 func runRepo(t *testing.T, trunkEdits, branchEdits []map[string]string) (dir string, wt string, cfg *Config) {
 	t.Helper()
-	dir = repoWith(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n", "v.txt": "1.0.0\n", "w.txt": "w\n"}, trunkEdits, branchEdits)
+	base := map[string]string{"a.txt": "a\n", "b.txt": "b\n", "v.txt": "1.0.0\n", "w.txt": "w\n"}
+	key := fmt.Sprintf("wtsync runRepo %q %q %q", base, trunkEdits, branchEdits)
+	_, dirs, _ := gittest.Template(t, key, 1, func(dirs []string) struct{} {
+		dir := filepath.Join(dirs[0], "repo")
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		buildRepoWith(t, dir, base, trunkEdits, branchEdits)
+		buildRunRepo(t, dir)
+		return struct{}{}
+	})
+	dir = filepath.Join(dirs[0], "repo")
+	cfg, err := LoadFromTrunk(dir, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Where featureWorktree put it, inside the copy.
+	return dir, dir + "-wt", cfg
+}
+
+// buildRunRepo declares on dir's trunk, points origin at dir and puts feature
+// in a worktree beside it.
+func buildRunRepo(t *testing.T, dir string) {
+	t.Helper()
 	yaml := "conflicts:\n  - paths: [v.txt]\n    strategy: owned-line\n    line: '^\\d'\n    rule: max-plus-patch\n  - paths: [w.txt]\n    strategy: take-trunk\n"
 	if err := os.WriteFile(filepath.Join(dir, ".wt-sync.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
@@ -31,12 +56,7 @@ func runRepo(t *testing.T, trunkEdits, branchEdits []map[string]string) (dir str
 	// Pin the hooks dir so a global core.hooksPath on the developer's machine
 	// can neither run its hooks against the fixture nor hide a test hook.
 	gitIn(t, dir, "config", "core.hooksPath", filepath.Join(dir, ".git", "hooks"))
-	cfg, err := LoadFromTrunk(dir, "main")
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := featureWorktree(t, dir)
-	return dir, w.Path, cfg
+	featureWorktree(t, dir)
 }
 
 func trunkReq(wt string, epoch int64) Request {

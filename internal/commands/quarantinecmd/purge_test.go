@@ -64,21 +64,25 @@ func PurgeRefused(t *testing.T, ctx *kit.Context, dir, code string) {
 func TestPurgeRefuses(t *testing.T) {
 	t.Parallel()
 	t.Run("no folder", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/r-missing", false)
 		PurgeRefused(t, ctx, filepath.Join(dir, "nope"), quarantine.ProblemMissing)
 	})
 	t.Run("no record", func(t *testing.T) {
+		t.Parallel()
 		ctx, _ := provisiontest.SafetyWorktree(t, "fix/r-norecord")
 		dir := filepath.Join(ctx.Repo.Parent, "just-files")
 		testkit.MustWrite(t, filepath.Join(dir, "precious.txt"), "precious")
 		PurgeRefused(t, ctx, dir, quarantine.ProblemNoRecord)
 	})
 	t.Run("record not wt's", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/r-invalid", false)
 		testkit.MustWrite(t, filepath.Join(dir, quarantine.FileName), `{"schema":1,"steps":[]}`)
 		PurgeRefused(t, ctx, dir, quarantine.ProblemNoRecord)
 	})
 	t.Run("symlink", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/r-symlink", false)
 		link := dir + "-link"
 		if err := os.Symlink(dir, link); err != nil {
@@ -87,6 +91,7 @@ func TestPurgeRefuses(t *testing.T) {
 		PurgeRefused(t, ctx, link, quarantine.ProblemNotAFolder)
 	})
 	t.Run("record copied elsewhere", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/r-copied", false)
 		other := filepath.Join(ctx.Repo.Parent, "other")
 		testkit.MustWrite(t, filepath.Join(other, "checkout", "precious.txt"), "precious")
@@ -94,6 +99,7 @@ func TestPurgeRefuses(t *testing.T) {
 		PurgeRefused(t, ctx, other, quarantine.ProblemWrongFolder)
 	})
 	t.Run("folder moved", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/r-moved", false)
 		moved := dir + "-moved"
 		if err := os.Rename(dir, moved); err != nil {
@@ -102,6 +108,7 @@ func TestPurgeRefuses(t *testing.T) {
 		PurgeRefused(t, ctx, moved, quarantine.ProblemWrongFolder)
 	})
 	t.Run("pin moved", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/r-pin", false)
 		r := testkit.LoadRecord(t, dir)
 		testkit.GitIn(t, ctx.Repo.MainRoot, "commit", "-q", "--allow-empty", "-m", "elsewhere")
@@ -109,6 +116,7 @@ func TestPurgeRefuses(t *testing.T) {
 		PurgeRefused(t, ctx, dir, quarantine.ProblemPins)
 	})
 	t.Run("pin names another folder", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/r-pindir", false)
 		r := testkit.LoadRecord(t, dir)
 		other := filepath.Join(t.TempDir(), "other")
@@ -118,6 +126,7 @@ func TestPurgeRefuses(t *testing.T) {
 		PurgeRefused(t, ctx, dir, quarantine.ProblemPins)
 	})
 	t.Run("pin renamed in the record", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/r-pinname", false)
 		r := testkit.LoadRecord(t, dir)
 		r.Pins.Dir = "refs/heads/main"
@@ -127,6 +136,7 @@ func TestPurgeRefuses(t *testing.T) {
 		PurgeRefused(t, ctx, dir, quarantine.ProblemPins)
 	})
 	t.Run("removal stopped", func(t *testing.T) {
+		t.Parallel()
 		ctx, path := provisiontest.SafetyWorktree(t, "fix/r-removal")
 		dir := testkit.TrashFor(t, ctx)
 		var buf bytes.Buffer
@@ -136,6 +146,7 @@ func TestPurgeRefuses(t *testing.T) {
 		PurgeRefused(t, ctx, dir, quarantine.ProblemUnsettled)
 	})
 	t.Run("removal stopped at its branch step", func(t *testing.T) {
+		t.Parallel()
 		ctx, path := provisiontest.SafetyWorktree(t, "fix/r-branchstep")
 		dir := testkit.TrashFor(t, ctx)
 		var buf bytes.Buffer
@@ -145,6 +156,7 @@ func TestPurgeRefuses(t *testing.T) {
 		PurgeRefused(t, ctx, dir, quarantine.ProblemUnsettled)
 	})
 	t.Run("restore stopped", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/r-restore", false)
 		var buf bytes.Buffer
 		if err := Restore(ctx, dir, RestoreOptions{QuarantineHooks: testkit.CrashAt("restore.moveAdmin:done")}, &buf); !errors.Is(err, testkit.ErrCrash) {
@@ -153,17 +165,20 @@ func TestPurgeRefuses(t *testing.T) {
 		PurgeRefused(t, ctx, dir, quarantine.ProblemUnsettled)
 	})
 	t.Run("worktree registered inside", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/r-registered", false)
 		testkit.GitIn(t, ctx.Repo.MainRoot, "worktree", "add", "-q", "--detach", filepath.Join(dir, "checkout", "nested"))
 		PurgeRefused(t, ctx, dir, quarantine.ProblemRegistered)
 	})
 	t.Run("worktree locked for it", func(t *testing.T) {
+		t.Parallel()
 		ctx, path, _, _, dir := retiretest.Quarantined(t, "fix/r-locked", false)
 		restored(t, ctx, dir)
 		testkit.GitIn(t, ctx.Repo.MainRoot, "worktree", "lock", "--reason", quarantine.LockReason(dir), path)
 		PurgeRefused(t, ctx, dir, quarantine.ProblemLocked)
 	})
 	t.Run("inside a checkout", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/r-inside", false)
 		inside := filepath.Join(ctx.Repo.MainRoot, "trash")
 		if err := os.Rename(dir, inside); err != nil {
@@ -384,6 +399,7 @@ func TestPurgeStaysInTheFolderItOpened(t *testing.T) {
 func TestPurgeGoesByThePlanItWasGiven(t *testing.T) {
 	t.Parallel()
 	t.Run("file added", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/stale-file", false)
 		plan := quarantine.PlanPurge(dir)
 		testkit.MustWrite(t, filepath.Join(dir, "checkout", "sub", "new.txt"), "new")
@@ -395,6 +411,7 @@ func TestPurgeGoesByThePlanItWasGiven(t *testing.T) {
 		}
 	})
 	t.Run("worktree registered", func(t *testing.T) {
+		t.Parallel()
 		ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/stale-wt", false)
 		nested := filepath.Join(dir, "checkout", "nested")
 		h := &quarantine.Hooks{AfterSave: func(_ *quarantine.Record, at string) error {
@@ -412,6 +429,7 @@ func TestPurgeGoesByThePlanItWasGiven(t *testing.T) {
 		}
 	})
 	t.Run("restore holds the lock", func(t *testing.T) {
+		t.Parallel()
 		_, _, _, _, dir := retiretest.Quarantined(t, "fix/stale-lock", false)
 		plan := quarantine.PlanPurge(dir)
 		unlock, err := quarantine.LockDir(dir)

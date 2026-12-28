@@ -57,26 +57,40 @@ func newUnpushedLine(t *testing.T) (p *pushedLine, human string) {
 // copied for each test; with run, as its noPushRun left it.
 func pushedLineTemplate(t *testing.T, yaml, origin string, run bool) (*pushedLine, string) {
 	t.Helper()
+	if !run {
+		return pushedLineAfter[string](t, yaml, origin, "", nil)
+	}
+	return pushedLineAfter(t, yaml, origin, "run", func(p *pushedLine) string { return p.noPushRun(t) })
+}
+
+// pushedLineAfter is the pushed line of yaml and origin with after done to
+// it: built once, as name, and copied for each test. after, nil for none, works
+// on the template's line, with a process in s5 as each copy has, and returns
+// what a test needs to know of what it did.
+func pushedLineAfter[V any](t *testing.T, yaml, origin, name string, after func(p *pushedLine) V) (*pushedLine, V) {
+	t.Helper()
 	type built struct {
-		s                  *gittest.StackLine
-		bare, hooks, human string
+		s           *gittest.StackLine
+		bare, hooks string
+		did         V
 	}
 	if yaml == "" {
 		yaml = synccmdtest.StackYAML
 	}
-	ctx, b, move := synccmdtest.LineTemplate(t, fmt.Sprintf("pushedLine %q %q %v", yaml, origin, run), 2, func(main, wtDir string, more []string) built {
+	ctx, b, move := synccmdtest.LineTemplate(t, fmt.Sprintf("pushedLine %q %q %q", yaml, origin, name), 2, func(main, wtDir string, more []string) built {
 		b := built{s: gittest.BuildStackLine(t, main, wtDir, yaml), hooks: filepath.Join(more[1], "pushes.log")}
 		b.bare = addRemoteIn(t, main, more[0], "origin", origin)
 		gittest.WriteExecutable(t, filepath.Join(b.bare, "hooks", "pre-receive"), "#!/bin/sh\necho push >> '"+b.hooks+"'\n")
 		testkit.GitIn(t, main, "fetch", "-q", "origin")
-		if run {
-			gittest.WhileIn(t, b.s.Paths["s5"], func() {
-				b.human = (&pushedLine{ctx: synccmdtest.OpenMain(t, main)}).noPushRun(t)
-			})
+		if after == nil {
+			return b
 		}
+		gittest.WhileIn(t, b.s.Paths["s5"], func() {
+			b.did = after(&pushedLine{ctx: synccmdtest.OpenMain(t, main), s: b.s, bare: b.bare, hooks: b.hooks, origin: origin})
+		})
 		return b
 	})
-	return &pushedLine{ctx: ctx, s: b.s.CopyAt(t, move), bare: move(b.bare), hooks: move(b.hooks), origin: origin}, b.human
+	return &pushedLine{ctx: ctx, s: b.s.CopyAt(t, move), bare: move(b.bare), hooks: move(b.hooks), origin: origin}, b.did
 }
 
 // addRemote makes a bare repository holding every branch of the line and

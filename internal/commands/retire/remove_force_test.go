@@ -111,6 +111,7 @@ func TestRemoveForceCategoryGoesPastOnlyItsOwnProblem(t *testing.T) {
 		}, "locked", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			ctx, path := provisiontest.SafetyWorktree(t, "fix/force-"+tc.name)
 			opts := RemoveOptions{Agents: []agents.Agent{}}
 			tc.setup(t, ctx, path, &opts)
@@ -158,28 +159,30 @@ func TestRemoveReadsTheSessionsAgainBeforeTheCheckoutGoes(t *testing.T) {
 			name = "quarantine"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			for _, tc := range []struct {
 				name      string
-				plan, now func(path string) []agents.Agent
+				plan, now sessionsIn
 				force     kit.ForceSet
 				refuse    bool
 			}{
-				{"turned busy", idleThen(t, true), busyNow(t), kit.ForceIdleSessions, true},
-				{"turned busy, busy forced", idleThen(t, true), busyNow(t), kit.ForceIdleSessions | kit.ForceBusySessions, false},
-				{"turned idle, busy forced", busyNow(t), idleThen(t, true), kit.ForceBusySessions, false},
-				{"arrived idle", nobody, idleThen(t, true), 0, true},
-				{"arrived idle, idle forced", nobody, idleThen(t, true), kit.ForceIdleSessions, false},
-				{"arrived busy, idle forced", nobody, busyNow(t), kit.ForceIdleSessions, true},
+				{"turned busy", idleThen(true), busyNow, kit.ForceIdleSessions, true},
+				{"turned busy, busy forced", idleThen(true), busyNow, kit.ForceIdleSessions | kit.ForceBusySessions, false},
+				{"turned idle, busy forced", busyNow, idleThen(true), kit.ForceBusySessions, false},
+				{"arrived idle", nobody, idleThen(true), 0, true},
+				{"arrived idle, idle forced", nobody, idleThen(true), kit.ForceIdleSessions, false},
+				{"arrived busy, idle forced", nobody, busyNow, kit.ForceIdleSessions, true},
 				{"listing failed", nobody, nil, kit.ForceIdleSessions, true},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
 					ctx, path := provisiontest.SafetyWorktree(t, "fix/late-session")
-					opts := RemoveOptions{Force: tc.force, Agents: tc.plan(path)}
+					opts := RemoveOptions{Force: tc.force, Agents: tc.plan(t, path)}
 					opts.Relist = func() ([]agents.Agent, error) {
 						if tc.now == nil {
 							return nil, errors.New("claude agents --json failed: boom")
 						}
-						return tc.now(path), nil
+						return tc.now(t, path), nil
 					}
 					if quarantined {
 						opts.Quarantine = testkit.TrashFor(t, ctx)
@@ -212,13 +215,16 @@ func TestRemoveReadsTheSessionsAgainBeforeTheCheckoutGoes(t *testing.T) {
 	}
 }
 
-func nobody(string) []agents.Agent { return []agents.Agent{} }
+func nobody(*testing.T, string) []agents.Agent { return []agents.Agent{} }
 
-func idleThen(t *testing.T, idle bool) func(string) []agents.Agent {
-	return func(path string) []agents.Agent { return []agents.Agent{AgentIn(t, path, "s-1", idle)} }
+// sessionsIn lists a worktree's sessions on behalf of the subtest that asks.
+type sessionsIn func(t *testing.T, path string) []agents.Agent
+
+func idleThen(idle bool) sessionsIn {
+	return func(t *testing.T, path string) []agents.Agent { return []agents.Agent{AgentIn(t, path, "s-1", idle)} }
 }
 
-func busyNow(t *testing.T) func(string) []agents.Agent { return idleThen(t, false) }
+var busyNow = idleThen(false)
 
 // The token covers each session's state as well as who it is, and which
 // categories --force names.
@@ -289,8 +295,8 @@ func TestRemoveBusyForcedGoesPastAnIdleSession(t *testing.T) {
 func TestRemoveLateRefusalNamesWhatChangedAndItsForce(t *testing.T) {
 	t.Parallel()
 	ctx, path := provisiontest.SafetyWorktree(t, "fix/late-hint")
-	opts := RemoveOptions{Force: kit.ForceIdleSessions, Agents: idleThen(t, true)(path),
-		Relist: func() ([]agents.Agent, error) { return busyNow(t)(path), nil }}
+	opts := RemoveOptions{Force: kit.ForceIdleSessions, Agents: idleThen(true)(t, path),
+		Relist: func() ([]agents.Agent, error) { return busyNow(t, path), nil }}
 	var buf bytes.Buffer
 	err := RemoveAt(ctx, path, opts, &buf)
 	if err == nil || !strings.Contains(err.Error(), "changed since the plan") ||
@@ -304,7 +310,7 @@ func TestRemoveLockAndSessionHintNamesBoth(t *testing.T) {
 	t.Parallel()
 	ctx, path := provisiontest.SafetyWorktree(t, "fix/lock-and-session")
 	testkit.GitIn(t, ctx.Repo.MainRoot, "worktree", "lock", "--reason", fmt.Sprintf("live (pid %d)", os.Getpid()), path)
-	opts := RemoveOptions{Agents: idleThen(t, true)(path)}
+	opts := RemoveOptions{Agents: idleThen(true)(t, path)}
 	var buf bytes.Buffer
 	err := RemoveAt(ctx, path, opts, &buf)
 	if err == nil || !strings.Contains(err.Error(), "--force=idle-sessions,lock") {

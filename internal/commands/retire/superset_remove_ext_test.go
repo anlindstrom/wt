@@ -22,6 +22,7 @@ func TestSweepDeregistersEachRemovedWorktree(t *testing.T) {
 			name = "quarantine"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, _, _ := testkit.SweepRepo(t)
 			path := provisiontest.MergedWorktree(t, ctx, "fix/one")
 			testkit.OptIn(ctx)

@@ -8,23 +8,42 @@ import (
 	"testing"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
+	"github.com/anlindstrom/wt/internal/gittest"
 )
 
 // SweepRepoWith is a main checkout on main with a bare origin beside it,
-// fetched, origin/HEAD pointing at main, opened after all of that.
+// fetched, origin/HEAD pointing at main, opened after all of that. It is built
+// once for each conf and copied for each test.
 func SweepRepoWith(t *testing.T, conf string) (ctx *kit.Context, main, origin string) {
 	t.Helper()
-	main = CommittedRepo(t, conf)
-	origin = filepath.Join(t.TempDir(), "origin.git")
+	_, dirs, _ := gittest.Template(t, fmt.Sprintf("SweepRepo %q", conf), 2, func(dirs []string) struct{} {
+		buildSweepRepo(t, conf, dirs[0], dirs[1])
+		return struct{}{}
+	})
+	main, origin = filepath.Join(dirs[0], "demo"), filepath.Join(dirs[1], "origin.git")
+	return openSweepRepo(t, main), main, origin
+}
+
+// buildSweepRepo puts SweepRepoWith's main checkout at parent/demo and its
+// origin at originParent/origin.git, and returns the former.
+func buildSweepRepo(t *testing.T, conf, parent, originParent string) (main string) {
+	t.Helper()
+	main = CommittedRepoIn(t, parent, conf)
+	origin := filepath.Join(originParent, "origin.git")
 	GitIn(t, main, "clone", "-q", "--bare", main, origin)
 	GitIn(t, main, "remote", "add", "origin", origin)
 	GitIn(t, main, "fetch", "-q", "origin")
 	GitIn(t, main, "remote", "set-head", "origin", "main")
+	return main
+}
+
+func openSweepRepo(t *testing.T, main string) *kit.Context {
+	t.Helper()
 	ctx, err := kit.Open(main, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ctx, main, origin
+	return ctx
 }
 
 // SweepRepo is SweepRepoWith the minimal configuration.

@@ -42,6 +42,42 @@ func handPushedLine(t *testing.T, p *pushedLine) {
 	p.runAt(t, epochB, "s4")
 }
 
+// newHandPushedLine is newPushedLine after handPushedLine, built once.
+func newHandPushedLine(t *testing.T) *pushedLine {
+	t.Helper()
+	p, _ := pushedLineAfter(t, "", "origin.git", "handPushed", func(p *pushedLine) struct{} {
+		handPushedLine(t, p)
+		return struct{}{}
+	})
+	return p
+}
+
+// newHandPushedLineWithSecond is newHandPushedLine with s4 pushed to a second
+// remote, whose bare repository it returns too.
+func newHandPushedLineWithSecond(t *testing.T) (p *pushedLine, second string) {
+	t.Helper()
+	p, _ = pushedLineAfter(t, "", "origin.git", "handPushed second", func(p *pushedLine) struct{} {
+		main := p.ctx.Repo.MainRoot
+		addRemoteIn(t, main, filepath.Dir(p.bare), "second", "second.git")
+		testkit.GitIn(t, main, "config", "branch.s4.wtPushTo", "second s4")
+		handPushedLine(t, p)
+		return struct{}{}
+	})
+	return p, filepath.Join(filepath.Dir(p.bare), "second.git")
+}
+
+// newPushedByHandLine is newPushedLine after run A and a push by hand of what
+// it left, built once.
+func newPushedByHandLine(t *testing.T) *pushedLine {
+	t.Helper()
+	p, _ := pushedLineAfter(t, "", "origin.git", "pushedByHand", func(p *pushedLine) struct{} {
+		p.runAt(t, epochA)
+		p.pushByHand(t)
+		return struct{}{}
+	})
+	return p
+}
+
 func (p *pushedLine) wantRemoteAtTips(t *testing.T, human string) {
 	t.Helper()
 	for _, b := range movedBranches {
@@ -60,8 +96,7 @@ func TestPushLaterPushesOverTheNewestLeasesAfterAHandPush(t *testing.T) {
 	for name, ask := range map[string]bool{"--yes": false, "a yes to the question": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			p := newPushedLine(t)
-			handPushedLine(t, p)
+			p := newHandPushedLine(t)
 			before := bareRefs(t, p.bare)
 			dry, err := p.pushLater(t, true)
 			if err != nil || strings.Count(dry, staleNotice+"would push over run 2000's leases") != 1 || bareRefs(t, p.bare) != before {
@@ -93,9 +128,7 @@ func TestRunPushGoesOverTheNewestLeasesAfterAHandPush(t *testing.T) {
 	for name, ask := range map[string]bool{"--push": false, "a yes to the question": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			p := newPushedLine(t)
-			p.runAt(t, epochA)
-			p.pushByHand(t)
+			p := newPushedByHandLine(t)
 			main := p.ctx.Repo.MainRoot
 			commitOnRemote(t, main, p.bare, "main", "trunk moved on", false)
 			testkit.GitIn(t, main, "fetch", "-q", "origin")
@@ -132,8 +165,7 @@ func TestNoStaleNoticeForAPushThatIsNotMade(t *testing.T) {
 	} {
 		t.Run("later, "+name, func(t *testing.T) {
 			t.Parallel()
-			p := newPushedLine(t)
-			handPushedLine(t, p)
+			p := newHandPushedLine(t)
 			var human bytes.Buffer
 			opts := syncfix.PushLaterOptions{}
 			opts.ConfirmPush = func([]string) bool { return answer(t, p) }
@@ -144,9 +176,7 @@ func TestNoStaleNoticeForAPushThatIsNotMade(t *testing.T) {
 		})
 		t.Run("the run's own, "+name, func(t *testing.T) {
 			t.Parallel()
-			p := newPushedLine(t)
-			p.runAt(t, epochA)
-			p.pushByHand(t)
+			p := newPushedByHandLine(t)
 			main := p.ctx.Repo.MainRoot
 			commitOnRemote(t, main, p.bare, "main", "trunk moved on", false)
 			testkit.GitIn(t, main, "fetch", "-q", "origin")
@@ -189,8 +219,7 @@ func TestPushLaterRefusesARemoteNotAtTheNewestLease(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			p := newPushedLine(t)
-			handPushedLine(t, p)
+			p := newHandPushedLine(t)
 			c.move(t, p)
 			before, pushes := bareRefs(t, p.bare), pushCount(t, p.hooks)
 			human, err := p.pushLater(t, false)
@@ -216,11 +245,7 @@ func TestPushLaterRefusesARemoteNotAtTheNewestLease(t *testing.T) {
 func TestPushLaterReadsEveryRemoteBeforeItPushesTheFirst(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
-	p := newPushedLine(t)
-	main := p.ctx.Repo.MainRoot
-	other := p.addRemote(t, "second")
-	testkit.GitIn(t, main, "config", "branch.s4.wtPushTo", "second s4")
-	handPushedLine(t, p)
+	p, other := newHandPushedLineWithSecond(t)
 	testkit.GitIn(t, other, "update-ref", "refs/heads/s4", p.s.Tips["s4"])
 	before, pushes := bareRefs(t, p.bare), pushCount(t, p.hooks)
 	human, err := p.pushLater(t, false)
@@ -237,11 +262,8 @@ func TestPushLaterReadsEveryRemoteBeforeItPushesTheFirst(t *testing.T) {
 func TestPushLaterDryRunPredictsTheWholeAtomicPush(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
-	p := newPushedLine(t)
+	p, second := newHandPushedLineWithSecond(t)
 	main := p.ctx.Repo.MainRoot
-	second := p.addRemote(t, "second")
-	testkit.GitIn(t, main, "config", "branch.s4.wtPushTo", "second s4")
-	handPushedLine(t, p)
 	commitOnRemote(t, main, p.bare, "s2", "theirs", false)
 	before := bareRefs(t, p.bare)
 	dry, err := p.pushLater(t, true)
@@ -277,8 +299,7 @@ func TestPushLaterDryRunIsGitsOwnDryRun(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			p := newPushedLine(t)
-			handPushedLine(t, p)
+			p := newHandPushedLine(t)
 			c.refuse(t, p)
 			ran := filepath.Join(t.TempDir(), "hook")
 			gittest.WriteExecutable(t, filepath.Join(p.ctx.Repo.MainRoot, ".git", "hooks", "pre-push"), "#!/bin/sh\ntouch '"+ran+"'\n")
@@ -302,11 +323,7 @@ func TestPushLaterDryRunIsGitsOwnDryRun(t *testing.T) {
 func TestPushLaterCountsChangedAndUnreadBranchesApart(t *testing.T) {
 	t.Parallel()
 	skipShort(t)
-	p := newPushedLine(t)
-	main := p.ctx.Repo.MainRoot
-	other := p.addRemote(t, "second")
-	testkit.GitIn(t, main, "config", "branch.s4.wtPushTo", "second s4")
-	handPushedLine(t, p)
+	p, other := newHandPushedLineWithSecond(t)
 	testkit.GitIn(t, p.bare, "update-ref", "refs/heads/"+gittest.StackTmp, p.s.Tips[gittest.StackTmp])
 	if err := os.Rename(other, other+".away"); err != nil {
 		t.Fatal(err)

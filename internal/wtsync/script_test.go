@@ -239,17 +239,18 @@ func TestResolveInWorktreeAScriptThatExitsZeroWithoutStagingIsAnError(t *testing
 	}
 }
 
-// hangTimeout is the Timeout the two hang tests give their script. The clock
-// starts once the script is materialised, so it only has to cover sh starting
-// and, for the looping script, its first stderr line, but it must do so under
-// -race with the rest of the suite running: 300 ms did not, and 2 s did not
-// once the other packages ran their tests in parallel. The kill is still
-// proven, because a script that is not killed returns only after
-// Timeout+git.WaitDelay, past the bound both tests check.
-const hangTimeout = 5 * time.Second
+// hangTimeout is the Timeout of the looping script, which must start and
+// print its first stderr line inside it on a loaded machine: 300 ms and 2 s
+// did not. hangBound is how long either hang test may take: loose, so they
+// run in parallel, and under both the 30 s sleep and ScriptTimeout, so a
+// script that was not killed at its Timeout fails.
+const (
+	hangTimeout = 10 * time.Second
+	hangBound   = 25 * time.Second
+)
 
 func TestScriptTimesOutInsteadOfHanging(t *testing.T) {
-	// Not parallel: bounds wall time to the timeout plus git.WaitDelay.
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("waits out a real deadline")
 	}
@@ -269,10 +270,9 @@ func TestScriptTimesOutInsteadOfHanging(t *testing.T) {
 	if !strings.Contains(err.Error(), "still working") {
 		t.Errorf("err %v, want the stderr captured before the kill", err)
 	}
-	// Bounds real wall-clock time: without a real kill, the loop runs forever
-	// and this test would hang past its Timeout instead of returning.
-	if bound := s.Timeout + git.WaitDelay; elapsed > bound {
-		t.Fatalf("took %s, want under Timeout+git.WaitDelay (%s): the process group was not actually killed", elapsed, bound)
+	// Without a real kill the loop runs on past its Timeout.
+	if elapsed > hangBound {
+		t.Fatalf("took %s, want under %s: the process group was not killed at its Timeout", elapsed, hangBound)
 	}
 }
 
@@ -301,13 +301,14 @@ func TestResolveInWorktreeAcceptsAScriptThatBackgroundsAJob(t *testing.T) {
 }
 
 func TestScriptCheckTimesOutInsteadOfHanging(t *testing.T) {
-	// Not parallel: bounds wall time to the timeout plus git.WaitDelay.
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("waits out a real deadline")
 	}
 	script := "#!/bin/sh\nexec sleep 30\n"
 	dir, _ := stoppedRebaseWithScript(t, script)
-	s := Script{Root: dir, Trunk: "origin/main", Run: "bin/resolve", Timeout: hangTimeout}
+	// It prints nothing, so it needs no time to start before the deadline.
+	s := Script{Root: dir, Trunk: "origin/main", Run: "bin/resolve", Timeout: 200 * time.Millisecond}
 	c := Conflict{Path: "v.txt", Base: []byte("1.0.0\n"), Trunk: []byte("1.0.5\n"), Branch: []byte("1.0.1\n")}
 	start := time.Now()
 	_, err := s.Resolve(c)
@@ -315,8 +316,8 @@ func TestScriptCheckTimesOutInsteadOfHanging(t *testing.T) {
 	if err == nil || IsRefusal(err) || !strings.Contains(err.Error(), "timed out") {
 		t.Fatalf("err %v", err)
 	}
-	if bound := s.Timeout + git.WaitDelay; elapsed > bound {
-		t.Fatalf("took %s, want under Timeout+git.WaitDelay (%s): the process group was not actually killed", elapsed, bound)
+	if elapsed > hangBound {
+		t.Fatalf("took %s, want under %s: the process group was not killed at its Timeout", elapsed, hangBound)
 	}
 }
 

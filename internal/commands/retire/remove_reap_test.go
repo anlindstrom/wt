@@ -39,13 +39,17 @@ func Leftover(t *testing.T, dir string) int {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
-	// Seen by the process table before the test goes on.
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if s, err := agents.ScanProcesses(nil); err == nil && len(s.In(dir)) > 0 {
-			break
+	// The process table names it sleep before the test goes on: until the
+	// shell's child execs, it is listed as the shell.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		out, err := exec.Command("ps", "-o", "command=", "-p", strconv.Itoa(pid)).Output()
+		if strings.TrimSpace(string(out)) == "sleep 120" {
+			return pid
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("pid %d is not sleep 120 after 5 s: ps said %q, %v", pid, out, err)
 		}
 	}
-	return pid
 }
 
 // Alive is whether pid is running. A zombie, an orphan not yet collected by
@@ -62,7 +66,7 @@ func Alive(pid int) bool {
 
 // --reap stops a process working in the worktree, then removes it.
 func TestRemoveReapStopsAProcessLeftInTheWorktree(t *testing.T) {
-	// Not parallel: signals real processes.
+	t.Parallel()
 	ctx, _ := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf), io.Discard)
 	RealProcesses(ctx)
 	var buf bytes.Buffer
@@ -94,7 +98,7 @@ func TestRemoveReapStopsAProcessLeftInTheWorktree(t *testing.T) {
 
 // --dry-run names the processes --reap would stop, and stops none.
 func TestRemoveDryRunListsTheProcessesAndStopsNone(t *testing.T) {
-	// Not parallel: signals real processes.
+	t.Parallel()
 	ctx, _ := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf), io.Discard)
 	RealProcesses(ctx)
 	var buf bytes.Buffer
@@ -134,7 +138,7 @@ func TestRemoveDryRunListsTheProcessesAndStopsNone(t *testing.T) {
 // Without --reap the removal goes ahead, warns about what still runs in
 // the worktree, and stops nothing.
 func TestRemoveWithoutReapWarnsAndLeavesThemRunning(t *testing.T) {
-	// Not parallel: signals real processes.
+	t.Parallel()
 	ctx, _ := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf), io.Discard)
 	RealProcesses(ctx)
 	var buf bytes.Buffer
@@ -164,7 +168,7 @@ func TestRemoveWithoutReapWarnsAndLeavesThemRunning(t *testing.T) {
 // When the agent sessions cannot be listed, nothing is known to be safe to
 // stop: --reap stops nothing and removes nothing, --force or not.
 func TestRemoveReapRefusesWhenTheAgentsAreUnknownEvenForced(t *testing.T) {
-	// Not parallel: signals real processes.
+	t.Parallel()
 	ctx, _ := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf), io.Discard)
 	RealProcesses(ctx)
 	var buf bytes.Buffer
@@ -195,7 +199,7 @@ func TestRemoveReapRefusesWhenTheAgentsAreUnknownEvenForced(t *testing.T) {
 // checkout goes, nothing is known to be safe to stop: --reap stops nothing
 // and removes nothing, --force or not.
 func TestRemoveReapStopsNothingWhenTheRelistingFails(t *testing.T) {
-	// Not parallel: signals real processes.
+	t.Parallel()
 	ctx, _ := kit.Open(testkit.CommittedRepo(t, testkit.MinimalConf), io.Discard)
 	RealProcesses(ctx)
 	var buf bytes.Buffer

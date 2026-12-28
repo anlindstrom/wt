@@ -115,6 +115,7 @@ func TestRestoreRefusesADirectoryPutInTheQuarantine(t *testing.T) {
 	t.Parallel()
 	for _, which := range []string{"checkout", "admin"} {
 		t.Run(which, func(t *testing.T) {
+			t.Parallel()
 			ctx, _, _, _, dir := retiretest.Quarantined(t, "fix/swapped-"+which, false)
 			moved := filepath.Join(dir, which)
 			if err := os.Rename(moved, moved+".real"); err != nil {
