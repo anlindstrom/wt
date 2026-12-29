@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -66,6 +67,9 @@ type SweepBranch struct {
 	// Processes are the processes working in its worktree, which --reap
 	// stops when the worktree goes and which keep it without --reap.
 	Processes []agents.Process
+	// Idle is how long its worktree has been left alone, read under
+	// --idle-for.
+	Idle idleness
 }
 
 // done reports that the work on this branch has landed: trunk contains it,
@@ -124,6 +128,9 @@ type SweepPlan struct {
 	// Reap stops the processes in each worktree that goes; without it a
 	// worktree something still runs in is kept.
 	Reap bool
+	// IdleFor keeps each worktree until it has been idle that long; 0 does
+	// not ask.
+	IdleFor time.Duration
 }
 
 // notStarted reports a branch nothing was ever committed on, by its reflog:
@@ -220,9 +227,10 @@ func tipAt(moves []refMove, at int64) string {
 // PlanSweep reads every fact a sweep depends on and sorts the branches. list
 // is the agent sessions to check the worktrees against; it is asked only
 // when a merged branch has a worktree that could go. prs is what GitHub says
-// about each branch, which is empty whenever GitHub is not in play.
+// about each branch, which is empty whenever GitHub is not in play. reap and
+// idleFor are the plan's Reap and IdleFor.
 func PlanSweep(ctx *kit.Context, bases []repo.TrunkBase, list func() ([]agents.Agent, error),
-	prs func([]string) map[string]github.PR, reap bool) (SweepPlan, error) {
+	prs func([]string) map[string]github.PR, reap bool, idleFor time.Duration) (SweepPlan, error) {
 	branches, err := ctx.Repo.Branches()
 	if err != nil {
 		return SweepPlan{}, fmt.Errorf("could not list branches: %w", err)
@@ -263,7 +271,7 @@ func PlanSweep(ctx *kit.Context, bases []repo.TrunkBase, list func() ([]agents.A
 	byBranch := prs(asked)
 	trunkNames := kit.Trunks(ctx)
 
-	p := SweepPlan{Bases: bases, MainRoot: ctx.Repo.MainRoot, Reap: reap}
+	p := SweepPlan{Bases: bases, MainRoot: ctx.Repo.MainRoot, Reap: reap, IdleFor: idleFor}
 	keep := config.CompileRefPatterns(ctx.UserConfig().RefKeepPatterns)
 	sch := ctx.Scheme()
 	ctx.WarnOrcaRead()
@@ -386,10 +394,13 @@ func PlanSweep(ctx *kit.Context, bases []repo.TrunkBase, list func() ([]agents.A
 		// git reads a squash- or rebase-merged branch as unmerged, so without
 		// this the plan would keep it. Sweep has just read GitHub, so
 		// it answers from that rather than from the cache remove falls back on.
-		rp := planFor(ctx, wt, RemoveOptions{Agents: listed, AgentsErr: listErr,
+		idle := idleFor
+		if sb.Detached {
+			idle = 0 // wt remove's to take, which does not ask
+		}
+		rp := planFor(ctx, wt, RemoveOptions{Agents: listed, AgentsErr: listErr, idleFor: idle,
 			Landed: landedFrom(byBranch, trunkNames), Reap: reap, keepBusy: true, Scan: scan, threads: threads})
-		sb.Kept, sb.KeptCodes = unsafeToRemove(sb, rp)
-		sb.Processes = rp.Processes
+		sb.take(rp)
 		sb.Dirty, sb.LockHeld = rp.Dirty, rp.Locked && rp.LockHeld
 		if sb.Detached {
 			reason := "no branch, and its HEAD " + git.ShortID(sb.Tip, 12) + " is on " + sb.MergedInto
@@ -421,6 +432,12 @@ func detachedOn(ctx *kit.Context, path string, bases []repo.TrunkBase) (head, ba
 		}
 	}
 	return head, ""
+}
+
+// take fills in what removal's plan rp for its worktree says of it.
+func (b *SweepBranch) take(rp Plan) {
+	b.Kept, b.KeptCodes = unsafeToRemove(*b, rp)
+	b.Processes, b.Idle = rp.Processes, rp.Idle
 }
 
 // unsafeToRemove is why sweep leaves a worktree alone, "" when wt remove
@@ -609,9 +626,11 @@ func (p SweepPlan) keptBecause(b SweepBranch) string {
 }
 
 // onlySessionsUnknown is a worktree kept for no more than a question nobody
-// answered, which may well be answered the next time.
+// answered, which may well be answered the next time, by when it may be idle too.
 func onlySessionsUnknown(codes []string) bool {
-	return len(codes) > 0 && !slices.ContainsFunc(codes, func(code string) bool { return code != KeptSessionsUnknown })
+	return slices.Contains(codes, KeptSessionsUnknown) && !slices.ContainsFunc(codes, func(code string) bool {
+		return code != KeptSessionsUnknown && code != KeptRecentlyUsed
+	})
 }
 
 // needsForce is a reason to keep a worktree that wt remove --force goes past.
@@ -679,6 +698,9 @@ func (p SweepPlan) changedFrom(ctx *kit.Context, was SweepBranch) string {
 func (p SweepPlan) worktreeChangedFrom(ctx *kit.Context, was SweepWorktree) (Plan, string) {
 	for _, b := range p.Remove {
 		if b.Name == was.Name && b.Tip == was.Tip && repo.SamePath(b.Worktree, was.Worktree) {
+			if b.Plan.replaces(was.Plan) {
+				return Plan{}, errReplaced.Error()
+			}
 			return b.Plan, ""
 		}
 	}
@@ -797,6 +819,8 @@ type SweepOptions struct {
 	// Reap stops the processes still working in each worktree it removes;
 	// without it such a worktree is kept.
 	Reap bool
+	// IdleFor keeps a worktree until it has been idle that long; 0 does not ask.
+	IdleFor time.Duration
 }
 
 // pullRequests is what GitHub says about the branches a sweep considers,
@@ -972,7 +996,7 @@ func (p SweepPlan) apply(ctx *kit.Context, opts SweepOptions, w io.Writer) error
 	if err != nil {
 		return fmt.Errorf("could not re-read trunk before deleting, so nothing was deleted: %w", err)
 	}
-	fresh, err := PlanSweep(ctx, bases, func() ([]agents.Agent, error) { return opts.relistAgents(ctx) }, opts.pullRequests(ctx), opts.Reap)
+	fresh, err := PlanSweep(ctx, bases, func() ([]agents.Agent, error) { return opts.relistAgents(ctx) }, opts.pullRequests(ctx), opts.Reap, opts.IdleFor)
 	if err != nil {
 		return fmt.Errorf("could not re-read the branches before deleting, so nothing was deleted: %w", err)
 	}
@@ -1138,12 +1162,15 @@ func changedDuringSweep(ctx *kit.Context, rp Plan, opts SweepOptions) (Plan, str
 		return 0
 	}
 	now := planFor(ctx, worktreeRecord(ctx, rp.Path), RemoveOptions{Agents: listed, Landed: landed, Force: rp.Force,
-		Reap: rp.Reap, keepBusy: rp.keepBusy})
+		Reap: rp.Reap, keepBusy: rp.keepBusy, idleFor: rp.Idle.For})
 	if len(now.Sessions) > 0 {
 		return rp, kit.WhoLabel(now.Sessions) + " in it"
 	}
 	if unknown := now.sessionsUnknown(); len(unknown) > 0 {
 		return rp, strings.Join(unknown, ", ")
+	}
+	if _, why := now.Idle.kept(); why != "" {
+		return rp, why
 	}
 	if !now.same(rp) {
 		return rp, "it changed during the sweep"

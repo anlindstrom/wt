@@ -14,9 +14,9 @@ import (
 	"github.com/anlindstrom/wt/internal/repo"
 )
 
-// threadsFile, in a worktree's own git dir, lists the T3 Code threads that
+// ThreadsFile is the file in a worktree's own git dir that lists the T3 Code threads that
 // have run `wt setup` there, one id a line. Several threads can share a worktree.
-const threadsFile = "wt-t3-threads"
+const ThreadsFile = "wt-t3-threads"
 
 // callerThread is the T3 Code thread this process runs in, "" outside one.
 func callerThread() string { return strings.TrimSpace(os.Getenv("T3CODE_THREAD_ID")) }
@@ -36,7 +36,7 @@ func RecordThread(path string) error {
 		return nil //nolint:nilerr // the main checkout, which nothing removes
 	}
 	return git.UnlessInterrupted(func() error {
-		f, err := os.OpenFile(filepath.Join(admin, threadsFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644) //nolint:gosec // in the worktree's git dir
+		f, err := os.OpenFile(filepath.Join(admin, ThreadsFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644) //nolint:gosec // in the worktree's git dir
 		if err != nil {
 			return err
 		}
@@ -55,7 +55,7 @@ func RecordedThreads(path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(filepath.Join(admin, threadsFile)) //nolint:gosec // in the worktree's git dir
+	data, err := os.ReadFile(filepath.Join(admin, ThreadsFile)) //nolint:gosec // in the worktree's git dir
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

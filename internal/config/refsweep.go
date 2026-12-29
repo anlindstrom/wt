@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -18,11 +19,11 @@ func ParseAge(s string) (time.Duration, error) {
 	if m == nil {
 		return 0, fmt.Errorf("%q is not an age: write a whole number and h, d or w, e.g. 14d", s)
 	}
+	unit := map[string]time.Duration{"h": time.Hour, "d": 24 * time.Hour, "w": 7 * 24 * time.Hour}[m[2]]
 	n, err := strconv.Atoi(m[1])
-	if err != nil || n > 100000 {
+	if err != nil || n > 100000 || time.Duration(n) > math.MaxInt64/unit {
 		return 0, fmt.Errorf("%q is not an age wt can count", s)
 	}
-	unit := map[string]time.Duration{"h": time.Hour, "d": 24 * time.Hour, "w": 7 * 24 * time.Hour}[m[2]]
 	return time.Duration(n) * unit, nil
 }
 

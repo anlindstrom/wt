@@ -156,7 +156,7 @@ func planRepoSweep(t reposel.Target, opts SweepOptions, listErr error, log io.Wr
 		return nil, SweepPlan{}, err
 	}
 	list := func() ([]agents.Agent, error) { return opts.Agents, listErr }
-	plan, err := PlanSweep(ctx, bases, list, opts.pullRequests(ctx), opts.Reap)
+	plan, err := PlanSweep(ctx, bases, list, opts.pullRequests(ctx), opts.Reap, opts.IdleFor)
 	return ctx, plan, err
 }
 

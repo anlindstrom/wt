@@ -178,7 +178,7 @@ generating types from it:
 | `wt session stop --json` | [`schema/session-stop.v1.json`](../schema/session-stop.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/session-stop.v1.json` |
 | `wt status --json` | [`schema/status.v1.json`](../schema/status.v1.json) | 1.12.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/status.v1.json` |
 | `wt sweep --yes --json` | [`schema/sweep.v1.json`](../schema/sweep.v1.json) | 1.5.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep.v1.json` |
-| `wt sweep --dry-run --json` | [`schema/sweep-plan.v1.json`](../schema/sweep-plan.v1.json) | 1.11.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep-plan.v1.json` |
+| `wt sweep --dry-run --json` | [`schema/sweep-plan.v1.json`](../schema/sweep-plan.v1.json) | 1.12.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep-plan.v1.json` |
 | `wt sync --json` | [`schema/sync.v1.json`](../schema/sync.v1.json) | 1.25.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync.v1.json` |
 | `wt sync fixup --json` | [`schema/sync-fixup.v1.json`](../schema/sync-fixup.v1.json) | 1.1.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-fixup.v1.json` |
 | `wt sync move --json` | [`schema/sync-move.v1.json`](../schema/sync-move.v1.json) | 1.0.0 | `https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sync-move.v1.json` |
@@ -1004,9 +1004,10 @@ is still one object, with `error` set and no items, and a non-zero exit.
 | `items[].pullRequest.state` | `"OPEN"` \| `"MERGED"` \| `"CLOSED"` | yes | OPEN, MERGED or CLOSED, as GitHub says. |
 | `items[].pullRequest.base` | string \| null | yes | The branch the pull request targets. |
 | `items[].pullRequest.url` | string \| null | yes | The pull request's URL. |
-| `items[].kept` | array of `"dirty"` \| `"statusUnknown"` \| `"detached"` \| `"session"` \| `"sessionsUnknown"` \| `"lockHeld"` \| `"directoryMissing"` \| `"heldByRebase"` \| `"heldByBisect"` \| `"mainCheckout"` \| `"branchNotDeletable"` \| `"notMerged"` \| `"operation"` \| `"hiddenChanges"` \| `"headUnreachable"` \| `"reachUnknown"` \| `"submoduleUnreachable"` \| `"nestedWorktree"` \| `"processes"` \| `"processesUnknown"` \| `"deliberateBackup"` \| `"syncRun"` \| `"notStarted"` \| `"orcaWorkspace"` | yes | Why it is kept, every reason that applies; empty for remove and delete. sessionsUnknown: the sessions could not be listed, or (since 1.11.0) T3 Code could not be asked about a thread that ran wt setup there. processes (since 1.6.0): without --reap, processes still run in its worktree (listed in processes). processesUnknown (since 1.6.0): the processes in it could not be found, or told apart from agent sessions. deliberateBackup (since 1.7.0): the branch name matches ref_keep_patterns, so the branch is not deleted and its worktree, if any, is not removed. syncRun (since 1.8.0): a wt sync run, another removal or wt migrate holds the worktree (its wt-sync.lock is live, or cannot be read). notStarted (since 1.9.0): the branch has a worktree and no commit of its own; it has not moved since it was cut from trunk, or was only moved onto commits trunk already had, so trunk contains it without anything having been merged. orcaWorkspace (since 1.10.0): the worktree is one Orca made, in its own directory; Orca stores its path and removes it, and its branch, itself. |
+| `items[].kept` | array of `"dirty"` \| `"statusUnknown"` \| `"detached"` \| `"session"` \| `"sessionsUnknown"` \| `"lockHeld"` \| `"directoryMissing"` \| `"heldByRebase"` \| `"heldByBisect"` \| `"mainCheckout"` \| `"branchNotDeletable"` \| `"notMerged"` \| `"operation"` \| `"hiddenChanges"` \| `"headUnreachable"` \| `"reachUnknown"` \| `"submoduleUnreachable"` \| `"nestedWorktree"` \| `"processes"` \| `"processesUnknown"` \| `"deliberateBackup"` \| `"syncRun"` \| `"notStarted"` \| `"orcaWorkspace"` \| `"recentlyUsed"` \| `"lastUseUnknown"` | yes | Why it is kept, every reason that applies; empty for remove and delete. sessionsUnknown: the sessions could not be listed, or (since 1.11.0) T3 Code could not be asked about a thread that ran wt setup there. processes (since 1.6.0): without --reap, processes still run in its worktree (listed in processes). processesUnknown (since 1.6.0): the processes in it could not be found, or told apart from agent sessions. deliberateBackup (since 1.7.0): the branch name matches ref_keep_patterns, so the branch is not deleted and its worktree, if any, is not removed. syncRun (since 1.8.0): a wt sync run, another removal or wt migrate holds the worktree (its wt-sync.lock is live, or cannot be read). notStarted (since 1.9.0): the branch has a worktree and no commit of its own; it has not moved since it was cut from trunk, or was only moved onto commits trunk already had, so trunk contains it without anything having been merged. orcaWorkspace (since 1.10.0): the worktree is one Orca made, in its own directory; Orca stores its path and removes it, and its branch, itself. recentlyUsed (since 1.12.0): with --idle-for, its worktree was used less than that long ago. lastUseUnknown (since 1.12.0): with --idle-for, when it was last used could not be read. |
 | `items[].reason` | string | yes | The row as wt sweep prints it: why it goes, or why it stays and what to do. |
 | `items[].ahead` | integer \| null, at least 0 | yes | For upstreamGone: commits the first base lacks. |
+| `items[].lastUsedAt` | string \| null (date-time) | yes | Since 1.12.0. With --idle-for: when its worktree was last used, UTC: the newer of the newest entry in the reflog of its HEAD (a commit, checkout, reset or rebase there) and the time its index was written. It can go idleForSeconds after that. Null without --idle-for, for a row not looked at (a branch in no worktree, or a worktree kept for the branch it holds), for a detached worktree, and when it could not be read (kept then has lastUseUnknown). |
 | `items[].subject` | string \| null | yes | The tip's commit subject. |
 | `items[].processes` | array of object | yes | Since 1.6.0. The processes working in its worktree, as remove-plan lists them: another user's, any with a controlling terminal, wt's own and agent processes are never listed. reap is true on a remove item under --reap, which stops them before the worktree goes; they keep an inUse item only without --reap, when kept has processes; under --reap, or on a row kept for another reason, they are listed and do not hold it. Empty for a branch in no worktree, and when none was found. |
 | `items[].processes[].pid` | integer, at least 2 | yes |  |
@@ -1014,6 +1015,7 @@ is still one object, with `error` set and no items, and a non-zero exit.
 | `items[].processes[].reap` | boolean | yes |  |
 | `quarantine` | string \| null | yes | Since 1.2.0. With --move-to <dir>: the folder the worktrees go to, absolute, which the token covers; a folder that exists or is on another volume refuses the plan (error set, token null, items kept). null without it. |
 | `keepSuperset` | boolean | yes | Since 1.4.0. --keep-superset was given: the removed worktrees' Superset workspaces are left, and Superset is not asked anything. The token covers it. |
+| `idleForSeconds` | integer \| null, at least 1 | yes | Since 1.12.0. --idle-for in seconds: a merged worktree used less than that long ago is kept. Null without it. The token covers it. |
 | `reap` | boolean | yes | Since 1.6.0. --reap was given: the processes still working in each worktree that goes are stopped first, and they no longer keep it. The token covers it, and the processes of each remove item. |
 | `configFingerprint` | string \| null, matching `^[0-9a-f]{64}$` | yes | Since 1.5.0. The wt configuration the token covers: the lowercase hex SHA-256 of the configuration file wt read (bin/worktree/worktree.toml or worktree.conf). Two plans with the same value read the same file. null when there is none. It is the worktree's own file before the main checkout's. |
 <!-- json-docs:end -->
@@ -1054,6 +1056,8 @@ is still one object, with `error` set and no items, and a non-zero exit.
 | `nestedWorktree` | another worktree's checkout is inside this one |
 | `processes` | since 1.6.0, without `--reap`: processes still run in it, listed in `processes`; something is using it |
 | `processesUnknown` | since 1.6.0: the processes in it could not be found, or told apart from agent sessions |
+| `recentlyUsed` | since 1.12.0, with `--idle-for`: its worktree was used less than that long ago, at `lastUsedAt` |
+| `lastUseUnknown` | since 1.12.0, with `--idle-for`: when its worktree was last used could not be read |
 
 The **token** covers the repository, trunk's name, the wt configuration file
 (`configFingerprint` shows which), and every row: its category, branch, commit, worktree, evidence, pull request
@@ -1062,7 +1066,9 @@ new merged branch, a worktree that turned dirty, a session that arrived or
 changed, a pull request GitHub no longer answers for — any of them is a
 different token. So is the `--move-to` folder, or its absence: a token read
 for a move does not let a sweep delete instead. So is `--reap`, with the
-processes each `remove` item would stop, by pid and command. A newer trunk commit that changes no row is not.
+processes each `remove` item would stop, by pid and command. So is `--idle-for`,
+with each row's `lastUsedAt`; the `reason` of a `recentlyUsed` row counts down, so
+the token leaves the countdown out and stands until a worktree is used or its time is up. A newer trunk commit that changes no row is not.
 
 ## `wt sweep --yes --json` — the sweep
 
@@ -3865,3 +3871,4 @@ change made it.
 | `list` 1.2.0 | `t3Threads` on each worktree: the T3 Code threads that ran `wt setup` there, open or not |
 | `remove-plan` 1.12.0 | `sessions` has the open T3 Code threads that work in the checkout when no session is there, each as an idle or busy session with its title and no `pid` |
 | `remove-plan` 1.13.0, `remove` 1.10.0, `sweep-plan` 1.11.0 | the problem and `kept` code `sessionsUnknown`, and `sessionsError`, also for a T3 Code that could not be asked about a thread that ran `wt setup` there: `wt remove` refuses without `--force=sessions-unknown`, and `wt sweep` keeps the worktree. Both removed it with a warning |
+| `sweep-plan` 1.12.0 | `wt sweep --idle-for <age>`: `idleForSeconds`, `lastUsedAt` on each item, and the `kept` codes `recentlyUsed` and `lastUseUnknown` |

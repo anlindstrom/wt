@@ -122,7 +122,8 @@ carry are shims that call `wt`.
    nothing uncommitted, no held lock, no agent session in it — goes with its
    worktree, the way `wt remove` takes it; the plan shows every directory that will
    go before asking. Any other worktree is kept, and its row says why: dirty, a
-   session in it, a held lock, or a bisect or rebase that holds the branch. It never
+   session in it, a held lock, or a bisect or rebase that holds the branch.
+   `--idle-for 24h` also keeps a worktree somebody used in the last day. It never
    deletes trunk or a long-lived branch. Don't bulk-delete with
    `git branch --merged | xargs git branch -D`: it compares with whatever the
    checkout has and takes long-lived branches with it.

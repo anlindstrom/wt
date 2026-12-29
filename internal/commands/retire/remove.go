@@ -90,6 +90,8 @@ type RemoveOptions struct {
 	// keepBusy keeps the worktree for the processes working in it, unless
 	// Reap ends them: a sweep takes only what nothing is using.
 	keepBusy bool
+	// idleFor keeps the worktree until it has been idle that long; 0 does not ask.
+	idleFor time.Duration
 	// threads is what T3 Code says of the threads on each worktree of a
 	// sweep, asked about together; nil asks for this plan.
 	threads map[string]kit.Threads
@@ -287,6 +289,8 @@ type planFacts struct {
 	// AdminDir is the worktree's own git dir, .git/worktrees/<id>, ""
 	// when it cannot be read.
 	AdminDir string
+	// identity tells the worktree from another one put at Path since.
+	identity string
 	// Quarantine is the folder the checkout is to be moved into instead of
 	// deleted, "" to delete it; QuarantineError is why it cannot be.
 	Quarantine      string
@@ -304,6 +308,9 @@ type planFacts struct {
 	ProcessesError string
 	Reap           bool
 	keepBusy       bool
+	// Idle is how long the worktree has been left alone, read for a sweep
+	// with --idle-for only.
+	Idle idleness
 }
 
 // planDeps is what carrying out a plan needs: never compared, never printed.
@@ -479,6 +486,7 @@ func planFor(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions) Plan {
 		Reap: opts.Reap, keepBusy: opts.keepBusy},
 		deps: planDeps{who: ctx, relist: func() ([]agents.Agent, error) { return opts.relistAgents(ctx) }}}
 	p.Holder = ctx.Scheme().ToolLayout(p.Path)
+	p.Idle = readIdle(p.Path, opts.idleFor)
 	ctx.WarnOrcaRead()
 	listed, agentsErr := opts.Agents, opts.AgentsErr
 	if listed == nil && agentsErr == nil {
@@ -491,6 +499,7 @@ func planFor(ctx *kit.Context, wt repo.Worktree, opts RemoveOptions) Plan {
 	p.readProcesses(ctx, opts.Scan, listed, agentsErr)
 	p.readLock(wt)
 	p.AdminDir, _ = repo.AdminDir(wt.Path)
+	p.identity = identityOf(wt.Path)
 	p.readSyncLock()
 	p.readCheckout()
 	p.deps.afterFinalCheck, p.deps.afterRefDeleted = opts.AfterFinalCheck, opts.AfterRefDeleted
@@ -565,6 +574,29 @@ func (p *Plan) setSessions(s agents.Sessions, err error) {
 	}
 	p.Sessions = s
 }
+
+// errReplaced is a plan for a worktree that another one has taken the place of.
+var errReplaced = errors.New("another worktree is there now")
+
+// identityOf names the worktree at path: its admin dir, and when git made it,
+// since git gives a new worktree the name of one that is gone. "" where that
+// cannot be read, which refuses a removal as a status that cannot be read.
+func identityOf(path string) string {
+	admin, err := repo.AdminDir(path)
+	if err != nil {
+		return ""
+	}
+	// Written when the worktree is made, and never again.
+	info, err := os.Stat(filepath.Join(admin, "commondir"))
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%s made at %d", admin, info.ModTime().UnixNano())
+}
+
+// replaces reports that p was read from another worktree than was, at the
+// same path.
+func (p Plan) replaces(was Plan) bool { return p.identity != "" && p.identity != was.identity }
 
 // addThreads counts the T3 Code threads open on the worktree as sessions,
 // where no session was found: one that is there may be the thread's own. A
@@ -786,6 +818,9 @@ func (p Plan) problems() []problem {
 	if p.QuarantineError != "" {
 		add(ProblemQuarantineUnusable, "it cannot be moved aside: "+p.QuarantineError, 0)
 	}
+	if code, why := p.Idle.kept(); why != "" {
+		add(code, why, 0)
+	}
 	// No --force goes past these: an agent's process is never ended, and
 	// when it cannot be told which are agents, nothing is.
 	// A sweep that cannot list the sessions keeps the worktree for that
@@ -924,6 +959,8 @@ func (p Plan) same(q Plan) bool {
 	// Processes come and go; the ones there right before the checkout goes
 	// are the ones reaped, or the ones a sweep refuses for.
 	a.Processes, b.Processes, a.ProcessesError, b.ProcessesError = nil, nil, "", ""
+	// Time passes between two readings; a use shows as a problem.
+	a.Idle, b.Idle = idleness{}, idleness{}
 	a.Unreachable, b.Unreachable = refusingLosses(a.Unreachable), refusingLosses(b.Unreachable)
 	return reflect.DeepEqual(a, b)
 }
@@ -1847,6 +1884,8 @@ func (p Plan) clearProcesses(w io.Writer) ([]agents.Reaped, error) {
 // that turned busy or arrived one it never weighed. A session refuses unless
 // --force names its state now. The sessions are listed first, because that
 // can take seconds, and the checkout last, as close to the delete as it gets.
+// Reading a large one takes a while itself, so what the readings before it stand
+// on is compared by its files' times after it, which takes no time.
 // lockErr is why the removal could not take wt sync's lock, nil when it did.
 // It returns that reading, and why is nil when it can still go.
 func (p Plan) recheck(lockErr error) (now Plan, why error) {
@@ -1856,11 +1895,23 @@ func (p Plan) recheck(lockErr error) (now Plan, why error) {
 		listed = []agents.Agent{}
 	}
 	now.setSessions(p.deps.who.SessionsIn(listed, err, p.Path))
+	before := tracesOf(p.AdminDir, p.Idle.For > 0)
 	now.addThreads(p.deps.who, nil)
 	now.setSyncLock(lockErr)
+	now.Branch = p.deps.who.Repo.BranchAt(p.Path)
+	now.Idle = readIdle(p.Path, p.Idle.For)
 	now.readCheckout()
+	if now.identity = identityOf(p.Path); now.replaces(p) {
+		return now, errReplaced
+	}
 	if now.Head != p.Head && now.StatusError == "" {
 		return now, fmt.Errorf("its HEAD %w", ErrMovedSincePlan)
+	}
+	if now.Branch != p.Branch {
+		return now, fmt.Errorf("it changed since the plan was made: it is on %s now", cmp.Or(now.Branch, "no branch"))
+	}
+	if tracesOf(p.AdminDir, p.Idle.For > 0) != before {
+		return now, errors.New("it changed since the plan was made: somebody used it meanwhile")
 	}
 	if why := now.refusal(); why != "" {
 		return now, errors.New("it changed since the plan was made: " + why)

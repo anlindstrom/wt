@@ -5,6 +5,12 @@ Newest first, each heading stamped with the local date and time of the change
 would want read out to them; the full story is in git history,
 and so are the entries older than the newest 30 or so.
 
+## 2026-12-29 15:56 — wt sweep can leave alone what was used lately
+
+`wt sweep --idle-for 24h` (or 3d, 2w) keeps a merged worktree until nobody has committed, checked out or staged anything there for
+that long, and its row says how much is left. It works with `--all`, `--roots`, `--profile`, `--dry-run` and `--json`
+(`idleForSeconds`, `lastUsedAt`). `wt sweep --help` says what it does not see.
+
 ## 2026-12-29 15:51 — A T3 Code that does not answer keeps the worktree
 
 `wt remove` and `wt sweep` took a worktree whose T3 Code thread they could not ask about for one with no open thread. Now `wt sweep`

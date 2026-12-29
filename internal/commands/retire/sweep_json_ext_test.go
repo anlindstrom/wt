@@ -152,7 +152,7 @@ func TestSweepPlanJSONCodesWhyAWorktreeIsKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := retire.PlanSweep(ctx, bases, func() ([]agents.Agent, error) { return nil, errors.New("claude is away") }, retire.NoPullRequests, false)
+	plan, err := retire.PlanSweep(ctx, bases, func() ([]agents.Agent, error) { return nil, errors.New("claude is away") }, retire.NoPullRequests, false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

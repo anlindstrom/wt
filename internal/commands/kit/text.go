@@ -48,6 +48,23 @@ func Ago(d time.Duration) string {
 	return fmt.Sprintf("%dd ago", int(d/(24*time.Hour)))
 }
 
+// Span is a duration still to go, rounded up to the minute and, from two days
+// on, to the hour: 45m, 21h, 3h 20m, 6d 4h.
+func Span(d time.Duration) string {
+	unit, large, small, by := time.Minute, "h", "m", 60
+	if d > 48*time.Hour-time.Minute {
+		unit, large, small, by = time.Hour, "d", "h", 24
+	}
+	n := int((d + unit - 1) / unit)
+	switch {
+	case n < by:
+		return fmt.Sprintf("%d%s", n, small)
+	case n%by == 0:
+		return fmt.Sprintf("%d%s", n/by, large)
+	}
+	return fmt.Sprintf("%d%s %d%s", n/by, large, n%by, small)
+}
+
 // ShortAge is how long before now at was, in the few characters of a table
 // cell: now, 5m, 3h, 2d, 6w, then at's date from a year on. Ago's words fit a
 // sentence about one answer; a column of these is scanned for the newest, so

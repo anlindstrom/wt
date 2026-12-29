@@ -8,6 +8,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/anlindstrom/wt/internal/agents"
 	"github.com/anlindstrom/wt/internal/commands/kit"
@@ -78,6 +81,10 @@ const (
 	// KeptSyncRun is wt sync's lock on the worktree held, by a sync run or
 	// another command, or not readable.
 	KeptSyncRun = "syncRun"
+	// KeptRecentlyUsed is a worktree not idle for as long as --idle-for asks
+	// yet; KeptLastUseUnknown is not being able to tell.
+	KeptRecentlyUsed   = "recentlyUsed"
+	KeptLastUseUnknown = "lastUseUnknown"
 )
 
 // What became of one item of a sweep that ran. The set is exhaustive.
@@ -143,6 +150,10 @@ type SweepItem struct {
 	// remove row goes under --reap, the reason an inUse row is kept
 	// without it.
 	Processes jsonout.List[RemoveProcess] `json:"processes"`
+	// LastUsedAt is when its worktree was last used, read under --idle-for.
+	LastUsedAt *string `json:"lastUsedAt"`
+	// countdown is the part of Reason that changes as time passes, "" for none.
+	countdown string
 }
 
 // SweepPlanOutput is the one object wt sweep --dry-run --json prints.
@@ -161,6 +172,8 @@ type SweepPlanOutput struct {
 	Quarantine    *string                 `json:"quarantine"`
 	KeepSuperset  bool                    `json:"keepSuperset"`
 	Reap          bool                    `json:"reap"`
+	// IdleForSeconds is --idle-for, nil without it.
+	IdleForSeconds *int64 `json:"idleForSeconds"`
 	// ConfigFingerprint is the wt configuration the token covers: the
 	// SHA-256 of the file, nil when there is none.
 	ConfigFingerprint *string `json:"configFingerprint"`
@@ -230,6 +243,12 @@ func sweepItem(category string, b SweepBranch, reason string, reap bool) SweepIt
 	it := SweepItem{Category: category, Tip: jsonout.Strp(b.Tip), Path: jsonout.Strp(b.Worktree), Reason: reason,
 		Kept: b.KeptCodes, Subject: jsonout.Strp(b.Subject),
 		Processes: removeProcesses(b.Processes, reap && category == SweepRemove)}
+	if !b.Idle.LastUsed.IsZero() {
+		it.LastUsedAt = jsonout.Strp(b.Idle.LastUsed.UTC().Format(time.RFC3339))
+	}
+	if slices.Contains(b.KeptCodes, KeptRecentlyUsed) {
+		it.countdown = b.Idle.countdown()
+	}
 	if !b.Detached {
 		it.Branch, it.Work = jsonout.Strp(b.Name), jsonout.Strp(b.Work)
 	}
@@ -274,7 +293,7 @@ func PlanItemsOf(p SweepPlan) []SweepItem {
 // every row with what it stands on — its part, branch, commit, worktree,
 // evidence, what GitHub says about it, and its reasons, codes and words —
 // the quarantine folder the worktrees go to, when there is one, and
-// --keep-superset. Any difference in any of them is a different token. Nil
+// --keep-superset, --reap and --idle-for. Any difference in any of them is a different token. Nil
 // when the plan has nothing to remove or delete.
 func sweepToken(ctx *kit.Context, p SweepPlan, opts SweepOptions) *string {
 	return sweepTokenWith(ctx, p, opts, kit.ConfigFingerprint(ctx))
@@ -291,7 +310,7 @@ func sweepTokenOf(ctx *kit.Context, p SweepPlan, opts SweepOptions, fingerprint 
 	}
 	t := jsonout.NewToken("1:", "wt-sweep").Str("repo", ctx.Repo.MainRoot).Str("trunk", ctx.Config.MainBranch).
 		Config(fingerprint).Str("Quarantine", opts.Quarantine).Bool("KeepSuperset", opts.KeepSuperset).
-		Bool("Reap", opts.Reap)
+		Bool("Reap", opts.Reap).Int("IdleFor", int64(p.IdleFor/time.Second))
 	hashItems(t, PlanItemsOf(p))
 	return t
 }
@@ -299,8 +318,14 @@ func sweepTokenOf(ctx *kit.Context, p SweepPlan, opts SweepOptions, fingerprint 
 // hashItems hashes every row of a sweep plan with what it stands on.
 func hashItems(t *jsonout.Token, items []SweepItem) {
 	for _, it := range items {
-		t.Str("Items.Category", it.Category).Str("Items.Branch", jsonout.Deref(it.Branch)).Str("Items.Tip", jsonout.Deref(it.Tip)).
-			Str("Items.Path", jsonout.Deref(it.Path)).List("Items.Kept", it.Kept...).Str("Items.Reason", it.Reason)
+		// LastUsedAt, which the countdown is counted from, stands still.
+		reason := it.Reason
+		if it.countdown != "" {
+			reason = strings.Replace(reason, it.countdown, "", 1)
+		}
+		t.Str("Items.LastUsedAt", jsonout.Deref(it.LastUsedAt)).
+			Str("Items.Category", it.Category).Str("Items.Branch", jsonout.Deref(it.Branch)).Str("Items.Tip", jsonout.Deref(it.Tip)).
+			Str("Items.Path", jsonout.Deref(it.Path)).List("Items.Kept", it.Kept...).Str("Items.Reason", reason)
 		if m := it.Merged; m != nil {
 			pr := ""
 			if m.PullRequest != nil {
@@ -337,7 +362,7 @@ func prepareSweep(ctx *kit.Context, opts SweepOptions, progress io.Writer) (plan
 	if err != nil {
 		return SweepPlan{}, fetched, err
 	}
-	plan, err = PlanSweep(ctx, bases, func() ([]agents.Agent, error) { return opts.listAgents(ctx) }, opts.pullRequests(ctx), opts.Reap)
+	plan, err = PlanSweep(ctx, bases, func() ([]agents.Agent, error) { return opts.listAgents(ctx) }, opts.pullRequests(ctx), opts.Reap, opts.IdleFor)
 	return plan, fetched, err
 }
 
@@ -352,6 +377,10 @@ func SweepPlanJSON(ctx *kit.Context, opts SweepOptions, out, progress io.Writer)
 	}
 	res.Repo, res.Trunk, res.TrunkSource = jsonout.Strp(ctx.Repo.MainRoot), jsonout.Strp(ctx.Config.MainBranch), ctx.TrunkSource()
 	res.Quarantine, res.KeepSuperset, res.Reap = jsonout.Strp(opts.Quarantine), opts.KeepSuperset, opts.Reap
+	if opts.IdleFor > 0 {
+		seconds := int64(opts.IdleFor / time.Second)
+		res.IdleForSeconds = &seconds
+	}
 	// Read once, for the field and the token alike.
 	fingerprint := kit.ConfigFingerprint(ctx)
 	res.ConfigFingerprint = jsonout.Strp(hex.EncodeToString(fingerprint))
