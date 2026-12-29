@@ -3,6 +3,7 @@
 package retire
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -89,9 +90,9 @@ type RemoveOptions struct {
 	// keepBusy keeps the worktree for the processes working in it, unless
 	// Reap ends them: a sweep takes only what nothing is using.
 	keepBusy bool
-	// threads is the T3 Code threads open on each worktree of a sweep, asked
-	// about together; nil asks for this plan.
-	threads map[string]agents.Sessions
+	// threads is what T3 Code says of the threads on each worktree of a
+	// sweep, asked about together; nil asks for this plan.
+	threads map[string]kit.Threads
 }
 
 // RemoveResult is what a removal did, effect by effect, as far as it got.
@@ -244,9 +245,11 @@ type planFacts struct {
 	Unreachable []Lost
 	ReachError  string
 	// Sessions are the agent sessions working in the checkout, idle or
-	// busy; SessionsError is why they could not be listed.
+	// busy; SessionsError is why they could not be listed, ThreadsError why
+	// T3 Code could not be asked about a thread noted there.
 	Sessions      agents.Sessions
 	SessionsError string
+	ThreadsError  string
 	// Merge, Ahead and Base are the branch's standing against trunk: Base is
 	// the ref the answer is about (the one containing it when merged, the one
 	// counted against otherwise), and Ahead is how many commits it carries
@@ -565,16 +568,47 @@ func (p *Plan) setSessions(s agents.Sessions, err error) {
 
 // addThreads counts the T3 Code threads open on the worktree as sessions,
 // where no session was found: one that is there may be the thread's own. A
-// listing that failed does not answer for them.
+// listing that failed does not answer for them. Where --force goes past the
+// session, T3 is asked all the same: a thread it does not answer about, or one
+// with a turn under way, need not be that session's.
 // asked is their answer when the caller has it, nil to ask.
-func (p *Plan) addThreads(ctx *kit.Context, asked map[string]agents.Sessions) {
-	if len(p.Sessions) > 0 {
-		return
+func (p *Plan) addThreads(ctx *kit.Context, asked map[string]kit.Threads) {
+	found := len(p.Sessions) > 0
+	idle, busy, unknown := p.Force.Has(kit.ForceIdleSessions), p.Force.Has(kit.ForceBusySessions), p.Force.Has(kit.ForceSessionsUnknown)
+	if found && (!idle || busy && unknown) {
+		return // no answer would change what happens
 	}
 	if asked == nil {
 		asked = ctx.OpenThreads(p.Path)
 	}
-	p.Sessions = asked[p.Path]
+	on := asked[p.Path]
+	for _, a := range on.Open {
+		if !found || !a.Idle() {
+			p.Sessions = append(p.Sessions, a)
+		}
+	}
+	if on.Err != nil {
+		// Never empty, which would read as an answer.
+		p.ThreadsError = cmp.Or(kit.OneLine(on.Err.Error()), "no reason given")
+	}
+}
+
+// sessionsUnknown is each reason the sessions in the checkout are not all
+// known, as a person reads it.
+func (p Plan) sessionsUnknown() []string {
+	var why []string
+	if p.SessionsError != "" {
+		why = append(why, "cannot list agent sessions ("+p.SessionsError+")")
+	}
+	if p.ThreadsError != "" {
+		why = append(why, p.threadsUnknown())
+	}
+	return why
+}
+
+// threadsUnknown is ThreadsError as a sentence.
+func (p Plan) threadsUnknown() string {
+	return "cannot ask T3 Code whether a thread is still open in it (" + p.ThreadsError + ")"
 }
 
 // relistAgents is the listing for the check right before the checkout
@@ -692,8 +726,8 @@ func (p Plan) problems() []problem {
 	add := func(code, text string, force kit.ForceSet) {
 		out = append(out, problem{code: code, text: text, force: force})
 	}
-	if p.SessionsError != "" {
-		add(KeptSessionsUnknown, "cannot list agent sessions ("+p.SessionsError+")", kit.ForceSessionsUnknown)
+	for _, why := range p.sessionsUnknown() {
+		add(KeptSessionsUnknown, why, kit.ForceSessionsUnknown)
 	}
 	// Idle and busy sessions are forced apart, so each is a problem of
 	// its own.
@@ -1167,8 +1201,8 @@ func (p Plan) Render(w io.Writer) {
 	if p.Operation != "" {
 		rows = append(rows, []string{"  operation", "a " + p.Operation + " is in progress"})
 	}
-	if p.SessionsError != "" {
-		rows = append(rows, []string{"  sessions", "cannot list agent sessions (" + p.SessionsError + ")"})
+	for _, why := range p.sessionsUnknown() {
+		rows = append(rows, []string{"  sessions", why})
 	}
 	if len(p.Sessions) > 0 {
 		rows = append(rows, []string{"  sessions", kit.WhoLabel(p.Sessions) + " in it"})

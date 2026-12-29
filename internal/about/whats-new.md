@@ -5,6 +5,12 @@ Newest first, each heading stamped with the local date and time of the change
 would want read out to them; the full story is in git history,
 and so are the entries older than the newest 30 or so.
 
+## 2026-12-29 15:51 — A T3 Code that does not answer keeps the worktree
+
+`wt remove` and `wt sweep` took a worktree whose T3 Code thread they could not ask about for one with no open thread. Now `wt sweep`
+keeps it and says so, and `wt remove` refuses; `--force=sessions-unknown` goes past it. A thread T3 no longer knows, or a machine
+without T3, still holds nothing.
+
 ## 2026-12-27 20:31 — Many branches no longer make wt status --json, wt up and wt sync slow
 
 wt asked git once for every pair of branches that had a worktree, to see which is stacked on which. It now reads that in three git

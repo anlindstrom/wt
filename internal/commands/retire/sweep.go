@@ -593,6 +593,8 @@ func (p SweepPlan) keptBecause(b SweepBranch) string {
 		return b.Kept + "; push or branch those commits, then sweep again"
 	case slices.Contains(b.KeptCodes, KeptSyncRun):
 		return b.Kept + "; let it finish, then sweep again"
+	case onlySessionsUnknown(b.KeptCodes):
+		return b.Kept + "; sweep again, or wt remove " + target + " --force=sessions-unknown"
 	case slices.ContainsFunc(b.KeptCodes, needsForce):
 		return b.Kept + "; wt remove " + target + " --force"
 	case b.Detached, slices.Contains(b.KeptCodes, KeptBranchNotDeletable):
@@ -604,6 +606,12 @@ func (p SweepPlan) keptBecause(b SweepBranch) string {
 		return b.Kept + "; sweep again once wt can list them"
 	}
 	return b.Kept + "; wt remove " + target
+}
+
+// onlySessionsUnknown is a worktree kept for no more than a question nobody
+// answered, which may well be answered the next time.
+func onlySessionsUnknown(codes []string) bool {
+	return len(codes) > 0 && !slices.ContainsFunc(codes, func(code string) bool { return code != KeptSessionsUnknown })
 }
 
 // needsForce is a reason to keep a worktree that wt remove --force goes past.
@@ -1133,6 +1141,9 @@ func changedDuringSweep(ctx *kit.Context, rp Plan, opts SweepOptions) (Plan, str
 		Reap: rp.Reap, keepBusy: rp.keepBusy})
 	if len(now.Sessions) > 0 {
 		return rp, kit.WhoLabel(now.Sessions) + " in it"
+	}
+	if unknown := now.sessionsUnknown(); len(unknown) > 0 {
+		return rp, strings.Join(unknown, ", ")
 	}
 	if !now.same(rp) {
 		return rp, "it changed during the sweep"

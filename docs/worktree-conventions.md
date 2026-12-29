@@ -272,7 +272,8 @@ stays in wt's layout.
 git dir. T3 stops the agent of a thread nobody has written to for a while, and no
 session is listed there from then on; `wt remove` and `wt sweep` therefore ask T3
 about each thread noted (`t3 thread show <id> --json`) and leave the worktree of one
-that is open and still works there. Settle the thread to let the worktree go.
+that is open and still works there, or that T3 could not be asked about. Settle the
+thread to let the worktree go.
 A worktree where the thread ran no `wt setup` has nothing noted: one made before wt
 did this, a folder T3 built again after it was removed, one in a project whose own
 setup script does not run it, and the checkouts of a project's other repositories.

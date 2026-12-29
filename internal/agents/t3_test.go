@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,6 +40,25 @@ func TestReadT3Thread(t *testing.T) {
 			got, err := ReadT3Thread("x")
 			if got != c.want || (err == nil) != (c.err == "") || (err != nil && !strings.Contains(err.Error(), c.err)) {
 				t.Errorf("got %+v, %v; want %+v, %q", got, err, c.want, c.err)
+			}
+		})
+	}
+	// Only T3's own word that it has no such thread says so.
+	for name, c := range map[string]struct {
+		script  string
+		unknown bool
+	}{
+		"no such thread":                     {"echo 'Thread x is no longer available. Thread ids belong to one environment' >&2; exit 1", true},
+		"no such thread, after a warning":    {"echo 'a warning' >&2; echo 'Thread x is no longer available.' >&2; exit 1", true},
+		"another thread":                     {"echo 'Thread y is no longer available.' >&2; exit 1", false},
+		"something else is not available":    {"echo 'The server is no longer available' >&2; exit 1", false},
+		"a failure that says nothing at all": {"exit 1", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fakeT3(t, c.script)
+			_, err := ReadT3Thread("x")
+			if err == nil || strings.TrimSpace(err.Error()) == "" || errors.Is(err, ErrThreadUnknown) != c.unknown {
+				t.Errorf("got %q, want unknown = %v", err, c.unknown)
 			}
 		})
 	}
