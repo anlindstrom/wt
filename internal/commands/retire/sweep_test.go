@@ -53,7 +53,7 @@ func planWith(t *testing.T, ctx *kit.Context, opts SweepOptions) SweepPlan {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := PlanSweep(ctx, bases, func() ([]agents.Agent, error) { return opts.listAgents(ctx) }, opts.pullRequests(ctx), opts.Reap)
+	p, err := PlanSweep(ctx, bases, func() ([]agents.Agent, error) { return opts.listAgents(ctx) }, opts.pullRequests(ctx), opts.Reap, opts.IdleFor)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +275,7 @@ func TestSweepKeepsAWorktreeWhenTheSessionsCannotBeListed(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := PlanSweep(ctx, bases, func() ([]agents.Agent, error) { return nil, fmt.Errorf("claude is away") },
-		NoPullRequests, false)
+		NoPullRequests, false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -122,7 +122,8 @@ carry are shims that call `wt`.
    nothing uncommitted, no held lock, no agent session in it — goes with its
    worktree, the way `wt remove` takes it; the plan shows every directory that will
    go before asking. Any other worktree is kept, and its row says why: dirty, a
-   session in it, a held lock, or a bisect or rebase that holds the branch. It never
+   session in it, a held lock, or a bisect or rebase that holds the branch.
+   `--idle-for 24h` also keeps a worktree somebody used in the last day. It never
    deletes trunk or a long-lived branch. Don't bulk-delete with
    `git branch --merged | xargs git branch -D`: it compares with whatever the
    checkout has and takes long-lived branches with it.
@@ -272,7 +273,8 @@ stays in wt's layout.
 git dir. T3 stops the agent of a thread nobody has written to for a while, and no
 session is listed there from then on; `wt remove` and `wt sweep` therefore ask T3
 about each thread noted (`t3 thread show <id> --json`) and leave the worktree of one
-that is open and still works there. Settle the thread to let the worktree go.
+that is open and still works there, or that T3 could not be asked about. Settle the
+thread to let the worktree go.
 A worktree where the thread ran no `wt setup` has nothing noted: one made before wt
 did this, a folder T3 built again after it was removed, one in a project whose own
 setup script does not run it, and the checkouts of a project's other repositories.

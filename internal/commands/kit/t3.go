@@ -2,6 +2,8 @@ package kit
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,6 +59,18 @@ func T3Installed() bool {
 	}
 	_, err := os.Stat(filepath.Join(dir, "userdata"))
 	return err == nil
+}
+
+// t3NeverHere reports that T3 Code has not run on this machine, which is more
+// than not finding that it has: a data directory that cannot be looked in, or
+// is not known, is no answer.
+func t3NeverHere() bool {
+	dir := t3DataDir()
+	if dir == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(dir, "userdata"))
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // T3RunsSetup reports whether T3 Code is known to provision its new worktrees

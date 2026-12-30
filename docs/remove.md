@@ -58,8 +58,13 @@ thread that works there counts as an idle session though T3 has stopped
 its agent, and as a busy one while a turn runs: wt setup notes the thread
 it runs in, and wt remove and wt sweep ask T3 about it. A settled thread,
 or one that works elsewhere by now, does not count. When T3 cannot be
-asked, or does not know the thread, a warning says so and the removal
-goes on. The session
+asked (it did not answer in 5 seconds, failed in any way, its server is
+not running, T3 is on this machine but t3 is not on the PATH, or the
+noted threads cannot be read), nobody knows whether the
+thread is open, and that refuses like sessions that cannot be listed:
+--force=sessions-unknown goes past it, and wt sweep keeps the worktree.
+A thread T3 does not know, and a machine T3 has never run on, get a
+warning and the removal goes on. The session
 running wt remove — the one a WorktreeRemove hook fires in — does not
 count, and without claude on the PATH there are none. A git lock whose
 process has exited is released; one whose holder is still running

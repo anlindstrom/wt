@@ -35,12 +35,18 @@ type T3Thread struct {
 // t3Deadline bounds one question to T3.
 const t3Deadline = 5 * time.Second
 
-// ReadT3Thread asks the T3 Code running here about the thread id. One it does
-// not know is an error: it was deleted, or belongs to another T3 Code.
+// ErrNoT3 is no t3 to ask; ErrThreadUnknown is a T3 Code that answered and has
+// no such thread. Any other error of ReadT3Thread is a question left open.
+var (
+	ErrNoT3          = errors.New("there is no t3 on the PATH")
+	ErrThreadUnknown = errors.New("it knows no such thread (deleted, or another T3 Code's)")
+)
+
+// ReadT3Thread asks the T3 Code running here about the thread id.
 func ReadT3Thread(id string) (T3Thread, error) {
 	bin, err := exec.LookPath("t3")
 	if err != nil {
-		return T3Thread{}, errors.New("there is no t3 on the PATH")
+		return T3Thread{}, ErrNoT3
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), t3Deadline)
 	defer cancel()
@@ -52,12 +58,25 @@ func ReadT3Thread(id string) (T3Thread, error) {
 	switch {
 	case ctx.Err() != nil:
 		return T3Thread{}, fmt.Errorf("t3 did not answer in %s", t3Deadline)
-	case err != nil && strings.Contains(stderr.String(), "is no longer available"):
-		return T3Thread{}, errors.New("it knows no such thread (deleted, or another T3 Code's)")
+	case err != nil && saysUnknown(stderr.String(), id):
+		return T3Thread{}, ErrThreadUnknown
+	case err != nil && strings.TrimSpace(stderr.String()) == "":
+		return T3Thread{}, fmt.Errorf("t3 failed and said nothing: %w", err)
 	case err != nil:
 		return T3Thread{}, errors.New(git.Reason(errors.New(strings.TrimSpace(stderr.String()))))
 	}
 	return parseT3Thread(out.Bytes())
+}
+
+// saysUnknown reports t3 saying that it has no thread id, in its own words:
+// "Thread <id> is no longer available."
+func saysUnknown(stderr, id string) bool {
+	for line := range strings.Lines(stderr) {
+		if strings.HasPrefix(line, "Thread "+id+" is no longer available") {
+			return true
+		}
+	}
+	return false
 }
 
 func parseT3Thread(data []byte) (T3Thread, error) {

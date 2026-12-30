@@ -2,16 +2,18 @@ package main
 
 import (
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/anlindstrom/wt/internal/commands/kit"
 	"github.com/anlindstrom/wt/internal/commands/retire"
+	"github.com/anlindstrom/wt/internal/config"
 )
 
 func newSweepCmd() *cobra.Command {
 	var noFetch, yes, dryRun, asJSON, keepSuperset, reap bool
-	var expect, moveTo string
+	var expect, moveTo, idleFor string
 	var sel selectionFlags
 	cmd := &cobra.Command{
 		Use:   "sweep",
@@ -45,12 +47,14 @@ func newSweepCmd() *cobra.Command {
 			"                uncommitted (submodules too), no operation in progress,\n" +
 			"                no lock whose holder is still running, and no agent\n" +
 			"                session in it, idle or busy, and no process still\n" +
-			"                running in it unless --reap. The worktree goes\n" +
+			"                running in it unless --reap, and idle for as long\n" +
+			"                as --idle-for asks. The worktree goes\n" +
 			"                the way wt remove takes it, ignored files (.env,\n" +
 			"                node_modules/) and all, and the branch with it\n" +
 			"  deleted       merged, and in use in no worktree\n" +
 			"  in use        merged, but its worktree is not safe to remove, and\n" +
 			"                each row says why (dirty, a session in it, a held lock,\n" +
+			"                sessions or a T3 Code thread wt could not ask about,\n" +
 			"                nothing committed on it yet, one of Orca's, which Orca\n" +
 			"                removes itself),\n" +
 			"                or a bisect or rebase there holds it (finish or abort\n" +
@@ -110,10 +114,21 @@ func newSweepCmd() *cobra.Command {
 			"SIGKILL after 5s. Agent sessions, anything with a terminal (a dev\n" +
 			"server started in a terminal tab too) and other users' processes are\n" +
 			"never stopped, and never count.\n\n" +
+			"--idle-for <age> (24h, 3d, 2w) leaves a merged worktree alone until it\n" +
+			"has been idle that long; its row says how long is left. Idle counts\n" +
+			"from the newer of two traces in it: the newest entry in its HEAD's\n" +
+			"reflog (a commit, checkout, reset or rebase there; the last commit,\n" +
+			"once git has expired the reflog) and the last write of its index (git\n" +
+			"add, or a git status that found files touched). What is uncommitted\n" +
+			"keeps it whatever its age. It does not see files that were only read,\n" +
+			"ignored files written (a build, a log), an edit undone with no git\n" +
+			"command since, or when the branch was merged. A branch in no worktree\n" +
+			"goes as it would without it.\n\n" +
 			selectionHelp,
 		Example: "  wt sweep --move-to ../trash/sw  # ask, then move worktrees aside\n" +
 			"  wt sweep --all --dry-run    # every repository's plan; change nothing\n" +
 			"  wt sweep --roots work --yes --reap  # one root's; stop leftover servers\n" +
+			"  wt sweep --all --yes --idle-for 24h  # only what nobody used for a day\n" +
 			"  wt sweep --profile api --no-fetch  # a profile's, as last fetched\n" +
 			"  wt sweep --yes --json --keep-superset --expect 1:0123abcd  # a tool's",
 		Args:              cobra.NoArgs,
@@ -121,6 +136,16 @@ func newSweepCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if expect != "" && (!asJSON || !yes) {
 				return usagef("--expect holds a sweep to the plan a tool read: pass it with --yes --json")
+			}
+			var idle time.Duration
+			if cmd.Flags().Changed("idle-for") {
+				var err error
+				if idle, err = config.ParseAge(idleFor); err != nil {
+					return usagef("--idle-for: %v", err)
+				}
+				if idle == 0 {
+					return usagef("--idle-for takes an age of an hour or more, such as 24h; leave it out to sweep whatever its age")
+				}
 			}
 			if moveTo != "" {
 				if sel.selection().Any() {
@@ -137,10 +162,10 @@ func newSweepCmd() *cobra.Command {
 					return usagef("--json sweeps one repository: run it in each repository's main checkout")
 				}
 				return sweepJSON(cmd, retire.SweepOptions{NoFetch: noFetch, Yes: yes, DryRun: dryRun, Expect: expect,
-					Quarantine: moveTo, KeepSuperset: keepSuperset, Reap: reap})
+					Quarantine: moveTo, KeepSuperset: keepSuperset, Reap: reap, IdleFor: idle})
 			}
 			opts := retire.SweepOptions{NoFetch: noFetch, Yes: yes, DryRun: dryRun,
-				Width: terminalWidth(cmd.OutOrStdout()), Quarantine: moveTo, KeepSuperset: keepSuperset, Reap: reap}
+				Width: terminalWidth(cmd.OutOrStdout()), Quarantine: moveTo, KeepSuperset: keepSuperset, Reap: reap, IdleFor: idle}
 			if sel.selection().Any() {
 				all := retire.SweepAllOptions{SweepOptions: opts}
 				if !yes && canAsk(cmd) {
@@ -169,6 +194,8 @@ func newSweepCmd() *cobra.Command {
 		"leave their Superset workspaces; do not ask Superset to delete them")
 	cmd.Flags().BoolVar(&reap, "reap", false,
 		"stop the processes still running in each worktree it removes")
+	cmd.Flags().StringVar(&idleFor, "idle-for", "",
+		"keep each worktree used less than this `age` ago (24h, 3d, 2w)")
 	cmd.MarkFlagsMutuallyExclusive("yes", "dry-run")
 	return cmd
 }

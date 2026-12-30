@@ -233,7 +233,7 @@ func hashRemove(t *jsonout.Token, ctx *kit.Context, p Plan) *jsonout.Token {
 		ids = append(ids, a.ID+" "+sessionState(a))
 	}
 	slices.Sort(ids)
-	t.List("Sessions", ids...).Str("SessionsError", p.SessionsError).
+	t.List("Sessions", ids...).Str("SessionsError", p.SessionsError).Str("ThreadsError", p.ThreadsError).
 		Bool("Locked", p.Locked).Bool("LockHeld", p.LockHeld).Int("LockPid", int64(p.LockPid)).Str("LockReason", p.LockReason).
 		Str("SyncLock", p.SyncLock)
 	for _, l := range p.Unreachable {
@@ -327,6 +327,9 @@ func removePlanOutput(ctx *kit.Context, p Plan, token string) RemovePlanOutput {
 		o.Sessions = append(o.Sessions, s)
 	}
 	o.SessionsError = jsonout.Strp(p.SessionsError)
+	if p.SessionsError == "" && p.ThreadsError != "" {
+		o.SessionsError = jsonout.Strp(p.threadsUnknown())
+	}
 	if p.Locked {
 		l := &RemoveLock{Reason: jsonout.Strp(p.LockReason), Holder: p.LockHolder, Held: p.LockHeld}
 		if p.LockPid > 0 {

@@ -100,6 +100,8 @@ func fillList(ctx *kit.Context, opts ListOptions, doc *ListDocument) error {
 	checkouts := readCheckouts(paths)
 	sch, trunks := ctx.Scheme(), kit.Trunks(ctx)
 	for i, n := range names {
+		// The main checkout has no record, and a list decides nothing by one.
+		threads, _ := kit.RecordedThreads(n.Path)
 		row := ListWorktree{
 			Work:       jsonout.Strp(shownWork(ctx, n)),
 			Type:       jsonout.Strp(n.Type),
@@ -111,7 +113,7 @@ func fillList(ctx *kit.Context, opts ListOptions, doc *ListDocument) error {
 			Path:       n.Path,
 			IsMain:     n.IsMain,
 			Layout:     "main",
-			Threads:    kit.RecordedThreads(n.Path),
+			Threads:    threads,
 		}
 		if !n.IsMain {
 			row.Layout = layoutWord(layoutOf(sch, n))

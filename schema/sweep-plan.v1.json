@@ -1,11 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/anlindstrom/wt/main/schema/sweep-plan.v1.json",
-  "x-version": "1.10.0",
+  "x-version": "1.12.0",
   "title": "wt sweep --dry-run --json",
   "description": "What wt sweep would do, and what it would keep and why. Printed by `wt sweep --dry-run --json` (or `wt sweep --json` without --yes) as the only thing on stdout; nothing is deleted. Schema 1: fields may be added and enumerations may gain values; nothing is renamed or removed. See docs/json.md.",
   "type": "object",
-  "required": ["schema", "schemaVersion", "command", "repo", "trunk", "trunkSource", "bases", "fetched", "token", "error", "items", "quarantine", "keepSuperset", "reap", "configFingerprint"],
+  "required": ["schema", "schemaVersion", "command", "repo", "trunk", "trunkSource", "bases", "fetched", "token", "error", "items", "quarantine", "keepSuperset", "reap", "idleForSeconds", "configFingerprint"],
   "properties": {
     "schema": { "const": 1, "description": "The major version: a new one only for a change that breaks readers." },
     "schemaVersion": { "type": "string", "pattern": "^1\\.[0-9]+\\.[0-9]+$", "description": "The full semantic version of this schema that the output follows: minor for an added field or enumeration value, patch for wording." },
@@ -28,6 +28,7 @@
     "items": { "type": "array", "items": { "$ref": "#/$defs/item" }, "description": "The rows, in the order wt sweep prints them."  },
     "quarantine": { "type": ["string", "null"], "description": "Since 1.2.0. With --move-to <dir>: the folder the worktrees go to, absolute, which the token covers; a folder that exists or is on another volume refuses the plan (error set, token null, items kept). null without it." },
     "keepSuperset": { "type": "boolean", "description": "Since 1.4.0. --keep-superset was given: the removed worktrees' Superset workspaces are left, and Superset is not asked anything. The token covers it." },
+    "idleForSeconds": { "type": ["integer", "null"], "minimum": 1, "description": "Since 1.12.0. --idle-for in seconds: a merged worktree used less than that long ago is kept. Null without it. The token covers it." },
     "reap": { "type": "boolean", "description": "Since 1.6.0. --reap was given: the processes still working in each worktree that goes are stopped first, and they no longer keep it. The token covers it, and the processes of each remove item." },
     "configFingerprint": {
       "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^[0-9a-f]{64}$" }],
@@ -38,7 +39,7 @@
     "sha": { "type": "string", "pattern": "^[0-9a-f]{40,64}$" },
     "item": {
       "type": "object",
-      "required": ["category", "branch", "tip", "work", "path", "merged", "pullRequest", "kept", "reason", "ahead", "subject", "processes"],
+      "required": ["category", "branch", "tip", "work", "path", "merged", "pullRequest", "kept", "reason", "ahead", "subject", "processes", "lastUsedAt"],
       "properties": {
         "category": {
           "enum": ["remove", "delete", "inUse", "upstreamGone"],
@@ -58,16 +59,17 @@
         },
         "kept": {
           "type": "array",
-          "description": "Why it is kept, every reason that applies; empty for remove and delete. processes (since 1.6.0): without --reap, processes still run in its worktree (listed in processes). processesUnknown (since 1.6.0): the processes in it could not be found, or told apart from agent sessions. deliberateBackup (since 1.7.0): the branch name matches ref_keep_patterns, so the branch is not deleted and its worktree, if any, is not removed. syncRun (since 1.8.0): a wt sync run, another removal or wt migrate holds the worktree (its wt-sync.lock is live, or cannot be read). notStarted (since 1.9.0): the branch has a worktree and no commit of its own; it has not moved since it was cut from trunk, or was only moved onto commits trunk already had, so trunk contains it without anything having been merged. orcaWorkspace (since 1.10.0): the worktree is one Orca made, in its own directory; Orca stores its path and removes it, and its branch, itself.",
+          "description": "Why it is kept, every reason that applies; empty for remove and delete. sessionsUnknown: the sessions could not be listed, or (since 1.11.0) T3 Code could not be asked about a thread that ran wt setup there. processes (since 1.6.0): without --reap, processes still run in its worktree (listed in processes). processesUnknown (since 1.6.0): the processes in it could not be found, or told apart from agent sessions. deliberateBackup (since 1.7.0): the branch name matches ref_keep_patterns, so the branch is not deleted and its worktree, if any, is not removed. syncRun (since 1.8.0): a wt sync run, another removal or wt migrate holds the worktree (its wt-sync.lock is live, or cannot be read). notStarted (since 1.9.0): the branch has a worktree and no commit of its own; it has not moved since it was cut from trunk, or was only moved onto commits trunk already had, so trunk contains it without anything having been merged. orcaWorkspace (since 1.10.0): the worktree is one Orca made, in its own directory; Orca stores its path and removes it, and its branch, itself. recentlyUsed (since 1.12.0): with --idle-for, its worktree was used less than that long ago. lastUseUnknown (since 1.12.0): with --idle-for, when it was last used could not be read.",
           "items": {
             "enum": ["dirty", "statusUnknown", "detached", "session", "sessionsUnknown", "lockHeld", "directoryMissing",
               "heldByRebase", "heldByBisect", "mainCheckout", "branchNotDeletable", "notMerged",
               "operation", "hiddenChanges", "headUnreachable", "reachUnknown", "submoduleUnreachable",
-              "nestedWorktree", "processes", "processesUnknown", "deliberateBackup", "syncRun", "notStarted", "orcaWorkspace"]
+              "nestedWorktree", "processes", "processesUnknown", "deliberateBackup", "syncRun", "notStarted", "orcaWorkspace", "recentlyUsed", "lastUseUnknown"]
           }
         },
         "reason": { "type": "string", "description": "The row as wt sweep prints it: why it goes, or why it stays and what to do." },
         "ahead": { "type": ["integer", "null"], "minimum": 0, "description": "For upstreamGone: commits the first base lacks." },
+        "lastUsedAt": { "type": ["string", "null"], "format": "date-time", "description": "Since 1.12.0. With --idle-for: when its worktree was last used, UTC: the newer of the newest entry in the reflog of its HEAD (a commit, checkout, reset or rebase there) and the time its index was written. It can go idleForSeconds after that. Null without --idle-for, for a row not looked at (a branch in no worktree, or a worktree kept for the branch it holds), for a detached worktree, and when it could not be read (kept then has lastUseUnknown)." },
         "subject": { "type": ["string", "null"], "description": "The tip's commit subject." },
         "processes": {
           "type": "array",
